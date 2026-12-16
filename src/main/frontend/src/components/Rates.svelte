@@ -1,6 +1,6 @@
 <script lang="ts">
   import { GRADES, money } from '../people.svelte';
-  import { rates, rateOn, setRate, previewRate } from '../rates.svelte';
+  import { rates, rateOn, setRate, previewRate, importRates } from '../rates.svelte';
   import { session } from '../session.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -30,6 +30,27 @@
       preview = { count: r.count, diff: money(r.diffCents) };
     } catch (e) {
       previewError = (e as Error).message;
+    }
+  }
+
+  let importText = $state('');
+  let importError = $state('');
+  let importSet = $state<number | null>(null);
+  let importing = $state(false);
+
+  async function submitImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return; // a second submit before the first has answered
+    importError = '';
+    importSet = null;
+    importing = true;
+    try {
+      importSet = await importRates(sheet, importText);
+      importText = '';
+    } catch (e) {
+      importError = (e as Error).message;
+    } finally {
+      importing = false;
     }
   }
 
@@ -71,6 +92,16 @@
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p role="alert" data-testid="rate-form-error">{error}</p>{/if}
+  </form>
+
+  <form data-testid="import-rates-form" onsubmit={submitImport}>
+    <label>
+      Import rates (grade,rate,from,to per line)
+      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-rates-submit" disabled={importing}>Import rates</button>
+    {#if importSet !== null}<span>Set <strong data-testid="import-rates-set">{importSet}</strong></span>{/if}
+    {#if importError}<p role="alert" data-testid="import-rates-error">{importError}</p>{/if}
   </form>
 
   <form data-testid="rate-preview-form" onsubmit={runPreview}>

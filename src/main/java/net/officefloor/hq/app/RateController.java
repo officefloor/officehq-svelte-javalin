@@ -48,10 +48,72 @@ public final class RateController {
     public static void set(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         RateRequest body = ctx.bodyAsClass(RateRequest.class);
-        String grade = body == null || body.grade() == null ? "" : body.grade().trim();
-        String raw = body == null || body.pct() == null ? "" : body.pct().trim();
-        String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
-        String rawTo = body == null || body.to() == null ? "" : body.to().trim();
+        Checked rate = body == null ? check(null, null, null, null)
+                : check(body.grade(), body.pct(), body.from(), body.to());
+        apply(ctx, sheet, rate);
+        ctx.json(rate.toRate());
+    }
+
+    /**
+     * POST /api/sheets/{id}/rates/import — body {@code {"text": ...}}: one rate per line as
+     * {@code grade,rate,from,to} (from and to may be absent or blank; blank lines are skipped). Every
+     * line is checked first by the rate form's rules; when one fails nothing is set. Otherwise each
+     * is set in order as {@link #set} sets it, its rollup lines following its own. Answers
+     * {@code {"set": n}}.
+     */
+    public static void importRates(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        ImportRequest body = ctx.bodyAsClass(ImportRequest.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        List<Checked> lines = new ArrayList<>();
+        String[] raw = text.split("\\r?\\n", -1);
+        for (int i = 0; i < raw.length; i++) {
+            String line = raw[i].trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            String[] parts = line.split(",", -1);
+            if (parts.length < 2 || parts.length > 4) {
+                throw new BadRequestResponse("Line " + (i + 1) + ": enter grade,rate,from,to.");
+            }
+            try {
+                lines.add(check(parts[0], parts[1], parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : ""));
+            } catch (BadRequestResponse e) {
+                throw new BadRequestResponse("Line " + (i + 1) + ": " + e.getMessage());
+            }
+        }
+        if (lines.isEmpty()) {
+            throw new BadRequestResponse("Paste at least one rate.");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            requireSheet(c, sheet);
+        }
+        // Its own lock and snapshots (not Rollup.tracked), so each rate's rollup lines follow its
+        // RATE_SET line, as when each is set through the form.
+        synchronized (Rollup.lock(sheet)) {
+            for (Checked rate : lines) {
+                Rollup.Snapshot before = Rollup.snapshot(sheet);
+                apply(ctx, sheet, rate);
+                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+            }
+        }
+        ctx.json(java.util.Map.of("set", lines.size()));
+    }
+
+    /** A rate that passed the form's rules. */
+    private record Checked(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+        Rate toRate() {
+            return new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
+                    to == null ? null : to.toString());
+        }
+    }
+
+    /** Checks a rate by the form's rules; a 400 with the reason when it fails. */
+    private static Checked check(String rawGrade, String rawPct, String rawFrom, String rawTo) {
+        String grade = rawGrade == null ? "" : rawGrade.trim();
+        String raw = rawPct == null ? "" : rawPct.trim();
+        String fromText = rawFrom == null ? "" : rawFrom.trim();
+        String toText = rawTo == null ? "" : rawTo.trim();
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("Choose a grade: A, B or C.");
         }
@@ -62,17 +124,17 @@ public final class RateController {
             throw new BadRequestResponse("Enter a rate of 0.00 or more, with up to two decimals.");
         }
         LocalDate from = null;
-        if (!rawFrom.isEmpty()) {
+        if (!fromText.isEmpty()) {
             try {
-                from = LocalDate.parse(rawFrom);
+                from = LocalDate.parse(fromText);
             } catch (DateTimeParseException e) {
                 throw new BadRequestResponse("Enter the from-date as YYYY-MM-DD.");
             }
         }
         LocalDate to = null;
-        if (!rawTo.isEmpty()) {
+        if (!toText.isEmpty()) {
             try {
-                to = LocalDate.parse(rawTo);
+                to = LocalDate.parse(toText);
             } catch (DateTimeParseException e) {
                 throw new BadRequestResponse("Enter the to-date as YYYY-MM-DD.");
             }
@@ -80,7 +142,27 @@ public final class RateController {
                 throw new BadRequestResponse("The to-date cannot be before the from-date.");
             }
         }
-        BigDecimal pct = new BigDecimal(raw).setScale(2);
+        return new Checked(grade, new BigDecimal(raw).setScale(2), from, to);
+    }
+
+    /** 404 when the sheet does not exist. */
+    private static void requireSheet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+        }
+    }
+
+    /** Sets a checked rate, replacing the grade's rate for its from-date, and writes RATE_SET. */
+    private static void apply(Context ctx, String sheet, Checked rate) throws SQLException {
+        String grade = rate.grade();
+        BigDecimal pct = rate.pct();
+        LocalDate from = rate.from();
+        LocalDate to = rate.to();
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
@@ -126,8 +208,6 @@ public final class RateController {
             fields.add("to=" + to);
         }
         Audit.change("RATE_SET", sheet, Audit.user(ctx), fields.toArray(String[]::new));
-        ctx.json(new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
-                to == null ? null : to.toString()));
     }
 
     /** How many levels of parent sheets a grade with no rate in force looks up. */
@@ -239,6 +319,9 @@ public final class RateController {
 
     /** A parent sheet's rates. */
     public record Inherited(String sheet, List<Rate> rates) {
+    }
+
+    public record ImportRequest(String text) {
     }
 
     public record RateRequest(String grade, String pct, String from, String to) {

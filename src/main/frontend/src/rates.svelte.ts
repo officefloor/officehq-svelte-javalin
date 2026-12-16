@@ -57,6 +57,17 @@ export async function setRate(sheet: string, grade: string, pct: string, from: s
   rates.list = ordered([...rates.list.filter((r) => !(r.grade === saved.grade && r.from === saved.from)), saved]);
 }
 
+/** Import rates, one grade,rate,from,to per line (from and to may be absent or blank): every line
+ *  is checked by the rate form's rules first and none is set when one fails; else each is set in
+ *  order. Answers how many were set; the rates are re-read from the store. */
+export async function importRates(sheet: string, text: string): Promise<number> {
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  if (!lines.some((l) => l !== '')) throw new Error('Paste at least one rate.');
+  const r = await postJson<{ set: number }>(`${base(sheet)}/import`, { text });
+  await loadRates(sheet);
+  return r.set;
+}
+
 /** The grade's rate in force on the date: the sheet's own, else its parent's, then the parent's
  *  parent's, up to three levels up (see `ownRateOn`); undefined with none. */
 export function rateOn(grade: Grade, date: string | null): string | undefined {

@@ -108,6 +108,8 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates", AsOf.view(RateController::list));
             config.routes.get("/api/sheets/{id}/rates/inherited", AsOf.view(RateController::inherited));
             config.routes.post("/api/sheets/{id}/rates", change(Rollup.tracked(RateController::set)));
+            // Not Rollup.tracked: it takes the lock and records each rate's figures itself.
+            config.routes.post("/api/sheets/{id}/rates/import", change(RateController::importRates));
             config.routes.get("/api/sheets/{id}/settings", AsOf.view(SettingsController::get));
             config.routes.post("/api/sheets/{id}/settings", change(Rollup.tracked(SettingsController::save)));
             config.routes.post("/api/sheets/{id}/roles", change(Rollup.tracked(SettingsController::setRole)));
