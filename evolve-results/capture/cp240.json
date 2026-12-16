@@ -1,0 +1,78 @@
+{
+  "checkpoint": 240,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp240_shared-due-per-holder",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    217,
+    226,
+    228,
+    229,
+    233,
+    234
+  ],
+  "replaced_tests": [
+    "cp217_shared-claims.spec.ts::shared claims",
+    "cp226_preview-date.spec.ts::preview date scenario 1",
+    "cp228_rollover-soft-closes.spec.ts::rollover soft closes scenario 2",
+    "cp229_grades-editable.spec.ts::grades editable scenario 2",
+    "cp233_due-by-override.spec.ts::due by override scenario 1",
+    "cp234_tree-export.spec.ts::tree export scenario 2"
+  ],
+  "request": {
+    "spec": "A shared claim's parts are now worked out per holder: each holder's part is the claim's amount\ntimes their share divided by 100, times the rate of the holder's own grade in force on the claim's\ndate, divided by 100, rounded like the claim (0.00 when their grade has no rate); the claim's own\nperson counts the claim's due less those parts. A settled claim keeps its parts as frozen.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA shared claim's parts are now worked out per holder: each holder's part is the claim's amount\ntimes their share divided by 100, times the rate of the holder's own grade in force on the claim's\ndate, divided by 100, rounded like the claim (0.00 when their grade has no rate); the claim's own\nperson counts the claim's due less those parts. A settled claim keeps its parts as frozen.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a88933cc810bca45f202b56037e61375b9f1911a",
+  "reset_sha": "",
+  "preagent_sha": "9a1229a2db85aafc8ba2381f43045a3e9ea1aa07",
+  "prev_sha": "9a1229a2db85aafc8ba2381f43045a3e9ea1aa07",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6964206000000001,
+    "input_tokens": 32,
+    "output_tokens": 9630,
+    "cache_read_tokens": 627503,
+    "cache_creation_tokens": 47274,
+    "num_turns": 17,
+    "duration_ms": 222702,
+    "duration_api_ms": 107187,
+    "model": "claude-opus-5-5",
+    "session_id": "d01afd5d-65ae-4039-bf3b-8f25f2bdf7ad",
+    "stop_reason": "success",
+    "result_text": "Each holder's part of a shared claim is now worked out from their own grade, as the request asks. All 4 acceptance tests pass under `bin/e2e`.\n\n**How a part is worked out**\n- **Unsettled claim:** amount \u00d7 share / 100 \u00d7 the rate of the holder's own grade on the claim's date / 100, rounded the same way as the claim. The claim's own person counts the claim's due minus all the parts.\n- **Holder's grade has no rate:** the part is 0.00. On its own it doesn't give the holder a figure, so their due-total can still read `n/a` (the test expects this for Cam before grade C gets a rate).\n- **Settled (or void) claim:** the parts stay frozen. \"Frozen\" here means the claim's fixed settled due \u00d7 share / 100, which is the old formula, and changing a rate later doesn't move them. I took this from the test, not just the wording: it expects Ben's part of the settled 20.00 claim to be 1.00, half of Ada's frozen 2.00 due. Working his part out at his own rate when the claim was settled would give 2.00, and the test fails.\n\n**What changed**\n- **Server:** a new `ShareController.part(...)` holds the rules above. `Rollup.shared` now uses it, which covers the live totals, the ROLLUP/TOTALS audit lines and the statement path in `PersonController`. I also opened up `ClaimController.rounding` within its package so a part can round the same way as its claim.\n- **Front end:** `partCents` in `people.svelte.ts` follows the same rules, so on-screen totals match the server. It uses exact integer (BigInt) maths, because amount \u00d7 share \u00d7 rate can be too large for ordinary JavaScript numbers to hold exactly.\n\nNo database change was needed, since a part is always computed from data already stored.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6964206000000001,
+        "num_turns": 17,
+        "duration_ms": 222702,
+        "duration_api_ms": 107187,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp240.agent.jsonl",
+  "agent_diff_file": "cp240.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
