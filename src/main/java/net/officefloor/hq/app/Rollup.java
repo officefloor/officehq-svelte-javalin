@@ -88,6 +88,8 @@ public final class Rollup {
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
         BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+        List<BigDecimal> dues = new java.util.ArrayList<>();
+        List<BigDecimal> overdues = new java.util.ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today;
             try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
@@ -148,15 +150,25 @@ public final class Rollup {
                         people.put(id, new Figures(rs.getString(2), claimed,
                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue));
                         claimedTotal = claimedTotal.add(claimed);
-                        overdueTotal = overdueTotal.add(overdue);
+                        overdues.add(overdue);
                         if (!none) {
-                            dueTotal = dueTotal.add(due);
+                            dues.add(due);
                         }
                     }
                 }
             }
         }
-        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal);
+        return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues));
+    }
+
+    /** The figures added up; with three or more, the single highest and lowest are left out. */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        if (figures.size() >= 3) {
+            sum = sum.subtract(figures.stream().max(BigDecimal::compareTo).orElseThrow())
+                    .subtract(figures.stream().min(BigDecimal::compareTo).orElseThrow());
+        }
+        return sum;
     }
 
     /** As the screen has it: OPEN or PENDING with its due-by before today. */

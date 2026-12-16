@@ -6,14 +6,23 @@ import { personDue, overdueCents } from './rates.svelte';
 /** Every claim status, in the order the screen lists them. */
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
-/** The sheet's due-total, in cents: everyone's due-total added up, skipping those with no rate. */
-export function sheetDueCents(list: Person[], today: string | null): number {
-  return list.reduce((sum, p) => sum + (personDue(p, today) ?? 0), 0);
+/**
+ * The figures added up, trimmed: with three or more, the single highest and the single lowest
+ * are left out.
+ */
+export function trimmedSum(figures: number[]): number {
+  const sum = figures.reduce((a, b) => a + b, 0);
+  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
 }
 
-/** The sheet's overdue-total, in cents: everyone's counted overdue claims' dues. */
+/** The sheet's due-total, in cents: everyone's due-total (n/a is no figure), trimmed. */
+export function sheetDueCents(list: Person[], today: string | null): number {
+  return trimmedSum(list.map((p) => personDue(p, today)).filter((d): d is number => d !== null));
+}
+
+/** The sheet's overdue-total, in cents: everyone's counted overdue claims' dues, trimmed. */
 export function sheetOverdueCents(list: Person[], today: string | null): number {
-  return list.reduce((sum, p) => sum + overdueCents(p, today), 0);
+  return trimmedSum(list.map((p) => overdueCents(p, today)));
 }
 
 /** The count of the sheet's claims with the status. */
