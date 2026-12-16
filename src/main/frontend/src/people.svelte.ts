@@ -242,6 +242,14 @@ function shareCents(text: string): number {
   return Math.round(Number(text) * 100);
 }
 
+/** Whether a pool member is a person with a hold in force on the sheet's today; a pool never is. */
+function memberHeld(m: PoolMember): boolean {
+  if (m.personId == null) return false;
+  const p = people.list.find((x) => x.id === m.personId);
+  const today = session.today;
+  return p !== undefined && p.holds.some((h) => h.from <= today && (h.to === null || today <= h.to));
+}
+
 /** The total of a pool's shares in cents, a retired member's share as 0.00. */
 export function poolTotalCents(pool: Pool): number {
   return pool.members.reduce((sum, m) => sum + (memberRetired(m) ? 0 : shareCents(m.share)), 0);
@@ -252,11 +260,11 @@ export function parentPool(name: string): Pool | undefined {
   return people.pools.find((p) => p.members.some((m) => m.pool === name));
 }
 
-/** A whole number of hundredths divided by 10000, rounded half to even. */
-function shareOfHalfEven(n: bigint): bigint {
-  const q = n / 10000n;
-  const r = n % 10000n;
-  if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) return q + 1n;
+/** A non-negative whole number divided by a positive one, rounded half to even. */
+function bigDivHalfEven(n: bigint, d: bigint): bigint {
+  const q = n / d;
+  const r = n % d;
+  if (r * 2n > d || (r * 2n === d && q % 2n === 1n)) return q + 1n;
   return q;
 }
 
@@ -274,25 +282,29 @@ export function poolPotCents(pool: Pool, depth = 0): bigint | null {
 }
 
 /**
- * Each member's cut of the pool's pot in cents, by member key: the pot times their share over 100,
- * rounded half to even, a retired member's 0; the remainder goes to the member with the largest
- * share, the earliest added on a tie. Null when the pool is unbalanced or has no pot.
+ * Each member's cut of the pool's pot in cents, by member key: the pot times their share over the
+ * shares of the members with a cut, rounded half to even; a retired member's is 0, and so is that of
+ * a person with a hold in force on the sheet's today (their share is spread over the others). The
+ * remainder goes to the member with a cut with the largest share, the earliest added on a tie; when
+ * no member has a cut, each shows 0. Null when the pool is unbalanced or has no pot.
  */
 export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
   if (poolTotalCents(pool) !== 10000) return null;
   const potCents = poolPotCents(pool, depth);
   if (potCents === null) return null;
   const out = new Map<string, bigint>();
+  const withCut = (m: PoolMember) => !memberRetired(m) && !memberHeld(m);
+  const cutShares = BigInt(pool.members.reduce((t, m) => t + (withCut(m) ? shareCents(m.share) : 0), 0));
   let sum = 0n;
   let top: { key: string; share: number } | null = null;
   for (const m of pool.members) {
     const key = memberKey(m);
-    if (memberRetired(m)) {
+    if (!withCut(m) || cutShares <= 0n) {
       out.set(key, 0n);
       continue;
     }
     const s = shareCents(m.share);
-    const cut = shareOfHalfEven(potCents * BigInt(s));
+    const cut = bigDivHalfEven(potCents * BigInt(s), cutShares);
     out.set(key, cut);
     sum += cut;
     if (top === null || s > top.share) top = { key, share: s };
