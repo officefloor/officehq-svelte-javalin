@@ -1307,6 +1307,62 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/due-by with body {"date"}: a steward sets a DRAFT, OPEN
+     * or PENDING claim's due-by directly. The claim then keeps no terms, so a holiday added later
+     * does not move it (see {@link HolidayController#refixDueBys}); its overdue, late charge, grace
+     * and period follow the set date. CLAIM_DUE_BY_SET names the claim and ends old=&lt;old
+     * due-by&gt; new=&lt;new due-by&gt;. Refused (400) for a blank or bad date; (403) for a
+     * non-steward; (409) for any other status, or an old or new due-by inside a closed period.
+     */
+    public static void setDueBy(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        RedateRequest req = ctx.bodyAsClass(RedateRequest.class);
+        if (req == null || req.date() == null || req.date().isBlank()) {
+            throw new BadRequestResponse("choose the claim's new due-by");
+        }
+        LocalDate dueBy = SheetController.parseDate(req.date());
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            if (!SettingsController.role(c, sheet, user).equals("steward")) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can set a claim's due-by");
+            }
+            Claim claim = find(c, sheet, claimId);
+            if (!List.of("DRAFT", "OPEN", "PENDING").contains(claim.status())) {
+                c.rollback();
+                throw new ConflictResponse("a " + claim.status() + " claim's due-by cannot be set");
+            }
+            LocalDate old = LocalDate.parse(claim.dueBy());
+            refuseIfClosed(c, sheet, old);
+            refuseIfClosed(c, sheet, dueBy);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET due_by = ?, terms = NULL WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setDate(1, Date.valueOf(dueBy));
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, claim.status());
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            String[] fields = withNumber(claim.number(),
+                    "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
+                    "date", claim.date());
+            fields = java.util.Arrays.copyOf(fields, fields.length + 4);
+            fields[fields.length - 4] = "old";
+            fields[fields.length - 3] = old.toString();
+            fields[fields.length - 2] = "new";
+            fields[fields.length - 1] = dueBy.toString();
+            Audit.commit(c, sheet, user, before, Audit.line("CLAIM_DUE_BY_SET", sheet, user, fields));
+            ctx.json(find(c, sheet, claimId));
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/defer with body {"until"}: defers an OPEN claim until a
      * date after the sheet's today. Refused (400) for a blank or bad date; refused (409) for a claim
      * not OPEN, a date not after today, or a claim whose due-by is inside a closed period.

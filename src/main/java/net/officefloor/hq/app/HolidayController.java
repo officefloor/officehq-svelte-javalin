@@ -61,7 +61,8 @@ public final class HolidayController {
     /**
      * Works out again the due-by of every claim on the sheet not SETTLED or VOID whose due-by is on
      * or after the new holiday {@code date}: the terms-th business day after its date, with the
-     * terms it was fixed with, over the holidays now on the sheet.
+     * terms it was fixed with, over the holidays now on the sheet. A claim whose due-by a steward
+     * set directly keeps no terms and is left as set.
      */
     static void refixDueBys(Connection c, String sheet, LocalDate date) throws SQLException {
         Set<LocalDate> holidays = dates(c, sheet);

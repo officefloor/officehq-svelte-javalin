@@ -455,6 +455,41 @@
     }
   }
 
+  /** The due-by typed for each claim, by claim id. */
+  let dueByDates = $state<Record<number, string>>({});
+
+  /** A steward sets a DRAFT, OPEN or PENDING claim's due-by to the date typed for it. */
+  async function setDueBy(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    delete claimErrors[c.id];
+    const date = (dueByDates[c.id] ?? '').trim();
+    if (date === '') {
+      claimErrors[c.id] = 'Type the new due-by for this claim.';
+      return;
+    }
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/due-by`, { date });
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+      delete dueByDates[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 400
+        ? 'Type the due-by as yyyy-MM-dd.'
+        : e instanceof HttpError && e.status === 403
+        ? 'Only a steward can set a claim\'s due-by.'
+        : e instanceof HttpError && e.status === 409
+        ? 'This claim\'s due-by cannot be set to that date (it must be DRAFT, OPEN or PENDING, and neither due-by inside a closed period).'
+        : 'The claim\'s due-by could not be set.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The amount typed to split off each claim, by claim id. */
   let splitAmounts = $state<Record<number, string>>({});
 
@@ -1827,6 +1862,13 @@
           oninput={(e) => { redateDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
         />
         <button type="button" data-testid="claim-redate" disabled={changing === c.id} onclick={() => redate(c)}>Re-date</button>
+        <input
+          type="date"
+          data-testid="claim-due-by-new"
+          value={dueByDates[c.id] ?? ''}
+          oninput={(e) => { dueByDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-set-due-by" disabled={changing === c.id} onclick={() => setDueBy(c)}>Set due-by</button>
         <button type="button" data-testid="claim-remind" disabled={changing === c.id} onclick={() => remind(c)}>Remind</button>
         <button type="button" data-testid="claim-waive" disabled={changing === c.id} onclick={() => waive(c)}>Waive late charge</button>
         <input
