@@ -1,0 +1,64 @@
+{
+  "checkpoint": 141,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp141_monthly-plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan may instead run monthly on a day of the month (1 to 31): the plan dates are that day in\nevery month from the start's month, a day beyond the month's length falling on its last day, dates\nbefore the start left out (PLAN_ADDED ends day=<day> end=<date> instead of every=).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan may instead run monthly on a day of the month (1 to 31): the plan dates are that day in\nevery month from the start's month, a day beyond the month's length falling on its last day, dates\nbefore the start left out (PLAN_ADDED ends day=<day> end=<date> instead of every=).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b81d31766d3dbd8b38385563e72bf06526b356f6",
+  "reset_sha": "",
+  "preagent_sha": "bedcd1295f58734e1c7dd2b6d057044d95e09cca",
+  "prev_sha": "bedcd1295f58734e1c7dd2b6d057044d95e09cca",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4702868,
+    "input_tokens": 18,
+    "output_tokens": 6314,
+    "cache_read_tokens": 270554,
+    "cache_creation_tokens": 36228,
+    "num_turns": 10,
+    "duration_ms": 168163,
+    "duration_api_ms": 58087,
+    "model": "claude-opus-5-5",
+    "session_id": "dbfeff74-69a3-44ed-b6f4-97d2a68b88f6",
+    "stop_reason": "success",
+    "result_text": "Plans can now run monthly on a day of the month, and all 4 Playwright tests in `bin/e2e` pass.\n\n- **Stored data:** a new migration, `V77__plan_month_day.sql`, adds a `month_day` column (1 to 31). The existing `every_days` column can now be empty, and a constraint makes every plan have exactly one of the two.\n- **Server (`PlanController`):** the add request takes a new `day` field. It's refused if the day isn't a whole number from 1 to 31, or if both a day and an interval are given. `PLAN_ADDED` now ends `day=<day> end=<date>` for monthly plans, and the every-N-days line is unchanged. When claims are generated, a monthly plan takes that day in each month from the start's month. A day past the end of a month falls on its last day, so day 31 gives 2026-02-28. Dates before the start are skipped.\n- **Front end (`PersonRow.svelte`, `people.svelte.ts`):** the plan form has a new `plan-form-day` input, checked the same way as on the server. A monthly plan's row shows \"monthly on day N\" in a new `plan-day` element instead of `plan-every`.\n\nThe spec doesn't cover sending both \"every N days\" and a day of the month at once. I chose to refuse that with an error rather than have one silently win.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4702868,
+        "num_turns": 10,
+        "duration_ms": 168163,
+        "duration_api_ms": 58087,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp141.agent.jsonl",
+  "agent_diff_file": "cp141.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
