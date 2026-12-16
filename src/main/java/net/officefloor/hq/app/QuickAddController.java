@@ -32,7 +32,7 @@ public final class QuickAddController {
         String user = Audit.user(ctx);
         QuickAddRequest body = ctx.bodyAsClass(QuickAddRequest.class);
         PersonController.PersonRequest who = PersonController.valid(
-                new PersonController.PersonRequest(body == null ? null : body.name(), NEW_GRADE, null, null, null));
+                new PersonController.PersonRequest(body == null ? null : body.name(), NEW_GRADE, null, null, null, null));
         // Its own lock and snapshots (not Rollup.tracked), so a new person's ROLLUP line falls
         // between PERSON_ADDED and CLAIM_ADDED, as it would for the two forms used one after the other.
         synchronized (Rollup.lock(sheet)) {

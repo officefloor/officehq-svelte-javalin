@@ -150,7 +150,9 @@ export type Person = { id: number; name: string;
   watchers: string[];
   /** The person's own terms in days, used in place of their grade's and the sheet's when a claim's
    *  due-by is fixed; null when they have none. */
-  terms: number | null };
+  terms: number | null;
+  /** The person's contact, trimmed and lower-cased, unique on the sheet; null when they have none. */
+  contact: string | null };
 
 /** Whether the user watches the person. */
 export function watchedBy(p: Person, user: string | null): boolean {
@@ -182,13 +184,13 @@ function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
 }
 
-function checked(name: string, grade: string, terms: string): { name: string; grade: string; terms: string } {
+function checked(name: string, grade: string, terms: string, contact: string): { name: string; grade: string; terms: string; contact: string } {
   const n = name.trim();
   if (!n) throw new Error('Enter a name.');
   if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
   const t = terms.trim();
   if (t && !/^\d{1,5}$/.test(t)) throw new Error('Enter the terms as a whole number of days, 0 or more, or leave them blank.');
-  return { name: n, grade, terms: t };
+  return { name: n, grade, terms: t, contact: contact.trim().toLowerCase() };
 }
 
 /** The claims, and the people, ticked for a bulk action, by id. */
@@ -220,18 +222,18 @@ export async function loadPeople(sheet: string): Promise<void> {
   selection.people = selection.people.filter((id) => personIds.has(id));
 }
 
-/** Add a person; `terms` blank: they have no terms of their own. */
-export async function addPerson(sheet: string, name: string, grade: string, terms: string): Promise<void> {
-  const created = await postJson<Person>(base(sheet), checked(name, grade, terms));
+/** Add a person; `terms` blank: they have no terms of their own; `contact` blank: no contact. */
+export async function addPerson(sheet: string, name: string, grade: string, terms: string, contact: string): Promise<void> {
+  const created = await postJson<Person>(base(sheet), checked(name, grade, terms, contact));
   people.list.push(created);
 }
 
 /** Save an edit of the person as loaded at `version`, recording the grade from `gradeFrom` (blank:
  *  the sheet's today; nothing when the grade is left as it is in force today); the server refuses
  *  it when someone else has saved the person since. */
-export async function updatePerson(sheet: string, id: number, version: number, name: string, grade: string, gradeFrom: string, terms: string): Promise<void> {
+export async function updatePerson(sheet: string, id: number, version: number, name: string, grade: string, gradeFrom: string, terms: string, contact: string): Promise<void> {
   const from = gradeFrom.trim();
-  const body = checked(name, grade, terms);
+  const body = checked(name, grade, terms, contact);
   if (from && !DATE.test(from)) throw new Error("Enter the grade's from-date as YYYY-MM-DD.");
   const saved = await postJson<Person>(`${base(sheet)}/${id}`, { ...body, version, gradeFrom: from });
   people.list = people.list.map((p) => (p.id === id ? saved : p));

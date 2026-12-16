@@ -19,6 +19,8 @@
   let gradeFrom = $state('');
   // The person's own terms in days (blank: none).
   let terms = $state('');
+  // The person's contact (blank: none).
+  let contact = $state('');
   let error = $state('');
   let saving = $state(false);
   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
@@ -273,6 +275,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    contact = '';
     error = '';
   }
 
@@ -285,6 +288,7 @@
     grade = gradeOn(p, session.today);
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
+    contact = p.contact ?? '';
     error = '';
   }
 
@@ -304,6 +308,7 @@
       grade = gradeOn(current, session.today);
       gradeFrom = '';
       terms = current.terms === null ? '' : String(current.terms);
+      contact = current.contact ?? '';
       return true;
     }
     return false;
@@ -316,8 +321,8 @@
     saving = true;
     const id = editingId;
     try {
-      if (id === null) await addPerson(sheet, name, grade, terms);
-      else await updatePerson(sheet, id, editingVersion, name, grade, gradeFrom, terms);
+      if (id === null) await addPerson(sheet, name, grade, terms, contact);
+      else await updatePerson(sheet, id, editingVersion, name, grade, gradeFrom, terms, contact);
       reset();
     } catch (e) {
       const message = (e as Error).message;
@@ -349,6 +354,11 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" bind:value={terms} inputmode="numeric" placeholder="blank: none"
+        oninput={() => (error = '')} />
+    </label>
+    <label>
+      Contact
+      <input data-testid="person-form-contact" bind:value={contact} placeholder="blank: none"
         oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
@@ -438,6 +448,7 @@
         <span data-testid="person-name">{p.name}</span>
         <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
         <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
+        <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
         <span>settled <span data-testid="person-settled-total">{money(settledCents(p))}</span></span>
