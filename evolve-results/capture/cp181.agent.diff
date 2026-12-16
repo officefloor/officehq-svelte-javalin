@@ -1,0 +1,256 @@
+diff --git a/src/main/frontend/src/components/Notes.svelte b/src/main/frontend/src/components/Notes.svelte
+new file mode 100644
+index 00000000..bb6c2e53
+--- /dev/null
++++ b/src/main/frontend/src/components/Notes.svelte
+@@ -0,0 +1,47 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { people, type Note } from '../people.svelte';
++  import { postJson } from '../api/http';
++
++  let text = $state('');
++  let formError = $state('');
++  let saving = $state(false);
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (saving) return; // a second submit before the first has answered
++    formError = '';
++    const t = text.trim();
++    if (t === '') {
++      formError = 'Type the note to add.';
++      return;
++    }
++    saving = true;
++    try {
++      people.notes = await postJson<Note[]>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/notes`, { text: t });
++      text = '';
++    } catch {
++      formError = 'The note could not be added.';
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<section data-testid="notes">
++  <h2>Notes</h2>
++  <ul data-testid="notes-list">
++    {#each people.notes as n (n.id)}
++      <li data-testid="note-line">{n.date} {n.user}: {n.text}</li>
++    {/each}
++  </ul>
++  <form data-testid="note-form" onsubmit={submit}>
++    <label>
++      Note
++      <input data-testid="note-text" bind:value={text} oninput={() => (formError = '')} />
++    </label>
++    <button type="submit" data-testid="note-add" disabled={saving}>Add note</button>
++    {#if formError}<p data-testid="note-error">{formError}</p>{/if}
++  </form>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index e2bf6685..26c6df8f 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -2,12 +2,13 @@
+   import { session } from '../session.svelte';
+   import { postJson } from '../api/http';
+   import { LOCALES, loadLocale, locale, saveLocale, type Locale } from '../locale.svelte';
+-  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Crew, type Plan, type Template, type VoidReason, type Descendants } from '../people.svelte';
++  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Crew, type Plan, type Template, type VoidReason, type Note, type Descendants } from '../people.svelte';
+   import { loadColumns } from '../columns.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
+   import Holidays from '../components/Holidays.svelte';
+   import VoidReasons from '../components/VoidReasons.svelte';
++  import Notes from '../components/Notes.svelte';
+   import Templates from '../components/Templates.svelte';
+   import Pools from '../components/Pools.svelte';
+   import Crews from '../components/Crews.svelte';
+@@ -63,7 +64,7 @@
+     }
+   }
+ 
+-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
++  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
+ 
+   function show(sheet: Sheet): void {
+     session.sheet = sheet.id;
+@@ -75,6 +76,7 @@
+     people.holidays = sheet.holidays ?? [];
+     people.tags = sheet.tags ?? [];
+     people.voidReasons = sheet.voidReasons ?? [];
++    people.notes = sheet.notes ?? [];
+     people.templates = sheet.templates ?? [];
+     people.plans = sheet.plans ?? [];
+     people.pools = sheet.pools ?? [];
+@@ -290,7 +292,7 @@
+       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
+     </form>
+     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
+-    {#key session.sheet}<Header /><Dashboard /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
++    {#key session.sheet}<Header /><Dashboard /><Consolidated /><Rates /><Holidays /><VoidReasons /><Notes /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
+   {:else}
+     <p data-testid="home-empty">Load a sheet to begin.</p>
+   {/if}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 1c372c7c..3db1ce88 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -224,6 +224,8 @@ export type Settings = { history: Record<string, Dated[]>; clerkLimit: string |
+ 
+ /** A reason on the sheet's void list and how many VOID claims were voided with it. */
+ export type VoidReason = { reason: string; count: number };
++/** A sheet note: the sheet's today when it was added, who added it and its text. */
++export type Note = { id: number; date: string; user: string; text: string };
+ 
+ /** A claim template: a name, an amount (two decimals) and a note. A claim made from it copies them. */
+ export type Template = { name: string; amount: string; note: string };
+@@ -299,6 +301,8 @@ export const people = $state({
+   tags: [] as string[],
+   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. */
+   voidReasons: [] as VoidReason[],
++  /** The sheet's notes, newest first (as of the date shown: those added by then). */
++  notes: [] as Note[],
+   /** The sheet's claim templates, in the order first saved. */
+   templates: [] as Template[],
+   /** The sheet's plans, in the order added. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7372513d..9e174cfe 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -57,6 +57,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
++            config.routes.post("/api/sheets/{id}/notes", NoteController::add);
+             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
+             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
+             config.routes.post("/api/sheets/{id}/delegations", SettingsController::delegate);
+diff --git a/src/main/java/net/officefloor/hq/app/NoteController.java b/src/main/java/net/officefloor/hq/app/NoteController.java
+new file mode 100644
+index 00000000..2fda9080
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/NoteController.java
+@@ -0,0 +1,81 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * The sheet's notes: free text, each kept with the sheet's today when it was added and the user who
++ * added it. A blank note is refused.
++ */
++public final class NoteController {
++
++    private NoteController() {
++    }
++
++    /**
++     * POST /api/sheets/{id}/notes with body {"text"}: adds the trimmed text as a note dated the
++     * sheet's today; refused (400) when blank. Writes NOTE_ADDED text=. Returns the notes, newest
++     * first.
++     */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        NoteRequest req = ctx.bodyAsClass(NoteRequest.class);
++        String text = req == null || req.text() == null ? "" : req.text().strip();
++        if (text.isEmpty()) {
++            throw new BadRequestResponse("a note cannot be blank");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO sheet_note (sheet_id, added_on, added_by, text) VALUES (?, ?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setDate(2, Date.valueOf(today));
++                ps.setString(3, user);
++                ps.setString(4, text);
++                ps.executeUpdate();
++            }
++            Audit.commit(c, Audit.line("NOTE_ADDED", sheet, user, "text", text));
++            ctx.json(bySheet(c, sheet, null));
++        }
++    }
++
++    /**
++     * The sheet's notes, newest first; with {@code asOf}, only those added while the sheet's today
++     * was on or before that date.
++     */
++    public static List<Note> bySheet(Connection c, String sheet, LocalDate asOf) throws SQLException {
++        List<Note> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, added_on, added_by, text FROM sheet_note WHERE sheet_id = ?"
++                        + (asOf == null ? "" : " AND added_on <= ?") + " ORDER BY id DESC")) {
++            ps.setString(1, sheet);
++            if (asOf != null) {
++                ps.setDate(2, Date.valueOf(asOf));
++            }
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new Note(rs.getLong(1), rs.getDate(2).toLocalDate().toString(), rs.getString(3), rs.getString(4)));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** A note: its id, the sheet's today when added, who added it and its text. */
++    public record Note(long id, String date, String user, String text) {
++    }
++
++    /** Body of a note add. */
++    public record NoteRequest(String text) {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 86c85666..4b50d6d7 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -63,6 +63,9 @@ public final class SheetController {
+                 // as its parent links stand now), each as it stood at the end of the day, with the
+                 // day as its today.
+                 view.put("descendants", treeAsOf(c, id, day));
++                // The notes are not copied by date: those added while the sheet's today was on or
++                // before the day, from the store as it is now.
++                view.put("notes", NoteController.bySheet(c, id, day));
+             }
+             view.put("settings", settings);
+             ctx.json(view);
+@@ -287,6 +290,7 @@ public final class SheetController {
+             out.put("role", SettingsController.role(c, id, user));
+             out.put("tags", ClaimController.tagsBySheet(c, id));
+             out.put("voidReasons", VoidReasonController.bySheet(c, id));
++            out.put("notes", NoteController.bySheet(c, id, null));
+             out.put("templates", TemplateController.bySheet(c, id));
+             out.put("plans", PlanController.bySheet(c, id));
+             out.put("pools", PoolController.bySheet(c, id));
+diff --git a/src/main/resources/db/migration/V100__sheet_note.sql b/src/main/resources/db/migration/V100__sheet_note.sql
+new file mode 100644
+index 00000000..adacfc50
+--- /dev/null
++++ b/src/main/resources/db/migration/V100__sheet_note.sql
+@@ -0,0 +1,9 @@
++-- The sheet's notes: each with the sheet's today when it was added and the user who added it.
++CREATE TABLE sheet_note (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    added_on  DATE         NOT NULL,
++    added_by  VARCHAR(200) NOT NULL,
++    text      VARCHAR(2000) NOT NULL
++);
++CREATE INDEX sheet_note_sheet ON sheet_note (sheet_id, id);

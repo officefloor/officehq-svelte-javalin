@@ -1,0 +1,64 @@
+{
+  "checkpoint": 181,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp181_sheet-notes",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "af34bbc4d72e8e33ac3fdbc786292934aaf47557",
+  "reset_sha": "",
+  "preagent_sha": "46299d300bfa6bf76e702f1657421f6ab449b6b0",
+  "prev_sha": "46299d300bfa6bf76e702f1657421f6ab449b6b0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7750944,
+    "input_tokens": 6,
+    "output_tokens": 748,
+    "cache_read_tokens": 137398,
+    "cache_creation_tokens": 1428,
+    "num_turns": 2,
+    "duration_ms": 9750,
+    "duration_api_ms": 81777,
+    "model": "claude-opus-5-5",
+    "session_id": "f83712cb-9de3-4dc2-b49f-cc3a6accff5d",
+    "stop_reason": "success",
+    "result_text": "Sheet notes are in, and all 4 acceptance tests pass under `bin/e2e`.\n\n**What it does**\n- A Notes section on the main screen has a text field and an Add note button. The list shows notes newest first, each as `<sheet's today when added> <user>: <text>`.\n- Adding a note writes `NOTE_ADDED sheet=\u2026 by=\u2026 text=\u2026` to the audit file. The app's existing audit service adds `for=<steward>` on its own when the user is acting by delegation.\n- A blank note is refused with an error beside the field. The existing guards also refuse notes from a viewer, on an archived sheet, or while the screen is showing an as-of date. A refused note changes nothing and writes nothing to the audit file.\n- Under an as-of date, the list shows the notes added while the sheet's today was on or before that date.\n\n**How it's built**\n- **Data:** a new table, `sheet_note`, in migration `V100__sheet_note.sql`. It stores the sheet's today when the note was added, the user, and the text.\n- **Server:** a new `NoteController` with `POST /api/sheets/{id}/notes`, registered in `Application`. The sheet's data now includes its notes.\n- **Front end:** a new `Notes.svelte` component, added to `Home.svelte`, with the notes kept in the shared `people` state.\n\n**Choice for you:** for an as-of date, the notes come from the current store filtered by the date they were added. The other figures come from the saved copy of the sheet for that day. I did it this way so the list matches the request exactly, even if the sheet's today was later moved back and more notes were added.\n\nCloning a sheet does not copy its notes. The request didn't mention clones; if you want notes copied, it's a one-line `INSERT` in `CloneController`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7750944,
+        "num_turns": 2,
+        "duration_ms": 9750,
+        "duration_api_ms": 81777,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp181.agent.jsonl",
+  "agent_diff_file": "cp181.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
