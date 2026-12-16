@@ -1,0 +1,228 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index f669be6c..68126e9b 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -204,8 +204,8 @@
+     <label>User <input data-testid="role-form-user" bind:value={roleUser} oninput={() => (roleError = '')} /></label>
+     <label>
+       Role
+-      <input data-testid="role-form-role" list="role-options" placeholder="clerk or steward" bind:value={roleValue} oninput={() => (roleError = '')} />
+-      <datalist id="role-options"><option value="clerk"></option><option value="steward"></option></datalist>
++      <input data-testid="role-form-role" list="role-options" placeholder="clerk, steward or viewer" bind:value={roleValue} oninput={() => (roleError = '')} />
++      <datalist id="role-options"><option value="clerk"></option><option value="steward"></option><option value="viewer"></option></datalist>
+     </label>
+     <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>
+     {#if roleError}<p role="alert" data-testid="role-form-error">{roleError}</p>{/if}
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index ce3c1f69..2b833cc1 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -3,7 +3,7 @@
+ // decimals, 1.00 unless set: a claim's live due is at least it), the terms (whole days, 14 unless
+ // set: a claim is due by its date plus them), the late percent (two decimals, 0.00 unless set:
+ // an overdue claim's due gains it for every full 30 days overdue) and the role of each user name
+-// (clerk, the default for any name, or steward). The policy date (blank: the sheet's today)
++// (clerk, the default for any name, steward, or viewer, who can change nothing). The policy date (blank: the sheet's today)
+ // decides how a claim's live figures round: before it half up, on or after it half to even.
+ import { getJson, postJson } from './api/http';
+ import type { Grade } from './people.svelte';
+@@ -44,6 +44,8 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
+   permissions: Record<PermissionAction, string> };
+ 
+ export const ROLES = ['clerk', 'steward'] as const;
++/** The roles a user name can be given: a viewer sees everything and can change nothing. */
++export const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'] as const;
+ 
+ export const DEFAULT_FLOOR = '1.00';
+ 
+@@ -229,6 +231,6 @@ export async function setRole(sheet: string, user: string, role: string): Promis
+   const u = user.trim();
+   const r = role.trim();
+   if (!u) throw new Error('Enter a user name.');
+-  if (!(ROLES as readonly string[]).includes(r)) throw new Error('Choose a role: clerk or steward.');
++  if (!(ASSIGNABLE_ROLES as readonly string[]).includes(r)) throw new Error('Choose a role: clerk, steward or viewer.');
+   apply(await postJson<Settings>(`${base(sheet)}/roles`, { user: u, role: r }));
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 59e18255..89376761 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -34,38 +34,39 @@ public class Application {
+             config.routes.get("/actuator/health", Application::health);
+ 
+             // REST endpoints. Every change to a sheet's data is Rollup.tracked: its audit lines
+-            // are followed by the figures it moved.
++            // are followed by the figures it moved. Every change is Viewer.guard-ed: a viewer is
++            // refused it (the bulk actions instead go through with every selected item refused).
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+-            config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
++            config.routes.post("/api/sheets/{id}/today", Viewer.guard(Rollup.tracked(SheetController::setToday)));
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+-            config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::create));
+-            config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
+-            config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(PersonController::statement));
+-            config.routes.post("/api/sheets/{id}/people/{personId}/retire", Rollup.tracked(PersonController::retire));
+-            config.routes.post("/api/sheets/{id}/people/{personId}/hold", Rollup.tracked(PersonController::hold));
+-            config.routes.post("/api/sheets/{id}/people/{personId}/patrons", Rollup.tracked(PersonController::addPatron));
+-            config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::create));
++            config.routes.post("/api/sheets/{id}/people", Viewer.guard(Rollup.tracked(PersonController::create)));
++            config.routes.post("/api/sheets/{id}/people/{personId}", Viewer.guard(Rollup.tracked(PersonController::update)));
++            config.routes.post("/api/sheets/{id}/people/{personId}/statement", Viewer.guard(Rollup.tracked(PersonController::statement)));
++            config.routes.post("/api/sheets/{id}/people/{personId}/retire", Viewer.guard(Rollup.tracked(PersonController::retire)));
++            config.routes.post("/api/sheets/{id}/people/{personId}/hold", Viewer.guard(Rollup.tracked(PersonController::hold)));
++            config.routes.post("/api/sheets/{id}/people/{personId}/patrons", Viewer.guard(Rollup.tracked(PersonController::addPatron)));
++            config.routes.post("/api/sheets/{id}/people/{personId}/claims", Viewer.guard(Rollup.tracked(ClaimController::create)));
+             // Not Rollup.tracked: it takes the lock and records each opening's figures itself.
+             config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
+-            config.routes.post("/api/sheets/{id}/claims/paste", Rollup.tracked(PasteController::paste));
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", Rollup.tracked(ClaimController::resettle));
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", Rollup.tracked(ClaimController::defer));
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
++            config.routes.post("/api/sheets/{id}/claims/paste", Viewer.guard(Rollup.tracked(PasteController::paste)));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}", Viewer.guard(Rollup.tracked(ClaimController::update)));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", Viewer.guard(Rollup.tracked(ClaimController::resettle)));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", Viewer.guard(Rollup.tracked(ClaimController::defer)));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", Viewer.guard(ClaimController::addProof));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Viewer.guard(Rollup.tracked(ClaimController::reassign)));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Viewer.guard(Rollup.tracked(ClaimController::changeStatus)));
+             // Not Rollup.tracked: it takes the lock and records its figures itself.
+-            config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::create);
++            config.routes.post("/api/sheets/{id}/quick-add", Viewer.guard(QuickAddController::create));
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+-            config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
++            config.routes.post("/api/sheets/{id}/rates", Viewer.guard(Rollup.tracked(RateController::set)));
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+-            config.routes.post("/api/sheets/{id}/settings", Rollup.tracked(SettingsController::save));
+-            config.routes.post("/api/sheets/{id}/roles", Rollup.tracked(SettingsController::setRole));
++            config.routes.post("/api/sheets/{id}/settings", Viewer.guard(Rollup.tracked(SettingsController::save)));
++            config.routes.post("/api/sheets/{id}/roles", Viewer.guard(Rollup.tracked(SettingsController::setRole)));
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+-            config.routes.post("/api/sheets/{id}/periods", Rollup.tracked(PeriodController::create));
+-            config.routes.post("/api/sheets/{id}/periods/{periodId}/close", Rollup.tracked(PeriodController::close));
+-            config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", Rollup.tracked(PeriodController::reopen));
++            config.routes.post("/api/sheets/{id}/periods", Viewer.guard(Rollup.tracked(PeriodController::create)));
++            config.routes.post("/api/sheets/{id}/periods/{periodId}/close", Viewer.guard(Rollup.tracked(PeriodController::close)));
++            config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", Viewer.guard(Rollup.tracked(PeriodController::reopen)));
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 89aa9283..06519ee0 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -247,6 +247,9 @@ public final class ClaimController {
+                 body == null || body.claimIds() == null ? List.of() : body.claimIds());
+         int opened = 0;
+         int refused = 0;
++        if (Viewer.is(ctx)) {
++            return new int[] {0, selected.size()}; // a viewer's bulk action does nothing
++        }
+         // Its own lock and snapshots (not Rollup.tracked), so each opening's figures follow it.
+         synchronized (Rollup.lock(sheet)) {
+             List<Long> ordered = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index b41ba1ca..c53d0a5e 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -39,7 +39,10 @@ public final class SettingsController {
+ 
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
++    public static final String VIEWER = "viewer";
+     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
++    /** The roles a user name can be given; a viewer sees everything and changes nothing. */
++    private static final Set<String> ASSIGNABLE_ROLES = Set.of(CLERK, STEWARD, VIEWER);
+     private static final List<String> GRADES_ORDERED = List.of("A", "B", "C");
+     private static final Set<String> GRADES = Set.copyOf(GRADES_ORDERED);
+     private static final Pattern MONEY = Pattern.compile("\\d+(\\.\\d{1,2})?|\\.\\d{1,2}");
+@@ -336,7 +339,7 @@ public final class SettingsController {
+         return List.of(roles.split(",")).contains(roleOf(c, sheet, user));
+     }
+ 
+-    /** POST /api/sheets/{id}/roles — body {@code {"user": ..., "role": "clerk"|"steward"}}. */
++    /** POST /api/sheets/{id}/roles — body {@code {"user": ..., "role": "clerk"|"steward"|"viewer"}}. */
+     public static void setRole(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         RoleRequest body = ctx.bodyAsClass(RoleRequest.class);
+@@ -345,8 +348,8 @@ public final class SettingsController {
+         if (user.isEmpty()) {
+             throw new BadRequestResponse("Enter a user name.");
+         }
+-        if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("Choose a role: clerk or steward.");
++        if (!ASSIGNABLE_ROLES.contains(role)) {
++            throw new BadRequestResponse("Choose a role: clerk, steward or viewer.");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+@@ -369,7 +372,7 @@ public final class SettingsController {
+         }
+     }
+ 
+-    /** The user's role on the sheet: clerk unless they were made a steward. */
++    /** The user's role on the sheet: clerk unless they were made a steward or a viewer. */
+     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/Viewer.java b/src/main/java/net/officefloor/hq/app/Viewer.java
+new file mode 100644
+index 00000000..bf79a156
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Viewer.java
+@@ -0,0 +1,35 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
++import io.javalin.http.Handler;
++import java.sql.Connection;
++import java.sql.SQLException;
++
++/**
++ * The viewer role: a viewer sees every screen and figure and can change nothing. A change made
++ * through {@link #guard(Handler)} is refused (403) for a viewer before it reads or writes anything.
++ */
++public final class Viewer {
++
++    private Viewer() {
++    }
++
++    /** Wraps a handler of a change to the sheet named by the {@code id} path parameter. */
++    public static Handler guard(Handler handler) {
++        return ctx -> {
++            if (is(ctx)) {
++                throw new ForbiddenResponse("A viewer can change nothing on this sheet.");
++            }
++            handler.handle(ctx);
++        };
++    }
++
++    /** Whether the signed-in user is a viewer of the sheet named by the {@code id} path parameter. */
++    static boolean is(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        try (Connection c = Database.dataSource().getConnection()) {
++            return SettingsController.VIEWER.equals(SettingsController.roleOf(c, sheet, Audit.user(ctx)));
++        }
++    }
++}
+diff --git a/src/main/resources/db/migration/V39__role_viewer.sql b/src/main/resources/db/migration/V39__role_viewer.sql
+new file mode 100644
+index 00000000..46c8b22b
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__role_viewer.sql
+@@ -0,0 +1,11 @@
++-- A third role, viewer: sees everything and can change nothing. The role check is widened by
++-- rebuilding the table (its check constraint is unnamed).
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(255) NOT NULL,
++    role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
