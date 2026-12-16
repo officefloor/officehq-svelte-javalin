@@ -103,7 +103,7 @@ public final class Rollup {
             }
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
             ClaimController.Late late = ClaimController.late(c, sheet);
-            Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+            Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, today);
             BigDecimal cap = SettingsController.cap(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")

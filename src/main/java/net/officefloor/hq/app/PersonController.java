@@ -277,7 +277,7 @@ public final class PersonController {
                     }
                 }
                 grade = gradeOn(c, personId, today);
-                List<Hold> holds = holdsOf(c, sheet, personId);
+                List<Hold> holds = countingHoldsBySheet(c, sheet, today).getOrDefault(personId, List.of());
                 List<ClaimController.Claim> claims =
                         ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of());
                 BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -525,6 +525,28 @@ public final class PersonController {
     /** The person's holds. */
     static List<Hold> holdsOf(Connection c, String sheet, long personId) throws SQLException {
         return holdsBySheet(c, sheet).getOrDefault(personId, List.of());
+    }
+
+    /** A hold covering every date: what retirement is to the totals once its date is reached. */
+    static final Hold RETIRED = new Hold("0000-01-01", null);
+
+    /**
+     * The holds that take claims out of the live totals, by person id: each person's holds, and for
+     * a person whose retirement date the sheet's today has reached, a hold covering every date.
+     */
+    static Map<Long, List<Hold>> countingHoldsBySheet(Connection c, String sheet, LocalDate today) throws SQLException {
+        Map<Long, List<Hold>> out = holdsBySheet(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL AND retired_from <= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(today));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(RETIRED);
+                }
+            }
+        }
+        return out;
     }
 
     /**

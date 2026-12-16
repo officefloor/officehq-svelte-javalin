@@ -309,7 +309,7 @@ public final class PeriodController {
                 }
             }
         }
-        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+        Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, SheetController.today(c, sheet));
         ClaimController.Late late = ClaimController.late(c, sheet);
         for (Map.Entry<Long, List<ClaimController.Claim>> entry : ClaimController.claimsBySheet(c, sheet).entrySet()) {
             for (ClaimController.Claim claim : entry.getValue()) {
