@@ -119,6 +119,7 @@
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
     </p>
+    <p>Parent sheet <strong data-testid="sheet-parent">{session.parent}</strong></p>
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       <label>
         Set today

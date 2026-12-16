@@ -3,6 +3,7 @@
     clerkLimitOn, capOn, graceOn, proofThresholdOn, ownProofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
+  import { loadInheritedRates } from '../rates.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -38,6 +39,8 @@
   let graceDaysChanged = $state(false);
   let pot = $state(settings.pot);
   let potChanged = $state(false);
+  let parent = $state(settings.parent);
+  let parentChanged = $state(false);
   let cap = $state(capOn(session.today));
   let capChanged = $state(false);
   let proofThreshold = $state(proofThresholdOn(session.today));
@@ -72,6 +75,7 @@
         cap: capChanged ? cap : undefined,
         graceDays: graceDaysChanged ? graceDays : undefined,
         pot: potChanged ? pot : undefined,
+        parent: parentChanged ? parent : undefined,
         entryDate: entryDateChanged ? entryDate : undefined,
         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
         noteThreshold: noteThresholdChanged ? noteThreshold : undefined,
@@ -81,7 +85,12 @@
       latePctChanged = false;
       capChanged = false;
       graceDaysChanged = false;
+      if (parentChanged) {
+        session.parent = settings.parent;
+        await loadInheritedRates(sheet);
+      }
       potChanged = false;
+      parentChanged = false;
       entryDateChanged = false;
       proofThresholdChanged = false;
       noteThresholdChanged = false;
@@ -200,6 +209,10 @@
       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={pot} oninput={() => { error = ''; potChanged = true; }} onkeydown={() => { error = ''; potChanged = true; }} />
     </label>
     <label>
+      Parent sheet
+      <input data-testid="setting-parent" placeholder="blank: none" bind:value={parent} oninput={() => { error = ''; parentChanged = true; }} onkeydown={() => { error = ''; parentChanged = true; }} />
+    </label>
+    <label>
       Cap
       <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: none" bind:value={cap} oninput={() => { error = ''; capChanged = true; }} onkeydown={() => { error = ''; capChanged = true; }} />
     </label>
@@ -262,6 +275,8 @@
   <p>Grace days: <span data-testid="setting-grace-days-current">{settings.graceDays}</span> (blank: off; when today is changed, an open period whose to-date plus them is before the new today is closed)</p>
 
   <p>Pot: <span data-testid="setting-pot-current">{settings.pot}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
+
+  <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
 
   <p>Entry date: <span data-testid="setting-entry-date-current">{settings.entryDate}</span> (blank: off; while set, a new claim with no date takes it in place of the sheet's today)</p>
 

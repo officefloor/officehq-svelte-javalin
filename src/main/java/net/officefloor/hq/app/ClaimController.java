@@ -1436,16 +1436,15 @@ public final class ClaimController {
     /**
      * The claim's due at the rate in force for its person's grade on the claim's date (the rate with
      * the latest from-date on or before it; an undated rate applies from the beginning of time; none
-     * when that rate's to-date is before the claim's date):
+     * when that rate's to-date is before the claim's date; with none, a parent sheet's, see
+     * {@link RateController#pctOn}):
      * amount × rate ÷ 100, rounded to the cent by the policy date ({@link #rounding}; a correction
      * by the date of the claim it corrects); null when no rate applies. This is the rate figure
      * alone: the floor is applied last, after the late charge ({@link #withLate}).
      */
     static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN r.pct END FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOnSql("c.claim_date")
-                        + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
-                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1), c.claim_date,"
+                "SELECT c.amount, " + PersonController.gradeOnSql("c.claim_date") + ", c.claim_date,"
                         + " COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = c.sheet_id AND k.person_id = c.person_id"
                         + " AND k.number = c.corrects LIMIT 1), c.claim_date), COALESCE(s.policy_date, s.today)"
                         + " FROM claim c JOIN sheet s ON s.id = c.sheet_id JOIN person p ON p.id = c.person_id"
@@ -1454,7 +1453,9 @@ public final class ClaimController {
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                BigDecimal pct = rs.getBigDecimal(2);
+                String grade = rs.getString(2);
+                BigDecimal pct = grade == null ? null
+                        : RateController.pctOn(c, sheet, grade, rs.getDate(3).toLocalDate());
                 if (pct == null) {
                     return null;
                 }

@@ -94,9 +94,15 @@ public final class SheetController {
         }
     }
 
-    /** The sheet as the screen shows it: its id, its today and whether it is archived. */
+    /** The sheet as the screen shows it: its id, its today, whether it is archived and its parent sheet
+     *  ("" when none; as it is now, even as of a date). */
     static Map<String, Object> view(Connection c, String id) throws SQLException {
-        return Map.of("id", id, "today", today(c, id).toString(), "archived", Archive.is(c, id));
+        String parent;
+        try (Connection p = Database.primary().getConnection()) {
+            parent = SettingsController.parent(p, id);
+        }
+        return Map.of("id", id, "today", today(c, id).toString(), "archived", Archive.is(c, id),
+                "parent", parent == null ? "" : parent);
     }
 
     /** The sheet's today: the date every date decision and default date on the sheet uses. */

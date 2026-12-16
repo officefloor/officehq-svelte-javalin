@@ -13,15 +13,17 @@ import { loadTags, clearTags } from './tags.svelte';
 
 // `today` is the date every figure is worked out at: the sheet's today, or the as-of date while one
 // is set (`asOf`, this screen's own: the sheet is shown as it stood at the end of that date).
-export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null }>({
+// `parent` is the sheet's parent sheet id ('' when none).
+export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null; parent: string }>({
   user: null,
   sheet: null,
   today: null,
   archived: false,
   asOf: null,
+  parent: '',
 });
 
-type SheetResponse = { id: string; today: string; archived: boolean };
+type SheetResponse = { id: string; today: string; archived: boolean; parent: string };
 
 /** Sign in by name; there is no password. */
 export function signIn(name: string): void {
@@ -33,9 +35,11 @@ export function signIn(name: string): void {
   session.today = null;
   session.archived = false;
   session.asOf = null;
+  session.parent = '';
   setAsOfDate(null);
   people.list = [];
   rates.list = [];
+  rates.inherited = [];
   periods.list = [];
   clearSettings();
   clearDelegations();
@@ -55,6 +59,7 @@ export async function loadSheet(id: string): Promise<void> {
   session.sheet = res.id;
   session.today = res.today;
   session.archived = res.archived;
+  session.parent = res.parent ?? '';
 }
 
 /** Change the active sheet's today: the date every date decision and default date uses. */

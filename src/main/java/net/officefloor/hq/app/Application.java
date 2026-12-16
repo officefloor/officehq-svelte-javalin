@@ -100,6 +100,7 @@ public class Application {
             // Not Rollup.tracked: it takes the lock and records its figures itself.
             config.routes.post("/api/sheets/{id}/quick-add", change(QuickAddController::create));
             config.routes.get("/api/sheets/{id}/rates", AsOf.view(RateController::list));
+            config.routes.get("/api/sheets/{id}/rates/inherited", AsOf.view(RateController::inherited));
             config.routes.post("/api/sheets/{id}/rates", change(Rollup.tracked(RateController::set)));
             config.routes.get("/api/sheets/{id}/settings", AsOf.view(SettingsController::get));
             config.routes.post("/api/sheets/{id}/settings", change(Rollup.tracked(SettingsController::save)));

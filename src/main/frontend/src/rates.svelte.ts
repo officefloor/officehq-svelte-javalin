@@ -10,8 +10,12 @@ import { holidays } from './holidays.svelte';
  *  with no end (else it applies through that date). */
 export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
-/** Every rate of the sheet, by grade then from-date (the undated one first). */
-export const rates = $state<{ list: Rate[] }>({ list: [] });
+/** A parent sheet's rates. */
+export type Inherited = { sheet: string; rates: Rate[] };
+
+/** Every rate of the sheet, by grade then from-date (the undated one first); and the rates of its
+ *  parent sheets, nearest first (up to three levels up). */
+export const rates = $state<{ list: Rate[]; inherited: Inherited[] }>({ list: [], inherited: [] });
 
 const PCT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,7 +31,14 @@ function ordered(list: Rate[]): Rate[] {
 
 /** Re-read the sheet's rates from the store. */
 export async function loadRates(sheet: string): Promise<void> {
-  rates.list = ordered(await getJson<Rate[]>(base(sheet)));
+  const [own, inherited] = await Promise.all([getJson<Rate[]>(base(sheet)), getJson<Inherited[]>(`${base(sheet)}/inherited`)]);
+  rates.list = ordered(own);
+  rates.inherited = inherited;
+}
+
+/** Re-read the rates of the sheet's parent sheets (its parent has changed). */
+export async function loadInheritedRates(sheet: string): Promise<void> {
+  rates.inherited = await getJson<Inherited[]>(`${base(sheet)}/inherited`);
 }
 
 /** Set a grade's rate from a date (blank: from the beginning of time) through a date (blank: no
@@ -46,11 +57,23 @@ export async function setRate(sheet: string, grade: string, pct: string, from: s
   rates.list = ordered([...rates.list.filter((r) => !(r.grade === saved.grade && r.from === saved.from)), saved]);
 }
 
-/** The grade's rate in force on the date: the one with the latest from-date on or before it,
- *  unless its to-date is before the date; undefined with none. */
+/** The grade's rate in force on the date: the sheet's own, else its parent's, then the parent's
+ *  parent's, up to three levels up (see `ownRateOn`); undefined with none. */
 export function rateOn(grade: Grade, date: string | null): string | undefined {
+  const own = ownRateOn(rates.list, grade, date);
+  if (own !== undefined) return own;
+  for (const parent of rates.inherited) {
+    const pct = ownRateOn(parent.rates, grade, date);
+    if (pct !== undefined) return pct;
+  }
+  return undefined;
+}
+
+/** The grade's rate in force on the date in a list: the one with the latest from-date on or
+ *  before it, unless its to-date is before the date; undefined with none. */
+function ownRateOn(list: Rate[], grade: Grade, date: string | null): string | undefined {
   let best: Rate | undefined;
-  for (const r of rates.list) {
+  for (const r of list) {
     if (r.grade !== grade) continue;
     if (r.from !== null && (date === null || r.from > date)) continue;
     if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;

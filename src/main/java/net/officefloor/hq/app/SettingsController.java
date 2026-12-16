@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.Set;
@@ -246,6 +247,7 @@ public final class SettingsController {
             }
             pot = new BigDecimal(rawPot).setScale(2);
         }
+        String rawParent = body == null || body.parent() == null ? null : body.parent().trim();
         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
         BigDecimal cap = null;
         if (rawCap != null && !rawCap.isEmpty()) {
@@ -300,6 +302,9 @@ public final class SettingsController {
                         throw new NotFoundResponse("No such sheet");
                     }
                 }
+            }
+            if (rawParent != null && !rawParent.isEmpty()) {
+                checkParent(sheet, rawParent);
             }
             // Every from-date is checked before anything is written.
             java.time.LocalDate today = SheetController.today(c, sheet);
@@ -377,6 +382,14 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=pot",
                         "value=" + (pot == null ? "" : pot.toPlainString()));
+            }
+            if (rawParent != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
+                    ps.setString(1, rawParent.isEmpty() ? null : rawParent);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=parent", "value=" + rawParent);
             }
             if (rawCap != null) {
                 recordDated(ctx, c, sheet, "cap", cap == null ? null : cap.toPlainString(), froms, today);
@@ -758,6 +771,46 @@ public final class SettingsController {
         }
     }
 
+    /**
+     * Refuses a parent that is the sheet itself, a sheet that has never been loaded, or a sheet that
+     * has this sheet as an ancestor.
+     */
+    private static void checkParent(String sheet, String parent) throws SQLException {
+        if (parent.equals(sheet)) {
+            throw new BadRequestResponse("A sheet cannot be its own parent.");
+        }
+        try (Connection p = Database.primary().getConnection()) {
+            if (!sheetExists(p, parent)) {
+                throw new BadRequestResponse("Enter the id of a sheet that has been loaded as the parent.");
+            }
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (String at = parent; at != null && seen.add(at); at = parent(p, at)) {
+                if (at.equals(sheet)) {
+                    throw new BadRequestResponse("The parent cannot be a sheet that has this sheet as an ancestor.");
+                }
+            }
+        }
+    }
+
+    private static boolean sheetExists(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** The sheet's parent sheet id; null when none. */
+    static String parent(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
     /** The sheet's pot; null when blank (none). */
     static BigDecimal pot(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
@@ -802,7 +855,7 @@ public final class SettingsController {
                 terms == null ? START_TERMS : Integer.parseInt(terms), latePctOn(history, today).toPlainString(), roles,
                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
                 dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
-                potString(c, sheet));
+                potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""));
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
@@ -833,7 +886,7 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -846,7 +899,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
-            String entryDate, String pot) {
+            String entryDate, String pot, String parent) {
     }
 
     /** A value recorded from a date; a blank value is "". */

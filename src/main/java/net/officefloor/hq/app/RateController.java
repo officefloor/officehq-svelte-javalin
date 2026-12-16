@@ -34,22 +34,10 @@ public final class RateController {
     /** GET /api/sheets/{id}/rates — the sheet's rates, by grade then from-date (undated first). */
     public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
-        List<Rate> out = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date from = rs.getDate(3);
-                    Date to = rs.getDate(4);
-                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
-                            from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString()));
-                }
-            }
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(rates(c, sheet));
+            return;
         }
-        ctx.json(out);
     }
 
     /**
@@ -142,22 +130,115 @@ public final class RateController {
                 to == null ? null : to.toString()));
     }
 
-    /** Whether the grade has a rate in force on the date (the latest from-date on or before it, not ended before it). */
+    /** How many levels of parent sheets a grade with no rate in force looks up. */
+    static final int PARENT_LEVELS = 3;
+
+    /** Whether the grade has a rate in force on the date, on the sheet or a parent ({@link #pctOn}). */
     static boolean hasRate(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        return pctOn(c, sheet, grade, date) != null;
+    }
+
+    /**
+     * The grade's rate in force on the date: the sheet's own (the latest from-date on or before it,
+     * not ended before it); with none, its parent's, then the parent's parent's, up to
+     * {@value #PARENT_LEVELS} levels up. Null when none of them has one. The sheet itself is read
+     * through {@code c} (as of a date, its copy); its parents as they are now.
+     */
+    static BigDecimal pctOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        BigDecimal own = ownPctOn(c, sheet, grade, date);
+        if (own != null) {
+            return own;
+        }
+        List<String> parents = ancestors(c, sheet);
+        if (parents.isEmpty()) {
+            return null;
+        }
+        try (Connection p = Database.primary().getConnection()) {
+            for (String parent : parents) {
+                BigDecimal pct = ownPctOn(p, parent, grade, date);
+                if (pct != null) {
+                    return pct;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The sheet's parent, its parent's parent ... up to {@value #PARENT_LEVELS} levels, nearest first. */
+    static List<String> ancestors(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        String parent = SettingsController.parent(c, sheet);
+        if (parent == null) {
+            return out;
+        }
+        try (Connection p = Database.primary().getConnection()) {
+            while (parent != null && out.size() < PARENT_LEVELS && !parent.equals(sheet) && !out.contains(parent)) {
+                out.add(parent);
+                parent = SettingsController.parent(p, parent);
+            }
+        }
+        return out;
+    }
+
+    /** The sheet's own rate for the grade in force on the date; null when none. */
+    private static BigDecimal ownPctOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
+                "SELECT pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
                         + " ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
             ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
-                    return false;
+                    return null;
                 }
-                Date to = rs.getDate(1);
-                return to == null || !to.toLocalDate().isBefore(date);
+                Date to = rs.getDate(2);
+                return to == null || !to.toLocalDate().isBefore(date) ? rs.getBigDecimal(1) : null;
             }
         }
+    }
+
+    /**
+     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's parents, nearest first (up to
+     * {@value #PARENT_LEVELS} levels), each with its sheet id and its rates as {@link #list} gives.
+     */
+    public static void inherited(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        List<Inherited> out = new ArrayList<>();
+        List<String> parents;
+        try (Connection c = Database.dataSource().getConnection()) {
+            parents = ancestors(c, sheet);
+        }
+        if (!parents.isEmpty()) {
+            try (Connection p = Database.primary().getConnection()) {
+                for (String parent : parents) {
+                    out.add(new Inherited(parent, rates(p, parent)));
+                }
+            }
+        }
+        ctx.json(out);
+    }
+
+    private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+        List<Rate> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date from = rs.getDate(3);
+                    Date to = rs.getDate(4);
+                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            from == null ? null : from.toLocalDate().toString(),
+                            to == null ? null : to.toLocalDate().toString()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** A parent sheet's rates. */
+    public record Inherited(String sheet, List<Rate> rates) {
     }
 
     public record RateRequest(String grade, String pct, String from, String to) {
