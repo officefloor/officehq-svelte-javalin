@@ -1202,6 +1202,64 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/bulk-hold with body {"ids", "from", "to"}: adds the hold from the
+     * from-date (blank: the sheet's today) to the optional to-date (blank: no end) to each selected
+     * person, in list order, exactly as the row's hold does. All in one change, with each person's
+     * PERSON_HELD line followed by the ROLLUP and TOTALS lines for the figures their hold moved.
+     * Refused (400) with nothing selected, a bad date or a to-date before the from-date; a selected
+     * person no longer on the sheet is skipped. Returns how many were held and the people as stored.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        BulkHoldRequest req = ctx.bodyAsClass(BulkHoldRequest.class);
+        if (req == null || req.ids() == null || req.ids().isEmpty()) {
+            throw new BadRequestResponse("select at least one person");
+        }
+        boolean blankFrom = req.from() == null || req.from().isBlank();
+        LocalDate given = blankFrom ? null : SheetController.parseDate(req.from());
+        LocalDate to = req.to() == null || req.to().isBlank() ? null : SheetController.parseDate(req.to());
+        Set<Long> ids = new java.util.HashSet<>(req.ids());
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            LocalDate from = blankFrom ? SheetController.today(c, sheet) : given;
+            if (to != null && to.isBefore(from)) {
+                throw new BadRequestResponse("the to-date is before the from-date");
+            }
+            List<Rollup.Snapshot> befores = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
+            List<Person> saved = new ArrayList<>();
+            for (Person current : list(c, sheet)) {
+                if (!ids.contains(current.id())) {
+                    continue;
+                }
+                String name = lockName(c, sheet, current.id());
+                befores.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, current.id());
+                    ps.setDate(3, java.sql.Date.valueOf(from));
+                    ps.setDate(4, to == null ? null : java.sql.Date.valueOf(to));
+                    ps.executeUpdate();
+                }
+                saved.add(find(c, sheet, current.id()));
+                lines.add(Audit.line("PERSON_HELD", sheet, user, "name", name, "from", from.toString()));
+            }
+            Audit.commitSteps(c, sheet, user, befores, lines);
+            ctx.json(new BulkHeld(saved.size(), saved));
+        }
+    }
+
+    /** Body of a bulk hold: the selected people's ids, the from-date (blank: today) and to-date (blank: no end). */
+    public record BulkHoldRequest(List<Long> ids, String from, String to) {
+    }
+
+    /** The result of a bulk hold: how many people were held, and those people as stored. */
+    public record BulkHeld(int held, List<Person> people) {
+    }
+
+    /**
      * POST /api/sheets/{id}/people/{personId}/patrons with body {"patronId"}: names another person
      * on the sheet as the person's patron. Refused (409) for the person themselves or a patron they
      * have already; 404 when either is not on the sheet. Returns the person as stored.

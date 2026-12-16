@@ -45,6 +45,12 @@ public final class ViewerGuard {
             ctx.skipRemainingHandlers();
             return;
         }
+        if ("bulk-hold".equals(last)) {
+            // The bulk hold goes through with no one held.
+            ctx.json(Map.of("held", 0, "people", List.of()));
+            ctx.skipRemainingHandlers();
+            return;
+        }
         if (path.endsWith("/plans/generate")) {
             // Generating the plans' claims goes through with none made.
             try (Connection c = Database.dataSource().getConnection()) {
