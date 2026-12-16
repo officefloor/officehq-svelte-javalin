@@ -4,6 +4,7 @@
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
   import { voidReasons } from '../voidReasons.svelte';
+  import { templates, addClaimFromTemplate } from '../templates.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
 
@@ -254,6 +255,23 @@
     }
   });
 
+  // The template chosen for adding a claim from it.
+  let templateName = $state('');
+
+  /** Add a DRAFT claim from the chosen template; a refusal shows on the claim form. */
+  async function addFromTemplate(): Promise<void> {
+    if (saving || locking) return; // a press before the last action has answered
+    error = '';
+    saving = true;
+    try {
+      await addClaimFromTemplate(sheet, person.id, templateName);
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      saving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving || locking) return; // a second submit before the first has answered, or the lock has not
@@ -283,6 +301,18 @@
   </button>
   {#if error}<p role="alert" data-testid="claim-form-error">{error}</p>{/if}
 </form>
+<p>
+  <label>
+    Template
+    <select data-testid="claim-template-select" bind:value={templateName} onchange={() => (error = '')}>
+      <option value="">—</option>
+      {#each templates.list as t (t.name)}
+        <option value={t.name}>{t.name}</option>
+      {/each}
+    </select>
+  </label>
+  <button type="button" data-testid="claim-template-add" disabled={saving || locking} onclick={addFromTemplate}>Add from template</button>
+</p>
 
 <ul data-testid="claim-list">
   {#each person.claims as c (c.id)}

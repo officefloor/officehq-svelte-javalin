@@ -55,6 +55,9 @@ public class Application {
             config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
             config.routes.get("/api/sheets/{id}/void-reasons", AsOf.view(VoidReasonController::get));
             config.routes.post("/api/sheets/{id}/void-reasons", change(VoidReasonController::create));
+            config.routes.get("/api/sheets/{id}/templates", AsOf.view(TemplateController::get));
+            // Not Rollup.tracked: a template moves no figure.
+            config.routes.post("/api/sheets/{id}/templates", change(TemplateController::save));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));
             // Not Rollup.tracked: it takes the lock and records each person's figures itself.
@@ -68,6 +71,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", change(Rollup.tracked(PersonController::addPatron)));
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", change(PersonController::addAlias));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", change(Rollup.tracked(ClaimController::create)));
+            config.routes.post("/api/sheets/{id}/people/{personId}/claims/template", change(Rollup.tracked(TemplateController::addClaim)));
             // Not Rollup.tracked: it takes the lock and records each opening's figures itself.
             config.routes.post("/api/sheets/{id}/claims/open", AsOf.guard(ClaimController::bulkOpen));
             config.routes.post("/api/sheets/{id}/claims/settle", AsOf.guard(ClaimController::bulkSettle));

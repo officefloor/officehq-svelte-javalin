@@ -77,9 +77,16 @@ public final class ClaimController {
 
     /** POST /api/sheets/{id}/people/{personId}/claims — adds a claim to the person. */
     public static void create(Context ctx) throws SQLException {
+        add(ctx, ctx.bodyAsClass(ClaimRequest.class));
+    }
+
+    /**
+     * Adds a claim to the person from the request, by every rule of the claim form: a DRAFT, its
+     * blank date taking the sheet's entry default. Also used by {@link TemplateController}.
+     */
+    static void add(Context ctx, ClaimRequest body) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
-        ClaimRequest body = ctx.bodyAsClass(ClaimRequest.class);
         try (Connection c = Database.dataSource().getConnection()) {
             Valid v = valid(c, sheet, body);
             String person;
