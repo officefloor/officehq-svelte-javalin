@@ -19,6 +19,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   dueBy: string;
   /** A correction (a negative amount): the number of the settled claim it corrects; null otherwise. */
   corrects: string | null;
+  /** The claim's external reference (trimmed); null for none. Used at most once on a sheet, without regard to case. */
+  ref: string | null;
   /** The status log, oldest first: one line per status it has had, as
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and the due at that moment). */
   log: string[];
@@ -278,8 +280,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A claim's fields as sent. A negative amount is a correction and must name the number of the
  *  settled claim it corrects (the server checks that claim); any other claim names none. */
-function checkedClaim(amount: string, date: string, note: string, corrects = ''):
-    { amount: string; date: string; note: string; corrects: string } {
+function checkedClaim(amount: string, date: string, note: string, corrects = '', ref = ''):
+    { amount: string; date: string; note: string; corrects: string; ref: string } {
   const a = amount.trim();
   const d = date.trim();
   const k = corrects.trim();
@@ -290,7 +292,7 @@ function checkedClaim(amount: string, date: string, note: string, corrects = '')
   const negative = cents(a) < 0;
   if (negative && !k) throw new Error('A negative amount is a correction: enter the number of the settled claim it corrects.');
   if (!negative && k) throw new Error('Only a correction (a negative amount) corrects a claim.');
-  return { amount: a, date: d, note: note.trim(), corrects: k };
+  return { amount: a, date: d, note: note.trim(), corrects: k, ref: ref.trim() };
 }
 
 /** An amount in whole cents, so sums are exact. */
@@ -312,16 +314,16 @@ export function claimedCents(p: Person): number {
   return counted(p).reduce((sum, c) => sum + cents(c.amount), 0);
 }
 
-export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string, corrects: string): Promise<void> {
-  const created = await postJson<Claim>(`${base(sheet)}/${personId}/claims`, checkedClaim(amount, date, note, corrects));
+export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string, corrects: string, ref: string): Promise<void> {
+  const created = await postJson<Claim>(`${base(sheet)}/${personId}/claims`, checkedClaim(amount, date, note, corrects, ref));
   const p = people.list.find((x) => x.id === personId);
   if (p) p.claims.unshift(created);
 }
 
-export async function updateClaim(sheet: string, claimId: number, amount: string, date: string, note: string, corrects: string): Promise<void> {
+export async function updateClaim(sheet: string, claimId: number, amount: string, date: string, note: string, corrects: string, ref: string): Promise<void> {
   const saved = await postJson<Claim>(
     `/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}`,
-    checkedClaim(amount, date, note, corrects),
+    checkedClaim(amount, date, note, corrects, ref),
   );
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));

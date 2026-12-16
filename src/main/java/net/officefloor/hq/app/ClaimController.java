@@ -99,9 +99,10 @@ public final class ClaimController {
             PeriodController.refuseIfClosed(c, sheet, dueBy);
             PersonController.refuseIfRetired(c, sheet, personId, v.date());
             refuseIfBadCorrection(c, sheet, personId, v);
+            refuseIfRefUsed(c, sheet, v.ref(), null);
             boolean lateEntry = PeriodController.softClosed(c, sheet, dueBy);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -111,6 +112,8 @@ public final class ClaimController {
                 ps.setString(6, v.corrects());
                 ps.setDate(7, Date.valueOf(dueBy));
                 ps.setBoolean(8, lateEntry);
+                ps.setString(9, v.ref());
+                ps.setString(10, refKey(v.ref()));
                 ps.executeUpdate();
                 long claimId;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -118,13 +121,13 @@ public final class ClaimController {
                     claimId = keys.getLong(1);
                 }
                 logStatus(c, sheet, claimId, Audit.user(ctx));
-                audit("CLAIM_ADDED", sheet, Audit.user(ctx), person, v, null);
+                addedAudit(sheet, Audit.user(ctx), person, v);
                 if (lateEntry) {
                     audit("LATE_ENTRY", sheet, Audit.user(ctx), person, v, null);
                 }
                 ctx.status(201).json(new Claim(claimId, personId,
                         v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
-                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null));
+                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref()));
             }
         }
     }
@@ -157,18 +160,21 @@ public final class ClaimController {
                     PeriodController.refuseIfClosed(c, sheet, rs.getDate(1).toLocalDate());
                     PersonController.refuseIfRetired(c, sheet, rs.getLong(3), v.date());
                     refuseIfBadCorrection(c, sheet, rs.getLong(3), v);
+                    refuseIfRefUsed(c, sheet, v.ref(), claimId);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL"
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, locked_by = NULL"
                             + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)")) {
                 ps.setBigDecimal(1, v.amount());
                 ps.setDate(2, Date.valueOf(v.date()));
                 ps.setString(3, v.note());
                 ps.setString(4, v.corrects());
-                ps.setLong(5, claimId);
-                ps.setString(6, sheet);
-                ps.setString(7, Audit.user(ctx));
+                ps.setString(5, v.ref());
+                ps.setString(6, refKey(v.ref()));
+                ps.setLong(7, claimId);
+                ps.setString(8, sheet);
+                ps.setString(9, Audit.user(ctx));
                 if (ps.executeUpdate() == 0) {
                     // Opened, voided or locked by someone else since the check above.
                     throw new ConflictResponse(EDIT_REFUSAL);
@@ -187,7 +193,7 @@ public final class ClaimController {
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
                             rs.getString(12), null, rs.getBoolean(13),
-                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString()));
+                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref()));
                 }
             }
         }
@@ -1509,7 +1515,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -1531,7 +1537,7 @@ public final class ClaimController {
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getBoolean(15),
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
-                rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString());
+                rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21));
     }
 
     /**
@@ -1602,6 +1608,7 @@ public final class ClaimController {
         String date = body == null || body.date() == null ? "" : body.date().trim();
         String note = body == null || body.note() == null ? "" : body.note().trim();
         String corrects = body == null || body.corrects() == null ? "" : body.corrects().trim();
+        String ref = body == null || body.ref() == null ? "" : body.ref().trim();
         if (amount.isEmpty()) {
             throw new BadRequestResponse("Enter an amount.");
         }
@@ -1629,7 +1636,43 @@ public final class ClaimController {
                 throw new BadRequestResponse("Enter the date as YYYY-MM-DD.");
             }
         }
-        return new Valid(value.signum() == 0 ? value.abs() : value, day, note, corrected);
+        if (ref.length() > 200) {
+            throw new BadRequestResponse("Enter a reference of up to 200 characters.");
+        }
+        return new Valid(value.signum() == 0 ? value.abs() : value, day, note, corrected, ref.isEmpty() ? null : ref);
+    }
+
+    /** The reference's key, compared without regard to case; null for no reference. */
+    static String refKey(String ref) {
+        return ref == null ? null : ref.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Refuses a reference already used by another claim on the sheet (without regard to case). */
+    static void refuseIfRefUsed(Connection c, String sheet, String ref, Long exceptClaimId) throws SQLException {
+        if (ref == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM claim WHERE sheet_id = ? AND ref_key = ? AND (? IS NULL OR id <> ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, refKey(ref));
+            ps.setObject(3, exceptClaimId);
+            ps.setObject(4, exceptClaimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new BadRequestResponse("The reference " + ref + " is already used on this sheet.");
+                }
+            }
+        }
+    }
+
+    /** CLAIM_ADDED, with {@code ref=<reference>} at its end when the claim has one. */
+    static void addedAudit(String sheet, String user, String person, Valid v) {
+        if (v.ref() == null) {
+            audit("CLAIM_ADDED", sheet, user, person, v, null);
+        } else {
+            audit("CLAIM_ADDED", sheet, user, person, v, null, "ref=" + v.ref());
+        }
     }
 
     /** Refuses a correction that does not name a SETTLED claim of the same person. */
@@ -1664,15 +1707,22 @@ public final class ClaimController {
     }
 
     /** {@code corrects}: the number of the settled claim a correction corrects; null otherwise. */
-    record Valid(BigDecimal amount, LocalDate date, String note, String corrects) {
+    /** {@code ref}: the claim's external reference, trimmed; null for none. */
+    record Valid(BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
+        Valid(BigDecimal amount, LocalDate date, String note, String corrects) {
+            this(amount, date, note, corrects, null);
+        }
     }
 
-    public record ClaimRequest(String amount, String date, String note, String corrects) {
+    public record ClaimRequest(String amount, String date, String note, String corrects, String ref) {
+        public ClaimRequest(String amount, String date, String note, String corrects) {
+            this(amount, date, note, corrects, null);
+        }
     }
 
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry, String reminded) {
+            String lockedBy, boolean lateEntry, String reminded, String ref) {
     }
 }

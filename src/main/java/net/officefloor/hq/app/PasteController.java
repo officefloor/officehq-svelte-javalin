@@ -18,7 +18,9 @@ import java.util.Map;
  * named person (matched as names are, trimmed and without regard to case). The date may be blank
  * (the sheet's entry date while set, else its today); the note may be absent and may hold commas (everything after the third
  * comma). Every line is checked first with the claim form's rules; one failing line refuses the
- * whole paste, which then adds and writes nothing. Blank lines are skipped.
+ * whole paste, which then adds and writes nothing. Blank lines are skipped. A note ending in
+ * {@code " #<reference>"} gives the claim that external reference (not part of the note); a
+ * reference already used on the sheet, or by an earlier line of the paste, refuses the paste.
  */
 public final class PasteController {
 
@@ -40,12 +42,18 @@ public final class PasteController {
             c.setAutoCommit(false);
             try {
                 String[] raw = text.split("\\r?\\n", -1);
+                java.util.Set<String> refs = new java.util.HashSet<>();
                 for (int i = 0; i < raw.length; i++) {
                     if (raw[i].isBlank()) {
                         continue;
                     }
                     try {
-                        lines.add(check(c, sheet, raw[i]));
+                        Line l = check(c, sheet, raw[i]);
+                        String key = ClaimController.refKey(l.claim().ref());
+                        if (key != null && !refs.add(key)) {
+                            throw new BadRequestResponse("The reference " + l.claim().ref() + " is given twice in the paste.");
+                        }
+                        lines.add(l);
                     } catch (HttpResponseException e) {
                         throw new BadRequestResponse("Line " + (i + 1) + ": " + e.getMessage());
                     }
@@ -65,7 +73,7 @@ public final class PasteController {
             }
         }
         for (Line l : lines) {
-            ClaimController.audit("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null);
+            ClaimController.addedAudit(sheet, user, l.person(), l.claim());
             if (l.lateEntry()) {
                 ClaimController.audit("LATE_ENTRY", sheet, user, l.person(), l.claim(), null);
             }
@@ -83,9 +91,16 @@ public final class PasteController {
             throw new BadRequestResponse("Enter a name.");
         }
         String date = parts.length > 2 ? parts[2] : "";
-        String note = parts.length > 3 ? parts[3] : "";
+        String note = parts.length > 3 ? parts[3].trim() : "";
+        String ref = null;
+        int hash = note.lastIndexOf(" #");
+        if (hash >= 0 && !note.substring(hash + 2).isBlank()) {
+            ref = note.substring(hash + 2);
+            note = note.substring(0, hash);
+        }
         ClaimController.Valid v = ClaimController.valid(c, sheet,
-                new ClaimController.ClaimRequest(parts[1], date, note, null));
+                new ClaimController.ClaimRequest(parts[1], date, note, null, ref));
+        ClaimController.refuseIfRefUsed(c, sheet, v.ref(), null);
         long personId;
         String person;
         try (PreparedStatement ps = c.prepareStatement(
@@ -110,7 +125,7 @@ public final class PasteController {
     private static void insert(Connection c, String sheet, String user, Line l) throws SQLException {
         ClaimController.Valid v = l.claim();
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, l.personId());
@@ -119,6 +134,8 @@ public final class PasteController {
             ps.setString(5, v.note());
             ps.setDate(6, Date.valueOf(ClaimController.dueByFor(c, sheet, l.personId(), v.date())));
             ps.setBoolean(7, l.lateEntry());
+            ps.setString(8, v.ref());
+            ps.setString(9, ClaimController.refKey(v.ref()));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

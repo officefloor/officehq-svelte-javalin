@@ -11,6 +11,7 @@
   let date = $state('');
   let note = $state('');
   let corrects = $state('');
+  let ref = $state('');
   let error = $state('');
   let saving = $state(false);
   // The edit button's lock has not answered yet; `typed`: the form was typed into since it filled.
@@ -139,7 +140,7 @@
     delete claimErrors[c.id];
     acting = c.id;
     try {
-      await updateClaim(sheet, c.id, inlineAmounts[c.id] ?? '', c.date, c.note ?? '', c.corrects ?? '');
+      await updateClaim(sheet, c.id, inlineAmounts[c.id] ?? '', c.date, c.note ?? '', c.corrects ?? '', c.ref ?? '');
       delete inlineAmounts[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
@@ -154,6 +155,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     error = '';
   }
 
@@ -164,6 +166,7 @@
     date = c.date;
     note = c.note;
     corrects = c.corrects === null ? '' : String(c.corrects);
+    ref = c.ref ?? '';
     error = '';
   }
 
@@ -233,8 +236,8 @@
     error = '';
     saving = true;
     try {
-      if (editingId === null) await addClaim(sheet, person.id, amount, date, note, corrects);
-      else await updateClaim(sheet, editingId, amount, date, note, corrects);
+      if (editingId === null) await addClaim(sheet, person.id, amount, date, note, corrects, ref);
+      else await updateClaim(sheet, editingId, amount, date, note, corrects, ref);
       reset();
     } catch (e) {
       error = (e as Error).message;
@@ -249,6 +252,7 @@
   <label>Date <input data-testid="claim-form-date" placeholder="YYYY-MM-DD" bind:value={date} oninput={() => { error = ''; typed = true; }} /></label>
   <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => { error = ''; typed = true; }} /></label>
   <label>Corrects # <input data-testid="claim-form-corrects" placeholder="for a negative amount" bind:value={corrects} oninput={() => { error = ''; typed = true; }} /></label>
+  <label>Reference <input data-testid="claim-form-ref" bind:value={ref} oninput={() => { error = ''; typed = true; }} /></label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving || locking}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -266,6 +270,7 @@
       <span data-testid="claim-amount">{c.amount}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note">{c.note}</span>
+      <span>ref <span data-testid="claim-ref">{c.ref ?? ''}</span></span>
       <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{c.status}</span>
       <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
