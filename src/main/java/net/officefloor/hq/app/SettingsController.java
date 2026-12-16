@@ -39,7 +39,10 @@ public final class SettingsController {
 
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
+    public static final String VIEWER = "viewer";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    /** The roles a user name can be given; a viewer sees everything and changes nothing. */
+    private static final Set<String> ASSIGNABLE_ROLES = Set.of(CLERK, STEWARD, VIEWER);
     private static final List<String> GRADES_ORDERED = List.of("A", "B", "C");
     private static final Set<String> GRADES = Set.copyOf(GRADES_ORDERED);
     private static final Pattern MONEY = Pattern.compile("\\d+(\\.\\d{1,2})?|\\.\\d{1,2}");
@@ -336,7 +339,7 @@ public final class SettingsController {
         return List.of(roles.split(",")).contains(roleOf(c, sheet, user));
     }
 
-    /** POST /api/sheets/{id}/roles — body {@code {"user": ..., "role": "clerk"|"steward"}}. */
+    /** POST /api/sheets/{id}/roles — body {@code {"user": ..., "role": "clerk"|"steward"|"viewer"}}. */
     public static void setRole(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         RoleRequest body = ctx.bodyAsClass(RoleRequest.class);
@@ -345,8 +348,8 @@ public final class SettingsController {
         if (user.isEmpty()) {
             throw new BadRequestResponse("Enter a user name.");
         }
-        if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("Choose a role: clerk or steward.");
+        if (!ASSIGNABLE_ROLES.contains(role)) {
+            throw new BadRequestResponse("Choose a role: clerk, steward or viewer.");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
@@ -369,7 +372,7 @@ public final class SettingsController {
         }
     }
 
-    /** The user's role on the sheet: clerk unless they were made a steward. */
+    /** The user's role on the sheet: clerk unless they were made a steward or a viewer. */
     static String roleOf(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {

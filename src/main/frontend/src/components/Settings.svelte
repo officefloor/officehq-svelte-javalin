@@ -204,8 +204,8 @@
     <label>User <input data-testid="role-form-user" bind:value={roleUser} oninput={() => (roleError = '')} /></label>
     <label>
       Role
-      <input data-testid="role-form-role" list="role-options" placeholder="clerk or steward" bind:value={roleValue} oninput={() => (roleError = '')} />
-      <datalist id="role-options"><option value="clerk"></option><option value="steward"></option></datalist>
+      <input data-testid="role-form-role" list="role-options" placeholder="clerk, steward or viewer" bind:value={roleValue} oninput={() => (roleError = '')} />
+      <datalist id="role-options"><option value="clerk"></option><option value="steward"></option><option value="viewer"></option></datalist>
     </label>
     <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>
     {#if roleError}<p role="alert" data-testid="role-form-error">{roleError}</p>{/if}

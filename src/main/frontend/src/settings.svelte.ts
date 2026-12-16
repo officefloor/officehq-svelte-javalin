@@ -3,7 +3,7 @@
 // decimals, 1.00 unless set: a claim's live due is at least it), the terms (whole days, 14 unless
 // set: a claim is due by its date plus them), the late percent (two decimals, 0.00 unless set:
 // an overdue claim's due gains it for every full 30 days overdue) and the role of each user name
-// (clerk, the default for any name, or steward). The policy date (blank: the sheet's today)
+// (clerk, the default for any name, steward, or viewer, who can change nothing). The policy date (blank: the sheet's today)
 // decides how a claim's live figures round: before it half up, on or after it half to even.
 import { getJson, postJson } from './api/http';
 import type { Grade } from './people.svelte';
@@ -44,6 +44,8 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
   permissions: Record<PermissionAction, string> };
 
 export const ROLES = ['clerk', 'steward'] as const;
+/** The roles a user name can be given: a viewer sees everything and can change nothing. */
+export const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'] as const;
 
 export const DEFAULT_FLOOR = '1.00';
 
@@ -229,6 +231,6 @@ export async function setRole(sheet: string, user: string, role: string): Promis
   const u = user.trim();
   const r = role.trim();
   if (!u) throw new Error('Enter a user name.');
-  if (!(ROLES as readonly string[]).includes(r)) throw new Error('Choose a role: clerk or steward.');
+  if (!(ASSIGNABLE_ROLES as readonly string[]).includes(r)) throw new Error('Choose a role: clerk, steward or viewer.');
   apply(await postJson<Settings>(`${base(sheet)}/roles`, { user: u, role: r }));
 }
