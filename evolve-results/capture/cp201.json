@@ -1,0 +1,64 @@
+{
+  "checkpoint": 201,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp201_consolidated-grades",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe consolidated figures gain, per grade on any sheet of the tree, the due-totals of the people on\nthat grade (retired people left out) added up over the tree, and per status the count of claims in\nthat status over the tree.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6d913f1dc4ee005758aecffa4ec9a8cec9d0d0b1",
+  "reset_sha": "",
+  "preagent_sha": "242a65bf388c76fb8973acd5828510683e2ff7d6",
+  "prev_sha": "242a65bf388c76fb8973acd5828510683e2ff7d6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5629732000000001,
+    "input_tokens": 26,
+    "output_tokens": 6197,
+    "cache_read_tokens": 487046,
+    "cache_creation_tokens": 42690,
+    "num_turns": 13,
+    "duration_ms": 180858,
+    "duration_api_ms": 70651,
+    "model": "claude-opus-5-5",
+    "session_id": "af3b6ee3-9966-4b37-8acd-9a18d2ff743b",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now show a due-total for each grade and a claim count for each status, added up over the sheet and all the sheets below it. `bin/e2e` passes all 4 tests.\n\n**What's shown**\n- **Per grade (A, B, C):** the due-totals of the people on that grade, added up across the tree. Retired people are left out, and so is anyone whose due-total is n/a. A person's grade is the one in force on their own sheet's today, the same way the sheet's own Summary counts it.\n- **Per status (DRAFT, OPEN, PENDING, SETTLED, VOID, REVIEW):** how many claims in the tree are in that status. Retired people's claims are counted here, as they are in the Summary's status counts.\n- When the sheet is viewed as of a past date, these figures use each sheet as it stood on that date, like the existing consolidated figures do.\n\n**Where the change is**\n- **Server (`SheetController.java`):** both tree walks (the live one and the as-of-a-date one) now also return the per-grade due-totals and per-status counts, worked out by a new helper `addBreakdown`.\n- **Front end (`Consolidated.svelte`, plus the `Descendants` type in `people.svelte.ts`):** adds the sheet's own figures to what the server sends and shows them under the `consolidated-grade-<G>-due-total` and `consolidated-status-<S>-count` test ids.\n\nThere's no change to the stored data, and nothing new goes to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5629732000000001,
+        "num_turns": 13,
+        "duration_ms": 180858,
+        "duration_api_ms": 70651,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp201.agent.jsonl",
+  "agent_diff_file": "cp201.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
