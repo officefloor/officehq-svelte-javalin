@@ -10,6 +10,7 @@
   import Templates from '../components/Templates.svelte';
   import Pools from '../components/Pools.svelte';
   import Summary from '../components/Summary.svelte';
+  import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
 
   let name = $state('');
@@ -120,6 +121,7 @@
       <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
     </p>
     <p>Parent sheet <strong data-testid="sheet-parent">{session.parent}</strong></p>
+    <Consolidated />
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       <label>
         Set today

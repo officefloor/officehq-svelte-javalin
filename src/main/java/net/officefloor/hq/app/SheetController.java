@@ -102,7 +102,47 @@ public final class SheetController {
             parent = SettingsController.parent(p, id);
         }
         return Map.of("id", id, "today", today(c, id).toString(), "archived", Archive.is(c, id),
-                "parent", parent == null ? "" : parent);
+                "parent", parent == null ? "" : parent, "descendants", descendants(id));
+    }
+
+    /**
+     * The figures of the sheet's descendants (the sheets naming it as their parent, theirs, and so
+     * on; the sheet itself left out), each sheet's figures as that sheet shows them, added up: the
+     * number of people, the due-total and the overdue-total. The screen adds the sheet's own.
+     */
+    static Map<String, Object> descendants(String id) throws SQLException {
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        seen.add(id);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(id);
+        java.util.List<String> found = new java.util.ArrayList<>();
+        // The family as it is now, even as of a date (as the parent itself is shown).
+        try (Connection p = Database.primary().getConnection();
+                PreparedStatement ps = p.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {
+            while (!queue.isEmpty()) {
+                ps.setString(1, queue.poll());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String child = rs.getString(1);
+                        if (seen.add(child)) {
+                            found.add(child);
+                            queue.add(child);
+                        }
+                    }
+                }
+            }
+        }
+        int people = 0;
+        java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
+        java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+        for (String child : found) {
+            Rollup.Snapshot s = Rollup.snapshot(child);
+            people += s.people().size();
+            due = due.add(s.dueTotal());
+            overdue = overdue.add(s.overdueTotal());
+        }
+        return Map.of("people", people, "dueTotal", ClaimController.money(due),
+                "overdueTotal", ClaimController.money(overdue));
     }
 
     /** The sheet's today: the date every date decision and default date on the sheet uses. */

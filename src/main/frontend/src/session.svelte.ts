@@ -14,16 +14,24 @@ import { loadTags, clearTags } from './tags.svelte';
 // `today` is the date every figure is worked out at: the sheet's today, or the as-of date while one
 // is set (`asOf`, this screen's own: the sheet is shown as it stood at the end of that date).
 // `parent` is the sheet's parent sheet id ('' when none).
-export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null; parent: string }>({
+export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null; parent: string; descendants: Descendants }>({
   user: null,
   sheet: null,
   today: null,
   archived: false,
   asOf: null,
   parent: '',
+  descendants: noDescendants(),
 });
 
-type SheetResponse = { id: string; today: string; archived: boolean; parent: string };
+type SheetResponse = { id: string; today: string; archived: boolean; parent: string; descendants?: Descendants };
+
+/** The figures of the sheet's descendants (the sheet itself left out), each sheet's as it shows them, added up. */
+export type Descendants = { people: number; dueTotal: string; overdueTotal: string };
+
+function noDescendants(): Descendants {
+  return { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
+}
 
 /** Sign in by name; there is no password. */
 export function signIn(name: string): void {
@@ -36,6 +44,7 @@ export function signIn(name: string): void {
   session.archived = false;
   session.asOf = null;
   session.parent = '';
+  session.descendants = noDescendants();
   setAsOfDate(null);
   people.list = [];
   rates.list = [];
@@ -60,6 +69,7 @@ export async function loadSheet(id: string): Promise<void> {
   session.today = res.today;
   session.archived = res.archived;
   session.parent = res.parent ?? '';
+  session.descendants = res.descendants ?? noDescendants();
 }
 
 /** Change the active sheet's today: the date every date decision and default date uses. */
