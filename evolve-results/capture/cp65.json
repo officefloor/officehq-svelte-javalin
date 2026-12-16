@@ -1,0 +1,64 @@
+{
+  "checkpoint": 65,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp65_void-settled",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ba3a87f11aa5d55c3eb296552ebb91e02aa0dfe5",
+  "reset_sha": "",
+  "preagent_sha": "a74ff941aa069a00d5d54ba994785061fd796f2d",
+  "prev_sha": "a74ff941aa069a00d5d54ba994785061fd796f2d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6277474000000001,
+    "input_tokens": 32,
+    "output_tokens": 6892,
+    "cache_read_tokens": 616537,
+    "cache_creation_tokens": 45809,
+    "num_turns": 17,
+    "duration_ms": 229895,
+    "duration_api_ms": 82684,
+    "model": "claude-opus-5-5",
+    "session_id": "cfc87599-2ca4-4faf-97bf-072d5d5d6074",
+    "stop_reason": "success",
+    "result_text": "A steward can now void a settled claim up to 7 days after it was settled, and `bin/e2e` passes all 4 tests in the spec.\n\nThe only file I changed is `src/main/java/net/officefloor/hq/app/ClaimController.java`. Void already worked for draft, open and pending claims; I extended it to settled ones.\n\n- **Who and when:** only a steward can do it, and only while the sheet's today is between the settled date and 7 days after it. The settled date is the newest SETTLED line in the claim's status log, so a claim that was re-settled counts from that later date. Anyone else, a day too late, or a claim in a closed period gets an error on the claim and nothing is written.\n- **The figure:** the voided claim keeps its number and still shows the due it had when settled. Because it's VOID it drops out of every total. No late charge or minimum figure (the floor) is applied to it again.\n- **Audit:** the `CLAIM_VOIDED` line now ends with `reversed=<the frozen due>`, or `reversed=n/a` if no rate applied when it was settled. Voids of draft, open and pending claims are logged as before.\n\nThe void permission in the settings still applies first. So if someone narrows who may void, even a steward would be refused.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6277474000000001,
+        "num_turns": 17,
+        "duration_ms": 229895,
+        "duration_api_ms": 82684,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp65.agent.jsonl",
+  "agent_diff_file": "cp65.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
