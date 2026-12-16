@@ -22,6 +22,12 @@
   let claimErrors = $state<Record<number, string>>({});
   let changing = $state<number | null>(null);
 
+  /** Adds this person to the bulk selection, or takes them out. */
+  function togglePersonSelected(on: boolean): void {
+    if (on && !selection.people.includes(person.id)) selection.people.push(person.id);
+    else if (!on) selection.people = selection.people.filter((x) => x !== person.id);
+  }
+
   /** Adds a claim to the bulk selection, or takes it out. */
   function toggleSelected(id: number, on: boolean): void {
     if (on && !selection.claims.includes(id)) selection.claims.push(id);
@@ -550,6 +556,15 @@
 
 <tbody data-testid="person-row-{person.id}">
   <tr>
+    <td>
+      <input
+        type="checkbox"
+        data-testid="person-select"
+        aria-label="Select {person.name}"
+        checked={selection.people.includes(person.id)}
+        onchange={(e) => togglePersonSelected(e.currentTarget.checked)}
+      />
+    </td>
     <td data-testid="person-name">{person.name}</td>
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
     <td data-testid="person-terms">{person.terms ?? ''}</td>
@@ -617,7 +632,7 @@
     </td>
   </tr>
   <tr>
-    <td colspan="20">
+    <td colspan="21">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount

@@ -164,10 +164,10 @@ export const people = $state({
 export const view = $state({ showRetired: false });
 
 /**
- * The claims selected for a bulk action, by id. Cleared when a sheet is loaded and once a bulk
- * action has run.
+ * The claims and the people selected for a bulk action, by id. Cleared when a sheet is loaded and
+ * once a bulk action on them has run.
  */
-export const selection = $state({ claims: [] as number[] });
+export const selection = $state({ claims: [] as number[], people: [] as number[] });
 
 /** Whether a person is retired: they are as soon as they have a retirement date, whatever it is. */
 export function retired(p: Person): boolean {

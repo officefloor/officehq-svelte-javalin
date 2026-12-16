@@ -221,6 +221,74 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/bulk-grade with body {"ids", "grade", "from"}: gives each
+     * selected person, in list order (the order they were added), the grade from the from-date
+     * (blank: the sheet's today) exactly as the person form would, keeping their name and terms.
+     * All in one change, with each person's PERSON_EDITED line followed by the ROLLUP and TOTALS
+     * lines for the figures their regrade moved. Refused (400) with nothing selected, a bad grade
+     * or date; refused (404) when a selected person is not on the sheet. Returns how many were
+     * changed and the people as stored.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        BulkGradeRequest req = ctx.bodyAsClass(BulkGradeRequest.class);
+        if (req == null || req.ids() == null || req.ids().isEmpty()) {
+            throw new BadRequestResponse("select at least one person");
+        }
+        if (req.grade() == null || !GRADES.contains(req.grade())) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        boolean blankFrom = req.from() == null || req.from().isBlank();
+        LocalDate given = blankFrom ? null : SheetController.parseDate(req.from());
+        Set<Long> ids = new java.util.HashSet<>(req.ids());
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            LocalDate today = SheetController.today(c, sheet);
+            LocalDate from = blankFrom ? today : given;
+            List<Person> selected = new ArrayList<>();
+            for (Person p : list(c, sheet)) {
+                if (ids.contains(p.id())) {
+                    selected.add(p);
+                }
+            }
+            if (selected.size() != ids.size()) {
+                c.rollback();
+                throw new NotFoundResponse("no such person");
+            }
+            List<Rollup.Snapshot> befores = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
+            List<Person> saved = new ArrayList<>();
+            for (Person current : selected) {
+                befores.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, current.version() + 1);
+                    ps.setLong(2, current.id());
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                if (!(blankFrom && req.grade().equals(current.grade()))) {
+                    recordGrade(c, sheet, current.id(), req.grade(), from);
+                }
+                Person after = find(c, sheet, current.id());
+                saved.add(after);
+                lines.add(Audit.line("PERSON_EDITED", sheet, user, "name", after.name(), "grade", after.grade()));
+            }
+            Audit.commitSteps(c, sheet, user, befores, lines);
+            ctx.json(new BulkGraded(saved.size(), saved));
+        }
+    }
+
+    /** Body of a bulk grade: the selected people's ids, the grade and its from-date (blank: today). */
+    public record BulkGradeRequest(List<Long> ids, String grade, String from) {
+    }
+
+    /** The result of a bulk grade: how many people were changed, and those people as stored. */
+    public record BulkGraded(int changed, List<Person> people) {
+    }
+
     /** One person on a sheet as the store holds them now, or null. */
     static Person find(Connection c, String sheet, long personId) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);

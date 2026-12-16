@@ -131,6 +131,41 @@
     }
   }
 
+  /** The grade and from-date (blank: the sheet's today) the bulk grade gives the selected people. */
+  let bulkGradeValue = $state<Grade>('A');
+  let bulkGradeFrom = $state('');
+  /** How many people the last bulk grade changed (null while none has run, or while one runs). */
+  let bulkGraded = $state<number | null>(null);
+  let bulkGradeError = $state('');
+  let bulkGrading = $state(false);
+
+  /** Gives every selected person, in list order, the grade from the from-date, as the person form would. */
+  async function bulkGrade(): Promise<void> {
+    if (bulkGrading) return; // a second press before the first has answered
+    bulkGraded = null;
+    bulkGradeError = '';
+    if (selection.people.length === 0) {
+      bulkGradeError = 'Select at least one person.';
+      return;
+    }
+    bulkGrading = true;
+    try {
+      const res = await postJson<{ changed: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/bulk-grade`,
+        { ids: selection.people, grade: bulkGradeValue, from: bulkGradeFrom });
+      for (const saved of res.people) update(saved);
+      selection.people = [];
+      bulkGradeFrom = '';
+      bulkGraded = res.changed;
+    } catch (e) {
+      bulkGradeError = e instanceof HttpError && e.status === 400
+        ? 'The selected people could not be given that grade (check the from-date).'
+        : 'The selected people could not be given that grade.';
+    } finally {
+      bulkGrading = false;
+    }
+  }
+
   let quickName = $state('');
   let quickAmount = $state('');
   let quickError = $state('');
@@ -352,6 +387,24 @@
     {#if settleError}<span data-testid="bulk-settle-error">{settleError}</span>{/if}
   </div>
 
+  <div>
+    <label>
+      Grade selected people
+      <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
+        {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      from
+      <input type="date" data-testid="bulk-grade-from" bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={bulkGrade}>
+      Grade selected ({selection.people.length})
+    </button>
+    {#if bulkGraded !== null}Changed <strong data-testid="bulk-graded">{bulkGraded}</strong>{/if}
+    {#if bulkGradeError}<span data-testid="person-error">{bulkGradeError}</span>{/if}
+  </div>
+
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} />
     Show retired
@@ -361,7 +414,7 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+      <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
       {#each shown as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
       {/each}

@@ -55,6 +55,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods/{name}/soft-close", PeriodController::softClose);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+            config.routes.post("/api/sheets/{id}/people/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", PersonController::unstate);

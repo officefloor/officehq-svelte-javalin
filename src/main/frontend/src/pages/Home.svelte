@@ -36,6 +36,7 @@
     people.watched = sheet.watched;
     people.editing = sheet.editing ?? [];
     selection.claims = [];
+    selection.people = [];
   }
 
   async function saveToday(event: SubmitEvent): Promise<void> {
