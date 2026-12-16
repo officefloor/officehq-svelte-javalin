@@ -757,8 +757,9 @@ public final class ClaimController {
                             + VOID_SETTLED_DAYS + " days of its settlement");
                 }
             }
-            // Only a steward approves or rejects a PENDING claim.
-            if (claim.status().equals("PENDING") && !to.equals("VOID") && !steward) {
+            // Only a steward, or the person's approver, approves or rejects a PENDING claim.
+            if (claim.status().equals("PENDING") && !to.equals("VOID") && !steward
+                    && !user.equals(PersonController.approver(c, sheet, claim.personId()))) {
                 c.rollback();
                 throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
             }

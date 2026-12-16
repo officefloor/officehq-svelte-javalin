@@ -142,6 +142,8 @@ export type Person = {
   origin: string | null;
   /** The reason of a steward's flag while it is in force on the sheet's today (null: none in force). */
   flag: string | null;
+  /** The user who may approve or reject this person's PENDING claims as a steward may (null: none). */
+  approver: string | null;
 };
 /** A hold on a person from a from-date to a to-date (yyyy-MM-dd, inclusive; null: no end). */
 export type Hold = { from: string; to: string | null };

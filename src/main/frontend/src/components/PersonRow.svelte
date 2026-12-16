@@ -939,6 +939,26 @@
     }
   }
 
+  let approverInput = $state('');
+  let settingApprover = $state(false);
+
+  /** Names the person's approver (blank: none), who may approve or reject their PENDING claims. */
+  async function saveApprover(): Promise<void> {
+    if (settingApprover) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    settingApprover = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/approver`, { user: approverInput.trim() }));
+      approverInput = '';
+    } catch {
+      personError = 'The approver could not be set.';
+    } finally {
+      settingApprover = false;
+    }
+  }
+
   /** The person chosen to add as a patron (an id, '' for none) and the last refused add's error. */
   let patronChoice = $state('');
   let patronError = $state('');
@@ -1375,6 +1395,11 @@
       <input data-testid="person-flag-reason" placeholder="reason" bind:value={flagReason} oninput={() => (personError = '')} />
       <input data-testid="person-flag-until" placeholder={session.today} bind:value={flagUntil} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-flag" disabled={flagging} onclick={addFlag}>Flag</button>
+    </td>
+    <td>
+      <span data-testid="person-approver">{person.approver ?? ''}</span>
+      <input data-testid="person-approver-input" placeholder="user" bind:value={approverInput} oninput={() => (personError = '')} />
+      <button type="button" data-testid="person-approver-save" disabled={settingApprover} onclick={saveApprover}>Set approver</button>
     </td>
     <td>
       <span data-testid="person-watched">{watched ? 'yes' : 'no'}</span>

@@ -722,7 +722,7 @@ public final class PersonController {
     static Person find(Connection c, String sheet, long personId) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until, approver FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -742,7 +742,7 @@ public final class PersonController {
                         rs.getString(10), snapshotsBySheet(c, sheet).getOrDefault(personId, List.of()),
                         statementsBySheet(c, sheet).getOrDefault(personId, List.of()),
                         (Integer) rs.getObject(7), datedTerms(c, sheet, personId),
-                        flagShown(rs.getString(11), rs.getDate(12), today));
+                        flagShown(rs.getString(11), rs.getDate(12), today), rs.getString(13));
             }
         }
     }
@@ -831,7 +831,7 @@ public final class PersonController {
         Set<String> tree = treeKeys(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until, approver FROM person WHERE sheet_id = ? ORDER BY position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -847,7 +847,7 @@ public final class PersonController {
                             rs.getString(10), retirements.getOrDefault(id, List.of()), rs.getString(11),
                             snapshots.getOrDefault(id, List.of()), statements.getOrDefault(id, List.of()),
                             (Integer) rs.getObject(8), dated.getOrDefault(id, List.of()),
-                            flagShown(rs.getString(12), rs.getDate(13), today)));
+                            flagShown(rs.getString(12), rs.getDate(13), today), rs.getString(14)));
                 }
             }
         }
@@ -2089,7 +2089,7 @@ public final class PersonController {
             List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin,
             List<Retirement> retirements, String tags, List<String> snapshots, List<String> statements,
-            Integer baseTerms, List<DatedTerms> datedTerms, String flag) {
+            Integer baseTerms, List<DatedTerms> datedTerms, String flag, String approver) {
 
         /** Whether the person has any hold. */
         @com.fasterxml.jackson.annotation.JsonProperty("held")
@@ -2152,6 +2152,50 @@ public final class PersonController {
                     "name", name, "reason", reason, "until", until.toString()));
             ctx.json(person);
         }
+    }
+
+    /** The person's approver (null: none), who may approve or reject their PENDING claims. */
+    static String approver(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT approver FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/approver with body {"user"}: names the person's
+     * approver (blank: none), who may then approve or reject the person's PENDING claims as a
+     * steward may. Returns the person as stored.
+     */
+    public static void setApprover(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        ApproverRequest req = ctx.bodyAsClass(ApproverRequest.class);
+        String approver = req == null || req.user() == null ? "" : req.user().strip();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            String name = lockName(c, sheet, personId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, approver.isEmpty() ? null : approver);
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Person person = find(c, sheet, personId);
+            Audit.commit(c, Audit.line("APPROVER_SET", sheet, user, "name", name, "user", approver));
+            ctx.json(person);
+        }
+    }
+
+    /** Body of an approver: the user name (blank: none). */
+    public record ApproverRequest(String user) {
     }
 
     /** Body of a flag: its reason and until-date. */
