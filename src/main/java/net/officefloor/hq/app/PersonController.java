@@ -53,7 +53,7 @@ public final class PersonController {
                         "name=" + body.name(), "grade=" + body.grade());
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null));
                 }
             }
         }
@@ -215,8 +215,70 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/retire — body {@code {"date": ...}} retires the person
+     * from that date (blank takes the sheet's today). A retired person keeps their claims, which
+     * keep counting; a claim dated after the date is refused from now on.
+     */
+    public static void retire(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        RetireRequest body = ctx.bodyAsClass(RetireRequest.class);
+        String raw = body == null || body.date() == null ? "" : body.date().trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate from;
+            if (raw.isEmpty()) {
+                from = SheetController.today(c, sheet);
+            } else {
+                try {
+                    from = LocalDate.parse(raw);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new BadRequestResponse("Enter the retirement date as YYYY-MM-DD.");
+                }
+            }
+            String name;
+            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                    name = rs.getString(1);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setDate(1, Date.valueOf(from));
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.change("PERSON_RETIRED", sheet, Audit.user(ctx), "name=" + name, "from=" + from);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    /** Refuses a claim of the person dated after the date they are retired from. */
+    static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate day) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Date retired = rs.getDate(1);
+                    if (retired != null && day.isAfter(retired.toLocalDate())) {
+                        throw new ConflictResponse("This person is retired from " + retired.toLocalDate()
+                                + "; a claim cannot be dated after that.");
+                    }
+                }
+            }
+        }
+    }
+
     private static final String COLUMNS =
-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date FROM person";
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person";
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
@@ -248,15 +310,23 @@ public final class PersonController {
     private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims) throws SQLException {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
+        Date retired = rs.getDate(8);
         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
-                rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString());
+                rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString(),
+                retired == null ? null : retired.toLocalDate().toString());
     }
 
     public record PersonRequest(String name, String grade, Integer version) {
     }
 
-    /** {@code statedTotal} and {@code statementDate} are the last statement's; null before the first. */
+    public record RetireRequest(String date) {
+    }
+
+    /**
+     * {@code statedTotal} and {@code statementDate} are the last statement's; null before the first.
+     * {@code retiredFrom} is the date the person is retired from; null while they are not retired.
+     */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
-            int statementCount, String statedTotal, String statementDate) {
+            int statementCount, String statedTotal, String statementDate, String retiredFrom) {
     }
 }

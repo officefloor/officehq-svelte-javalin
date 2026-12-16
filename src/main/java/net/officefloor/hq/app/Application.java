@@ -41,6 +41,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::create));
             config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(PersonController::statement));
+            config.routes.post("/api/sheets/{id}/people/{personId}/retire", Rollup.tracked(PersonController::retire));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::create));
             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));

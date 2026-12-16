@@ -76,6 +76,7 @@ public final class QuickAddController {
                         found = who.name();
                     }
                     personName = found;
+                    PersonController.refuseIfRetired(c, sheet, personId, v.date());
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)")) {
                         ps.setString(1, sheet);

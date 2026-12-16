@@ -83,6 +83,7 @@ public final class ClaimController {
                     person = rs.getString(1);
                 }
             }
+            PersonController.refuseIfRetired(c, sheet, personId, v.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -117,7 +118,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             Valid v = valid(c, sheet, body);
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT claim_date, status FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT claim_date, status, person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -128,6 +129,7 @@ public final class ClaimController {
                         throw new ConflictResponse(EDIT_REFUSAL);
                     }
                     PeriodController.refuseIfClosed(c, sheet, rs.getDate(1).toLocalDate());
+                    PersonController.refuseIfRetired(c, sheet, rs.getLong(3), v.date());
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, v.date());

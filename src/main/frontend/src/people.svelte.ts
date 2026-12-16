@@ -21,11 +21,22 @@ export type Person = { id: number; name: string; grade: Grade;
   /** The version of the stored values, bumped by each save; an edit sends the version it loaded. */
   version: number; claims: Claim[];
   /** How many statements were taken, and the last one's due-total and date (null before the first). */
-  statementCount: number; statedTotal: string | null; statementDate: string | null };
+  statementCount: number; statedTotal: string | null; statementDate: string | null;
+  /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
+  retiredFrom: string | null };
+
+/** A person with a retirement date set counts as retired, whatever the date. */
+export function retired(p: Person): boolean {
+  return p.retiredFrom !== null;
+}
 
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
 export const people = $state<{ list: Person[] }>({ list: [] });
+
+/** Whether the list shows retired people: belongs to the screen, off when it is first opened and
+ *  left as it is by loading a sheet. */
+export const view = $state<{ showRetired: boolean }>({ showRetired: false });
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
@@ -58,6 +69,14 @@ export async function updatePerson(sheet: string, id: number, version: number, n
 /** Take the person's statement: binds their counting claims to their figures now. */
 export async function takeStatement(sheet: string, id: number): Promise<void> {
   const saved = await postJson<Person>(`${base(sheet)}/${id}/statement`, {});
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Retire the person from `date` (blank: the sheet's today). */
+export async function retirePerson(sheet: string, id: number, date: string): Promise<void> {
+  const d = date.trim();
+  if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Enter the retirement date as YYYY-MM-DD.');
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date: d });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 
