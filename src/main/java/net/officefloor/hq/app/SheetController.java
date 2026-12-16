@@ -219,6 +219,8 @@ public final class SheetController {
         int peopleCount = 0;
         java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+        Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+        Map<String, Integer> statuses = new java.util.TreeMap<>();
         java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(id));
         java.util.Deque<String> queue = new java.util.ArrayDeque<>(children(c, id));
         while (!queue.isEmpty()) {
@@ -227,12 +229,14 @@ public final class SheetController {
                 continue;
             }
             Rollup.Snapshot s = Rollup.take(c, at);
+            addBreakdown(c, at, s, grades, statuses);
             peopleCount += s.people().size();
             due = due.add(new java.math.BigDecimal(s.dueTotal()));
             overdue = overdue.add(new java.math.BigDecimal(s.overdueTotal()));
             queue.addAll(children(c, at));
         }
-        return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString());
+        return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString(),
+                "gradeDueTotals", plain(grades), "statusCounts", statuses);
     }
 
     /**
@@ -244,6 +248,8 @@ public final class SheetController {
         int peopleCount = 0;
         java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+        Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+        Map<String, Integer> statuses = new java.util.TreeMap<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         java.util.Deque<String> queue = new java.util.ArrayDeque<>(java.util.List.of(id));
         while (!queue.isEmpty()) {
@@ -251,14 +257,58 @@ public final class SheetController {
             if (!seen.add(at)) {
                 continue;
             }
-            Rollup.Snapshot s = AsOf.view(at, day, Rollup::take);
+            Rollup.Snapshot s = AsOf.view(at, day, (cc, sheet) -> {
+                Rollup.Snapshot snap = Rollup.take(cc, sheet);
+                addBreakdown(cc, sheet, snap, grades, statuses);
+                return snap;
+            });
             peopleCount += s.people().size();
             due = due.add(new java.math.BigDecimal(s.dueTotal()));
             overdue = overdue.add(new java.math.BigDecimal(s.overdueTotal()));
             queue.addAll(children(c, at));
         }
         return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal",
-                overdue.toPlainString(), "withSelf", true);
+                overdue.toPlainString(), "gradeDueTotals", plain(grades), "statusCounts", statuses, "withSelf", true);
+    }
+
+    /**
+     * Adds a sheet's breakdown to the tree's: per grade (the one in force on the sheet's today) the
+     * due-totals of its people not retired (n/a skipped), and per status the count of its claims,
+     * retired people's included.
+     */
+    private static void addBreakdown(Connection c, String sheet, Rollup.Snapshot s,
+            Map<String, java.math.BigDecimal> grades, Map<String, Integer> statuses) throws SQLException {
+        Map<Long, java.util.List<PersonController.DatedGrade>> dated = PersonController.gradesBySheet(c, sheet);
+        java.util.Set<Long> retired = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    retired.add(rs.getLong(1));
+                }
+            }
+        }
+        for (Map.Entry<Long, Rollup.Figures> e : s.people().entrySet()) {
+            if (retired.contains(e.getKey()) || "n/a".equals(e.getValue().dueTotal())) {
+                continue;
+            }
+            String grade = PersonController.gradeOn(dated.getOrDefault(e.getKey(), java.util.List.of()), s.today());
+            if (grade != null) {
+                grades.merge(grade, new java.math.BigDecimal(e.getValue().dueTotal()), java.math.BigDecimal::add);
+            }
+        }
+        for (java.util.List<ClaimController.Claim> claims : ClaimController.bySheet(c, sheet).values()) {
+            for (ClaimController.Claim claim : claims) {
+                statuses.merge(claim.status(), 1, Integer::sum);
+            }
+        }
+    }
+
+    private static Map<String, String> plain(Map<String, java.math.BigDecimal> figures) {
+        Map<String, String> out = new java.util.TreeMap<>();
+        figures.forEach((k, v) -> out.put(k, v.setScale(2).toPlainString()));
+        return out;
     }
 
     /** The ids of the sheets naming the sheet as their parent. */

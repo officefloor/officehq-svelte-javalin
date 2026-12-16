@@ -301,7 +301,9 @@ export type Crew = { name: string; leadId: number | null; lead: string; addedOn?
 /** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
 /** `withSelf`: the sheet's own live figures are already added in (a screen showing the sheet as of a
  *  date: the consolidated figures are not dated). */
-export type Descendants = { people: number; dueTotal: string; overdueTotal: string; withSelf?: boolean };
+/** `gradeDueTotals`: per grade, the due-totals of the people on it (retired left out) added up;
+ *  `statusCounts`: per status, the count of claims in it (absent ones are 0). */
+export type Descendants = { people: number; dueTotal: string; overdueTotal: string; gradeDueTotals?: Record<string, string>; statusCounts?: Record<string, number>; withSelf?: boolean };
 
 export const people = $state({
   list: [] as Person[],
