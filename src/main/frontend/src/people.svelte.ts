@@ -295,6 +295,18 @@ export function countsAsOf(c: Claim, p: Person, end: string): boolean {
   return status === 'SETTLED' || (open && !deferred(c) && (c.stated || !isOpen(c) || !withinHold(c, p)));
 }
 
+/** How many days, up to and including the sheet's today, a claim's date may be in to make its person active. */
+export const ACTIVE_DAYS = 30;
+
+/**
+ * Whether a person is active: they have an open (OPEN or PENDING) claim that counts live
+ * (`countsLive`) dated within the `ACTIVE_DAYS` days up to and including the sheet's today.
+ */
+export function active(p: Person): boolean {
+  const since = addDays(session.today, -(ACTIVE_DAYS - 1));
+  return p.claims.some((c) => isOpen(c) && countsLive(c, p) && since <= c.date && c.date <= session.today);
+}
+
 /** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */
 export function claimedCents(p: Person): number {
   return p.claims.reduce((sum, c) => sum + (countsLive(c, p) ? cents(c.amount) : 0), 0);

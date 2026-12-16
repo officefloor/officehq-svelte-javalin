@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -490,6 +490,7 @@
     <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
     <td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>
     <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+    <td data-testid="person-active">{active(person) ? 'yes' : 'no'}</td>
     <td>
       <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
       <ul>
