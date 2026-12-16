@@ -1,0 +1,153 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 43cf7a32..22ed47d0 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -78,6 +78,7 @@
+       <span data-testid="claim-date">{c.date}</span>
+       <span data-testid="claim-note">{c.note}</span>
+       <span data-testid="claim-status">{c.status}</span>
++      <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
+       <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
+       <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
+       {#if editingId === c.id}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 58721bfd..80a2a16f 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -5,7 +5,9 @@ export type Grade = 'A' | 'B' | 'C';
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+ export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null;
+   /** The due fixed when the claim was settled; null while it is live (not settled, or settled with no rate). */
+-  due: string | null };
++  due: string | null;
++  /** The signed-in user who opened the claim; null until it is opened. */
++  openedBy: string | null };
+ export type ClaimAction = 'open' | 'settle' | 'void';
+ 
+ /** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 08f86333..2913ea98 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -95,7 +95,7 @@ public final class ClaimController {
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     ctx.status(201).json(new Claim(keys.getLong(1), personId,
+-                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null));
++                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null));
+                 }
+             }
+         }
+@@ -120,7 +120,7 @@ public final class ClaimController {
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT c.person_id, p.name, c.status, c.number, c.due FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
++                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                 ps.setLong(1, claimId);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     rs.next();
+@@ -128,7 +128,7 @@ public final class ClaimController {
+                     audit("CLAIM_EDITED", sheet, Audit.user(ctx), rs.getString(2), v, number);
+                     ctx.json(new Claim(claimId, rs.getLong(1),
+                             v.amount().toPlainString(), v.date().toString(), v.note(), rs.getString(3), number,
+-                            money(rs.getBigDecimal(5))));
++                            money(rs.getBigDecimal(5)), rs.getString(6)));
+                 }
+             }
+         }
+@@ -164,8 +164,9 @@ public final class ClaimController {
+         // cannot both succeed.
+         String status;
+         Integer number;
++        String openedBy;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT status, number FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                "SELECT status, number, opened_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -174,15 +175,21 @@ public final class ClaimController {
+                 }
+                 status = rs.getString(1);
+                 number = (Integer) rs.getObject(2);
++                openedBy = rs.getString(3);
+             }
+         }
+         if (!t.from.contains(status)) {
+             throw new ConflictResponse(t.refusal);
+         }
++        // Four eyes: whoever opened a claim cannot also settle it.
++        if (t == Transition.SETTLE && user.equals(openedBy)) {
++            throw new ConflictResponse("The user who opened a claim cannot settle it.");
++        }
+         Integer audited = number;
+         if (t == Transition.OPEN) {
+             number = nextNumber(c, sheet);
+             audited = number;
++            openedBy = user;
+         } else if (t == Transition.VOID) {
+             number = null;
+         }
+@@ -190,15 +197,16 @@ public final class ClaimController {
+         // (none when no rate applies on that date).
+         BigDecimal due = t == Transition.SETTLE ? currentDue(c, sheet, claimId) : null;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE claim SET status = ?, number = ?, due = ? WHERE id = ?")) {
++                "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ?")) {
+             ps.setString(1, t.to);
+             ps.setObject(2, number, java.sql.Types.INTEGER);
+             ps.setBigDecimal(3, due);
+-            ps.setLong(4, claimId);
++            ps.setString(4, openedBy);
++            ps.setLong(5, claimId);
+             ps.executeUpdate();
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number, c.due"
++                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number, c.due, c.opened_by"
+                         + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+             ps.setLong(1, claimId);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -212,7 +220,7 @@ public final class ClaimController {
+                 }
+                 return new Claim(claimId, rs.getLong(1), v.amount().toPlainString(),
+                         v.date().toString(), v.note(), rs.getString(6), (Integer) rs.getObject(7),
+-                        money(rs.getBigDecimal(8)));
++                        money(rs.getBigDecimal(8)), rs.getString(9));
+             }
+         }
+     }
+@@ -271,14 +279,14 @@ public final class ClaimController {
+     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Claim>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, number, due FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
++                "SELECT id, person_id, amount, claim_date, note, status, number, due, opened_by FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Claim claim = new Claim(rs.getLong(1), rs.getLong(2),
+                             rs.getBigDecimal(3).setScale(2).toPlainString(),
+                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+-                            (Integer) rs.getObject(7), money(rs.getBigDecimal(8)));
++                            (Integer) rs.getObject(7), money(rs.getBigDecimal(8)), rs.getString(9));
+                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
+                 }
+             }
+@@ -329,6 +337,6 @@ public final class ClaimController {
+     }
+ 
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+-            Integer number, String due) {
++            Integer number, String due, String openedBy) {
+     }
+ }
+diff --git a/src/main/resources/db/migration/V11__claim_opened_by.sql b/src/main/resources/db/migration/V11__claim_opened_by.sql
+new file mode 100644
+index 00000000..99f3c882
+--- /dev/null
++++ b/src/main/resources/db/migration/V11__claim_opened_by.sql
+@@ -0,0 +1,2 @@
++-- The signed-in user who opened the claim; null until it is opened. That user cannot settle it.
++ALTER TABLE claim ADD COLUMN opened_by VARCHAR(255);
