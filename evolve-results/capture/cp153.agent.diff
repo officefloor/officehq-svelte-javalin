@@ -1,0 +1,157 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 4d724dd5..173440f1 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -112,7 +112,7 @@
+ <section data-testid="rates">
+   <h2>Rates</h2>
+   <table data-testid="rates-list">
+-    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th></tr></thead>
++    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th></tr></thead>
+     <tbody>
+       {#each people.rates as r (`${r.grade}-${r.from ?? 'start'}`)}
+         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
+@@ -120,6 +120,7 @@
+           <td data-testid="rate-from">{r.from ?? ''}</td>
+           <td data-testid="rate-to">{r.to ?? ''}</td>
+           <td data-testid="rate-pct">{r.pct}</td>
++          <td data-testid="rate-version">{r.version}</td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index b162c584..a4c1993e 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -125,7 +125,8 @@ export type Hold = { from: string; to: string | null };
+ /** A grade a person has from a from-date (yyyy-MM-dd; null: from the beginning of time). */
+ export type DatedGrade = { grade: Grade; from: string | null };
+ /** A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end). */
+-export type Rate = { grade: Grade; from: string | null; pct: string; to: string | null };
++/** `version` counts the rate's versions: the newest is the one in force. */
++export type Rate = { grade: Grade; from: string | null; pct: string; to: string | null; version: number };
+ 
+ /**
+  * A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap.
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index b6a16b07..eb5100f4 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -124,8 +124,10 @@ public final class CloneController {
+         execute(c, "INSERT INTO sheet_delegation (sheet_id, user_name, delegator, from_date, to_date) "
+                 + "SELECT ?, user_name, delegator, from_date, to_date FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
+                 to, from);
+-        execute(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) "
+-                + "SELECT ?, grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?", to, from);
++        execute(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) "
++                + "SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?", to, from);
++        execute(c, "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) "
++                + "SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ?", to, from);
+         execute(c, "INSERT INTO holiday (sheet_id, holiday_date) "
+                 + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?", to, from);
+         execute(c, "INSERT INTO void_reason (sheet_id, reason) "
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 15d1b988..efdd04b5 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -120,24 +120,49 @@ public final class RateController {
+     }
+ 
+     /**
+-     * Sets a grade's rate from its from-date, replacing the one the grade already has for that
+-     * from-date; returns its RATE_SET record (not yet written).
++     * Sets a grade's rate from its from-date, keeping the one the grade already has for that
++     * from-date as an older version (the new one is the newest, in force); returns its RATE_SET record (not yet written).
+      */
+     private static String write(Connection c, String sheet, String user, Checked rate) throws SQLException {
++        Date from = rate.from() == null ? null : Date.valueOf(rate.from());
++        int version = 1;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT version, pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, rate.grade());
++            ps.setDate(3, from);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    int old = rs.getInt(1);
++                    try (PreparedStatement keep = c.prepareStatement(
++                            "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) VALUES (?, ?, ?, ?, ?, ?)")) {
++                        keep.setString(1, sheet);
++                        keep.setString(2, rate.grade());
++                        keep.setDate(3, from);
++                        keep.setInt(4, old);
++                        keep.setBigDecimal(5, rs.getBigDecimal(2));
++                        keep.setDate(6, rs.getDate(3));
++                        keep.executeUpdate();
++                    }
++                    version = Math.max(version, old + 1);
++                }
++            }
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+             ps.setString(1, sheet);
+             ps.setString(2, rate.grade());
+-            ps.setDate(3, rate.from() == null ? null : Date.valueOf(rate.from()));
++            ps.setDate(3, from);
+             ps.executeUpdate();
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
++                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, ?)")) {
+             ps.setString(1, sheet);
+             ps.setString(2, rate.grade());
+             ps.setBigDecimal(3, rate.pct());
+-            ps.setDate(4, rate.from() == null ? null : Date.valueOf(rate.from()));
++            ps.setDate(4, from);
+             ps.setDate(5, rate.to() == null ? null : Date.valueOf(rate.to()));
++            ps.setInt(6, version);
+             ps.executeUpdate();
+         }
+         List<String> fields = new ArrayList<>(List.of("grade", rate.grade(), "rate", rate.pct().toPlainString()));
+@@ -159,7 +184,7 @@ public final class RateController {
+     public static List<Rate> bySheet(Connection c, String sheet) throws SQLException {
+         List<Rate> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
++                "SELECT grade, from_date, pct, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -167,7 +192,7 @@ public final class RateController {
+                     Date to = rs.getDate(4);
+                     out.add(new Rate(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
+                             rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                            to == null ? null : to.toLocalDate().toString()));
++                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
+                 }
+             }
+         }
+@@ -311,7 +336,7 @@ public final class RateController {
+     }
+ 
+     /** A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end). */
+-    public record Rate(String grade, String from, String pct, String to) {
++    public record Rate(String grade, String from, String pct, String to, int version) {
+     }
+ 
+     /** Body of a rate import: the pasted lines. */
+diff --git a/src/main/resources/db/migration/V83__rate_versions.sql b/src/main/resources/db/migration/V83__rate_versions.sql
+new file mode 100644
+index 00000000..267f57d2
+--- /dev/null
++++ b/src/main/resources/db/migration/V83__rate_versions.sql
+@@ -0,0 +1,13 @@
++-- A rate is kept as versions: setting a rate for a grade and from-date that already has one keeps
++-- the replaced value as an older version in rate_version and adds a new one. The rate row holds
++-- the newest version (the one in force) and its version number, which counts its versions.
++ALTER TABLE rate ADD COLUMN version INT DEFAULT 1 NOT NULL;
++CREATE TABLE rate_version (
++    sheet_id  VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    grade     CHAR(1)       NOT NULL,
++    from_date DATE,
++    version   INT           NOT NULL,
++    pct       DECIMAL(9, 2) NOT NULL,
++    to_date   DATE
++);
++CREATE INDEX rate_version_sheet_grade ON rate_version (sheet_id, grade, from_date);
