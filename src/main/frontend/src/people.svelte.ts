@@ -1183,6 +1183,18 @@ export function sheetOpenCents(): number {
   return people.list.reduce((sum, p) => sum + openTotalCents(p), 0);
 }
 
+/** The sheet's age buckets in cents: every person's age buckets added up (not trimmed). */
+export function sheetAgedCents(): AgedCents {
+  const total: AgedCents = { d0to30: 0, d31to60: 0, d61: 0 };
+  for (const p of people.list) {
+    const a = agedCents(p);
+    total.d0to30 += a.d0to30;
+    total.d31to60 += a.d31to60;
+    total.d61 += a.d61;
+  }
+  return total;
+}
+
 /** The sheet's overdue-total in cents: every person's overdue claims' dues added up, trimmed. */
 export function sheetOverdueCents(): number {
   return trimmedSum(people.list.map(overdueCents));

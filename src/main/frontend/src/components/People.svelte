@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import ColumnChooser from './ColumnChooser.svelte';
   import { HttpError, postJson } from '../api/http';
@@ -33,6 +33,7 @@
   const settledTotal = $derived(money(sheetSettledCents()));
   const openTotal = $derived(money(sheetOpenCents()));
   const cutTotal = $derived(money(sheetCutCents()));
+  const aged = $derived(sheetAgedCents());
 
   const overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p).length, 0));
   const overdueTotal = $derived(money(sheetOverdueCents()));
@@ -580,6 +581,9 @@
   <p>Settled total <strong data-testid="rollup-settled-total">{fig(settledTotal)}</strong>,
     open total <strong data-testid="rollup-open-total">{fig(openTotal)}</strong></p>
   <p>Cut total <strong data-testid="rollup-cut-total">{fig(cutTotal)}</strong></p>
+  <p>Open dues by age: 0 to 30 days <strong data-testid="rollup-aged-0-30">{fig(money(aged.d0to30))}</strong>,
+    31 to 60 days <strong data-testid="rollup-aged-31-60">{fig(money(aged.d31to60))}</strong>,
+    61 days or more <strong data-testid="rollup-aged-61">{fig(money(aged.d61))}</strong></p>
   {#if claimMonths().length > 0}
     <p data-testid="month-totals">Due by month:
       {#each claimMonths() as month (month)}
