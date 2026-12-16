@@ -1,0 +1,142 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 8e6118ed..aefde42a 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -78,14 +78,12 @@ function roundingDate(c: Claim, p: Person): string {
+   return c.date;
+ }
+ 
+-/** An amount (in cents) times a rate, divided by 100, rounded to the cent by the policy date, and
+- *  at least the floor in force on the claim's date (a correction, a negative amount, has no floor);
+- *  null with no rate. */
+-function dueCents(amountCents: number, pct: string | undefined, up: boolean, date: string): number | null {
++/** The rate figure: an amount (in cents) times a rate, divided by 100, rounded to the cent by the
++ *  policy date; null with no rate. The floor is applied last, in `claimDue`. */
++function dueCents(amountCents: number, pct: string | undefined, up: boolean): number | null {
+   if (pct === undefined) return null;
+   // cents × hundredths of a percent = 1/10000 of a cent.
+-  const due = roundedHundredth(BigInt(amountCents) * BigInt(cents(pct)), up);
+-  return amountCents < 0 ? due : Math.max(due, cents(floorOn(date)));
++  return roundedHundredth(BigInt(amountCents) * BigInt(cents(pct)), up);
+ }
+ 
+ /** A correction is a claim with a negative amount. */
+@@ -94,14 +92,18 @@ export function isCorrection(c: Claim): boolean {
+ }
+ 
+ /**
+- * A claim's due, in cents: the figure fixed when it was settled, else the one its person's last
+- * statement bound it to (never while PENDING), else live at the rate of the grade its person has in force on the claim's
+- * date, with the late charge on top; null with none.
++ * A claim's due, in cents: the figure fixed when it was settled; else the greater of the floor in
++ * force on the claim's date and its figure plus its late charge, the figure being the rate figure
++ * its person's last statement bound it to (never while PENDING), else live at the rate of the
++ * grade its person has in force on the claim's date. A correction has no floor and no late
++ * charge. Null with no figure.
+  */
+ export function claimDue(c: Claim, p: Person): number | null {
+   if (c.due !== null) return cents(c.due);
+-  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)), c.date);
+-  return figure === null ? null : figure + lateCents(c, figure, session.today);
++  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)));
++  if (figure === null) return null;
++  if (isCorrection(c)) return figure;
++  return Math.max(figure + lateCents(c, figure, session.today), cents(floorOn(c.date)));
+ }
+ 
+ /** The days from one date (YYYY-MM-DD) to another. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index b4b80d59..0c9c1232 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -363,7 +363,7 @@ public final class ClaimController {
+         }
+         // Settling fixes the claim's due at the figure it has then: the one a statement bound it
+         // to, else the rate its person's grade has for the claim's date (none when no rate applies).
+-        // The late charge it has then is frozen in with it.
++        // The late charge it has then, and the floor applied last, are frozen in with it.
+         // Approving fixes it the same way, at the (live) figure it has at that moment.
+         BigDecimal due = null;
+         if (t == Transition.SETTLE || t == Transition.APPROVE) {
+@@ -871,8 +871,8 @@ public final class ClaimController {
+      * the latest from-date on or before it; an undated rate applies from the beginning of time; none
+      * when that rate's to-date is before the claim's date):
+      * amount × rate ÷ 100, rounded to the cent by the policy date ({@link #rounding}; a correction
+-     * by the date of the claim it corrects), and at least the sheet's floor (a
+-     * correction has no floor); null when no rate applies.
++     * by the date of the claim it corrects); null when no rate applies. This is the rate figure
++     * alone: the floor is applied last, after the late charge ({@link #withLate}).
+      */
+     static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -893,12 +893,7 @@ public final class ClaimController {
+                 }
+                 BigDecimal due = rs.getBigDecimal(1).multiply(pct).movePointLeft(2)
+                         .setScale(2, rounding(rs.getDate(4).toLocalDate(), rs.getDate(5).toLocalDate()));
+-                boolean correction = rs.getBigDecimal(1).signum() < 0;
+-                if (correction) {
+-                    return due;
+-                }
+-                BigDecimal floor = SettingsController.floorOn(c, sheet, rs.getDate(3).toLocalDate());
+-                return due.compareTo(floor) < 0 ? floor : due;
++                return due;
+             }
+         }
+     }
+@@ -922,6 +917,11 @@ public final class ClaimController {
+         BigDecimal pctOn(LocalDate date) {
+             return SettingsController.latePctOn(history, date);
+         }
++
++        /** The floor in force on the date. */
++        BigDecimal floorOn(LocalDate date) {
++            return SettingsController.floorOn(history, date);
++        }
+     }
+ 
+     static Late late(Connection c, String sheet) throws SQLException {
+@@ -948,12 +948,24 @@ public final class ClaimController {
+      * today) gains, for each full 30 days it is overdue, the late percent in force on that boundary
+      * date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded to the cent by the policy
+      * date ({@link #rounding}), the charges added up; a boundary whose percent is 0.00 adds nothing.
+-     * Null stays null.
++     * The floor is applied last: the result is the greater of the floor in force on the claim's
++     * date and the figure plus its late charge. A SETTLED claim's figure is its frozen due, left as
++     * it is. Null stays null. (A correction has neither; its callers pass it by.)
+      */
+     static BigDecimal withLate(BigDecimal figure, Late late, String status, LocalDate claimDate, LocalDate dueBy) {
+-        if (figure == null || !("OPEN".equals(status) || "PENDING".equals(status)) || late.today() == null) {
++        if (figure == null || "SETTLED".equals(status)) {
+             return figure;
+         }
++        BigDecimal floor = late.floorOn(claimDate);
++        BigDecimal total = lateCharged(figure, late, status, claimDate, dueBy);
++        return total.compareTo(floor) < 0 ? floor : total;
++    }
++
++    /** The figure plus its late charge alone (see {@link #withLate}), with no floor. */
++    private static BigDecimal lateCharged(BigDecimal figure, Late late, String status, LocalDate claimDate, LocalDate dueBy) {
++        if (!("OPEN".equals(status) || "PENDING".equals(status)) || late.today() == null) {
++            return figure.setScale(2);
++        }
+         long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today());
+         long periods = days > 0 ? days / 30 : 0;
+         RoundingMode mode = rounding(claimDate, late.policyDate());
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 06db3f4c..229dd59e 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -531,6 +531,13 @@ public final class SettingsController {
+         return v == null ? START_FLOOR : new BigDecimal(v).setScale(2);
+     }
+ 
++    /** The floor in force on the date, from the history read by {@link #history} (1.00 before any is recorded). */
++    static BigDecimal floorOn(Map<String, java.util.NavigableMap<java.time.LocalDate, String>> history,
++            java.time.LocalDate date) {
++        String v = valueOn(history, "floor", date);
++        return v == null ? START_FLOOR : new BigDecimal(v).setScale(2);
++    }
++
+     /** The sheet's terms in force on the date, in days (14 before any is recorded). */
+     static int termsOn(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+         String v = valueOn(c, sheet, "terms", date);
