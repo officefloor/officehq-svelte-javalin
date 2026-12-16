@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -134,7 +135,16 @@ public final class PeriodController {
                     to = rs.getDate(4).toLocalDate();
                 }
             }
-            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            // Every person's figure for the period, fixed now; the period's total is their sum.
+            Map<Long, BigDecimal> figures = new LinkedHashMap<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        figures.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
+                    }
+                }
+            }
             Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
             for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
                 for (ClaimController.Claim claim : e.getValue()) {
@@ -147,9 +157,13 @@ public final class PeriodController {
                     }
                     BigDecimal d = ClaimController.dueNow(c, sheet, claim);
                     if (d != null) {
-                        total = total.add(d);
+                        figures.merge(e.getKey(), d, BigDecimal::add);
                     }
                 }
+            }
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (BigDecimal f : figures.values()) {
+                total = total.add(f);
             }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND closed = FALSE")) {
@@ -159,6 +173,16 @@ public final class PeriodController {
                     c.rollback();
                     throw new ConflictResponse("the period is already closed");
                 }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                for (Map.Entry<Long, BigDecimal> e : figures.entrySet()) {
+                    ps.setLong(1, id);
+                    ps.setLong(2, e.getKey());
+                    ps.setBigDecimal(3, e.getValue().setScale(2));
+                    ps.addBatch();
+                }
+                ps.executeBatch();
             }
             Audit.commit(c, Audit.line("PERIOD_CLOSED", sheet, user,
                     "period", periodName, "total", total.setScale(2).toPlainString()));
@@ -214,6 +238,10 @@ public final class PeriodController {
                     throw new ConflictResponse("the period is not closed");
                 }
             }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+                ps.setLong(1, id);
+                ps.executeUpdate();
+            }
             Audit.commit(c, Audit.line("PERIOD_REOPENED", sheet, user, "period", periodName));
             ctx.json(bySheet(c, sheet));
         }
@@ -236,13 +264,29 @@ public final class PeriodController {
     public static List<Period> bySheet(Connection c, String sheet) throws SQLException {
         List<Period> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                "SELECT id, name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(new Period(rs.getString(1), rs.getDate(2).toLocalDate().toString(),
-                            rs.getDate(3).toLocalDate().toString(), rs.getBoolean(4),
-                            ClaimController.money(rs.getBigDecimal(5))));
+                    long id = rs.getLong(1);
+                    out.add(new Period(rs.getString(2), rs.getDate(3).toLocalDate().toString(),
+                            rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
+                            ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id)));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The people's figures fixed when the period was closed, by person id (empty while open). */
+    private static Map<String, String> personTotals(Connection c, long period) throws SQLException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, total FROM period_person_total WHERE period_id = ? ORDER BY person_id")) {
+            ps.setLong(1, period);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(Long.toString(rs.getLong(1)), ClaimController.money(rs.getBigDecimal(2)));
                 }
             }
         }
@@ -251,9 +295,11 @@ public final class PeriodController {
 
     /**
      * A period: its name and inclusive from and to dates, yyyy-MM-dd; whether it is closed, and the
-     * due-total fixed when it was closed (two decimals; null while open).
+     * due-total fixed when it was closed (two decimals; null while open), and each person's figure
+     * fixed then, by person id (empty while open; a person added later has none and shows 0.00).
      */
-    public record Period(String name, String from, String to, boolean closed, String closedTotal) {
+    public record Period(String name, String from, String to, boolean closed, String closedTotal,
+            Map<String, String> personTotals) {
     }
 
     /** Body of a period add; {@code from} blank is the sheet's today. */

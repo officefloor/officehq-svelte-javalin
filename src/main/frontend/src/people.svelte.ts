@@ -93,7 +93,16 @@ export type Rate = { grade: Grade; from: string | null; pct: string; to: string 
  * `closedTotal` is the due-total fixed when it was closed (two decimals; null while open). No claim
  * dated inside a closed period can be added, edited or have its status changed.
  */
-export type Period = { name: string; from: string; to: string; closed: boolean; closedTotal: string | null };
+export type Period = {
+  name: string;
+  from: string;
+  to: string;
+  closed: boolean;
+  closedTotal: string | null;
+  /** Each person's figure fixed when it was closed (two decimals), by person id; empty while open.
+   *  A person with none (added after the close) shows 0.00 for it. */
+  personTotals: Record<string, string>;
+};
 
 /** A user name's role on the sheet; any name without one is a clerk. */
 export type Role = { user: string; role: 'clerk' | 'steward' };
@@ -141,18 +150,25 @@ export function periodOf(date: string): Period | undefined {
 }
 
 /**
- * A period's due-total, in cents: the figure fixed when it was closed, otherwise the dues of the
- * counted claims whose date falls in it.
+ * A person's due-total for a period, in cents: while it is closed, the figure fixed for them when
+ * it was closed (0 for a person added later); otherwise the dues of their counted claims whose
+ * date falls in it.
  */
-export function periodDueCents(period: Period): number {
-  if (period.closed && period.closedTotal != null) return cents(period.closedTotal);
+export function personPeriodDueCents(p: Person, period: Period): number {
+  if (period.closed) {
+    const fixed = period.personTotals?.[String(p.id)];
+    return fixed == null ? 0 : cents(fixed);
+  }
   let sum = 0;
-  for (const p of people.list) {
-    for (const c of p.claims) {
-      if (countsLive(c, p) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p) ?? 0;
-    }
+  for (const c of p.claims) {
+    if (countsLive(c, p) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p) ?? 0;
   }
   return sum;
+}
+
+/** A period's due-total, in cents: the people's figures for it (`personPeriodDueCents`) added up. */
+export function periodDueCents(period: Period): number {
+  return people.list.reduce((sum, p) => sum + personPeriodDueCents(p, period), 0);
 }
 
 /**
