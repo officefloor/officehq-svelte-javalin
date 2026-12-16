@@ -113,8 +113,8 @@ public final class CloneController {
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         // The sheet and what is kept on it directly.
         execute(c, "INSERT INTO sheet (id, created_by, today, period_numbering_from, policy_date, grace_days, "
-                + "entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after) SELECT ?, ?, today, period_numbering_from, policy_date, "
-                + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after FROM sheet WHERE id = ?", to, user, from);
+                + "entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla) SELECT ?, ?, today, period_numbering_from, policy_date, "
+                + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla FROM sheet WHERE id = ?", to, user, from);
         execute(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
         execute(c, "INSERT INTO sheet_permission (sheet_id, action, roles) "

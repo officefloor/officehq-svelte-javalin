@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, reviewLate, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
   import { HttpError, getJson, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -1321,6 +1321,7 @@
       <td data-testid="claim-due-by">{dueBy(c)}</td>
       <td data-testid="claim-overdue">{fig(overdue(c) ? 'yes' : 'no')}</td>
       <td data-testid="claim-status">{c.status}</td>
+      <td data-testid="claim-review-late">{reviewLate(c) ? 'yes' : 'no'}</td>
       <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
       <td data-testid="claim-ref">{c.ref ?? ''}</td>
       <td data-testid="claim-tags">{showTags(c)}</td>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { active, classicDueCents, classicPeriodDueCents, gradeOn, money, people, periodDueCents, personDueCents, retired, STATUSES, statusCount, type Grade } from '../people.svelte';
+  import { active, classicDueCents, classicPeriodDueCents, gradeOn, money, people, periodDueCents, personDueCents, retired, reviewLateCount, STATUSES, statusCount, type Grade } from '../people.svelte';
 
   const grades: Grade[] = ['A', 'B', 'C'];
 
@@ -71,6 +71,10 @@
           <td data-testid="summary-status-{s.status}-count">{s.count}</td>
         </tr>
       {/each}
+      <tr>
+        <td>REVIEW, late</td>
+        <td data-testid="summary-review-late-count">{reviewLateCount()}</td>
+      </tr>
     </tbody>
   </table>
   <table>
