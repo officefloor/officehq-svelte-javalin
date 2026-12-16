@@ -1,0 +1,57 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 3e30e007..b83e97d9 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimMonths, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
++  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import { HttpError, postJson } from '../api/http';
+ 
+@@ -46,14 +46,35 @@
+       lines.push([p.name, gradeOn(p, session.today) ?? '', p.retiredFrom ?? '', moneyOrNa(personDueCents(p))]
+         .map(csvValue).join(','));
+     }
++    download(lines, `people-${session.sheet}.csv`);
++  }
++
++  /** Starts a download of CSV lines (each ended by a line break) as the named file. */
++  function download(lines: string[], file: string): void {
+     const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
+     const a = document.createElement('a');
+     a.href = url;
+-    a.download = `people-${session.sheet}.csv`;
++    a.download = file;
+     a.click();
+     setTimeout(() => URL.revokeObjectURL(url), 0);
+   }
+ 
++  /**
++   * Downloads every claim as CSV with the values its row shows: people in list order (retired
++   * too), each person's claims oldest first.
++   */
++  function exportClaims(): void {
++    const lines = ['person,number,date,amount,due,status,period'];
++    for (const p of people.list) {
++      for (const c of [...p.claims].reverse()) {
++        lines.push([p.name, c.number == null ? '' : String(c.number), c.date, c.amount,
++          moneyOrNa(dueCents(c, p)), c.status, periodOf(c.dueBy)?.name ?? '']
++          .map(csvValue).join(','));
++      }
++    }
++    download(lines, `claims-${session.sheet}.csv`);
++  }
++
+   /** Puts a person as the store returned them into the list. */
+   function update(saved: Person): void {
+     const p = people.list.find((x) => x.id === saved.id);
+@@ -521,6 +542,7 @@
+   </form>
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
++  <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
+ 
+   <div>
+     <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={bulkOpen}>
