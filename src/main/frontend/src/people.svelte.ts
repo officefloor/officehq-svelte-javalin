@@ -355,8 +355,9 @@ export function poolPotCents(pool: Pool, depth = 0): bigint | null {
  * Each member's cut of the pool's pot in cents, by member key: the pot times their share over the
  * shares of the members with a cut, rounded half to even; a retired member's is 0, and so is that of
  * a person with a hold in force on the sheet's today (their share is spread over the others in
- * proportion to those members' shares). The remainder goes to the member with a cut with the largest
- * share, the earliest added on a tie; when no member has a cut, each shows 0. A member out of its
+ * proportion to those members' shares). The remainder goes to the member with the smallest non-zero
+ * cut, the latest added on a tie (a member whose cut is 0 gets none); when no cut is non-zero it
+ * goes to the last member with a cut and a share; when no member has a cut, each shows 0. A member out of its
  * dates has no cut at all. Null when the pool is unbalanced, has no pot, or every member in its
  * dates is retired.
  */
@@ -370,7 +371,8 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
   const withCut = (m: PoolMember) => memberInDates(m) && !memberRetired(m) && !memberHeld(m);
   const cutShares = BigInt(pool.members.reduce((t, m) => t + (withCut(m) ? shareCents(m.share) : 0), 0));
   let sum = 0n;
-  let top: { key: string; share: number } | null = null;
+  let top: { key: string; cut: bigint } | null = null;
+  let lastShared: string | null = null;
   for (const m of pool.members) {
     if (!memberInDates(m)) continue; // left out entirely: no cut
     const key = memberKey(m);
@@ -382,9 +384,11 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
     const cut = bigDivHalfEven(potCents * BigInt(s), cutShares);
     out.set(key, cut);
     sum += cut;
-    if (top === null || s > top.share) top = { key, share: s };
+    if (s > 0) lastShared = key;
+    if (cut > 0n && (top === null || cut <= top.cut)) top = { key, cut };
   }
-  if (top !== null) out.set(top.key, (out.get(top.key) ?? 0n) + potCents - sum);
+  const to = top?.key ?? lastShared;
+  if (to !== null) out.set(to, (out.get(to) ?? 0n) + potCents - sum);
   return out;
 }
 
