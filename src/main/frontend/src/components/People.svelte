@@ -201,6 +201,43 @@
     }
   }
 
+  /** The date the selected claims are re-dated to. */
+  let bulkRedateDate = $state('');
+  /** The counts of the last bulk re-date (null while none has run, or while one runs). */
+  let redateResult = $state<{ redated: number; refused: number } | null>(null);
+  let redateError = $state('');
+  let bulkRedating = $state(false);
+
+  /** Re-dates every selected claim that can be re-dated to the typed date, in list order, as the row's re-date would. */
+  async function bulkRedate(): Promise<void> {
+    if (bulkRedating) return; // a second press before the first has answered
+    redateResult = null;
+    redateError = '';
+    const date = bulkRedateDate.trim();
+    if (date === '') {
+      redateError = 'Type the date to re-date the selected claims to.';
+      return;
+    }
+    bulkRedating = true;
+    try {
+      const res = await postJson<{ redated: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/bulk-redate`, { ids: selection.claims, date });
+      for (const saved of res.claims) {
+        const list = people.list.find((p) => p.id === saved.personId)?.claims;
+        const i = list?.findIndex((x) => x.id === saved.id) ?? -1;
+        if (list && i >= 0) list[i] = saved;
+      }
+      selection.claims = [];
+      redateResult = { redated: res.redated, refused: res.refused };
+    } catch (e) {
+      redateError = e instanceof HttpError && e.status === 400
+        ? 'Type the date as yyyy-MM-dd.'
+        : 'The selected claims could not be re-dated.';
+    } finally {
+      bulkRedating = false;
+    }
+  }
+
   /** The grade and from-date (blank: the sheet's today) the bulk grade gives the selected people. */
   let bulkGradeValue = $state<Grade>('A');
   let bulkGradeFrom = $state('');
@@ -627,6 +664,21 @@
       refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong>
     {/if}
     {#if reassignError}<span data-testid="bulk-reassign-error">{reassignError}</span>{/if}
+  </div>
+
+  <div>
+    <label>
+      Re-date selected claims to
+      <input type="date" data-testid="bulk-redate-date" bind:value={bulkRedateDate} oninput={() => (redateError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-redate" disabled={bulkRedating} onclick={bulkRedate}>
+      Re-date selected ({selection.claims.length})
+    </button>
+    {#if redateResult}
+      Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
+      refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong>
+    {/if}
+    {#if redateError}<span data-testid="bulk-redate-error">{redateError}</span>{/if}
   </div>
 
   <div>
