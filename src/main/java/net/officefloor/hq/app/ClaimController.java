@@ -501,7 +501,8 @@ public final class ClaimController {
         return ordered;
     }
 
-    /** Body of a bulk action: the ids of the selected claims. */
+    /** Body of a bulk action: the ids of the selected items. The guards read every bulk body as this, so other fields are ignored. */
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     public record BulkRequest(List<Long> ids) {
     }
 

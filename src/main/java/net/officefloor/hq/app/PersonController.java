@@ -496,6 +496,59 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/bulk-retire with body {"ids", "date"}: retires each selected
+     * person, in list order, from the date (blank: the sheet's today) as the row's retire does, a
+     * person retired already taking the new date. All in one change, with each person's
+     * PERSON_RETIRED line followed by the ROLLUP and TOTALS lines for the figures their retirement
+     * moved. Refused (400) with nothing selected or a bad date; a selected person no longer on the
+     * sheet is skipped. Returns how many were retired and the people as stored.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        BulkRetireRequest req = ctx.bodyAsClass(BulkRetireRequest.class);
+        if (req == null || req.ids() == null || req.ids().isEmpty()) {
+            throw new BadRequestResponse("select at least one person");
+        }
+        boolean blank = req.date() == null || req.date().isBlank();
+        LocalDate given = blank ? null : SheetController.parseDate(req.date());
+        Set<Long> ids = new java.util.HashSet<>(req.ids());
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            LocalDate from = blank ? SheetController.today(c, sheet) : given;
+            List<Rollup.Snapshot> befores = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
+            List<Person> saved = new ArrayList<>();
+            for (Person current : list(c, sheet)) {
+                if (!ids.contains(current.id())) {
+                    continue;
+                }
+                befores.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setDate(1, java.sql.Date.valueOf(from));
+                    ps.setLong(2, current.id());
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Person after = find(c, sheet, current.id());
+                saved.add(after);
+                lines.add(Audit.line("PERSON_RETIRED", sheet, user, "name", after.name(), "from", from.toString()));
+            }
+            Audit.commitSteps(c, sheet, user, befores, lines);
+            ctx.json(new BulkRetired(saved.size(), saved));
+        }
+    }
+
+    /** Body of a bulk retire: the selected people's ids and the date (blank: today). */
+    public record BulkRetireRequest(List<Long> ids, String date) {
+    }
+
+    /** The result of a bulk retire: how many people were retired, and those people as stored. */
+    public record BulkRetired(int retired, List<Person> people) {
+    }
+
     /** Body of a bulk grade: the selected people's ids, the grade and its from-date (blank: today). */
     public record BulkGradeRequest(List<Long> ids, String grade, String from) {
     }
