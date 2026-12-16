@@ -1,0 +1,55 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 9a45cf56..f8e7cfdc 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { session } from '../session.svelte';
+-  import { fiscalYear, money, people, periodDueCents, type Period } from '../people.svelte';
++  import { fiscalYear, money, people, periodClaimsCount, periodDueCents, type Period } from '../people.svelte';
+   import { HttpError, postJson } from '../api/http';
+ 
+   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+@@ -301,7 +301,7 @@
+ <section data-testid="periods">
+   <h2>Periods</h2>
+   <table data-testid="periods-list">
+-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Cap</th><th>Closed</th><th>Locked</th><th></th></tr></thead>
++    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Claims</th><th>Cap</th><th>Closed</th><th>Locked</th><th></th></tr></thead>
+     <tbody>
+       {#each people.periods as p (p.name)}
+         <tr data-testid="period-row-{p.name}">
+@@ -310,6 +310,7 @@
+           <td data-testid="period-to">{p.to}</td>
+           <td data-testid="period-fy">{fiscalYear(p.from)}</td>
+           <td data-testid="period-due-total">{fig(money(periodDueCents(p)))}</td>
++          <td data-testid="period-claims-count">{periodClaimsCount(p)}</td>
+           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
+           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
+           <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e425b665..b1919a2f 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -709,6 +709,20 @@ export function classicPeriodDueCents(period: Period): number {
+   return sum;
+ }
+ 
++/**
++ * How many claims belong to a period (their due-by falls inside its dates), across the sheet,
++ * VOID and DELETED claims left out.
++ */
++export function periodClaimsCount(period: Period): number {
++  let n = 0;
++  for (const p of people.list) {
++    for (const c of p.claims) {
++      if (c.status !== 'VOID' && c.status !== 'DELETED' && period.from <= c.dueBy && c.dueBy <= period.to) n++;
++    }
++  }
++  return n;
++}
++
+ /** The sheet's classic due-total in cents: every person's due-total added up, n/a skipped, not trimmed. */
+ export function classicDueCents(): number {
+   return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
