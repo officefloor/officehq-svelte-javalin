@@ -124,8 +124,10 @@ public final class CloneController {
         execute(c, "INSERT INTO sheet_delegation (sheet_id, user_name, delegator, from_date, to_date) "
                 + "SELECT ?, user_name, delegator, from_date, to_date FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
                 to, from);
-        execute(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) "
-                + "SELECT ?, grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?", to, from);
+        execute(c, "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) "
+                + "SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?", to, from);
+        execute(c, "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) "
+                + "SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ?", to, from);
         execute(c, "INSERT INTO holiday (sheet_id, holiday_date) "
                 + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?", to, from);
         execute(c, "INSERT INTO void_reason (sheet_id, reason) "

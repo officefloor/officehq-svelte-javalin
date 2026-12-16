@@ -125,7 +125,8 @@ export type Hold = { from: string; to: string | null };
 /** A grade a person has from a from-date (yyyy-MM-dd; null: from the beginning of time). */
 export type DatedGrade = { grade: Grade; from: string | null };
 /** A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end). */
-export type Rate = { grade: Grade; from: string | null; pct: string; to: string | null };
+/** `version` counts the rate's versions: the newest is the one in force. */
+export type Rate = { grade: Grade; from: string | null; pct: string; to: string | null; version: number };
 
 /**
  * A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap.
