@@ -48,6 +48,32 @@ public final class SearchController {
         ctx.json(Map.of("lines", lines));
     }
 
+    /**
+     * GET /api/sheets/{id}/tree-export: {"rows": [[sheet, name, grade, due-total], ...]}, every
+     * person of the tree (the sheet's own first in list order, then the other sheets by sheet id),
+     * with the grade in force on its sheet's today and the due-total its sheet shows. Changes nothing.
+     */
+    public static void exportTree(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        Session.user(ctx);
+        List<List<String>> rows = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            List<String> sheets = new ArrayList<>();
+            sheets.add(sheet);
+            sheets.addAll(new TreeSet<>(PersonController.treeSheets(c, sheet)));
+            for (String s : sheets) {
+                Map<Long, List<PersonController.DatedGrade>> grades = PersonController.gradesBySheet(c, s);
+                Rollup.Snapshot snap = Rollup.take(c, s);
+                for (Map.Entry<Long, Rollup.Figures> e : snap.people().entrySet()) {
+                    Rollup.Figures f = e.getValue();
+                    String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), snap.today());
+                    rows.add(List.of(s, f.name(), grade == null ? "" : grade, f.dueTotal()));
+                }
+            }
+        }
+        ctx.json(Map.of("rows", rows));
+    }
+
     private static boolean matches(String name, List<String> aliases, String key) {
         if (PersonController.nameKey(name).contains(key)) {
             return true;

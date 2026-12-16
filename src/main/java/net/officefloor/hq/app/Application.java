@@ -58,6 +58,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/grade-due-totals", SheetController::gradeDueTotals);
             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+            config.routes.get("/api/sheets/{id}/tree-export", SearchController::exportTree);
             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
