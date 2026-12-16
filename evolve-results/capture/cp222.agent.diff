@@ -1,0 +1,132 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+index a7f32921..993bb8fd 100644
+--- a/src/main/frontend/src/components/Dashboard.svelte
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -1,12 +1,21 @@
+ <script lang="ts">
+   import { overdueCount, people, statusCount } from '../people.svelte';
+ 
+-  // A steward's dashboard over the sheet: its PENDING and REVIEW claims and its overdue claims that
+-  // count. Anyone not a steward (as of the date shown, when one is) sees the cells empty.
++  // A steward's dashboard over the sheet and all its descendants: their PENDING and REVIEW claims
++  // and their overdue claims that count. The descendants' counts are sent by the server; on a screen
++  // showing the sheet as of a date they come with the sheet's own added in (withSelf), as the
++  // consolidated figures do. Anyone not a steward (as of the date shown, when one is) sees the
++  // cells empty.
+   const steward = $derived(people.role === 'steward');
+-  const pending = $derived(steward ? String(statusCount('PENDING')) : '');
+-  const review = $derived(steward ? String(statusCount('REVIEW')) : '');
+-  const overdue = $derived(steward ? String(overdueCount()) : '');
++  const own = $derived(!people.descendants.withSelf);
++  const tree = $derived(people.descendants.statusCounts ?? {});
++  const pending = $derived(
++    steward ? String((own ? statusCount('PENDING') : 0) + (tree['PENDING'] ?? 0)) : '',
++  );
++  const review = $derived(steward ? String((own ? statusCount('REVIEW') : 0) + (tree['REVIEW'] ?? 0)) : '');
++  const overdue = $derived(
++    steward ? String((own ? overdueCount() : 0) + (people.descendants.overdueCount ?? 0)) : '',
++  );
+ </script>
+ 
+ <section data-testid="dashboard">
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index b1dd62f0..e3a34dd1 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -331,6 +331,8 @@ export type Crew = { name: string; leadId: number | null; lead: string; addedOn?
+ /** `gradeDueTotals`: per grade, the due-totals of the people on it (retired left out) added up;
+  *  `statusCounts`: per status, the count of claims in it (absent ones are 0). */
+ export type Descendants = { people: number; dueTotal: string; overdueTotal: string; gradeDueTotals?: Record<string, string>; statusCounts?: Record<string, number>; withSelf?: boolean;
++  /** How many claims are overdue and count live, over every sheet sent. */
++  overdueCount?: number;
+   dues?: string[]; overdues?: string[]; names?: string[][] };
+ 
+ export const people = $state({
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 50366183..e1e8aae7 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -231,6 +231,7 @@ public final class SheetController {
+         java.util.List<String> dues = new java.util.ArrayList<>();
+         java.util.List<String> overdues = new java.util.ArrayList<>();
+         java.util.List<java.util.List<String>> names = new java.util.ArrayList<>();
++        int[] overdueCount = {0};
+         java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(id));
+         java.util.Deque<String> queue = new java.util.ArrayDeque<>(children(c, id));
+         while (!queue.isEmpty()) {
+@@ -239,7 +240,7 @@ public final class SheetController {
+                 continue;
+             }
+             Rollup.Snapshot s = Rollup.take(c, at);
+-            addBreakdown(c, at, s, grades, statuses);
++            overdueCount[0] += addBreakdown(c, at, s, grades, statuses);
+             addPeople(s, PersonController.aliasesBySheet(c, at), dues, overdues, names);
+             peopleCount += s.people().size();
+             due = due.add(new java.math.BigDecimal(s.dueTotal()));
+@@ -248,7 +249,7 @@ public final class SheetController {
+         }
+         return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString(),
+                 "gradeDueTotals", plain(grades), "statusCounts", statuses,
+-                "dues", dues, "overdues", overdues, "names", names);
++                "dues", dues, "overdues", overdues, "names", names, "overdueCount", overdueCount[0]);
+     }
+ 
+     /**
+@@ -265,6 +266,7 @@ public final class SheetController {
+         java.util.List<String> dues = new java.util.ArrayList<>();
+         java.util.List<String> overdues = new java.util.ArrayList<>();
+         java.util.List<java.util.List<String>> names = new java.util.ArrayList<>();
++        int[] overdueCount = {0};
+         java.util.Set<String> seen = new java.util.HashSet<>();
+         java.util.Deque<String> queue = new java.util.ArrayDeque<>(java.util.List.of(id));
+         while (!queue.isEmpty()) {
+@@ -274,7 +276,7 @@ public final class SheetController {
+             }
+             Rollup.Snapshot s = AsOf.view(at, day, (cc, sheet) -> {
+                 Rollup.Snapshot snap = Rollup.take(cc, sheet);
+-                addBreakdown(cc, sheet, snap, grades, statuses);
++                overdueCount[0] += addBreakdown(cc, sheet, snap, grades, statuses);
+                 addPeople(snap, PersonController.aliasesBySheet(cc, sheet), dues, overdues, names);
+                 return snap;
+             });
+@@ -285,7 +287,7 @@ public final class SheetController {
+         }
+         return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal",
+                 overdue.toPlainString(), "gradeDueTotals", plain(grades), "statusCounts", statuses, "withSelf", true,
+-                "dues", dues, "overdues", overdues, "names", names);
++                "dues", dues, "overdues", overdues, "names", names, "overdueCount", overdueCount[0]);
+     }
+ 
+     /**
+@@ -341,7 +343,7 @@ public final class SheetController {
+      * due-totals of its people not retired (n/a skipped), and per status the count of its claims,
+      * retired people's included.
+      */
+-    private static void addBreakdown(Connection c, String sheet, Rollup.Snapshot s,
++    private static int addBreakdown(Connection c, String sheet, Rollup.Snapshot s,
+             Map<String, java.math.BigDecimal> grades, Map<String, Integer> statuses) throws SQLException {
+         Map<Long, java.util.List<PersonController.DatedGrade>> dated = PersonController.gradesBySheet(c, sheet);
+         java.util.Set<Long> retired = new java.util.HashSet<>();
+@@ -363,11 +365,20 @@ public final class SheetController {
+                 grades.merge(grade, new java.math.BigDecimal(e.getValue().dueTotal()), java.math.BigDecimal::add);
+             }
+         }
+-        for (java.util.List<ClaimController.Claim> claims : ClaimController.bySheet(c, sheet).values()) {
+-            for (ClaimController.Claim claim : claims) {
++        Map<Long, java.util.List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet);
++        int overdue = 0;
++        for (Map.Entry<Long, java.util.List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
++            java.util.List<PersonController.Hold> held = holds.getOrDefault(e.getKey(), java.util.List.of());
++            for (ClaimController.Claim claim : e.getValue()) {
+                 statuses.merge(claim.status(), 1, Integer::sum);
++                // Overdue as the sheet's rollup counts it: open, counting live, past its due-by plus grace.
++                if (ClaimController.isOpen(claim) && PersonController.countsLive(claim, held)
++                        && ClaimController.graceEnd(c, sheet, claim).isBefore(s.today())) {
++                    overdue++;
++                }
+             }
+         }
++        return overdue;
+     }
+ 
+     private static Map<String, String> plain(Map<String, java.math.BigDecimal> figures) {
