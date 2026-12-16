@@ -1,0 +1,64 @@
+{
+  "checkpoint": 85,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp85_grace-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grace days can be set per grade (settings, SETTING_CHANGED key=grace-<grade> value=<days>, dated\nlike the floor; blank means none). A claim whose person's grade in force on the claim's date has a\ngrace in force on that date is overdue only when its due-by plus the grace days is before the\nsheet's today, and the late charge's 30-day boundaries are counted from the due-by plus the grace.\nThe due-by shown on the claim is unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrace days can be set per grade (settings, SETTING_CHANGED key=grace-<grade> value=<days>, dated\nlike the floor; blank means none). A claim whose person's grade in force on the claim's date has a\ngrace in force on that date is overdue only when its due-by plus the grace days is before the\nsheet's today, and the late charge's 30-day boundaries are counted from the due-by plus the grace.\nThe due-by shown on the claim is unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c3be600b77c4e3732a4bdab4036e483f15a229d2",
+  "reset_sha": "",
+  "preagent_sha": "56a24420b5f25ccee0f9d272334f7ff7b24cb193",
+  "prev_sha": "56a24420b5f25ccee0f9d272334f7ff7b24cb193",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1833302,
+    "input_tokens": 46,
+    "output_tokens": 12788,
+    "cache_read_tokens": 1347931,
+    "cache_creation_tokens": 82225,
+    "num_turns": 25,
+    "duration_ms": 226954,
+    "duration_api_ms": 139702,
+    "model": "claude-opus-5-5",
+    "session_id": "583c1ca3-f2eb-43eb-8e6e-a67894934616",
+    "stop_reason": "success",
+    "result_text": "Grace days can now be set per grade, and all 4 tests in `bin/e2e` pass.\n\n**Settings**\n- There's a new dated setting for each grade, `grace-A`, `grace-B` and `grace-C`. It works like the floor: each value applies from a from-date (blank means the sheet's today), and a blank value means no grace.\n- Each grade has an input, a from-date and a current value on screen (`setting-grace-<g>`, `setting-grace-<g>-from`, `setting-grace-<g>-current`).\n- Saving writes `SETTING_CHANGED key=grace-<g> value=<days>`, with `from=<date>` on the end when a from-date was given.\n\n**Overdue and late charge**\n- The grace used for a claim is the one in force on the claim's date, for the grade the person had on that date. The day a claim counts as late from is its due-by plus that grace.\n- A claim is overdue only once that day is before the sheet's today, and the late charge's 30-day boundaries are counted from that day.\n- The due-by shown on the claim stays the same.\n- The same rule now applies everywhere overdue and late figures are computed:\n  - **Screen** (`rates.svelte.ts`): the overdue flag, the late charge, and the person and sheet overdue counts and totals.\n  - **Server** (`ClaimController`, `Rollup`): the dues frozen when a claim is settled, approved or re-settled, the note-threshold check, and the ROLLUP/TOTALS audit lines.\n\n**Two things to know**\n- **Existing grace days:** the sheet already had an undated \"Grace days\" setting (`grace-days`), which closes open periods when today changes. It's a different thing and I left it as it was.\n- **No migration:** the new values go in the existing table of dated settings, so no database change was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1833302,
+        "num_turns": 25,
+        "duration_ms": 226954,
+        "duration_api_ms": 139702,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp85.agent.jsonl",
+  "agent_diff_file": "cp85.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
