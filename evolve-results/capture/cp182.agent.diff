@@ -1,0 +1,337 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index e9027e3b..f6b7dca5 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -201,6 +201,30 @@
+     }
+   }
+ 
++  /** Holds an OPEN or PENDING claim, or releases a held one. */
++  async function toggleHold(c: Claim): Promise<void> {
++    if (changing !== null) return; // a second press before the first has answered
++    patronError = '';
++    personError = '';
++    delete claimErrors[c.id];
++    changing = c.id;
++    try {
++      const saved = await postJson<Claim>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/hold`, {});
++      const list = people.list.find((p) => p.id === person.id)?.claims;
++      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
++      if (list && i >= 0) list[i] = saved;
++    } catch (e) {
++      claimErrors[c.id] = e instanceof HttpError && e.status === 403
++        ? 'Your role may not hold a claim on this sheet.'
++        : e instanceof HttpError && e.status === 409
++        ? 'Only an OPEN or PENDING claim can be held or released.'
++        : 'The claim could not be held or released.';
++    } finally {
++      changing = null;
++    }
++  }
++
+   /** The comment typed for each claim, by claim id. */
+   let commentTexts = $state<Record<number, string>>({});
+ 
+@@ -1441,6 +1465,7 @@
+       <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
+       <td data-testid="claim-reminded">{c.reminded ?? ''}</td>
+       <td data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</td>
++      <td data-testid="claim-held">{c.held ? 'yes' : 'no'}</td>
+       <td>
+         <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
+         {#if timelineErrors[c.id]}<p data-testid="claim-timeline-error">{timelineErrors[c.id]}</p>{/if}
+@@ -1522,6 +1547,7 @@
+         <button type="button" data-testid="claim-redate" disabled={changing === c.id} onclick={() => redate(c)}>Re-date</button>
+         <button type="button" data-testid="claim-remind" disabled={changing === c.id} onclick={() => remind(c)}>Remind</button>
+         <button type="button" data-testid="claim-waive" disabled={changing === c.id} onclick={() => waive(c)}>Waive late charge</button>
++        <button type="button" data-testid="claim-hold" disabled={changing === c.id} onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button>
+         <select data-testid="claim-proof-kind" aria-label="Kind of proof" value={proofKinds[c.id] ?? ''}
+           onchange={(e) => { proofKinds[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}>
+           <option value="">kind (receipt)</option>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 3db1ce88..dff351fb 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -74,6 +74,9 @@ export type Claim = {
+   reminded: string | null;
+   /** Whether a steward waived its late charge: it then bears none, whatever its overdue state. */
+   waived: boolean;
++  /** Whether it is held: an OPEN or PENDING held claim counts in no live total unless a statement bound it,
++   *  exactly as a held person's claims. */
++  held: boolean;
+   /** Its status log, oldest first: one line per status it has had,
+    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
+   log: string[];
+@@ -686,9 +689,10 @@ export function counts(c: Claim): boolean {
+   return isOpen(c) || c.status === 'SETTLED';
+ }
+ 
+-/** Whether a claim is dated within one of its person's holds; once the sheet's today reaches the
++/** Whether a claim is held itself or dated within one of its person's holds; once the sheet's today reaches the
+  *  person's retirement date, every claim of theirs is (retirement leaves them out as a hold would). */
+ export function withinHold(c: Claim, p: Person): boolean {
++  if (c.held) return true;
+   if (p.retiredFrom != null && p.retiredFrom <= session.today) return true;
+   return p.holds.some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 9e174cfe..a35cf829 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -118,6 +118,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 07d616c2..e17abcc0 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -111,7 +111,7 @@ public final class ClaimController {
+                         with.write(c, id);
+                     }
+                     Audit.commit(c, sheet, user, before, entries);
+-                    return new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0, null, late, null, ref, tags, null, find(c, sheet, id).added(), null, false, 0);
++                    return new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0, null, late, null, ref, tags, null, find(c, sheet, id).added(), null, false, 0, false);
+                 }
+             }
+         }
+@@ -199,7 +199,7 @@ public final class ClaimController {
+                     "date", date.toString())));
+             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
+                     settledDue, openedBy, stated, statedDue, corrects, dueBy, log(c, sheet, claimId), null, false, proofs, null,
+-                    find(c, sheet, claimId).lateEntry(), find(c, sheet, claimId).reminded(), ref, tags, find(c, sheet, claimId).batch(), find(c, sheet, claimId).added(), find(c, sheet, claimId).reviewDay(), find(c, sheet, claimId).waived(), find(c, sheet, claimId).photos()));
++                    find(c, sheet, claimId).lateEntry(), find(c, sheet, claimId).reminded(), ref, tags, find(c, sheet, claimId).batch(), find(c, sheet, claimId).added(), find(c, sheet, claimId).reviewDay(), find(c, sheet, claimId).waived(), find(c, sheet, claimId).photos(), find(c, sheet, claimId).held()));
+         }
+     }
+ 
+@@ -820,7 +820,7 @@ public final class ClaimController {
+                     money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), log,
+                     claim.deferredUntil(), claim.deferred() && isOpenStatus(to), claim.proofs(), claim.splitFrom(),
+                     claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), batch, claim.added(),
+-                    to.equals("REVIEW") ? SheetController.today(c, sheet).toString() : claim.reviewDay(), claim.waived(), claim.photos()));
++                    to.equals("REVIEW") ? SheetController.today(c, sheet).toString() : claim.reviewDay(), claim.waived(), claim.photos(), claim.held()));
+         }
+     }
+ 
+@@ -945,7 +945,7 @@ public final class ClaimController {
+             return new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
+                     number, claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+                     claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(),
+-                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), claim.batch(), claim.added(), claim.reviewDay(), claim.waived(), claim.photos());
++                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), claim.batch(), claim.added(), claim.reviewDay(), claim.waived(), claim.photos(), claim.held());
+         }
+     }
+ 
+@@ -976,7 +976,7 @@ public final class ClaimController {
+             BigDecimal old = dueNow(c, sheet, claim);
+             // The figure it would have today as an open claim bound by no statement.
+             Claim live = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+-                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log(), null, false, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), null, claim.added(), claim.reviewDay(), claim.waived(), claim.photos());
++                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log(), null, false, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), null, claim.added(), claim.reviewDay(), claim.waived(), claim.photos(), claim.held());
+             BigDecimal fresh = liveDue(c, sheet, live);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+@@ -1195,6 +1195,41 @@ public final class ClaimController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/hold: toggles an OPEN or PENDING claim's hold, writing
++     * CLAIM_HELD or CLAIM_RELEASED naming the claim. A held claim leaves the live totals exactly as a
++     * held person's claims do (one bound by a statement stays in). Refused (409) for any other status.
++     */
++    public static void hold(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Claim claim = find(c, sheet, claimId);
++            if (!isOpenStatus(claim.status())) {
++                c.rollback();
++                throw new ConflictResponse("a " + claim.status() + " claim cannot be held or released");
++            }
++            boolean held = !claim.held();
++            Rollup.Snapshot before = Rollup.take(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET held = ? WHERE id = ? AND sheet_id = ? AND held = ? AND status IN ('OPEN', 'PENDING')")) {
++                ps.setBoolean(1, held);
++                ps.setLong(2, claimId);
++                ps.setString(3, sheet);
++                ps.setBoolean(4, claim.held());
++                if (ps.executeUpdate() == 0) {
++                    c.rollback();
++                    throw new ConflictResponse("the claim changed meanwhile");
++                }
++            }
++            Audit.commit(c, sheet, user, before,
++                    Audit.line(held ? "CLAIM_HELD" : "CLAIM_RELEASED", sheet, user, claimFields(c, sheet, claimId)));
++            ctx.json(find(c, sheet, claimId));
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/remind: reminds an OPEN or PENDING claim, once per
+      * sheet-today, and writes REMIND naming the claim. Its reminded date becomes the sheet's today.
+@@ -1742,7 +1777,7 @@ public final class ClaimController {
+     static Claim find(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, batch, added_seq, "
+-                + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = claim.sheet_id AND l.claim_id = claim.id AND l.status = 'REVIEW' ORDER BY l.id DESC LIMIT 1), waived, photo_proofs FROM claim WHERE id = ? AND sheet_id = ?")) {
++                + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = claim.sheet_id AND l.claim_id = claim.id AND l.status = 'REVIEW' ORDER BY l.id DESC LIMIT 1), waived, photo_proofs, held FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -1754,7 +1789,7 @@ public final class ClaimController {
+                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                         rs.getDate(13).toLocalDate().toString(), log(c, sheet, claimId),
+-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25));
++                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26));
+             }
+         }
+     }
+@@ -1766,7 +1801,7 @@ public final class ClaimController {
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, batch, added_seq, "
+-                + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = claim.sheet_id AND l.claim_id = claim.id AND l.status = 'REVIEW' ORDER BY l.id DESC LIMIT 1), waived, photo_proofs FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
++                + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = claim.sheet_id AND l.claim_id = claim.id AND l.status = 'REVIEW' ORDER BY l.id DESC LIMIT 1), waived, photo_proofs, held FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -1776,7 +1811,7 @@ public final class ClaimController {
+                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                         rs.getDate(13).toLocalDate().toString(), logs.getOrDefault(rs.getLong(1), List.of()),
+-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25));
++                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21), rs.getLong(22), deferredUntil(rs.getDate(23)), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26));
+                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
+                 }
+             }
+@@ -2119,13 +2154,14 @@ public final class ClaimController {
+      * status log, oldest first (see {@link #log}), and how many proofs it has, and for a claim split
+      * off another the original's number (null otherwise), and whether it was added while its period
+      * was soft-closed (a late entry), and the last day (yyyy-MM-dd) a reminder was written for it
+-     * (null when never reminded), and its tags, sorted and joined by commas (null when none).
++     * (null when never reminded), and its tags, sorted and joined by commas (null when none), and
++     * whether it is held (see {@link #hold}).
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+             boolean lateEntry, String reminded, String ref, String tags, Integer batch, long added, String reviewDay,
+-            boolean waived, int photos) {
++            boolean waived, int photos, boolean held) {
+ 
+         /** How many of its proofs are receipts: those that are not photos. */
+         public int receipts() {
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 9eebc81a..03f7b09c 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -289,13 +289,13 @@ public final class CloneController {
+                         + "cl.opened_by, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, "
+                         + "cl.late_entry, cl.reminded_on, cl.ref, cl.tags, cl.void_reason, cl.edited_by, cl.batch, cl.terms, "
+                         + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = cl.sheet_id AND l.claim_id = cl.id "
+-                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.added_seq, cl.waived, cl.photo_proofs "
++                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.added_seq, cl.waived, cl.photo_proofs, cl.held "
+                         + "FROM claim cl WHERE cl.sheet_id = ? AND cl.person_id = ? ORDER BY cl.listed, cl.id");
+                 PreparedStatement ins = c.prepareStatement(
+                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, "
+                                 + "opened_by, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, "
+-                                + "ref, tags, void_reason, edited_by, batch, terms, added_seq, waived, photo_proofs) "
+-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                                + "ref, tags, void_reason, edited_by, batch, terms, added_seq, waived, photo_proofs, held) "
++                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         Statement.RETURN_GENERATED_KEYS)) {
+             for (long person : order) {
+                 sel.setString(1, from);
+@@ -327,6 +327,7 @@ public final class CloneController {
+                         ins.setLong(22, rs.getLong(23)); // keeps its place among forward-only rates
+                         ins.setBoolean(23, rs.getBoolean(24));
+                         ins.setInt(24, rs.getInt(25));
++                        ins.setBoolean(25, rs.getBoolean(26));
+                         long old = rs.getLong(1);
+                         long made = insert(ins);
+                         claims.put(old, made);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 0c45326e..8d4909ab 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1662,9 +1662,9 @@ public final class PersonController {
+         }
+     }
+ 
+-    /** Whether the claim is dated within one of the holds. */
++    /** Whether the claim is held itself, or dated within one of the holds. */
+     static boolean withinHold(ClaimController.Claim claim, List<Hold> holds) {
+-        return holds.stream().anyMatch(h -> h.covers(claim.date()));
++        return claim.held() || holds.stream().anyMatch(h -> h.covers(claim.date()));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 34d42e0f..e8b8dcfd 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -45,7 +45,7 @@ public final class TransferController {
+             String number, java.math.BigDecimal settledDue, String openedBy, String corrects, Date dueBy,
+             Date deferredUntil, int proofs, String splitFrom, boolean lateEntry, Date remindedOn, String tags,
+             String voidReason, String editedBy, Integer terms, LocalDate openedOn, boolean stated,
+-            java.math.BigDecimal statedDue, boolean waived, int photos) {
++            java.math.BigDecimal statedDue, boolean waived, int photos, boolean held) {
+     }
+ 
+     /**
+@@ -290,8 +290,8 @@ public final class TransferController {
+         try (PreparedStatement ins = c.prepareStatement(
+                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, "
+                         + "opened_by, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, tags, "
+-                        + "void_reason, edited_by, terms, stated, stated_due, waived, photo_proofs) "
+-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                        + "void_reason, edited_by, terms, stated, stated_due, waived, photo_proofs, held) "
++                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS);
+                 PreparedStatement log = c.prepareStatement(
+                         "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) "
+@@ -322,6 +322,7 @@ public final class TransferController {
+                 ins.setBigDecimal(22, cl.statedDue());
+                 ins.setBoolean(23, cl.waived());
+                 ins.setInt(24, cl.photos());
++                ins.setBoolean(25, cl.held());
+                 ins.executeUpdate();
+                 long newClaim;
+                 try (ResultSet keys = ins.getGeneratedKeys()) {
+@@ -414,7 +415,7 @@ public final class TransferController {
+                         + "cl.opened_by, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, cl.late_entry, "
+                         + "cl.reminded_on, cl.tags, cl.void_reason, cl.edited_by, cl.terms, cl.stated, cl.stated_due, "
+                         + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = cl.sheet_id AND l.claim_id = cl.id "
+-                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.waived, cl.photo_proofs "
++                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.waived, cl.photo_proofs, cl.held "
+                         + "FROM claim cl WHERE cl.sheet_id = ? AND cl.person_id = ? ORDER BY cl.listed, cl.id")) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+@@ -427,7 +428,7 @@ public final class TransferController {
+                             rs.getBoolean(15), rs.getDate(16), rs.getString(17), rs.getString(18), rs.getString(19),
+                             (Integer) rs.getObject(20),
+                             opened != null ? opened.toLocalDate() : rs.getDate(4).toLocalDate(),
+-                            rs.getBoolean(21), rs.getBigDecimal(22), rs.getBoolean(24), rs.getInt(25)));
++                            rs.getBoolean(21), rs.getBigDecimal(22), rs.getBoolean(24), rs.getInt(25), rs.getBoolean(26)));
+                 }
+             }
+         }
+diff --git a/src/main/resources/db/migration/V101__claim_held.sql b/src/main/resources/db/migration/V101__claim_held.sql
+new file mode 100644
+index 00000000..3885a7df
+--- /dev/null
++++ b/src/main/resources/db/migration/V101__claim_held.sql
+@@ -0,0 +1,3 @@
++-- An OPEN or PENDING claim can be held (and released): a held claim leaves the live totals exactly
++-- as a held person's claims do (one bound by a statement stays in).
++ALTER TABLE claim ADD COLUMN held BOOLEAN DEFAULT FALSE NOT NULL;
