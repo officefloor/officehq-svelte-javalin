@@ -1,0 +1,306 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d3d8e4a1..a36a9555 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,6 +3,7 @@
+   import { personDue } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import Claims from './Claims.svelte';
++  import QuickAdd from './QuickAdd.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
+@@ -109,6 +110,8 @@
+     {#if error}<p role="alert" data-testid="person-form-error">{error}</p>{/if}
+   </form>
+ 
++  <QuickAdd {sheet} />
++
+   <ul data-testid="person-list">
+     {#each people.list as p (p.id)}
+       <li data-testid="person-row-{p.id}">
+diff --git a/src/main/frontend/src/components/QuickAdd.svelte b/src/main/frontend/src/components/QuickAdd.svelte
+new file mode 100644
+index 00000000..77e30202
+--- /dev/null
++++ b/src/main/frontend/src/components/QuickAdd.svelte
+@@ -0,0 +1,33 @@
++<script lang="ts">
++  import { quickAdd } from '../people.svelte';
++
++  let { sheet }: { sheet: string } = $props();
++
++  let name = $state('');
++  let amount = $state('');
++  let error = $state('');
++  let saving = $state(false);
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (saving) return; // a second submit before the first has answered
++    error = '';
++    saving = true;
++    try {
++      await quickAdd(sheet, name, amount);
++      name = '';
++      amount = '';
++    } catch (e) {
++      error = (e as Error).message;
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<form data-testid="quick-form" onsubmit={submit}>
++  <label>Name <input data-testid="quick-name" bind:value={name} oninput={() => (error = '')} /></label>
++  <label>Amount <input data-testid="quick-amount" bind:value={amount} oninput={() => (error = '')} /></label>
++  <button type="submit" data-testid="quick-submit" disabled={saving}>Quick add</button>
++  {#if error}<p role="alert" data-testid="quick-error">{error}</p>{/if}
++</form>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 2f2f22ff..c22c7da5 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -111,3 +111,17 @@ export async function changeClaimStatus(sheet: string, claimId: number, action:
+   const p = people.list.find((x) => x.id === saved.personId);
+   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+ }
++
++/** Quick-add: a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`
++ *  (added first with grade A when not on the sheet). The server answers the person as they are now. */
++export async function quickAdd(sheet: string, name: string, amount: string): Promise<void> {
++  const n = name.trim();
++  if (!n) throw new Error('Enter a name.');
++  const { amount: a } = checkedClaim(amount, '', '');
++  const saved = await postJson<Person>(`/api/sheets/${encodeURIComponent(sheet)}/quick-add`, { name: n, amount: a });
++  if (people.list.some((p) => p.id === saved.id)) {
++    people.list = people.list.map((p) => (p.id === saved.id ? saved : p));
++  } else {
++    people.list.push(saved);
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 03a50df8..fd42b723 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -44,6 +44,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::create));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
++            // Not Rollup.tracked: it takes the lock and records its figures itself.
++            config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::create);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8493b43b..36670dcb 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -338,7 +338,7 @@ public final class ClaimController {
+         return out;
+     }
+ 
+-    private static Valid valid(Connection c, String sheet, ClaimRequest body) throws SQLException {
++    static Valid valid(Connection c, String sheet, ClaimRequest body) throws SQLException {
+         String amount = body == null || body.amount() == null ? "" : body.amount().trim();
+         String date = body == null || body.date() == null ? "" : body.date().trim();
+         String note = body == null || body.note() == null ? "" : body.note().trim();
+@@ -363,7 +363,7 @@ public final class ClaimController {
+ 
+     /** Records a claim change: amounts with two decimals, as the screen shows them; dates yyyy-mm-dd. */
+     /** A claim that has a number carries it at the end of the line. */
+-    private static void audit(String event, String sheet, String user, String person, Valid v, Integer number,
++    static void audit(String event, String sheet, String user, String person, Valid v, Integer number,
+             String... extra) {
+         List<String> fields = new ArrayList<>(List.of("person=" + person,
+                 "amount=" + v.amount().setScale(2).toPlainString(), "date=" + v.date()));
+@@ -374,7 +374,7 @@ public final class ClaimController {
+         Audit.change(event, sheet, user, fields.toArray(String[]::new));
+     }
+ 
+-    private record Valid(BigDecimal amount, LocalDate date, String note) {
++    record Valid(BigDecimal amount, LocalDate date, String note) {
+     }
+ 
+     public record ClaimRequest(String amount, String date, String note) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index ee2010a5..c27a98e9 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -106,7 +106,7 @@ public final class PersonController {
+     }
+ 
+     /** Runs the write, refusing it when the name is already in use on the sheet. */
+-    private static int executeUnique(PreparedStatement ps) throws SQLException {
++    static int executeUnique(PreparedStatement ps) throws SQLException {
+         try {
+             return ps.executeUpdate();
+         } catch (SQLException e) {
+@@ -117,7 +117,7 @@ public final class PersonController {
+         }
+     }
+ 
+-    private static PersonRequest valid(PersonRequest body) {
++    static PersonRequest valid(PersonRequest body) {
+         String name = body == null || body.name() == null ? "" : body.name().trim();
+         String grade = body == null || body.grade() == null ? "" : body.grade().trim();
+         if (name.isEmpty()) {
+@@ -232,7 +232,7 @@ public final class PersonController {
+         return out;
+     }
+ 
+-    private static Person person(Connection c, String sheet, long personId) throws SQLException {
++    static Person person(Connection c, String sheet, long personId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, personId);
+             ps.setString(2, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+new file mode 100644
+index 00000000..584822f9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -0,0 +1,112 @@
++package net.officefloor.hq.app;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.sql.Statement;
++
++import io.javalin.http.Context;
++
++/**
++ * The quick-add bar: a name and an amount make a DRAFT claim for the named person (matched as
++ * names are, trimmed and without regard to case), dated the sheet's today with an empty note. A
++ * name not on the sheet adds the person first, with grade A. The person and claim rules all apply,
++ * and the whole quick-add is one change: a refusal adds no person and writes nothing.
++ */
++public final class QuickAddController {
++
++    private static final String NEW_GRADE = "A";
++
++    private QuickAddController() {
++    }
++
++    /**
++     * POST /api/sheets/{id}/quick-add — body {@code {"name": ..., "amount": ...}}; answers the
++     * person as they are now, with the new claim first in their claims.
++     */
++    public static void create(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Audit.user(ctx);
++        QuickAddRequest body = ctx.bodyAsClass(QuickAddRequest.class);
++        PersonController.PersonRequest who = PersonController.valid(
++                new PersonController.PersonRequest(body == null ? null : body.name(), NEW_GRADE, null));
++        // Its own lock and snapshots (not Rollup.tracked), so a new person's ROLLUP line falls
++        // between PERSON_ADDED and CLAIM_ADDED, as it would for the two forms used one after the other.
++        synchronized (Rollup.lock(sheet)) {
++            Rollup.Snapshot before = Rollup.snapshot(sheet);
++            PersonController.Person out;
++            ClaimController.Valid v;
++            String personName;
++            boolean added;
++            try (Connection c = Database.dataSource().getConnection()) {
++                c.setAutoCommit(false);
++                try {
++                    v = ClaimController.valid(c, sheet,
++                            new ClaimController.ClaimRequest(body == null ? null : body.amount(), "", ""));
++                    PeriodController.refuseIfClosed(c, sheet, v.date());
++                    Long personId = null;
++                    String found = null;
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
++                        ps.setString(1, sheet);
++                        ps.setString(2, who.name());
++                        try (ResultSet rs = ps.executeQuery()) {
++                            if (rs.next()) {
++                                personId = rs.getLong(1);
++                                found = rs.getString(2);
++                            }
++                        }
++                    }
++                    added = personId == null;
++                    if (added) {
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
++                                Statement.RETURN_GENERATED_KEYS)) {
++                            ps.setString(1, sheet);
++                            ps.setString(2, who.name());
++                            ps.setString(3, who.grade());
++                            PersonController.executeUnique(ps);
++                            try (ResultSet keys = ps.getGeneratedKeys()) {
++                                keys.next();
++                                personId = keys.getLong(1);
++                            }
++                        }
++                        found = who.name();
++                    }
++                    personName = found;
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)")) {
++                        ps.setString(1, sheet);
++                        ps.setLong(2, personId);
++                        ps.setBigDecimal(3, v.amount());
++                        ps.setDate(4, Date.valueOf(v.date()));
++                        ps.setString(5, v.note());
++                        ps.executeUpdate();
++                    }
++                    out = PersonController.person(c, sheet, personId);
++                    c.commit();
++                } catch (RuntimeException | SQLException e) {
++                    c.rollback();
++                    throw e;
++                } finally {
++                    c.setAutoCommit(true);
++                }
++            }
++            if (added) {
++                Audit.change("PERSON_ADDED", sheet, user, "name=" + personName, "grade=" + NEW_GRADE);
++                // A draft claim moves no figure, so the figures now are those the new person made.
++                Rollup.Snapshot afterPerson = Rollup.snapshot(sheet);
++                Rollup.record(ctx, sheet, before, afterPerson);
++                before = afterPerson;
++            }
++            ClaimController.audit("CLAIM_ADDED", sheet, user, personName, v, null);
++            Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
++            ctx.status(201).json(out);
++        }
++    }
++
++    public record QuickAddRequest(String name, String amount) {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 14fcfb86..f7d033a3 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -42,7 +42,7 @@ public final class Rollup {
+     public static Handler tracked(Handler handler) {
+         return ctx -> {
+             String sheet = ctx.pathParam("id").trim();
+-            synchronized (LOCKS.computeIfAbsent(sheet, k -> new Object())) {
++            synchronized (lock(sheet)) {
+                 Snapshot before = snapshot(sheet);
+                 handler.handle(ctx);
+                 Snapshot after = snapshot(sheet);
+@@ -51,7 +51,16 @@ public final class Rollup {
+         };
+     }
+ 
+-    private static void record(Context ctx, String sheet, Snapshot before, Snapshot after) {
++    /** The lock a tracked change of the sheet holds while it runs. */
++    static Object lock(String sheet) {
++        return LOCKS.computeIfAbsent(sheet, k -> new Object());
++    }
++
++    /**
++     * Records the figures that moved between {@code before} and {@code after}; a change that takes
++     * the lock and snapshots itself calls it so its rollup lines can fall between its own lines.
++     */
++    static void record(Context ctx, String sheet, Snapshot before, Snapshot after) {
+         String user = Audit.user(ctx);
+         for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+             Figures now = e.getValue();
