@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4091a146b89fcde08c0d5f7489303240e3ae685d",
+  "reset_sha": "",
+  "preagent_sha": "a283782ced6e55b4694f27c52868ae585db68f10",
+  "prev_sha": "a283782ced6e55b4694f27c52868ae585db68f10",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6467574,
+    "input_tokens": 24,
+    "output_tokens": 7520,
+    "cache_read_tokens": 471867,
+    "cache_creation_tokens": 50236,
+    "num_turns": 14,
+    "duration_ms": 189287,
+    "duration_api_ms": 82695,
+    "model": "claude-opus-5-5",
+    "session_id": "79d38a56-c1d6-4da3-ad91-27943b104144",
+    "stop_reason": "success",
+    "result_text": "Merged and transferred claims now keep the figure their statement bound them to, and statement counts combine. All 4 Playwright tests pass with `bin/e2e`.\n\n**What changed (server only):**\n- **Merge** (`PersonController.merge`): moving claims no longer clears `stated`/`stated_due`.\n- **Transfer** (`TransferController`): carried claims now copy `stated` and `stated_due` to the other sheet.\n- **Statements**: a new helper, `PersonController.takeStatements`, runs on both merge and transfer. The receiving person's statement count becomes their own plus the other's. Their last statement total and date stay theirs, or become the other's if they had none. The merged person's statement history also moves across.\n\n**Choices I made that the request didn't cover:**\n- **Plain transfer:** when a transfer creates a new person rather than merging, I treat that new person as a receiver with no statements of their own. So they arrive with their full statement count and last statement, instead of starting at 0.\n- **History order:** the merged person's statements go first and the receiver's own are renumbered after them. That keeps the receiver's last statement last, so cancelling a statement after a merge still removes the receiver's own latest one.\n\nThe front end needed no change, and there are no new audit records or schema migrations. I updated the doc comments on merge and transfer to describe the new behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6467574,
+        "num_turns": 14,
+        "duration_ms": 189287,
+        "duration_api_ms": 82695,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
