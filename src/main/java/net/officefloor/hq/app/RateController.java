@@ -11,7 +11,6 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -24,7 +23,6 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
 
     private RateController() {
@@ -39,7 +37,7 @@ public final class RateController {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
         RateRequest req = ctx.bodyAsClass(RateRequest.class);
-        Checked rate = check(req);
+        Checked rate = check(sheet, req);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             lockSheet(c, sheet);
@@ -70,7 +68,7 @@ public final class RateController {
             if (parts.length < 2 || parts.length > 4) {
                 throw new BadRequestResponse("each line is grade,rate,from,to");
             }
-            lines.add(check(new RateRequest(parts[0].strip(), parts[1],
+            lines.add(check(sheet, new RateRequest(parts[0].strip(), parts[1],
                     parts.length > 2 ? parts[2].strip() : null, parts.length > 3 ? parts[3].strip() : null)));
         }
         if (lines.isEmpty()) {
@@ -95,9 +93,9 @@ public final class RateController {
     }
 
     /** Checks a rate change with the rate form's rules; refuses it with a 400 when it fails one. */
-    private static Checked check(RateRequest req) {
-        if (req == null || req.grade() == null || !GRADES.contains(req.grade())) {
-            throw new BadRequestResponse("grade must be A, B or C");
+    private static Checked check(String sheet, RateRequest req) throws SQLException {
+        if (req == null || !GradeController.isGrade(sheet, req.grade())) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         String text = req.pct() == null ? "" : req.pct().trim();
         if (!PCT.matcher(text).matches()) {
@@ -357,8 +355,8 @@ public final class RateController {
         String sheet = ctx.pathParam("id").trim();
         Session.user(ctx);
         String grade = ctx.queryParam("grade");
-        if (grade == null || !GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GradeController.isGrade(sheet, grade)) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         String text = ctx.queryParam("pct") == null ? "" : ctx.queryParam("pct").trim();
         if (!PCT.matcher(text).matches()) {

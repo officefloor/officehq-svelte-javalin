@@ -3,7 +3,11 @@
   import { session } from '../session.svelte';
   import { cents, distinctPeople, gradeOn, money, nameKey, overdueCents, people, personDueCents, retired, STATUSES, statusCount, trimmedSum, type Grade } from '../people.svelte';
 
-  const grades: Grade[] = ['A', 'B', 'C'];
+  // The sheet's grades, then any other grade a descendant sheet reports.
+  const grades = $derived([
+    ...people.grades,
+    ...Object.keys(people.descendants.gradeDueTotals ?? {}).filter((g) => !people.grades.includes(g)),
+  ]);
 
   // The sheet's own people, plus every descendant sheet's (each person's figures sent by the server).
   // On a screen showing the sheet as of a date the server sends them with the sheet's own live

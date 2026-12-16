@@ -1450,9 +1450,7 @@
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
     <td>
       <select data-testid="person-inline-grade" bind:value={inlineGrade} onchange={() => (personError = '')}>
-        <option value="A">A</option>
-        <option value="B">B</option>
-        <option value="C">C</option>
+        {#each people.grades as g (g)}<option value={g}>{g}</option>{/each}
       </select>
       <button type="button" data-testid="person-inline-grade-save" disabled={grading} onclick={saveInlineGrade}>Save grade</button>
     </td>

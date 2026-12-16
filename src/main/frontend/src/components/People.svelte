@@ -6,7 +6,7 @@
   import ColumnChooser from './ColumnChooser.svelte';
   import { HttpError, postJson } from '../api/http';
 
-  const grades: Grade[] = ['A', 'B', 'C'];
+  const grades = $derived(people.grades);
 
   let name = $state('');
   let grade = $state<Grade>('A');

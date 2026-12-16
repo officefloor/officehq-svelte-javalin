@@ -411,8 +411,8 @@ public final class SettingsController {
         if (setDefaultGrade) {
             String text = req.defaultGrade().trim();
             if (!text.isEmpty()) {
-                if (!GRADES.contains(text)) {
-                    throw new BadRequestResponse("the default grade must be A, B or C, or blank");
+                if (!GradeController.isGrade(sheet, text)) {
+                    throw new BadRequestResponse("the default grade must be one of the sheet's grades, or blank");
                 }
                 defaultGrade = text;
             }

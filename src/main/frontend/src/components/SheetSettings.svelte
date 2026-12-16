@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { people, PERM_ACTIONS, type Grade, type PermAction, type Settings } from '../people.svelte';
+  import { people, PERM_ACTIONS, type PermAction, type Settings } from '../people.svelte';
   import { postJson } from '../api/http';
 
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
@@ -58,13 +58,13 @@
   let proofThreshold = $state('');
   let proofTouched = $state(false);
   // Each grade's own proof threshold as typed (dated); blank clears it (the grade then uses the sheet's).
-  let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
-  let proofGradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  let gradeProof = $state<Record<SettingGrade, string>>({ A: '', B: '', C: '' });
+  let proofGradeTouched = $state<Record<SettingGrade, boolean>>({ A: false, B: false, C: false });
   // Each grade's own clerk limit as typed (dated); blank clears it (the grade then uses the sheet's).
-  let gradeLimit = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
-  let limitGradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  let gradeLimit = $state<Record<SettingGrade, string>>({ A: '', B: '', C: '' });
+  let limitGradeTouched = $state<Record<SettingGrade, boolean>>({ A: false, B: false, C: false });
   // The grade whose clerk limit was focused last (while lastFocused is 'gradeLimit').
-  let limitGradeFocused = $state<Grade | null>(null);
+  let limitGradeFocused = $state<SettingGrade | null>(null);
   // The note threshold (blank for none): a claim whose due is above the one in force on its date
   // cannot be opened while its note is empty.
   let noteThreshold = $state('');
@@ -83,13 +83,15 @@
   let terms = $state('');
   let termsTouched = $state(false);
   // Each grade's own terms as typed; blank clears them (the grade then uses the sheet's terms).
-  const GRADES: Grade[] = ['A', 'B', 'C'];
-  let gradeTerms = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
-  let gradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // The grades with settings of their own (terms, grace, proof threshold, clerk limit): A, B and C.
+  type SettingGrade = 'A' | 'B' | 'C';
+  const GRADES: SettingGrade[] = ['A', 'B', 'C'];
+  let gradeTerms = $state<Record<SettingGrade, string>>({ A: '', B: '', C: '' });
+  let gradeTouched = $state<Record<SettingGrade, boolean>>({ A: false, B: false, C: false });
   // Each grade's grace days as typed (dated); blank clears them (the grade then has none): a claim
   // is overdue only once its due-by plus them is past.
-  let gradeGrace = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
-  let graceGradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  let gradeGrace = $state<Record<SettingGrade, string>>({ A: '', B: '', C: '' });
+  let graceGradeTouched = $state<Record<SettingGrade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state('');
   let lateTouched = $state(false);
   let policyDate = $state('');
@@ -208,7 +210,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; reviewSla?: string; maxOpen?: string; defaultGrade?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; gradeLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; reviewSla?: string; maxOpen?: string; defaultGrade?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<SettingGrade, string>>; gradeGrace?: Partial<Record<SettingGrade, string>>; gradeProof?: Partial<Record<SettingGrade, string>>; gradeLimit?: Partial<Record<SettingGrade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -383,8 +385,8 @@
     }
     if (defaultGradeChanged) {
       const grade = defaultGrade.trim();
-      if (grade !== '' && !(GRADES as string[]).includes(grade)) {
-        settingsError = `Type the default grade as one of ${GRADES.join(', ')}, or leave it blank for A.`;
+      if (grade !== '' && !people.grades.includes(grade)) {
+        settingsError = `Type the default grade as one of ${people.grades.join(', ')}, or leave it blank for A.`;
         return;
       }
       body.defaultGrade = grade;
@@ -540,10 +542,10 @@
     else if (key === 'proof-threshold') proofTouched = true;
     else if (key === 'note-threshold') noteTouched = true;
     else if (key === 'review-threshold') reviewTouched = true;
-    else if (key.startsWith('clerk-limit-')) limitGradeTouched[key.slice(12) as Grade] = true;
-    else if (key.startsWith('proof-threshold-')) proofGradeTouched[key.slice(16) as Grade] = true;
-    else if (key.startsWith('grace-')) graceGradeTouched[key.slice(6) as Grade] = true;
-    else gradeTouched[key.slice(6) as Grade] = true;
+    else if (key.startsWith('clerk-limit-')) limitGradeTouched[key.slice(12) as SettingGrade] = true;
+    else if (key.startsWith('proof-threshold-')) proofGradeTouched[key.slice(16) as SettingGrade] = true;
+    else if (key.startsWith('grace-')) graceGradeTouched[key.slice(6) as SettingGrade] = true;
+    else gradeTouched[key.slice(6) as SettingGrade] = true;
   }
 
   async function saveRole(event: SubmitEvent): Promise<void> {

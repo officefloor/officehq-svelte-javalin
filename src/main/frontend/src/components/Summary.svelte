@@ -3,7 +3,7 @@
   import { session } from '../session.svelte';
   import { active, classicDueCents, classicPeriodDueCents, gradeDueCents, gradeOn, money, people, periodDueCents, retired, reviewLateCount, STATUSES, statusCount, type Grade } from '../people.svelte';
 
-  const grades: Grade[] = ['A', 'B', 'C'];
+  const grades = $derived(people.grades);
 
   // Per grade: the people not retired whose grade on the sheet's today is that grade, and their
   // due-totals added up (n/a skipped), the same figures their rows show, and how many are active.

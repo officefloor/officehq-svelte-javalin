@@ -1,9 +1,9 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { getJson } from '../api/http';
-  import { cents, gradeDueCents, money, type Grade } from '../people.svelte';
+  import { cents, gradeDueCents, money, people, type Grade } from '../people.svelte';
 
-  const grades: Grade[] = ['A', 'B', 'C'];
+  const grades = $derived(people.grades);
 
   let other = $state('');
   let lines = $state<string[]>([]);

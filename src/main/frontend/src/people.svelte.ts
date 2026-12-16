@@ -15,7 +15,8 @@
 
 import { session } from './session.svelte';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade code: A, B, C, or one added to the sheet (one to three capital letters). */
+export type Grade = string;
 /**
  * A claim's status: DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. A clerk settling a claim
  * whose due is above the clerk limit makes it PENDING instead: a steward then approves it (SETTLED)
@@ -338,6 +339,8 @@ export type Descendants = { people: number; dueTotal: string; overdueTotal: stri
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
+  /** The sheet's grades: A, B and C, then those added to it, in the order they were added. */
+  grades: ['A', 'B', 'C'] as Grade[],
   /** The sheet's retired grades: not to be chosen for a new person or in an edit. */
   retiredGrades: [] as Grade[],
   /** The sheet's holidays (yyyy-mm-dd, earliest first): skipped, with weekends, when a due-by is counted. */

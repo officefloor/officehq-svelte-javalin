@@ -66,6 +66,8 @@ public final class SheetController {
                 // The notes are not copied by date: those added while the sheet's today was on or
                 // before the day, from the store as it is now.
                 view.put("notes", NoteController.bySheet(c, id, day));
+                // The grades are not dated: the view as of a past date shows the grades the sheet has now.
+                view.put("grades", GradeController.grades(c, id));
             }
             view.put("settings", settings);
             ctx.json(view);
@@ -479,6 +481,7 @@ public final class SheetController {
             out.put("comments", CommentController.bySheet(c, id));
             out.put("lines", LineController.bySheet(c, id));
             out.put("shares", ShareController.bySheet(c, id));
+            out.put("grades", GradeController.grades(c, id));
             out.put("retiredGrades", GradeController.retired(c, id));
             int lastBatch = ClaimController.lastBatch(c, id);
             out.put("lastBatch", lastBatch == 0 ? null : lastBatch);

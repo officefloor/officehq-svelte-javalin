@@ -71,7 +71,7 @@
     }
   }
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; shares?: Record<number, Share[]>; retiredGrades?: Grade[]; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; preview?: string | null; lastBatch: number | null; descendants?: Descendants };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; shares?: Record<number, Share[]>; grades?: Grade[]; retiredGrades?: Grade[]; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; preview?: string | null; lastBatch: number | null; descendants?: Descendants };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -94,6 +94,7 @@
     people.comments = sheet.comments ?? {};
     people.lines = sheet.lines ?? {};
     people.shares = sheet.shares ?? {};
+    people.grades = sheet.grades ?? ['A', 'B', 'C'];
     people.retiredGrades = sheet.retiredGrades ?? [];
     people.periods = sheet.periods;
     people.settings = sheet.settings;

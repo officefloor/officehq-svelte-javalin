@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The sheet's retired grades: a retired grade cannot be chosen for a new person or in an edit (by
@@ -21,14 +20,93 @@ import java.util.Set;
  */
 public final class GradeController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** The grades every sheet starts with. */
+    public static final List<String> BUILT_IN = List.of("A", "B", "C");
+
+    /** A grade code: one to three capital letters. */
+    private static final java.util.regex.Pattern CODE = java.util.regex.Pattern.compile("[A-Z]{1,3}");
 
     private GradeController() {
     }
 
+    /** The sheet's grades: A, B and C, then those added, in the order they were added. */
+    public static List<String> grades(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>(BUILT_IN);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade FROM grade_added WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Whether the grade is one of the sheet's grades. */
+    public static boolean isGrade(Connection c, String sheet, String grade) throws SQLException {
+        return grade != null && grades(c, sheet).contains(grade);
+    }
+
+    /** Whether the grade is one of the sheet's grades, read on a connection of its own. */
+    public static boolean isGrade(String sheet, String grade) throws SQLException {
+        if (grade == null) {
+            return false;
+        }
+        if (BUILT_IN.contains(grade)) {
+            return true;
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            return isGrade(c, sheet, grade);
+        }
+    }
+
+    /** Refuses (400) a grade that is not one of the sheet's grades. */
+    public static void requireGrade(Connection c, String sheet, String grade) throws SQLException {
+        if (!isGrade(c, sheet, grade)) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades with body {"grade"}: adds a grade to the sheet; the code is
+     * trimmed and must be one to three capital letters (400), not yet a grade of the sheet (409).
+     * Writes GRADE_ADDED. Returns the sheet's grades.
+     */
+    public static void add(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        RetireRequest req = ctx.bodyAsClass(RetireRequest.class);
+        String grade = req == null || req.grade() == null ? "" : req.grade().strip();
+        if (!CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("a grade is one to three capital letters");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.executeQuery().close();
+            }
+            if (grades(c, sheet).contains(grade)) {
+                c.rollback();
+                throw new ConflictResponse("that grade exists already");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO grade_added (sheet_id, grade) VALUES (?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.executeUpdate();
+            }
+            Audit.commit(c, Audit.line("GRADE_ADDED", sheet, user, "grade", grade));
+            ctx.json(grades(c, sheet));
+        }
+    }
+
     /**
      * POST /api/sheets/{id}/grades/retire with body {"grade"}: retires the grade; refused (400) for
-     * a grade other than A, B or C, (409) when it is retired already. Writes GRADE_RETIRED. Returns
+     * a grade not of the sheet, (409) when it is retired already. Writes GRADE_RETIRED. Returns
      * the retired grades.
      */
     public static void retire(Context ctx) throws SQLException {
@@ -36,12 +114,10 @@ public final class GradeController {
         String user = Session.user(ctx);
         RetireRequest req = ctx.bodyAsClass(RetireRequest.class);
         String grade = req == null || req.grade() == null ? "" : req.grade().strip();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
-        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            requireGrade(c, sheet, grade);
             try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
                 ps.setString(1, sheet);
                 ps.executeQuery().close();
@@ -67,8 +143,8 @@ public final class GradeController {
      * the other from the sheet's today, in list order, exactly as the person form would. Writes
      * GRADE_MERGED, then each person's PERSON_EDITED line followed by the ROLLUP and TOTALS lines
      * for the figures their regrade moved, then the ROLLUP and TOTALS lines for the figures the
-     * whole merge moved, all in one change. Refused (400) for a grade other than
-     * A, B or C or the same grade twice, (403) for anyone but a steward. Returns how many people
+     * whole merge moved, all in one change. Refused (400) for a grade not of
+     * the sheet or the same grade twice, (403) for anyone but a steward. Returns how many people
      * were regraded and those people as stored.
      */
     public static void merge(Context ctx) throws SQLException {
@@ -77,15 +153,14 @@ public final class GradeController {
         MergeRequest req = ctx.bodyAsClass(MergeRequest.class);
         String from = req == null || req.from() == null ? "" : req.from().strip();
         String into = req == null || req.into() == null ? "" : req.into().strip();
-        if (!GRADES.contains(from) || !GRADES.contains(into)) {
-            throw new BadRequestResponse("grade must be A, B or C");
-        }
         if (from.equals(into)) {
             throw new BadRequestResponse("choose two different grades");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            requireGrade(c, sheet, from);
+            requireGrade(c, sheet, into);
             try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
                 ps.setString(1, sheet);
                 ps.executeQuery().close();

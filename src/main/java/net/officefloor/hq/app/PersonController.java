@@ -27,7 +27,6 @@ import java.util.Set;
  */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,4}");
 
     private PersonController() {
@@ -40,7 +39,7 @@ public final class PersonController {
     public static void add(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
-        PersonRequest req = valid(ctx.bodyAsClass(PersonRequest.class));
+        PersonRequest req = valid(sheet, ctx.bodyAsClass(PersonRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
@@ -106,7 +105,7 @@ public final class PersonController {
                 throw new BadRequestResponse("line " + n + ": give name,grade,terms,contact");
             }
             try {
-                lines.add(valid(new PersonRequest(parts[0], parts[1].isBlank() ? defaultGrade : parts[1].strip(), null, null,
+                lines.add(valid(sheet, new PersonRequest(parts[0], parts[1].isBlank() ? defaultGrade : parts[1].strip(), null, null,
                         parts.length > 2 ? parts[2] : null, null, parts.length > 3 ? parts[3] : null, null)));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("line " + n + ": " + e.getMessage());
@@ -470,7 +469,7 @@ public final class PersonController {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
-        PersonRequest req = valid(ctx.bodyAsClass(PersonRequest.class));
+        PersonRequest req = valid(sheet, ctx.bodyAsClass(PersonRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Person current = find(c, sheet, personId);
@@ -575,8 +574,8 @@ public final class PersonController {
         if (req == null || req.ids() == null || req.ids().isEmpty()) {
             throw new BadRequestResponse("select at least one person");
         }
-        if (req.grade() == null || !GRADES.contains(req.grade())) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GradeController.isGrade(sheet, req.grade())) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         boolean blankFrom = req.from() == null || req.from().isBlank();
         LocalDate given = blankFrom ? null : SheetController.parseDate(req.from());
@@ -637,7 +636,7 @@ public final class PersonController {
      * POST /api/sheets/{id}/people/{personId}/grade with body {"grade"}: the row's inline grade.
      * Records the grade from the sheet's today exactly as the person form would, keeping the
      * person's name, terms and contact, with the PERSON_EDITED line followed by the ROLLUP and
-     * TOTALS lines for the figures it moved. Refused (400) for a grade other than A, B or C, (404)
+     * TOTALS lines for the figures it moved. Refused (400) for a grade not of the sheet, (404)
      * when the person is not on the sheet. Returns the person as stored.
      */
     public static void inlineGrade(Context ctx) throws SQLException {
@@ -645,8 +644,8 @@ public final class PersonController {
         String user = Session.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         InlineGradeRequest req = ctx.bodyAsClass(InlineGradeRequest.class);
-        if (req == null || req.grade() == null || !GRADES.contains(req.grade())) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (req == null || !GradeController.isGrade(sheet, req.grade())) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -2061,12 +2060,12 @@ public final class PersonController {
     }
 
     /** Checks the body, returning it with the name's surrounding spaces removed. */
-    private static PersonRequest valid(PersonRequest req) {
+    private static PersonRequest valid(String sheet, PersonRequest req) throws SQLException {
         if (req == null || req.name() == null || req.name().isBlank()) {
             throw new BadRequestResponse("a name is required");
         }
-        if (req.grade() == null || !GRADES.contains(req.grade())) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GradeController.isGrade(sheet, req.grade())) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         if (req.terms() != null && !req.terms().isBlank() && !TERMS.matcher(req.terms().trim()).matches()) {
             throw new BadRequestResponse("terms must be a whole number of days, 0 or more, or blank");

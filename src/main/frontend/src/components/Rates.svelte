@@ -4,7 +4,7 @@
   import { people, rateOn, type Grade, type Person, type Rate } from '../people.svelte';
   import { getJson, HttpError, postJson } from '../api/http';
 
-  const grades: Grade[] = ['A', 'B', 'C'];
+  const grades = $derived(people.grades);
   const PCT = /^\d{1,7}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -102,6 +102,34 @@
       gradeError = `Grade ${retireGrade} could not be retired.`;
     } finally {
       retiring = false;
+    }
+  }
+
+  let newGrade = $state('');
+  let adding = $state(false);
+
+  /** Adds a grade: a code of one to three capital letters not yet a grade. */
+  async function addGrade(): Promise<void> {
+    if (adding) return;
+    gradeError = '';
+    const code = newGrade.trim();
+    if (!/^[A-Z]{1,3}$/.test(code)) {
+      gradeError = 'Type a grade as one to three capital letters.';
+      return;
+    }
+    if (people.grades.includes(code)) {
+      gradeError = `Grade ${code} is a grade already.`;
+      return;
+    }
+    adding = true;
+    try {
+      people.grades = await postJson<Grade[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/grades`, { grade: code });
+      newGrade = '';
+    } catch {
+      gradeError = `Grade ${code} could not be added.`;
+    } finally {
+      adding = false;
     }
   }
 
@@ -266,6 +294,11 @@
         {/each}
       </tbody>
     </table>
+    <label>
+      New grade
+      <input data-testid="grade-add-code" bind:value={newGrade} oninput={() => (gradeError = '')} />
+    </label>
+    <button type="button" data-testid="grade-add" disabled={adding} onclick={addGrade}>Add grade</button>
     <label>
       Grade
       <select data-testid="grade-retire-select" bind:value={retireGrade} onchange={() => (gradeError = '')}>
