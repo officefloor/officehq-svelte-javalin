@@ -246,7 +246,7 @@ export type Template = { name: string; amount: string; note: string };
  * `generated` is how many claims it has made so far. `changes` are its amount changes, oldest first;
  * `amount` is the one in force now, applying to the claims generated from then on.
  */
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; paused: boolean; pauses: PlanPause[]; changes: PlanChange[] };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; sheet: string | null; paused: boolean; pauses: PlanPause[]; changes: PlanChange[] };
 
 /** A plan's amount change: the sheet's today it was made on (yyyy-MM-dd) and the new amount. */
 export type PlanChange = { date: string; amount: string };

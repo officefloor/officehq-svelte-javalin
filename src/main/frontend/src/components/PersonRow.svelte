@@ -996,6 +996,8 @@
   let planEvery = $state('');
   let planDay = $state('');
   let planEnd = $state('');
+  /** A descendant sheet the plan's claims are generated on (blank: this sheet). */
+  let planSheet = $state('');
   let planError = $state('');
   let addingPlan = $state(false);
 
@@ -1053,6 +1055,7 @@
     const every = planEvery.trim();
     const day = planDay.trim();
     const end = planEnd.trim();
+    const target = planSheet.trim();
     // The amounts the claim form takes without a claim it corrects: none negative.
     if (!SIGNED_AMOUNT.test(a) || (a.startsWith('-') && Number(a) !== 0)) {
       planError = 'Type an amount 0.00 or more with up to two decimals.';
@@ -1082,12 +1085,13 @@
     try {
       people.plans = await postJson<Plan[]>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/plans`,
-        day === '' ? { amount: a, start, every, end } : { amount: a, start, day, end });
+        day === '' ? { amount: a, start, every, end, sheet: target } : { amount: a, start, day, end, sheet: target });
       planAmount = '';
       planStart = '';
       planEvery = '';
       planDay = '';
       planEnd = '';
+      planSheet = '';
     } catch {
       planError = 'The plan could not be added.';
     } finally {
@@ -1476,6 +1480,7 @@
                 <td>every <span data-testid="plan-every">{pl.every}</span> days</td>
               {/if}
               <td data-testid="plan-end">{pl.end}</td>
+              <td>{#if pl.sheet}on <span data-testid="plan-sheet">{pl.sheet}</span>{/if}</td>
               <td>made <span data-testid="plan-generated">{pl.generated}</span></td>
               <td>next <span data-testid="plan-next-dates">{planNextDates(pl, session.today).join(', ')}</span></td>
               <td>paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span></td>
@@ -1501,6 +1506,7 @@
         <input data-testid="plan-form-every" placeholder="Every N days" aria-label="Plan every N days" bind:value={planEvery} oninput={() => (planError = '')} />
         <input data-testid="plan-form-day" placeholder="Or day of month" aria-label="Plan day of the month" bind:value={planDay} oninput={() => (planError = '')} />
         <input data-testid="plan-form-end" placeholder="End yyyy-mm-dd" aria-label="Plan end" bind:value={planEnd} oninput={() => (planError = '')} />
+        <input data-testid="plan-form-sheet" placeholder="Descendant sheet (optional)" aria-label="Plan sheet" bind:value={planSheet} oninput={() => (planError = '')} />
         <button type="submit" data-testid="plan-form-submit" disabled={addingPlan}>Add plan</button>
         {#if planError}<span data-testid="plan-error">{planError}</span>{/if}
       </form>
