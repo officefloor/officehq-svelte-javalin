@@ -1,0 +1,98 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 7213a720..ebcbe941 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -37,8 +37,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
+ 
+ /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and an
+- *  OPEN or PENDING claim dated within one of its person's holds counts toward none, unless a
+- *  statement binds it. */
++ *  OPEN or PENDING claim dated within one of its person's holds, or of a person whose retirement
++ *  date the sheet's today has reached, counts toward none, unless a statement binds it. */
+ export function counts(c: Claim, p: Person): boolean {
+   return countsAs(c, c.status, p);
+ }
+@@ -67,7 +67,13 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
+ function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
+   return status === 'SETTLED'
+     || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
+-      && (bound(c) || !live(c) || !p.holds.some((h) => covers(h, c.date))));
++      && (bound(c) || !live(c) || (!retiredBy(p, session.today) && !p.holds.some((h) => covers(h, c.date)))));
++}
++
++/** Whether the sheet's today has reached the person's retirement date: from then on their OPEN and
++ *  PENDING claims leave every live total, as a hold covering every date would. */
++export function retiredBy(p: Person, today: string | null): boolean {
++  return p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
+ }
+ 
+ /** An OPEN claim deferred until a date the sheet's today has not reached: it counts in no total, is
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 391a0b7f..7365f9bd 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -309,7 +309,7 @@ public final class PeriodController {
+                 }
+             }
+         }
+-        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
++        Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, SheetController.today(c, sheet));
+         ClaimController.Late late = ClaimController.late(c, sheet);
+         for (Map.Entry<Long, List<ClaimController.Claim>> entry : ClaimController.claimsBySheet(c, sheet).entrySet()) {
+             for (ClaimController.Claim claim : entry.getValue()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index aea806b6..acd1e576 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -277,7 +277,7 @@ public final class PersonController {
+                     }
+                 }
+                 grade = gradeOn(c, personId, today);
+-                List<Hold> holds = holdsOf(c, sheet, personId);
++                List<Hold> holds = countingHoldsBySheet(c, sheet, today).getOrDefault(personId, List.of());
+                 List<ClaimController.Claim> claims =
+                         ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of());
+                 BigDecimal total = BigDecimal.ZERO.setScale(2);
+@@ -527,6 +527,28 @@ public final class PersonController {
+         return holdsBySheet(c, sheet).getOrDefault(personId, List.of());
+     }
+ 
++    /** A hold covering every date: what retirement is to the totals once its date is reached. */
++    static final Hold RETIRED = new Hold("0000-01-01", null);
++
++    /**
++     * The holds that take claims out of the live totals, by person id: each person's holds, and for
++     * a person whose retirement date the sheet's today has reached, a hold covering every date.
++     */
++    static Map<Long, List<Hold>> countingHoldsBySheet(Connection c, String sheet, LocalDate today) throws SQLException {
++        Map<Long, List<Hold>> out = holdsBySheet(c, sheet);
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL AND retired_from <= ?")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(today));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(RETIRED);
++                }
++            }
++        }
++        return out;
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/patrons — body {@code {"patronId": ...}} names another
+      * person on the sheet as the person's patron. Refused when it is the person themselves (400) or
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 9163d3d4..46940984 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -103,7 +103,7 @@ public final class Rollup {
+             }
+             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
+             ClaimController.Late late = ClaimController.late(c, sheet);
+-            Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
++            Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, today);
+             BigDecimal cap = SettingsController.cap(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
