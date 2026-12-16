@@ -1,0 +1,64 @@
+{
+  "checkpoint": 127,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp127_my-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The header shows the signed-in user's own figures when a person on the sheet has the user's name\n(by name or alias, as names are compared): that person's due-total and overdue-total; nothing when\nthere is no such person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe header shows the signed-in user's own figures when a person on the sheet has the user's name\n(by name or alias, as names are compared): that person's due-total and overdue-total; nothing when\nthere is no such person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c19ac627f34f000f8b8f84d7fb48f2297b3edc5d",
+  "reset_sha": "",
+  "preagent_sha": "0dcf8b919ca55e6bc5828d9236eb61961ab34a99",
+  "prev_sha": "0dcf8b919ca55e6bc5828d9236eb61961ab34a99",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.32743019999999995,
+    "input_tokens": 22,
+    "output_tokens": 2982,
+    "cache_read_tokens": 290791,
+    "cache_creation_tokens": 26193,
+    "num_turns": 11,
+    "duration_ms": 130702,
+    "duration_api_ms": 38827,
+    "model": "claude-opus-5-5",
+    "session_id": "4e09b13e-a55f-4fab-9f61-2c602d279e6e",
+    "stop_reason": "success",
+    "result_text": "The header now shows the signed-in user's own due-total and overdue-total, and all 4 tests in `bin/e2e` pass.\n\n- **Finding your person:** the header looks for a person on the sheet whose name or one of whose aliases matches your user name. Names are compared the way the server's `PersonController.nameKey` does it: spaces at the ends are ignored and case doesn't matter. So user `vic` matches someone with the alias \"VIC\".\n- **The two figures:** they are that person's own due-total and overdue-total, worked out by the same functions as the `person-due-total` and `person-overdue-total` cells in their row. A due-total with no value shows `n/a`, as it does in the row.\n- **No match:** if nobody on the sheet has your name, the two figures (`my-due-total` and `my-overdue-total`) are still on the page but empty, which is what the test expects.\n\nThis was a front-end-only change, because everything needed is already loaded on the page. I added two helpers, `nameKey` and `personNamed`, at the end of `people.svelte.ts`, and the two figures in `components/Header.svelte`. Nothing changed on the server, in the stored data or in the audit file.\n\nRetired people can match too, since the header's other counts include them.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.32743019999999995,
+        "num_turns": 11,
+        "duration_ms": 130702,
+        "duration_api_ms": 38827,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp127.agent.jsonl",
+  "agent_diff_file": "cp127.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
