@@ -1,0 +1,39 @@
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index 2c68bf34..16867793 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -183,15 +183,20 @@ function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
+   for (const m of members) out.set(memberKey(m), 0n);
+   if (divisor === 0n) return out;
+   let rest = pot;
+-  let largest: PoolMember | undefined;
++  // The remainder goes to the member with the smallest non-zero cut, the latest added on a tie; when
++  // no cut is non-zero, to the last member with a share.
++  let smallest: PoolMember | undefined;
++  let lastWithShare: PoolMember | undefined;
+   for (const m of withCut) {
+     const share = shareCents(m);
+     const cut = divHalfEven(pot * BigInt(share), divisor);
+     out.set(memberKey(m), cut);
+     rest -= cut;
+-    if (largest === undefined || share > shareCents(largest)) largest = m;
++    if (share > 0) lastWithShare = m;
++    if (cut > 0n && (smallest === undefined || cut <= (out.get(memberKey(smallest)) ?? 0n))) smallest = m;
+   }
+-  if (largest !== undefined) out.set(memberKey(largest), (out.get(memberKey(largest)) ?? 0n) + rest);
++  const taker = smallest ?? lastWithShare;
++  if (taker !== undefined) out.set(memberKey(taker), (out.get(memberKey(taker)) ?? 0n) + rest);
+   return out;
+ }
+ 
+@@ -199,8 +204,8 @@ function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
+  *  the pool is not balanced, has no pot, or its every member is retired. A member's cut is the pot times their share divided by
+  *  the shares of the members with a cut added up, rounded half to even to two decimals (a retired
+  *  member's is 0.00, as is that of a person with a hold in force on the sheet's today); the pot less
+- *  the cuts added up goes to the member with a cut with the largest share, the earliest added on a
+- *  tie, so the cuts total the pot (every cut is 0.00 when no member is left with a cut). */
++ *  the cuts added up goes to the member with the smallest non-zero cut, the latest added on a tie
++ *  (or, when no cut is non-zero, to the last member with a share), so the cuts total the pot (every cut is 0.00 when no member is left with a cut). */
+ export function cuts(pool: Pool): Map<string, string> | null {
+   const out = cutCents(pool);
+   return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));
