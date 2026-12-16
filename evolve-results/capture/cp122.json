@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aa76e02cc4960f128cc8faa835bc49c3eb124704",
+  "reset_sha": "",
+  "preagent_sha": "85ada4841ea0b51412309c3b5c550b4c686939cd",
+  "prev_sha": "85ada4841ea0b51412309c3b5c550b4c686939cd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5862184,
+    "input_tokens": 30,
+    "output_tokens": 7427,
+    "cache_read_tokens": 528792,
+    "cache_creation_tokens": 41475,
+    "num_turns": 16,
+    "duration_ms": 287590,
+    "duration_api_ms": 79550,
+    "model": "claude-opus-5-5",
+    "session_id": "286b617a-1dfc-41a9-ab4b-5eddc0ab0e68",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now have an optional from-date and to-date. All 4 Playwright tests in `bin/e2e` pass: the main dated-membership test and the three scenario tests that check existing pool behaviour.\n\n**What changed:**\n- **Stored data:** a new migration, `V71__pool_member_dates.sql`, adds `from_date` and `to_date` columns to `pool_member`. Both are optional and include the end dates.\n- **Server** (`PoolController`):\n  - Adding a member now takes `from` and `to`. A to-date before the from-date is refused, and nothing is written to the store or the audit file.\n  - `POOL_MEMBER_ADDED` gets `from=<date>` and `to=<date>` at the end of the line, each only when given.\n  - The sheet's pool data now includes each member's dates.\n- **Front end:**\n  - In `people.svelte.ts`, a new check, `memberInDates`, tests whether the sheet's today falls within a member's dates. A member outside them counts for nothing: not in the total share, not in the balance, and with an empty cut.\n  - `PoolRow.svelte` has two new fields, `pool-member-from` and `pool-member-to`. It refuses a to-date before the from-date with `pool-error`, and shows a member's dates next to their name.\n\n**Choices you may want to revisit:**\n- A blank from-date means the membership has no start date; it does not default to the sheet's today. The test's expected audit line for a member added without a from-date has no `from=`, so this is what it requires.\n- The date fields are plain text inputs with a `yyyy-mm-dd` placeholder, like the app's other date fields.\n- If the server rejects a badly formatted date, the error text still says the member \"may be in the pool already\". It's the existing fallback message and doesn't fit this case.\n- Merging two people keeps the dates of the membership the merge moves into. Nothing in the request or the tests covers dates on a merge.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5862184,
+        "num_turns": 16,
+        "duration_ms": 287590,
+        "duration_api_ms": 79550,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
