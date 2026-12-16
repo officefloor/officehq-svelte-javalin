@@ -1,0 +1,64 @@
+{
+  "checkpoint": 94,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp94_proof-threshold-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aafc83668269c058b1687cb237582841775b2182",
+  "reset_sha": "",
+  "preagent_sha": "b27735a1c7d57e4261453156aae63aa0ac5a2a5f",
+  "prev_sha": "b27735a1c7d57e4261453156aae63aa0ac5a2a5f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7503416,
+    "input_tokens": 32,
+    "output_tokens": 8480,
+    "cache_read_tokens": 635468,
+    "cache_creation_tokens": 56690,
+    "num_turns": 16,
+    "duration_ms": 188134,
+    "duration_api_ms": 89350,
+    "model": "claude-opus-5-5",
+    "session_id": "19614cb5-467b-49b9-b826-e2cfb54eb5eb",
+    "stop_reason": "success",
+    "result_text": "The proof threshold can now be set per grade, and `bin/e2e` passes all 4 tests in the acceptance spec. After that run I only added a doc comment, and the code still compiles.\n\n**How it works:** the settings screen has a threshold and a from-date for each of grades A, B and C, and shows the value in force today (`setting-proof-threshold-<grade>`, `-from` and `-current`). Each grade threshold is dated like the floor. Saving one writes `SETTING_CHANGED key=proof-threshold-<grade> value=<amount>`, with `from=<date>` when a from-date is typed. Blank means the grade has no threshold of its own.\n\n**The rule when settling:** the server takes the person's grade on the claim's date and uses that grade's threshold in force on that date. If the grade has none then, it uses the sheet's threshold.\n\n**Changes:**\n- **Server, `SettingsController.java`:** saves the new keys, sends each grade's current threshold to the screen, and has a new lookup, `proofThresholdFor`, that applies the rule above.\n- **Server, `ClaimController.java`:** the settle check now uses `proofThresholdFor` instead of the sheet's threshold.\n- **Front end:** `people.svelte.ts` (the settings type) and `SheetSettings.svelte` (the inputs and save logic).\n- **Data:** no migration was needed, because dated settings already live in the `setting_value` table by key.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7503416,
+        "num_turns": 16,
+        "duration_ms": 188134,
+        "duration_api_ms": 89350,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp94.agent.jsonl",
+  "agent_diff_file": "cp94.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
