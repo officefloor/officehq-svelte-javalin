@@ -1,0 +1,110 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index dca61a6b..842f9508 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -143,7 +143,7 @@
+   let bulkError = $state('');
+   let bulkOpening = $state(false);
+ 
+-  /** Opens every selected claim that can be opened, numbered in list order; the rest are refused. */
++  /** Opens every selected claim that can be opened, in list order; the rest are refused. */
+   async function bulkOpen(): Promise<void> {
+     if (bulkOpening) return; // a second press before the first has answered
+     bulkResult = null;
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index 5e83e987..baeb9a66 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -775,7 +775,7 @@
+     </label>
+     <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{people.settings.periodNumberingFrom}</strong></p>
+     <label>
+-      Period numbering from (claims opened on or after it are numbered within their period; blank for off)
++      Period numbering from (claims settled on or after it are numbered within their period; blank for off)
+       <input data-testid="setting-period-numbering-from" bind:value={numberingFrom}
+         onfocus={() => (lastFocused = 'numbering')}
+         oninput={() => { settingsError = ''; numberingTouched = true; }} />
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 63196e24..a52e07e5 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -827,8 +827,10 @@ public final class ClaimController {
+             boolean opening = to.equals("OPEN") && (claim.status().equals("DRAFT") || reviewed);
+             // Who opened it: the user who pressed open (a reviewed claim keeps its opener).
+             String openedBy = to.equals("REVIEW") || (opening && !reviewed) ? user : claim.openedBy();
+-            // Opening takes the sheet's next number; every other change keeps it (never reused).
+-            String number = opening ? null : claim.number(); // OPEN's is assigned below
++            // A claim is numbered when it is settled (or approved): it then takes the next number in
++            // its sequence by its due-by; every other change keeps what it has (never reused).
++            String number = claim.number();
++            boolean numbering = to.equals("SETTLED") && number == null;
+             // Settling fixes the claim's due at its grade's rate in force on the claim's date; none
+             // when no rate applies.
+             // A claim bound by a statement is settled at its bound figure.
+@@ -862,7 +864,7 @@ public final class ClaimController {
+                     ps.executeUpdate();
+                 }
+             }
+-            if (opening) {
++            if (numbering) {
+                 number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "UPDATE claim SET claim_number = ? WHERE id = ? AND sheet_id = ?")) {
+@@ -923,8 +925,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/reassign with body {"personId"}: a steward moves a
+-     * DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its date but takes the next number
+-     * in its sequence (a draft has none),
++     * DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its date; one already numbered takes the next number
++     * in its sequence (a claim is otherwise numbered only when settled),
+      * loses any statement binding (live again until its new person's next statement) and is listed
+      * as the new person's newest claim. Refused (403) for a non-steward; refused (409) for a
+      * settled or voided claim, the same person, a due-by inside a closed period, a date after the new
+@@ -1458,12 +1460,12 @@ public final class ClaimController {
+      * POST /api/sheets/{id}/claims/{claimId}/split with body {"amount"}: splits an amount (more than
+      * 0.00 and less than the claim's amount) off an OPEN claim. The claim keeps the rest and loses
+      * any statement binding; a new OPEN claim with the split-off amount, the same date and note, the
+-     * next number, opened by the user, with its due-by fixed now from the terms in force on the date
++     * no number (it is numbered when settled), opened by the user, with its due-by fixed now from the terms in force on the date
+      * and naming the original's number as split-from, is listed as its person's newest claim.
+      * Refused (400) for a bad amount; (409) for an amount not between 0.00 and the claim's, a claim
+      * not OPEN or deferred, or one whose due-by is inside a closed period; (403) for a user whose role may not
+      * open a claim. Writes CLAIM_SPLIT (the original with its remaining amount, ending
+-     * into=&lt;new number&gt;), then CLAIM_OPENED for the new claim, then the rollup lines.
++     * into= with nothing, as the new claim has no number), then CLAIM_OPENED for the new claim, then the rollup lines.
+      */
+     public static void split(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+@@ -1514,7 +1516,8 @@ public final class ClaimController {
+                     throw new ConflictResponse("the claim changed meanwhile");
+                 }
+             }
+-            String number = nextNumber(c, sheet, dueBy);
++            // The claim split off is OPEN, so it has no number until it is settled.
++            String number = null;
+             long newId;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, opened_by, due_by, split_from, late_entry, tags, terms) "
+@@ -1546,7 +1549,7 @@ public final class ClaimController {
+                     "person", person, "amount", rest.toPlainString(), "date", claim.date());
+             fields = java.util.Arrays.copyOf(fields, fields.length + 2);
+             fields[fields.length - 2] = "into";
+-            fields[fields.length - 1] = number;
++            fields[fields.length - 1] = "";
+             return new SplitChange(before, List.of(
+                     Audit.line("CLAIM_SPLIT", sheet, user, fields),
+                     Audit.line("CLAIM_OPENED", sheet, user, withNumber(number,
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 27c0f12e..40833867 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
+  * and its rounding mode (half-up or half-even, dated, blank for none: a claim with one in force on its
+  * date rounds every live figure by it in place of the policy date),
+  * and its period numbering from date (blank, off, to start: while it is a date on or before the sheet's
+- * today, a claim opened is numbered within its period), and terms per grade (a grade without its own
++ * today, a claim settled is numbered within its period), and terms per grade (a grade without its own
+  * terms uses the sheet's), and grace days per grade (blank for none; a claim is overdue, and its late
+  * charge's 30-day boundaries counted, from its due-by plus the grace of its person's grade on its
+  * date). A claim's due-by is fixed when it is created: its date plus the terms of
