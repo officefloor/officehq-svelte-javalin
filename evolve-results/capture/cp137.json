@@ -1,0 +1,64 @@
+{
+  "checkpoint": 137,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp137_claim-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim may have lines: a label, a quantity (a whole number, at least 1) and a unit amount\n(two decimals), added from the claim (CLAIM_LINE_ADDED naming the claim with its new amount, ending\nlabel=<label> qty=<qty> unit=<unit>). With lines, the claim's amount is the quantities times the\nunit amounts added up, and an edit that types another amount is refused; a line on a claim that is\nnot a DRAFT, in a closed period, or locked by another user is refused. Show the lines on the claim as\n<label> <qty> x <unit>. Adding a line counts as editing the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim may have lines: a label, a quantity (a whole number, at least 1) and a unit amount\n(two decimals), added from the claim (CLAIM_LINE_ADDED naming the claim with its new amount, ending\nlabel=<label> qty=<qty> unit=<unit>). With lines, the claim's amount is the quantities times the\nunit amounts added up, and an edit that types another amount is refused; a line on a claim that is\nnot a DRAFT, in a closed period, or locked by another user is refused. Show the lines on the claim as\n<label> <qty> x <unit>. Adding a line counts as editing the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8f3da38e97126137b4173908a0ae3ef28e38399b",
+  "reset_sha": "",
+  "preagent_sha": "69b72b91bed026a7027066348bc0bf903efbb405",
+  "prev_sha": "69b72b91bed026a7027066348bc0bf903efbb405",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3226542,
+    "input_tokens": 42,
+    "output_tokens": 14079,
+    "cache_read_tokens": 1372331,
+    "cache_creation_tokens": 95805,
+    "num_turns": 23,
+    "duration_ms": 259920,
+    "duration_api_ms": 143634,
+    "model": "claude-opus-5-5",
+    "session_id": "7d4aa0fa-9cea-426a-b1e1-d048bfea5184",
+    "stop_reason": "success",
+    "result_text": "Claim lines are in, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What it does**\n- **Storage:** a new migration, `V76__claim_line.sql`, adds a `claim_line` table holding each line's label, quantity and unit amount.\n- **Adding a line:** there's a new endpoint, `POST /api/sheets/{id}/claims/{claimId}/lines`. Each claim row has label, qty and unit fields and an \"Add line\" button. A new line resets the claim's amount to the sum of quantity \u00d7 unit amount over all its lines. It also marks the claim as edited by that user, so the same person still can't settle it afterwards.\n- **What's refused:** an empty label, a quantity that isn't a whole number of at least 1, a unit amount with more than two decimals, a claim that isn't a DRAFT, a claim in a closed period, or one another user has open in the editor. A refusal shows the claim's error and writes nothing.\n- **Editing a claim with lines:** saving the editor or the in-row amount with any amount other than the lines' total is refused. Edits that keep the same amount, such as changing the note, go through.\n- **Display and audit:** lines show on the claim as `<label> <qty> x <unit>`. Each added line writes a `CLAIM_LINE_ADDED` record with the claim's new amount, ending `label= qty= unit=`.\n\n**Changes beyond what the request named**\n- **Splitting:** an OPEN claim that has lines can no longer be split. A split would change its amount without its lines, so the amount would no longer match them.\n- **Transfer and clone:** moving a person to another sheet takes their claims' lines with them, and cloning a sheet copies the lines too.\n\nThe tests don't cover these two changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3226542,
+        "num_turns": 23,
+        "duration_ms": 259920,
+        "duration_api_ms": 143634,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp137.agent.jsonl",
+  "agent_diff_file": "cp137.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
