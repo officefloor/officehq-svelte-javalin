@@ -1,8 +1,9 @@
-// The people on the active sheet, in the order they were added.
+// The people on the active sheet, in the order they were added, each with their claims (newest first).
 import { getJson, postJson } from './api/http';
 
 export type Grade = 'A' | 'B' | 'C';
-export type Person = { id: number; name: string; grade: Grade };
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
 
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
@@ -32,4 +33,47 @@ export async function addPerson(sheet: string, name: string, grade: string): Pro
 export async function updatePerson(sheet: string, id: number, name: string, grade: string): Promise<void> {
   const saved = await postJson<Person>(`${base(sheet)}/${id}`, checked(name, grade));
   people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+const AMOUNT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function checkedClaim(amount: string, date: string, note: string): { amount: string; date: string; note: string } {
+  const a = amount.trim();
+  const d = date.trim();
+  if (!a) throw new Error('Enter an amount.');
+  if (!AMOUNT.test(a)) throw new Error('Enter an amount of 0.00 or more, with up to two decimals.');
+  if (d && !DATE.test(d)) throw new Error('Enter the date as YYYY-MM-DD.');
+  return { amount: a, date: d, note: note.trim() };
+}
+
+/** An amount in whole cents, so sums are exact. */
+function cents(amount: string): number {
+  const [whole, frac = ''] = amount.split('.');
+  return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+}
+
+/** Whole cents shown with two decimals. */
+export function money(total: number): string {
+  return `${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
+}
+
+/** The sum of a person's claims' amounts, in cents. */
+export function claimedCents(p: Person): number {
+  return p.claims.reduce((sum, c) => sum + cents(c.amount), 0);
+}
+
+export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string): Promise<void> {
+  const created = await postJson<Claim>(`${base(sheet)}/${personId}/claims`, checkedClaim(amount, date, note));
+  const p = people.list.find((x) => x.id === personId);
+  if (p) p.claims.unshift(created);
+}
+
+export async function updateClaim(sheet: string, claimId: number, amount: string, date: string, note: string): Promise<void> {
+  const saved = await postJson<Claim>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}`,
+    checkedClaim(amount, date, note),
+  );
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

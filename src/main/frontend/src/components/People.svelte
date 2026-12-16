@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { people, GRADES, addPerson, updatePerson, type Person } from '../people.svelte';
+  import { people, GRADES, addPerson, updatePerson, money, claimedCents, type Person } from '../people.svelte';
+  import Claims from './Claims.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -8,6 +9,7 @@
   let grade = $state<string>('A');
   let error = $state('');
   let saving = $state(false);
+  let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
 
   function reset(): void {
     editingId = null;
@@ -63,8 +65,11 @@
       <li data-testid="person-row-{p.id}">
         <span data-testid="person-name">{p.name}</span>
         <span data-testid="person-grade">{p.grade}</span>
+        <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+        <Claims {sheet} person={p} />
       </li>
     {/each}
   </ul>
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
 </section>
