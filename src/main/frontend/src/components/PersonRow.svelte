@@ -235,6 +235,27 @@
     }
   }
 
+  let watching = $state(false);
+  const watched = $derived(people.watched.includes(person.id));
+
+  /** Starts or stops the signed-in user watching the person. */
+  async function toggleWatch(): Promise<void> {
+    if (watching) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    watching = true;
+    try {
+      const r = await postJson<{ personId: number; watched: boolean }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/watch`, { watch: !watched });
+      const rest = people.watched.filter((id) => id !== person.id);
+      people.watched = r.watched ? [...rest, person.id] : rest;
+    } catch {
+      personError = 'The watch could not be changed.';
+    } finally {
+      watching = false;
+    }
+  }
+
   let retireDate = $state('');
   let retiring = $state(false);
 
@@ -442,6 +463,10 @@
       <input data-testid="person-hold-from" placeholder={session.today} bind:value={holdFrom} oninput={() => (personError = '')} />
       <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={addHold}>Hold</button>
+    </td>
+    <td>
+      <span data-testid="person-watched">{watched ? 'yes' : 'no'}</span>
+      <button type="button" data-testid="person-watch" disabled={watching} onclick={toggleWatch}>{watched ? 'Unwatch' : 'Watch'}</button>
     </td>
     <td data-testid="person-patrons">{patronNames}</td>
     <td data-testid="person-backing">{backing}</td>

@@ -38,7 +38,7 @@ public final class SheetController {
             ps.setString(4, id);
             ps.executeUpdate();
         }
-        ctx.json(view(id));
+        ctx.json(view(id, user));
     }
 
     /**
@@ -66,7 +66,7 @@ public final class SheetController {
             // then the figures it moved.
             Audit.commit(c, id, user, before, PeriodController.autoClose(c, id, user));
         }
-        ctx.json(view(id));
+        ctx.json(view(id, user));
     }
 
     /** The sheet's today as the store holds it now: the date every date decision uses. */
@@ -94,9 +94,10 @@ public final class SheetController {
         }
     }
 
-    private static Map<String, Object> view(String id) throws SQLException {
+    private static Map<String, Object> view(String id, String user) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             return Map.of("id", id, "today", today(c, id).toString(),
+                    "watched", WatchController.watchedBy(c, id, user),
                     "people", PersonController.list(c, id),
                     "rates", RateController.bySheet(c, id),
                     "periods", PeriodController.bySheet(c, id),

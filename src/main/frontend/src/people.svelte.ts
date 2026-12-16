@@ -9,6 +9,7 @@
 //   people.rates   // Rate[]
 //   people.periods // Period[], by from-date
 //   people.settings // Settings: the clerk limit, the floor and the roles
+//   people.watched  // number[]: the ids of the people the signed-in user watches
 
 import { session } from './session.svelte';
 
@@ -140,6 +141,7 @@ export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
+  watched: [] as number[],
   settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', roles: [], permissions: {} } as Settings,
 });
 

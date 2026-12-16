@@ -18,7 +18,7 @@
   let sheetActionError = $state('');
   let savingToday = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings; watched: number[] };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -28,6 +28,7 @@
     people.rates = sheet.rates;
     people.periods = sheet.periods;
     people.settings = sheet.settings;
+    people.watched = sheet.watched;
     selection.claims = [];
   }
 

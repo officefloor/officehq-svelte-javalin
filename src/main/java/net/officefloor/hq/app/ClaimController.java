@@ -378,7 +378,13 @@ public final class ClaimController {
                 fields[fields.length - 2] = "reason";
                 fields[fields.length - 1] = reason;
             }
-            Audit.commit(c, sheet, user, before, Audit.line(event, sheet, user, fields));
+            List<String> entries = new ArrayList<>();
+            entries.add(Audit.line(event, sheet, user, fields));
+            if (to.equals("SETTLED")) {
+                entries.addAll(WatchController.notifyLines(c, sheet, user, claim.personId(),
+                        personName(c, sheet, claim.personId()), number));
+            }
+            Audit.commit(c, sheet, user, before, entries);
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                     money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), log,
                     claim.deferredUntil(), claim.deferred() && isOpenStatus(to), claim.proofs(), claim.splitFrom());
@@ -499,7 +505,11 @@ public final class ClaimController {
             fields[fields.length - 3] = old == null ? "n/a" : money(old);
             fields[fields.length - 2] = "new";
             fields[fields.length - 1] = fresh == null ? "n/a" : money(fresh);
-            Audit.commit(c, sheet, user, before, Audit.line("CLAIM_RESETTLED", sheet, user, fields));
+            List<String> entries = new ArrayList<>();
+            entries.add(Audit.line("CLAIM_RESETTLED", sheet, user, fields));
+            entries.addAll(WatchController.notifyLines(c, sheet, user, claim.personId(),
+                    personName(c, sheet, claim.personId()), claim.number()));
+            Audit.commit(c, sheet, user, before, entries);
             ctx.json(find(c, sheet, claimId));
         }
     }
