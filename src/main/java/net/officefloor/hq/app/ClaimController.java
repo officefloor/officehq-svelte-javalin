@@ -303,6 +303,14 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/review: a steward reviews a REVIEW claim, which becomes
+     * OPEN and takes its number (CLAIM_REVIEWED, then CLAIM_OPENED). Refused (403) for anyone else.
+     */
+    public static void review(Context ctx) throws SQLException {
+        changeStatus(ctx, "OPEN", "CLAIM_REVIEWED", "REVIEW");
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/delete: a DRAFT claim becomes DELETED (counted nowhere,
      * not edited, opened or voided). Refused (409) for any other status or a closed period.
      */
@@ -378,7 +386,7 @@ public final class ClaimController {
             throw new BadRequestResponse("not a void reason on the sheet's list: " + reason);
         }
         ctx.json(changeStatus(sheet, user, claimId, "VOID", "CLAIM_VOIDED", reason,
-                "DRAFT", "OPEN", "PENDING", "SETTLED"));
+                "DRAFT", "OPEN", "PENDING", "REVIEW", "SETTLED"));
     }
 
     /** Body of a void: the reason chosen from the sheet's list (none while the list is empty). */
@@ -649,6 +657,11 @@ public final class ClaimController {
                 c.rollback();
                 throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
             }
+            // Only a steward reviews a REVIEW claim.
+            if (claim.status().equals("REVIEW") && !to.equals("VOID") && !steward) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can review a claim");
+            }
             // A claim whose due is above the proof threshold in force on its date (its person's grade's
             // when that grade has one then, else the sheet's) is not settled or
             // approved while it has no proof (a due of n/a is within any threshold).
@@ -684,12 +697,22 @@ public final class ClaimController {
             // A period's cap: a claim is not opened while its person already has that many OPEN or
             // PENDING claims in the period its due-by falls in. Lock the person's row so two opens
             // cannot both pass the count.
-            if (to.equals("OPEN") && claim.status().equals("DRAFT")) {
+            if (to.equals("OPEN") && (claim.status().equals("DRAFT") || claim.status().equals("REVIEW"))) {
                 try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE id = ? FOR UPDATE")) {
                     ps.setLong(1, claim.personId());
                     ps.executeQuery().close();
                 }
                 PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
+            }
+            // A claim whose due is above the review threshold in force on its date goes to REVIEW
+            // when opened, unnumbered, until a steward reviews it (a due of n/a is within any threshold).
+            if (to.equals("OPEN") && claim.status().equals("DRAFT")) {
+                BigDecimal threshold = SettingsController.reviewThreshold(c, sheet, LocalDate.parse(claim.date()));
+                BigDecimal due = threshold == null ? null : dueNow(c, sheet, claim);
+                if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                    to = "REVIEW";
+                    event = "CLAIM_REVIEW";
+                }
             }
             if (checkOnly) {
                 c.rollback();
@@ -697,8 +720,10 @@ public final class ClaimController {
             }
             Rollup.Snapshot before = Rollup.take(c, sheet);
             Integer batch = bulkBatch != null ? bulkBatch : to.equals("OPEN") ? null : claim.batch();
-            boolean opening = to.equals("OPEN") && claim.status().equals("DRAFT");
-            String openedBy = opening ? user : claim.openedBy();
+            boolean reviewed = to.equals("OPEN") && claim.status().equals("REVIEW");
+            boolean opening = to.equals("OPEN") && (claim.status().equals("DRAFT") || reviewed);
+            // Who opened it: the user who pressed open (a reviewed claim keeps its opener).
+            String openedBy = to.equals("REVIEW") || (opening && !reviewed) ? user : claim.openedBy();
             // Opening takes the sheet's next number; every other change keeps it (never reused).
             String number = opening ? null : claim.number(); // OPEN's is assigned below
             // Settling fixes the claim's due at its grade's rate in force on the claim's date; none
@@ -766,7 +791,14 @@ public final class ClaimController {
                 fields[fields.length - 1] = reason;
             }
             List<String> entries = new ArrayList<>();
-            entries.add(Audit.line(event, sheet, user, fields));
+            if (reviewed) {
+                // A reviewed claim's CLAIM_REVIEWED line (unnumbered), then its CLAIM_OPENED line.
+                entries.add(Audit.line(event, sheet, user, "person", personName(c, sheet, claim.personId()),
+                        "amount", claim.amount(), "date", claim.date()));
+                entries.add(Audit.line("CLAIM_OPENED", sheet, user, fields));
+            } else {
+                entries.add(Audit.line(event, sheet, user, fields));
+            }
             if (to.equals("SETTLED")) {
                 entries.addAll(WatchController.notifyLines(c, sheet, user, claim.personId(),
                         personName(c, sheet, claim.personId()), number));

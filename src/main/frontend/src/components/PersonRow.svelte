@@ -38,9 +38,9 @@
     else if (!on) selection.claims = selection.claims.filter((x) => x !== id);
   }
 
-  type StatusAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
+  type StatusAction = 'open' | 'settle' | 'approve' | 'reject' | 'review' | 'void' | 'delete' | 'restore';
   const DONE: Record<StatusAction, string> = {
-    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', review: 'reviewed', void: 'voided',
     delete: 'deleted', restore: 'restored',
   };
   /** The reason typed for rejecting a pending claim, by claim id. */
@@ -89,6 +89,8 @@
           ? `You opened this claim, so someone else must ${action === 'approve' ? 'approve' : 'settle'} it.`
           : (action === 'settle' || action === 'approve') && lastEditedByMe(e)
           ? `You last edited this claim, so someone else must ${action === 'approve' ? 'approve' : 'settle'} it.`
+          : action === 'review'
+          ? 'Only a steward can review a claim.'
           : action === 'approve' || action === 'reject'
           ? 'Only a steward can approve or reject a pending claim.'
           : `Your role may not ${action} a claim on this sheet.`
@@ -1357,6 +1359,7 @@
           oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
         />
         <button type="button" data-testid="claim-reject" disabled={changing === c.id} onclick={() => changeStatus(c, 'reject')}>Reject</button>
+        <button type="button" data-testid="claim-review" disabled={changing === c.id} onclick={() => changeStatus(c, 'review')}>Review</button>
         <input
           data-testid="claim-defer-date"
           placeholder="Defer until"

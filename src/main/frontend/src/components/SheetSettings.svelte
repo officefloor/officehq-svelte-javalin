@@ -35,6 +35,10 @@
   // cannot be opened while its note is empty.
   let noteThreshold = $state('');
   let noteTouched = $state(false);
+  // The review threshold (blank for none; dated): a claim whose due is above the one in force on
+  // its date goes to REVIEW when opened, for a steward to review.
+  let reviewThreshold = $state('');
+  let reviewTouched = $state(false);
   // The settings typed into since the last save: only those are saved.
   let limitTouched = $state(false);
   let floorTouched = $state(false);
@@ -68,11 +72,11 @@
   let entryTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | 'entry' | 'pot' | 'alert' | 'parent' | 'fiscal' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'parent' | 'fiscal' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'rounding';
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
   let froms = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', rounding: '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '',
   });
   // The permission matrix as typed: each action's roles, comma separated; blank for the standing rule.
   // An entry is saved when typed into, or when it was the field last focused while nothing else was
@@ -132,11 +136,13 @@
     const potChanged = potTouched || lastFocused === 'pot';
     // The alert threshold likewise.
     const alertChanged = alertTouched || lastFocused === 'alert';
+    // The review threshold likewise.
+    const reviewChanged = reviewTouched || lastFocused === 'review';
     // The parent sheet likewise.
     const parentChanged = parentTouched || lastFocused === 'parent';
     // The fiscal year start month likewise.
     const fiscalChanged = fiscalTouched || lastFocused === 'fiscal';
-    const othersTouched = fiscalChanged || parentChanged || potChanged || alertChanged || limitChanged || floorTouched || roundingTouched || termsTouched || lateTouched || anyGradeTouched;
+    const othersTouched = reviewChanged || fiscalChanged || parentChanged || potChanged || alertChanged || limitChanged || floorTouched || roundingTouched || termsTouched || lateTouched || anyGradeTouched;
     // The grace days are saved when typed into, or when they were the field last focused while no
     // other setting was typed into (blanking an already blank field types nothing).
     const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !noteTouched && !policyTouched
@@ -145,7 +151,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -288,6 +294,14 @@
       }
       body.noteThreshold = most;
     }
+    if (reviewChanged) {
+      const most = reviewThreshold.trim();
+      if (most !== '' && !LIMIT.test(most)) {
+        settingsError = 'Type the review threshold as 0.00 or more, with up to two decimals, or leave it blank for none.';
+        return;
+      }
+      body.reviewThreshold = most;
+    }
     if (policyChanged) {
       if (policy !== '' && !validDate(policy)) {
         settingsError = 'Type the policy date as yyyy-MM-dd, or leave it blank for the sheet\'s today.';
@@ -331,6 +345,7 @@
     if (body.proofThreshold !== undefined) saved.push('proof-threshold');
     for (const g of GRADES) if (body.gradeProof?.[g] !== undefined) saved.push(`proof-threshold-${g}`);
     if (body.noteThreshold !== undefined) saved.push('note-threshold');
+    if (body.reviewThreshold !== undefined) saved.push('review-threshold');
     for (const key of saved) {
       const from = froms[key].trim();
       if (from === '') continue;
@@ -358,6 +373,7 @@
       fiscalTouched = false;
       proofTouched = false;
       noteTouched = false;
+      reviewTouched = false;
       policyTouched = false;
       numberingTouched = false;
       graceTouched = false;
@@ -383,6 +399,7 @@
     else if (key === 'cap') capTouched = true;
     else if (key === 'proof-threshold') proofTouched = true;
     else if (key === 'note-threshold') noteTouched = true;
+    else if (key === 'review-threshold') reviewTouched = true;
     else if (key.startsWith('proof-threshold-')) proofGradeTouched[key.slice(16) as Grade] = true;
     else if (key.startsWith('grace-')) graceGradeTouched[key.slice(6) as Grade] = true;
     else gradeTouched[key.slice(6) as Grade] = true;
@@ -606,6 +623,18 @@
       From (blank for the sheet's today)
       <input data-testid="setting-note-threshold-from" bind:value={froms['note-threshold']}
         oninput={() => fromTyped('note-threshold')} />
+    </label>
+    <p>Review threshold <strong data-testid="setting-review-threshold-current">{people.settings.reviewThreshold ?? ''}</strong></p>
+    <label>
+      Review threshold (a claim due above it goes to review when opened; blank for none)
+      <input data-testid="setting-review-threshold" bind:value={reviewThreshold}
+        onfocus={() => (lastFocused = 'review')}
+        oninput={() => { settingsError = ''; reviewTouched = true; }} />
+    </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-review-threshold-from" bind:value={froms['review-threshold']}
+        oninput={() => fromTyped('review-threshold')} />
     </label>
     <p>Policy date <strong data-testid="setting-policy-date-current">{people.settings.policyDate}</strong></p>
     <label>

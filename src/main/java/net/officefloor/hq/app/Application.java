@@ -100,6 +100,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/delete", ClaimController::delete);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/restore", ClaimController::restore);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/approve", ClaimController::approve);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/review", ClaimController::review);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reject", ClaimController::reject);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);

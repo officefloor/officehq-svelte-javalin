@@ -49,7 +49,7 @@ public final class SettingsController {
     private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
     private static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that are dated: each value holds from a from-date. */
-    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "note-threshold", "rounding");
+    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "note-threshold", "review-threshold", "rounding");
     /** The rounding modes a sheet may have: a claim with one in force on its date rounds by it. */
     private static final Set<String> ROUNDINGS = Set.of("half-up", "half-even");
 
@@ -99,6 +99,7 @@ public final class SettingsController {
         boolean setFiscal = req != null && req.fiscalStartMonth() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
         boolean setNote = req != null && req.noteThreshold() != null;
+        boolean setReview = req != null && req.reviewThreshold() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
         boolean setGradeGrace = req != null && req.gradeGrace() != null && !req.gradeGrace().isEmpty();
         boolean setGradeProof = req != null && req.gradeProof() != null && !req.gradeProof().isEmpty();
@@ -119,7 +120,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot && !setAlert && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -183,6 +184,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("the note threshold must be 0.00 or more with up to two decimals, or blank");
                 }
                 noteThreshold = new BigDecimal(text).setScale(2);
+            }
+        }
+        BigDecimal reviewThreshold = null;
+        if (setReview) {
+            String text = req.reviewThreshold().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("the review threshold must be 0.00 or more with up to two decimals, or blank");
+                }
+                reviewThreshold = new BigDecimal(text).setScale(2);
             }
         }
         BigDecimal floor = null;
@@ -492,6 +503,11 @@ public final class SettingsController {
                 entries.add(record(c, sheet, user, "note-threshold",
                         noteThreshold == null ? null : noteThreshold.toPlainString(), froms, today));
             }
+            if (setReview) {
+                before.add(Rollup.take(c, sheet));
+                entries.add(record(c, sheet, user, "review-threshold",
+                        reviewThreshold == null ? null : reviewThreshold.toPlainString(), froms, today));
+            }
             for (Map.Entry<String, String> e : perms.entrySet()) {
                 before.add(Rollup.take(c, sheet));
                 if (e.getValue().isEmpty()) {
@@ -591,6 +607,8 @@ public final class SettingsController {
         out.put("gradeProof", gradeProof(c, sheet, today));
         BigDecimal note = noteThreshold(c, sheet, today);
         out.put("noteThreshold", note == null ? null : note.toPlainString());
+        BigDecimal review = reviewThreshold(c, sheet, today);
+        out.put("reviewThreshold", review == null ? null : review.toPlainString());
         out.put("roles", roles);
         out.put("delegations", delegations(c, sheet));
         out.put("permissions", permissions(c, sheet));
@@ -703,6 +721,14 @@ public final class SettingsController {
      */
     static BigDecimal noteThreshold(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
         return moneyOn(c, sheet, "note-threshold", date, null);
+    }
+
+    /**
+     * The sheet's review threshold in force on {@code date}, or null when it has none: a claim dated
+     * then whose due is above it goes to REVIEW when opened.
+     */
+    static BigDecimal reviewThreshold(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        return moneyOn(c, sheet, "review-threshold", date, null);
     }
 
     /** The sheet's cap in force on its today: the most a person's due-total can be, or null when it has none. */
@@ -1093,7 +1119,7 @@ public final class SettingsController {
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth,
-            String alertThreshold) {
+            String alertThreshold, String reviewThreshold) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */
