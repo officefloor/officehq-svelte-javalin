@@ -221,6 +221,9 @@ public final class SheetController {
         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
         Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
         Map<String, Integer> statuses = new java.util.TreeMap<>();
+        java.util.List<String> dues = new java.util.ArrayList<>();
+        java.util.List<String> overdues = new java.util.ArrayList<>();
+        java.util.List<java.util.List<String>> names = new java.util.ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(id));
         java.util.Deque<String> queue = new java.util.ArrayDeque<>(children(c, id));
         while (!queue.isEmpty()) {
@@ -230,13 +233,15 @@ public final class SheetController {
             }
             Rollup.Snapshot s = Rollup.take(c, at);
             addBreakdown(c, at, s, grades, statuses);
+            addPeople(s, PersonController.aliasesBySheet(c, at), dues, overdues, names);
             peopleCount += s.people().size();
             due = due.add(new java.math.BigDecimal(s.dueTotal()));
             overdue = overdue.add(new java.math.BigDecimal(s.overdueTotal()));
             queue.addAll(children(c, at));
         }
         return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString(),
-                "gradeDueTotals", plain(grades), "statusCounts", statuses);
+                "gradeDueTotals", plain(grades), "statusCounts", statuses,
+                "dues", dues, "overdues", overdues, "names", names);
     }
 
     /**
@@ -250,6 +255,9 @@ public final class SheetController {
         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
         Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
         Map<String, Integer> statuses = new java.util.TreeMap<>();
+        java.util.List<String> dues = new java.util.ArrayList<>();
+        java.util.List<String> overdues = new java.util.ArrayList<>();
+        java.util.List<java.util.List<String>> names = new java.util.ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         java.util.Deque<String> queue = new java.util.ArrayDeque<>(java.util.List.of(id));
         while (!queue.isEmpty()) {
@@ -260,6 +268,7 @@ public final class SheetController {
             Rollup.Snapshot s = AsOf.view(at, day, (cc, sheet) -> {
                 Rollup.Snapshot snap = Rollup.take(cc, sheet);
                 addBreakdown(cc, sheet, snap, grades, statuses);
+                addPeople(snap, PersonController.aliasesBySheet(cc, sheet), dues, overdues, names);
                 return snap;
             });
             peopleCount += s.people().size();
@@ -268,7 +277,30 @@ public final class SheetController {
             queue.addAll(children(c, at));
         }
         return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal",
-                overdue.toPlainString(), "gradeDueTotals", plain(grades), "statusCounts", statuses, "withSelf", true);
+                overdue.toPlainString(), "gradeDueTotals", plain(grades), "statusCounts", statuses, "withSelf", true,
+                "dues", dues, "overdues", overdues, "names", names);
+    }
+
+    /**
+     * Adds a sheet's people to the tree's, one entry each: their due-total (n/a left out), their
+     * overdue-total, and their name and aliases as names are compared (to count each person once
+     * across the tree and trim over all its people).
+     */
+    private static void addPeople(Rollup.Snapshot s, Map<Long, java.util.List<String>> aliases,
+            java.util.List<String> dues, java.util.List<String> overdues, java.util.List<java.util.List<String>> names) {
+        for (Map.Entry<Long, Rollup.Figures> e : s.people().entrySet()) {
+            Rollup.Figures f = e.getValue();
+            if (!"n/a".equals(f.dueTotal())) {
+                dues.add(f.dueTotal());
+            }
+            overdues.add(f.overdueTotal());
+            java.util.List<String> keys = new java.util.ArrayList<>();
+            keys.add(PersonController.nameKey(f.name()));
+            for (String alias : aliases.getOrDefault(e.getKey(), java.util.List.of())) {
+                keys.add(PersonController.nameKey(alias));
+            }
+            names.add(keys);
+        }
     }
 
     /**

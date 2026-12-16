@@ -314,9 +314,12 @@ export type Crew = { name: string; leadId: number | null; lead: string; addedOn?
 /** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
 /** `withSelf`: the sheet's own live figures are already added in (a screen showing the sheet as of a
  *  date: the consolidated figures are not dated). */
+/** `dues`, `overdues`, `names`: one entry per person of those sheets: their due-total (n/a left
+ *  out), their overdue-total, and their name and aliases as names are compared. */
 /** `gradeDueTotals`: per grade, the due-totals of the people on it (retired left out) added up;
  *  `statusCounts`: per status, the count of claims in it (absent ones are 0). */
-export type Descendants = { people: number; dueTotal: string; overdueTotal: string; gradeDueTotals?: Record<string, string>; statusCounts?: Record<string, number>; withSelf?: boolean };
+export type Descendants = { people: number; dueTotal: string; overdueTotal: string; gradeDueTotals?: Record<string, string>; statusCounts?: Record<string, number>; withSelf?: boolean;
+  dues?: string[]; overdues?: string[]; names?: string[][] };
 
 export const people = $state({
   list: [] as Person[],
@@ -1222,6 +1225,35 @@ export function trimmedSum(figures: number[]): number {
   const sum = figures.reduce((a, b) => a + b, 0);
   if (figures.length < 3) return sum;
   return sum - Math.max(...figures) - Math.min(...figures);
+}
+
+/** How many distinct people the lists of name keys make: people whose names or aliases match are one. */
+export function distinctPeople(names: string[][]): number {
+  const root = new Map<string, string>();
+  const find = (k: string): string => {
+    let r = k;
+    while (root.get(r) !== r) r = root.get(r)!;
+    root.set(k, r);
+    return r;
+  };
+  let count = 0;
+  for (const keys of names) {
+    const ks = keys.filter((k) => k !== '');
+    const roots = new Set<string>();
+    for (const k of ks) if (root.has(k)) roots.add(find(k));
+    // A person matching no one yet is a new one; matching several joins them into one.
+    count += 1 - roots.size;
+    const [first, ...rest] = ks;
+    if (first === undefined) continue;
+    if (!root.has(first)) root.set(first, first);
+    const target = find(first);
+    for (const k of rest) {
+      if (!root.has(k)) root.set(k, target);
+      else root.set(find(k), target);
+    }
+    for (const r of roots) root.set(r, target);
+  }
+  return count;
 }
 
 /** A name as names are compared: surrounding spaces removed, lower-cased. */

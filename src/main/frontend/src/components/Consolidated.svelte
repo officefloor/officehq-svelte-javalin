@@ -1,18 +1,34 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { cents, gradeOn, money, people, personDueCents, retired, sheetDueCents, sheetOverdueCents, STATUSES, statusCount, type Grade } from '../people.svelte';
+  import { cents, distinctPeople, gradeOn, money, nameKey, overdueCents, people, personDueCents, retired, STATUSES, statusCount, trimmedSum, type Grade } from '../people.svelte';
 
   const grades: Grade[] = ['A', 'B', 'C'];
 
-  // The sheet's own figures as its header shows them, plus every descendant sheet's (each as that
-  // sheet shows them, added up by the server). A sheet with no children shows its own figures.
+  // The sheet's own people, plus every descendant sheet's (each person's figures sent by the server).
   // On a screen showing the sheet as of a date the server sends them with the sheet's own live
   // figures added in (withSelf): the consolidated figures are not dated.
+  // The due- and overdue-totals are trimmed once over every person of the tree; the people count
+  // counts each person once, people whose names or aliases match being one.
   const own = $derived(!people.descendants.withSelf);
-  const peopleCount = $derived((own ? people.list.length : 0) + people.descendants.people);
-  const dueTotal = $derived(money((own ? sheetDueCents() : 0) + cents(people.descendants.dueTotal)));
-  const overdueTotal = $derived(money((own ? sheetOverdueCents() : 0) + cents(people.descendants.overdueTotal)));
+  const ownList = $derived(own ? people.list : []);
+  const peopleCount = $derived(
+    distinctPeople([
+      ...ownList.map((p) => [nameKey(p.name), ...p.aliases.map(nameKey)]),
+      ...(people.descendants.names ?? []),
+    ]),
+  );
+  const dueTotal = $derived(
+    money(
+      trimmedSum([
+        ...ownList.map(personDueCents).filter((c): c is number => c !== null && c !== undefined),
+        ...(people.descendants.dues ?? []).map(cents),
+      ]),
+    ),
+  );
+  const overdueTotal = $derived(
+    money(trimmedSum([...ownList.map(overdueCents), ...(people.descendants.overdues ?? []).map(cents)])),
+  );
 
   // Per grade: the sheet's own people not retired on that grade (as its summary shows them) plus
   // every descendant's, added up by the server.
