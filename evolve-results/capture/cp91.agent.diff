@@ -1,0 +1,232 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 746f7821..68aac1c0 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -153,6 +153,35 @@
+     }
+   }
+ 
++  /** The comment typed for each claim, by claim id. */
++  let commentTexts = $state<Record<number, string>>({});
++
++  /** Adds the comment typed for a claim; an empty one is refused. */
++  async function addComment(c: Claim): Promise<void> {
++    if (changing !== null) return; // a second press before the first has answered
++    patronError = '';
++    delete claimErrors[c.id];
++    const text = (commentTexts[c.id] ?? '').trim();
++    if (text === '') {
++      claimErrors[c.id] = 'Type a comment for this claim.';
++      return;
++    }
++    changing = c.id;
++    try {
++      people.comments[c.id] = await postJson<string[]>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/comments`, { text });
++      delete commentTexts[c.id];
++    } catch (e) {
++      claimErrors[c.id] = e instanceof HttpError && e.status === 403
++        ? 'Your role may not comment on a claim on this sheet now.'
++        : e instanceof HttpError && e.status === 400
++        ? 'Type a comment for this claim.'
++        : 'The comment could not be added.';
++    } finally {
++      changing = null;
++    }
++  }
++
+   /** The new date typed to re-date each claim to, by claim id. */
+   let redateDates = $state<Record<number, string>>({});
+ 
+@@ -814,6 +843,18 @@
+           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+         </ol>
+       </td>
++      <td>
++        <ol class="claim-comments">
++          {#each people.comments[c.id] ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
++        </ol>
++        <input
++          data-testid="claim-comment-text"
++          placeholder="Comment"
++          value={commentTexts[c.id] ?? ''}
++          oninput={(e) => { commentTexts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
++        />
++        <button type="button" data-testid="claim-comment-add" disabled={changing === c.id} onclick={() => addComment(c)}>Comment</button>
++      </td>
+       <td>
+         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
+         <button type="button" data-testid="claim-settle" disabled={changing === c.id} onclick={() => changeStatus(c, 'settle')}>Settle</button>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 9dde8c4b..7a3900f1 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -24,7 +24,7 @@
+   let asOfError = $state('');
+   let settingAsOf = $state(false);
+ 
+-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean };
++  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; comments: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean };
+ 
+   function show(sheet: Sheet): void {
+     session.sheet = sheet.id;
+@@ -36,6 +36,7 @@
+     people.holidays = sheet.holidays ?? [];
+     people.tags = sheet.tags ?? [];
+     people.voidReasons = sheet.voidReasons ?? [];
++    people.comments = sheet.comments ?? {};
+     people.periods = sheet.periods;
+     people.settings = sheet.settings;
+     people.watched = sheet.watched;
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 36c2ecb6..590a57d5 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -169,6 +169,8 @@ export const people = $state({
+   tags: [] as string[],
+   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. */
+   voidReasons: [] as VoidReason[],
++  /** Each claim's comment lines by claim id, oldest first: `<user> on <date>: <text>`. */
++  comments: {} as Record<number, string[]>,
+   periods: [] as Period[],
+   watched: [] as number[],
+   editing: [] as number[],
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7049c9c5..9813a653 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -84,6 +84,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/comments", CommentController::add);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index bbc8da2c..07e0fc65 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1236,6 +1236,14 @@ public final class ClaimController {
+         return out;
+     }
+ 
++    /** The audit fields naming a claim, as every claim line has them; a 404 when there is no such claim. */
++    static String[] claimFields(Connection c, String sheet, long claimId) throws SQLException {
++        Claim claim = find(c, sheet, claimId);
++        return withNumber(claim.number(),
++                "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
++                "date", claim.date());
++    }
++
+     /** One claim on the sheet; a 404 when there is no such claim. */
+     private static Claim find(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/CommentController.java b/src/main/java/net/officefloor/hq/app/CommentController.java
+new file mode 100644
+index 00000000..bcfde01b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/CommentController.java
+@@ -0,0 +1,75 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/** A claim's comments: each kept with the user who wrote it and the sheet's today then. */
++public final class CommentController {
++
++    private CommentController() {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/comments with body {"text"}: adds a comment to the claim
++     * and writes COMMENT_ADDED naming the claim, ending text=&lt;text&gt;. Returns the claim's comment
++     * lines. Refused (400) for an empty comment; (404) for no such claim.
++     */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        CommentRequest req = ctx.bodyAsClass(CommentRequest.class);
++        String text = req == null || req.text() == null ? "" : req.text().trim();
++        if (text.isEmpty()) {
++            throw new BadRequestResponse("a comment needs text");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            String[] fields = ClaimController.claimFields(c, sheet, claimId); // 404 when no such claim
++            Rollup.Snapshot before = Rollup.take(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, claimId);
++                ps.setString(3, user);
++                ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
++                ps.setString(5, text);
++                ps.executeUpdate();
++            }
++            fields = java.util.Arrays.copyOf(fields, fields.length + 2);
++            fields[fields.length - 2] = "text";
++            fields[fields.length - 1] = text;
++            Audit.commit(c, sheet, user, before, Audit.line("COMMENT_ADDED", sheet, user, fields));
++            ctx.json(bySheet(c, sheet).getOrDefault(claimId, List.of()));
++        }
++    }
++
++    /** Every claim's comment lines on a sheet, by claim id, each oldest first: {@code <user> on <date>: <text>}. */
++    public static Map<Long, List<String>> bySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, List<String>> out = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(
++                            rs.getString(2) + " on " + rs.getDate(3).toLocalDate() + ": " + rs.getString(4));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** Body of a comment. */
++    public record CommentRequest(String text) {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 8d3d373b..96aa5fa6 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -185,6 +185,7 @@ public final class SheetController {
+                     "settings", SettingsController.view(c, id)));
+             out.put("tags", ClaimController.tagsBySheet(c, id));
+             out.put("voidReasons", VoidReasonController.bySheet(c, id));
++            out.put("comments", CommentController.bySheet(c, id));
+             return out;
+         }
+     }
+diff --git a/src/main/resources/db/migration/V57__claim_comment.sql b/src/main/resources/db/migration/V57__claim_comment.sql
+new file mode 100644
+index 00000000..a5ce5181
+--- /dev/null
++++ b/src/main/resources/db/migration/V57__claim_comment.sql
+@@ -0,0 +1,9 @@
++-- A claim's comments, oldest first: who wrote each, on the sheet's today then, and its text.
++CREATE TABLE claim_comment (
++    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id     VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    claim_id     BIGINT NOT NULL,
++    by_user      VARCHAR(200) NOT NULL,
++    comment_date DATE NOT NULL,
++    text         VARCHAR(2000) NOT NULL
++);
