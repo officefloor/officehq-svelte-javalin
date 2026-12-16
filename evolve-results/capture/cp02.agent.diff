@@ -1,0 +1,205 @@
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index a1eb6b14..db55eaba 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,11 +1,26 @@
+ <script lang="ts">
+-  import { session, signIn, loadSheet } from '../session.svelte';
++  import { session, signIn, loadSheet, setToday } from '../session.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+   let sheetInput = $state('');
+   let sheetError = $state('');
+   let loading = $state(false);
++  let todayInput = $state('');
++  let savingToday = $state(false);
++
++  async function submitToday(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    sheetError = '';
++    savingToday = true;
++    try {
++      await setToday(todayInput);
++    } catch (e) {
++      sheetError = (e as Error).message;
++    } finally {
++      savingToday = false;
++    }
++  }
+ 
+   function submitSignIn(event: SubmitEvent): void {
+     event.preventDefault();
+@@ -50,5 +65,13 @@
+     <p data-testid="home-empty">No sheet loaded.</p>
+   {:else}
+     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
++    <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
++    <form data-testid="sheet-today-form" onsubmit={submitToday}>
++      <label>
++        Set today
++        <input data-testid="sheet-today-input" placeholder="YYYY-MM-DD" bind:value={todayInput} oninput={() => (sheetError = '')} />
++      </label>
++      <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Save</button>
++    </form>
+   {/if}
+ {/if}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index bdf61c5b..40ccd0cb 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,7 +1,13 @@
+ // Who is signed in and which sheet is active, shared by every component.
+ import { postJson } from './api/http';
+ 
+-export const session = $state<{ user: string | null; sheet: string | null }>({ user: null, sheet: null });
++export const session = $state<{ user: string | null; sheet: string | null; today: string | null }>({
++  user: null,
++  sheet: null,
++  today: null,
++});
++
++type SheetResponse = { id: string; today: string };
+ 
+ /** Sign in by name; there is no password. */
+ export function signIn(name: string): void {
+@@ -9,12 +15,23 @@ export function signIn(name: string): void {
+   if (!user) throw new Error('Enter a name to sign in.');
+   session.user = user;
+   session.sheet = null;
++  session.today = null;
+ }
+ 
+ /** Load a sheet by id; an id never used before starts an empty sheet. */
+ export async function loadSheet(id: string): Promise<void> {
+   const sheet = id.trim();
+   if (!sheet) throw new Error('Enter a sheet id.');
+-  const res = await postJson<{ id: string }>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
++  const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
+   session.sheet = res.id;
++  session.today = res.today;
++}
++
++/** Change the active sheet's today: the date every date decision and default date uses. */
++export async function setToday(date: string): Promise<void> {
++  if (session.sheet === null) throw new Error('Load a sheet first.');
++  const value = date.trim();
++  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Enter today as a date (YYYY-MM-DD).');
++  const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { date: value });
++  session.today = res.today;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index d8efc311..8a8c3201 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -35,6 +35,7 @@ public class Application {
+ 
+             // REST endpoints.
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
++            config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index d7e241ea..5598f43d 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -2,12 +2,21 @@ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
+ import java.sql.Connection;
++import java.sql.Date;
+ import java.sql.PreparedStatement;
++import java.sql.ResultSet;
+ import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
+ import java.util.Map;
+ 
+-/** Sheets: loading an id that was never used starts an empty sheet. */
++/**
++ * Sheets: loading an id that was never used starts an empty sheet. Each sheet has its own
++ * "today" ({@link #today(Connection, String)}); every date decision and default date in the app
++ * uses it, never the real clock.
++ */
+ public final class SheetController {
+ 
+     private SheetController() {
+@@ -15,15 +24,60 @@ public final class SheetController {
+ 
+     /** POST /api/sheets/{id}/load — opens the sheet, creating it empty when new. */
+     public static void load(Context ctx) throws SQLException {
++        String id = sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            try (PreparedStatement ps = c.prepareStatement("MERGE INTO sheet (id) KEY (id) VALUES (?)")) {
++                ps.setString(1, id);
++                ps.executeUpdate();
++            }
++            ctx.json(Map.of("id", id, "today", today(c, id).toString()));
++        }
++    }
++
++    /** POST /api/sheets/{id}/today — body {@code {"date": "YYYY-MM-DD"}} sets the sheet's today. */
++    public static void setToday(Context ctx) throws SQLException {
++        String id = sheetId(ctx);
++        TodayRequest body = ctx.bodyAsClass(TodayRequest.class);
++        String raw = body == null || body.date() == null ? "" : body.date().trim();
++        LocalDate date;
++        try {
++            date = LocalDate.parse(raw);
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("Enter today as a date (YYYY-MM-DD).");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++                ps.setDate(1, Date.valueOf(date));
++                ps.setString(2, id);
++                if (ps.executeUpdate() == 0) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++            }
++            ctx.json(Map.of("id", id, "today", today(c, id).toString()));
++        }
++    }
++
++    /** The sheet's today: the date every date decision and default date on the sheet uses. */
++    public static LocalDate today(Connection c, String sheetId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheetId);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such sheet");
++                }
++                return rs.getDate(1).toLocalDate();
++            }
++        }
++    }
++
++    private static String sheetId(Context ctx) {
+         String id = ctx.pathParam("id").trim();
+         if (id.isEmpty()) {
+             throw new BadRequestResponse("A sheet id is required");
+         }
+-        try (Connection c = Database.dataSource().getConnection();
+-                PreparedStatement ps = c.prepareStatement("MERGE INTO sheet (id) KEY (id) VALUES (?)")) {
+-            ps.setString(1, id);
+-            ps.executeUpdate();
+-        }
+-        ctx.json(Map.of("id", id));
++        return id;
++    }
++
++    public record TodayRequest(String date) {
+     }
+ }
+diff --git a/src/main/resources/db/migration/V2__sheet_today.sql b/src/main/resources/db/migration/V2__sheet_today.sql
+new file mode 100644
+index 00000000..5b76dc51
+--- /dev/null
++++ b/src/main/resources/db/migration/V2__sheet_today.sql
+@@ -0,0 +1,3 @@
++-- Each sheet's "today": every date decision and default date uses it, never the real clock.
++-- It starts as the real date when the sheet is first loaded.
++ALTER TABLE sheet ADD COLUMN today DATE DEFAULT CURRENT_DATE NOT NULL;
