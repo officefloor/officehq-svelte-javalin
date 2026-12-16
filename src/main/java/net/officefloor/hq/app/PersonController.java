@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
@@ -12,7 +13,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** People on a sheet: each has a name (required) and a grade (A, B or C). */
+/**
+ * People on a sheet: each has a name (required, stored trimmed, unique on the sheet without regard
+ * to case) and a grade (A, B or C).
+ */
 public final class PersonController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -40,7 +44,7 @@ public final class PersonController {
                 ps.setString(1, sheet);
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
-                ps.executeUpdate();
+                executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade()));
@@ -61,10 +65,22 @@ public final class PersonController {
             ps.setString(2, body.grade());
             ps.setLong(3, personId);
             ps.setString(4, sheet);
-            if (ps.executeUpdate() == 0) {
+            if (executeUnique(ps) == 0) {
                 throw new NotFoundResponse("No such person");
             }
             ctx.json(new Person(personId, body.name(), body.grade()));
+        }
+    }
+
+    /** Runs the write, refusing it when the name is already in use on the sheet. */
+    private static int executeUnique(PreparedStatement ps) throws SQLException {
+        try {
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
+                throw new ConflictResponse("That name is already in use on this sheet.");
+            }
+            throw e;
         }
     }
 
