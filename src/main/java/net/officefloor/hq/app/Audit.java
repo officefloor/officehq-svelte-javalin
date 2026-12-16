@@ -67,6 +67,22 @@ public final class Audit {
     }
 
     /**
+     * Commits a change and appends its records in order, followed by the ROLLUP and TOTALS lines for
+     * the figures it moved from {@code before}.
+     */
+    public static synchronized void commit(java.sql.Connection c, String sheet, String user,
+            Rollup.Snapshot before, java.util.List<String> entries) throws java.sql.SQLException {
+        Rollup.Snapshot after = Rollup.take(c, sheet);
+        c.commit();
+        for (String entry : entries) {
+            record(entry);
+        }
+        for (String line : Rollup.lines(sheet, user, before, after)) {
+            record(line);
+        }
+    }
+
+    /**
      * Commits a change made of several steps in one transaction and appends, for each step in
      * order, its record followed by the ROLLUP and TOTALS lines for the figures that step moved.
      * {@code before} holds the snapshot taken before each step wrote anything; the figures after

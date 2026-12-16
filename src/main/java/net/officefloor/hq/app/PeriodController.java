@@ -139,59 +139,105 @@ public final class PeriodController {
                     to = rs.getDate(4).toLocalDate();
                 }
             }
-            // Every person's figure for the period, fixed now; the period's total is their sum.
-            Map<Long, BigDecimal> figures = new LinkedHashMap<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
-                ps.setString(1, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        figures.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
-                    }
-                }
-            }
-            Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
-            for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
-                for (ClaimController.Claim claim : e.getValue()) {
-                    if (!PersonController.countsAsOf(claim, holds.getOrDefault(e.getKey(), List.of()), to)) {
-                        continue;
-                    }
-                    LocalDate date = LocalDate.parse(claim.date());
-                    if (date.isBefore(from) || date.isAfter(to)) {
-                        continue;
-                    }
-                    BigDecimal d = ClaimController.dueNow(c, sheet, claim);
-                    if (d != null) {
-                        figures.merge(e.getKey(), d, BigDecimal::add);
-                    }
-                }
-            }
-            BigDecimal total = BigDecimal.ZERO.setScale(2);
-            for (BigDecimal f : figures.values()) {
-                total = total.add(f);
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND closed = FALSE")) {
-                ps.setBigDecimal(1, total);
-                ps.setLong(2, id);
-                if (ps.executeUpdate() == 0) {
-                    c.rollback();
-                    throw new ConflictResponse("the period is already closed");
-                }
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
-                for (Map.Entry<Long, BigDecimal> e : figures.entrySet()) {
-                    ps.setLong(1, id);
-                    ps.setLong(2, e.getKey());
-                    ps.setBigDecimal(3, e.getValue().setScale(2));
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            }
+            BigDecimal total = closeLocked(c, sheet, id, from, to);
             Audit.commit(c, Audit.line("PERIOD_CLOSED", sheet, user,
                     "period", periodName, "total", total.setScale(2).toPlainString()));
             ctx.json(bySheet(c, sheet));
         }
+    }
+
+    /**
+     * Closes an open period on a connection whose transaction holds the sheet's row lock: fixes each
+     * person's figure for it and its due-total (the dues of the claims dated inside it that counted
+     * at the end of its last day). Returns the total.
+     */
+    static BigDecimal closeLocked(Connection c, String sheet, long id, LocalDate from, LocalDate to) throws SQLException {
+        // Every person's figure for the period, fixed now; the period's total is their sum.
+        Map<Long, BigDecimal> figures = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    figures.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
+                }
+            }
+        }
+        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+        for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
+            for (ClaimController.Claim claim : e.getValue()) {
+                if (!PersonController.countsAsOf(claim, holds.getOrDefault(e.getKey(), List.of()), to)) {
+                    continue;
+                }
+                LocalDate date = LocalDate.parse(claim.date());
+                if (date.isBefore(from) || date.isAfter(to)) {
+                    continue;
+                }
+                BigDecimal d = ClaimController.dueNow(c, sheet, claim);
+                if (d != null) {
+                    figures.merge(e.getKey(), d, BigDecimal::add);
+                }
+            }
+        }
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal f : figures.values()) {
+            total = total.add(f);
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND closed = FALSE")) {
+            ps.setBigDecimal(1, total);
+            ps.setLong(2, id);
+            if (ps.executeUpdate() == 0) {
+                c.rollback();
+                throw new ConflictResponse("the period is already closed");
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+            for (Map.Entry<Long, BigDecimal> e : figures.entrySet()) {
+                ps.setLong(1, id);
+                ps.setLong(2, e.getKey());
+                ps.setBigDecimal(3, e.getValue().setScale(2));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+        return total;
+    }
+
+    /**
+     * Closes, in order of their to-dates, every open period of the sheet whose to-date plus the
+     * sheet's grace days is before its today (none while the grace days are off), as a close by hand
+     * would. The caller holds the sheet's row lock. Returns the PERIOD_CLOSED line of each, with
+     * auto=yes at its end.
+     */
+    static List<String> autoClose(Connection c, String sheet, String user) throws SQLException {
+        List<String> lines = new ArrayList<>();
+        Integer grace = SettingsController.graceDays(c, sheet);
+        if (grace == null) {
+            return lines;
+        }
+        LocalDate today = SheetController.today(c, sheet);
+        record Due(long id, String name, LocalDate from, LocalDate to) {
+        }
+        List<Due> due = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE ORDER BY to_date, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate to = rs.getDate(4).toLocalDate();
+                    if (to.plusDays(grace).isBefore(today)) {
+                        due.add(new Due(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), to));
+                    }
+                }
+            }
+        }
+        for (Due d : due) {
+            BigDecimal total = closeLocked(c, sheet, d.id(), d.from(), d.to());
+            lines.add(Audit.line("PERIOD_CLOSED", sheet, user,
+                    "period", d.name(), "total", total.setScale(2).toPlainString(), "auto", "yes"));
+        }
+        return lines;
     }
 
     /**

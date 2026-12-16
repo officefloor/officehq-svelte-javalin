@@ -29,6 +29,9 @@ import java.util.regex.Pattern;
  * and cap) are dated: each value holds from its from-date. A claim's floor, late percent and the
  * terms fixing its due-by are those in force on the claim's date; the clerk limit and the cap are
  * those in force on the sheet's today. The policy date and period numbering date are not dated.
+ * <p>
+ * Its grace days (a whole number of days, blank for off; not dated): when the sheet's today is
+ * changed, every open period whose to-date plus the grace days is before the new today is closed.
  */
 public final class SettingsController {
 
@@ -78,6 +81,7 @@ public final class SettingsController {
         boolean setLate = req != null && req.latePct() != null;
         boolean setPolicy = req != null && req.policyDate() != null;
         boolean setNumbering = req != null && req.periodNumberingFrom() != null;
+        boolean setGrace = req != null && req.graceDays() != null;
         boolean setCap = req != null && req.cap() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
@@ -98,7 +102,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms && !setCap && !setProof) {
+        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setGradeTerms && !setCap && !setProof) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -199,6 +203,16 @@ public final class SettingsController {
                 }
             }
         }
+        Integer graceDays = null;
+        if (setGrace) {
+            String text = req.graceDays().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("the grace days must be a whole number of days, 0 or more, or blank");
+                }
+                graceDays = Integer.parseInt(text);
+            }
+        }
         // The from-date given for each dated key (blank or left out: the sheet's today).
         Map<String, java.time.LocalDate> froms = new java.util.HashMap<>();
         if (req != null && req.from() != null) {
@@ -264,6 +278,20 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "period-numbering-from", "value", numberingFrom == null ? "" : numberingFrom.toString()));
             }
+            if (setGrace) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                    if (graceDays == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, graceDays);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "grace-days", "value", graceDays == null ? "" : graceDays.toString()));
+            }
             if (setCap) {
                 before.add(Rollup.take(c, sheet));
                 entries.add(record(c, sheet, user, "cap", cap == null ? null : cap.toPlainString(), froms, today));
@@ -326,7 +354,7 @@ public final class SettingsController {
         }
     }
 
-    /** The sheet's settings, each dated one as in force on the sheet's today: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "policyDate": yyyy-MM-dd or "", "periodNumberingFrom": yyyy-MM-dd or "", "gradeTerms": {grade: days}, "roles": [{user, role}] by name, "history": {key: [{from, value}]}}. */
+    /** The sheet's settings, each dated one as in force on the sheet's today: {"clerkLimit": two decimals or null, "floor": two decimals, "terms": days, "latePct": two decimals, "policyDate": yyyy-MM-dd or "", "periodNumberingFrom": yyyy-MM-dd or "", "graceDays": days or "", "gradeTerms": {grade: days}, "roles": [{user, role}] by name, "history": {key: [{from, value}]}}. */
     public static Map<String, Object> view(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -350,6 +378,8 @@ public final class SettingsController {
         out.put("policyDate", policy == null ? "" : policy.toString());
         java.time.LocalDate numbering = periodNumberingFrom(c, sheet);
         out.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
+        Integer grace = graceDays(c, sheet);
+        out.put("graceDays", grace == null ? "" : grace.toString());
         BigDecimal cap = cap(c, sheet);
         out.put("cap", cap == null ? null : cap.toPlainString());
         BigDecimal proof = proofThreshold(c, sheet, today);
@@ -507,6 +537,20 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's grace days: null when blank (off). */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int days = rs.getInt(1);
+                return rs.wasNull() ? null : days;
+            }
+        }
+    }
+
     /** The sheet's policy date in force: the stored one, or the sheet's today when it is blank. */
     static java.time.LocalDate policyDate(Connection c, String sheet) throws SQLException {
         java.time.LocalDate stored = storedPolicyDate(c, sheet);
@@ -593,7 +637,7 @@ public final class SettingsController {
     /** Body of a settings change. */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
-            Map<String, String> permissions) {
+            Map<String, String> permissions, String graceDays) {
     }
 
     /** Body of a role assignment. */

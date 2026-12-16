@@ -41,7 +41,10 @@ public final class SheetController {
         ctx.json(view(id));
     }
 
-    /** POST /api/sheets/{id}/today with body {"today": "yyyy-MM-dd"}: changes the sheet's today. */
+    /**
+     * POST /api/sheets/{id}/today with body {"today": "yyyy-MM-dd"}: changes the sheet's today, then
+     * closes every open period whose to-date plus the sheet's grace days is before the new today.
+     */
     public static void setToday(Context ctx) throws SQLException {
         String id = sheetId(ctx);
         String user = Session.user(ctx);
@@ -59,8 +62,9 @@ public final class SheetController {
                 ps.setString(2, id);
                 ps.executeUpdate();
             }
-            // A today change has no line of its own, only the figures it moved.
-            Audit.commit(c, id, user, before, null);
+            // A today change has no line of its own: the periods it closed (their grace days past),
+            // then the figures it moved.
+            Audit.commit(c, id, user, before, PeriodController.autoClose(c, id, user));
         }
         ctx.json(view(id));
     }
