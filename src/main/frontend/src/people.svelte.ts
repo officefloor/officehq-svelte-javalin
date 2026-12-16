@@ -245,22 +245,35 @@ export type Template = { name: string; amount: string; note: string };
  * last day, dates before the start left out) up to the end and the sheet's today that has none yet;
  * `generated` is how many claims it has made so far.
  */
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; paused: boolean; pauses: PlanPause[] };
+
+/**
+ * A plan's pause: the sheet's today it was paused on and the one it was resumed on (null while still
+ * paused). A plan date on or after `paused` and before `resumed` is skipped.
+ */
+export type PlanPause = { paused: string; resumed: string | null };
+
+/** Whether the plan date (yyyy-MM-dd) falls in one of the plan's pauses, and so is skipped. */
+function planSkipped(pl: Plan, date: string): boolean {
+  return (pl.pauses ?? []).some((p) => date >= p.paused && (p.resumed == null || date < p.resumed));
+}
 
 /**
  * The plan's first `count` dates after `today` and on or before its end, in order: the start then
  * every N days, or the day of the month in every month from the start's month (a day beyond the
- * month's length falling on its last day, dates before the start left out). Dates are yyyy-MM-dd.
+ * month's length falling on its last day, dates before the start left out), dates in a pause left
+ * out. A plan paused and not resumed has none. Dates are yyyy-MM-dd.
  */
 export function planNextDates(pl: Plan, today: string, count = 5): string[] {
   const out: string[] = [];
+  if (pl.paused) return out;
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const start = new Date(pl.start + 'T00:00:00Z');
   if (pl.day == null) {
     const every = pl.every ?? 0;
     if (every < 1) return out;
     for (let d = start; iso(d) <= pl.end && out.length < count; d = new Date(d.getTime() + every * 86_400_000)) {
-      if (iso(d) > today) out.push(iso(d));
+      if (iso(d) > today && !planSkipped(pl, iso(d))) out.push(iso(d));
     }
     return out;
   }
@@ -269,7 +282,7 @@ export function planNextDates(pl: Plan, today: string, count = 5): string[] {
     if (iso(new Date(Date.UTC(y, m, 1))) > pl.end) break;
     const length = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     const d = iso(new Date(Date.UTC(y, m, Math.min(pl.day, length))));
-    if (d >= pl.start && d <= pl.end && d > today) out.push(d);
+    if (d >= pl.start && d <= pl.end && d > today && !planSkipped(pl, d)) out.push(d);
   }
   return out;
 }

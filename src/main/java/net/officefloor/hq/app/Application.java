@@ -99,6 +99,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
             config.routes.post("/api/sheets/{id}/people/{personId}/plans", PlanController::add);
             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/pause", PlanController::pause);
+            config.routes.post("/api/sheets/{id}/plans/{planId}/resume", PlanController::resume);
             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
             config.routes.post("/api/sheets/{id}/pools/{name}/members", PoolController::addMember);
             config.routes.post("/api/sheets/{id}/crews", CrewController::add);

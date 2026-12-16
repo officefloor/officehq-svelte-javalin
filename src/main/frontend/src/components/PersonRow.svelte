@@ -999,11 +999,31 @@
   let planError = $state('');
   let addingPlan = $state(false);
 
+  /** Each plan's action error, by plan id: removed when the next action on the plan is taken. */
+  let planActionErrors = $state<Record<number, string>>({});
+  let planActing = $state<number | null>(null);
+
+  /** Pauses (true) or resumes (false) the plan from the sheet's today. */
+  async function setPlanPaused(pl: Plan, pause: boolean): Promise<void> {
+    if (planActing !== null) return;
+    planActionErrors[pl.id] = '';
+    planActing = pl.id;
+    try {
+      people.plans = await postJson<Plan[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/plans/${pl.id}/${pause ? 'pause' : 'resume'}`, {});
+    } catch {
+      planActionErrors[pl.id] = pause ? 'The plan could not be paused: it is already paused.' : 'The plan could not be resumed: it is not paused.';
+    } finally {
+      planActing = null;
+    }
+  }
+
   /** Adds a plan for this person: an amount, a start, every N days or a day of the month, and an end. */
   async function addPlan(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (addingPlan) return; // a second submit before the first has answered
     planError = '';
+    planActionErrors = {};
     const a = planAmount.trim();
     const start = planStart.trim() || session.today;
     const every = planEvery.trim();
@@ -1430,6 +1450,12 @@
               <td data-testid="plan-end">{pl.end}</td>
               <td>made <span data-testid="plan-generated">{pl.generated}</span></td>
               <td>next <span data-testid="plan-next-dates">{planNextDates(pl, session.today).join(', ')}</span></td>
+              <td>paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span></td>
+              <td>
+                <button type="button" data-testid="plan-pause" disabled={planActing !== null} onclick={() => setPlanPaused(pl, true)}>Pause</button>
+                <button type="button" data-testid="plan-resume" disabled={planActing !== null} onclick={() => setPlanPaused(pl, false)}>Resume</button>
+                {#if planActionErrors[pl.id]}<span data-testid="plan-error">{planActionErrors[pl.id]}</span>{/if}
+              </td>
             </tr>
           {/each}
         </tbody>

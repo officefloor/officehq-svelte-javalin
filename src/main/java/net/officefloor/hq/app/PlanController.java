@@ -108,7 +108,7 @@ public final class PlanController {
                 LocalDate end = LocalDate.parse(plan.end());
                 LocalDate last = end.isBefore(today) ? end : today;
                 for (LocalDate day : plan.dates(last)) {
-                    if (madeOn(c, plan.id(), day)) {
+                    if (plan.skipped(day) || madeOn(c, plan.id(), day)) {
                         continue;
                     }
                     if (make(sheet, user, plan, day)) {
@@ -117,6 +117,81 @@ public final class PlanController {
                 }
             }
             ctx.json(new Generated(made, bySheet(c, sheet), PersonController.list(c, sheet)));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/pause: pauses the plan from the sheet's today. Refused
+     * (400) when it is already paused. Writes PLAN_PAUSED. Returns the sheet's plans.
+     */
+    public static void pause(Context ctx) throws SQLException {
+        setPaused(ctx, true);
+    }
+
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/resume: resumes a paused plan from the sheet's today.
+     * Refused (400) when it is not paused. Writes PLAN_RESUMED. Returns the sheet's plans.
+     */
+    public static void resume(Context ctx) throws SQLException {
+        setPaused(ctx, false);
+    }
+
+    private static void setPaused(Context ctx, boolean pause) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+                long personId;
+                String start;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, start_date FROM claim_plan WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, planId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new io.javalin.http.NotFoundResponse("no such plan");
+                        }
+                        personId = rs.getLong(1);
+                        start = rs.getDate(2).toLocalDate().toString();
+                    }
+                }
+                boolean paused;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT 1 FROM claim_plan_pause WHERE plan_id = ? AND resumed_on IS NULL")) {
+                    ps.setLong(1, planId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        paused = rs.next();
+                    }
+                }
+                if (pause == paused) {
+                    throw new BadRequestResponse(pause ? "the plan is already paused" : "the plan is not paused");
+                }
+                String name = ClaimController.personName(c, sheet, personId);
+                String sql = pause
+                        ? "INSERT INTO claim_plan_pause (sheet_id, plan_id, paused_on) VALUES (?, ?, ?)"
+                        : "UPDATE claim_plan_pause SET resumed_on = ? WHERE sheet_id = ? AND plan_id = ? AND resumed_on IS NULL";
+                try (PreparedStatement ps = c.prepareStatement(sql)) {
+                    if (pause) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, planId);
+                        ps.setDate(3, Date.valueOf(today));
+                    } else {
+                        ps.setDate(1, Date.valueOf(today));
+                        ps.setString(2, sheet);
+                        ps.setLong(3, planId);
+                    }
+                    ps.executeUpdate();
+                }
+                Audit.commit(c, Audit.line(pause ? "PLAN_PAUSED" : "PLAN_RESUMED", sheet, user,
+                        "name", name, "start", start));
+                ctx.json(bySheet(c, sheet));
+            } catch (RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
         }
     }
 
@@ -172,11 +247,32 @@ public final class PlanController {
                         + "(SELECT COUNT(*) FROM claim_plan_made m WHERE m.plan_id = p.id) "
                         + "FROM claim_plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
             ps.setString(1, sheet);
+            java.util.Map<Long, List<Pause>> pauses = pauses(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    List<Pause> ps2 = pauses.getOrDefault(rs.getLong(1), List.of());
+                    boolean paused = ps2.stream().anyMatch(x -> x.resumed() == null);
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
-                            rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(), rs.getInt(8)));
+                            rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(), rs.getInt(8),
+                            paused, ps2));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The sheet's plans' pauses, by plan, in the order made. */
+    private static java.util.Map<Long, List<Pause>> pauses(Connection c, String sheet) throws SQLException {
+        java.util.Map<Long, List<Pause>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT plan_id, paused_on, resumed_on FROM claim_plan_pause WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date resumed = rs.getDate(3);
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Pause(
+                            rs.getDate(2).toLocalDate().toString(), resumed == null ? null : resumed.toLocalDate().toString()));
                 }
             }
         }
@@ -187,7 +283,19 @@ public final class PlanController {
      * A plan: its person, amount (two decimals), start, either an interval in days ({@code every})
      * or a day of the month ({@code day}, the other null), end and claims made.
      */
-    public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated) {
+    public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated,
+            boolean paused, List<Pause> pauses) {
+
+        /** Whether the date falls in a pause: on or after its pause day and before its resume day. */
+        boolean skipped(LocalDate d) {
+            String iso = d.toString();
+            for (Pause p : pauses) {
+                if (iso.compareTo(p.paused()) >= 0 && (p.resumed() == null || iso.compareTo(p.resumed()) < 0)) {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         /**
          * The plan's dates up to and including {@code last}, in order: the start then every N days,
@@ -211,6 +319,10 @@ public final class PlanController {
             }
             return out;
         }
+    }
+
+    /** A plan's pause: the day it was paused and the day it was resumed (null while paused), yyyy-MM-dd. */
+    public record Pause(String paused, String resumed) {
     }
 
     /** Body of a plan add. */
