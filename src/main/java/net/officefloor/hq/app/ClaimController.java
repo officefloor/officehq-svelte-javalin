@@ -380,6 +380,15 @@ public final class ClaimController {
                 }
             }
             refused += selected.size(); // not claims of this sheet
+            // A bulk settle is all-or-nothing: tried first as a whole, rolled back and unaudited;
+            // if any claim (or a selected id not on the sheet) would be refused, none is settled.
+            if (t == Transition.SETTLE) {
+                int total = ordered.size() + refused;
+                if (refused > 0 || !trySettleAll(sheet, ordered, user)) {
+                    return new int[] {0, total};
+                }
+            }
+            BigDecimal settledTotal = BigDecimal.ZERO.setScale(2);
             for (long claimId : ordered) {
                 Rollup.Snapshot before = Rollup.snapshot(sheet);
                 try (Connection c = Database.dataSource().getConnection()) {
@@ -394,6 +403,14 @@ public final class ClaimController {
                                 ps.setInt(1, batch);
                                 ps.setLong(2, claimId);
                                 ps.executeUpdate();
+                            }
+                            try (PreparedStatement ps = c.prepareStatement("SELECT status, due FROM claim WHERE id = ?")) {
+                                ps.setLong(1, claimId);
+                                try (ResultSet rs = ps.executeQuery()) {
+                                    if (rs.next() && "SETTLED".equals(rs.getString(1)) && rs.getBigDecimal(2) != null) {
+                                        settledTotal = settledTotal.add(rs.getBigDecimal(2));
+                                    }
+                                }
                             }
                         }
                         c.commit();
@@ -411,8 +428,39 @@ public final class ClaimController {
                 }
                 Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
             }
+            if (t == Transition.SETTLE && batch != null) {
+                Audit.change("BATCH_SETTLED", sheet, user, "batch=" + batch, "count=" + opened,
+                        "total=" + money(settledTotal));
+            }
         }
         return new int[] {opened, refused};
+    }
+
+    /**
+     * Tries settling every claim, in order, in one transaction that is then rolled back, writing no
+     * audit records: true when none would be refused (going to PENDING is not a refusal).
+     */
+    private static boolean trySettleAll(String sheet, List<Long> ordered, String user) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                return Audit.muted(() -> {
+                    for (long claimId : ordered) {
+                        changeStatus(c, sheet, claimId, Transition.SETTLE, user, null);
+                    }
+                    return true;
+                });
+            } catch (io.javalin.http.HttpResponseException e) {
+                return false;
+            } catch (SQLException | RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            } finally {
+                c.rollback();
+                c.setAutoCommit(true);
+            }
+        }
     }
 
     /** The sheet's next settle batch number: one past its last, or 1 with none. */

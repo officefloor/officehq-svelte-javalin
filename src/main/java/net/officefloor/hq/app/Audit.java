@@ -42,8 +42,25 @@ public final class Audit {
         ACTING_FOR.remove();
     }
 
+    /** Set on a thread trying a change it will roll back: its records are not written. */
+    private static final ThreadLocal<Boolean> MUTED = ThreadLocal.withInitial(() -> false);
+
+    /** Runs {@code body} with this thread's audit records dropped (a trial run that is rolled back). */
+    static <T> T muted(java.util.concurrent.Callable<T> body) throws Exception {
+        boolean was = MUTED.get();
+        MUTED.set(true);
+        try {
+            return body.call();
+        } finally {
+            MUTED.set(was);
+        }
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
     public static synchronized void record(String entry) {
+        if (MUTED.get()) {
+            return;
+        }
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {
