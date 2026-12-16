@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue, periodOf } from '../periods.svelte';
@@ -232,7 +232,26 @@
   let retireDates = $state<Record<number, string>>({});
   let retiring = $state<number | null>(null);
   // Retired people are left out of the list unless show retired is on; their claims still count.
-  let shown = $derived(people.list.filter((p) => view.showRetired || !retired(p)));
+  let visible = $derived(people.list.filter((p) => view.showRetired || !retired(p)));
+  // The list as this screen sorts it; a stable sort, so equal keys keep list order. Only what is
+  // shown is reordered: positions, rollups and actions in list order use people.list.
+  let shown = $derived.by(() => {
+    const key = view.sortBy;
+    if (key === 'added') return visible;
+    const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const list = [...visible];
+    if (key === 'name') list.sort((a, b) => cmp(nameKey(a.name), nameKey(b.name)));
+    else if (key === 'grade') list.sort((a, b) => cmp(gradeOn(a, session.today), gradeOn(b, session.today)));
+    else {
+      const due = new Map(list.map((p) => [p.id, personDue(p, session.today)]));
+      list.sort((a, b) => {
+        const x = due.get(a.id) ?? null, y = due.get(b.id) ?? null;
+        if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+        return x - y;
+      });
+    }
+    return list;
+  });
 
   async function retire(p: Person): Promise<void> {
     if (retiring === p.id) return;
@@ -525,6 +544,12 @@
   <ImportPeople {sheet} />
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+  <label>
+    Sort by
+    <select data-testid="sort-by" bind:value={view.sortBy}>
+      {#each SORT_KEYS as k (k)}<option value={k}>{k}</option>{/each}
+    </select>
+  </label>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>

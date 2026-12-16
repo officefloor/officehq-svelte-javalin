@@ -194,7 +194,16 @@ export const people = $state<{ list: Person[] }>({ list: [] });
 
 /** Whether the list shows retired people: belongs to the screen, off when it is first opened and
  *  left as it is by loading a sheet. */
-export const view = $state<{ showRetired: boolean }>({ showRetired: false });
+export const view = $state<{ showRetired: boolean; sortBy: SortKey }>({ showRetired: false, sortBy: 'added' });
+
+/** What the people list can be sorted on, on this user's screen only: added is list order. */
+export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+export const SORT_KEYS: SortKey[] = ['added', 'name', 'grade', 'due-total'];
+
+/** A name as names are compared: trimmed and lower-cased. */
+export function nameKey(name: string): string {
+  return name.trim().toLowerCase();
+}
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
