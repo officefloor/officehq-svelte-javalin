@@ -226,7 +226,8 @@ public final class RateController {
      * latest on or before it (a rate with no from-date applies from the beginning of time); null
      * when none applies, or when that rate's to-date is before {@code date}. When the sheet has no
      * rate in force for the grade on that date, its parent's is used, then the parent's parent, up
-     * to three levels up.
+     * to three levels up; then, for a sheet that was cloned, the rate of the sheet it was cloned from,
+     * looked for the same way (see {@link #rateSources}).
      */
     public static BigDecimal inForce(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         return inForce(c, sheet, personId, date, null);
@@ -250,7 +251,7 @@ public final class RateController {
         if (own != null) {
             return own;
         }
-        for (String ancestor : ancestors(c, sheet)) {
+        for (String ancestor : rateSources(c, sheet)) {
             BigDecimal pct = ofSheet(c, ancestor, grade, date, added);
             if (pct != null) {
                 return pct;
@@ -275,10 +276,47 @@ public final class RateController {
         return out;
     }
 
-    /** The rates of each ancestor sheet (see {@link #ancestors}), nearest first. */
+    /**
+     * The sheets a grade with no rate in force on the sheet falls back on, in the order they are
+     * looked to: its ancestors (see {@link #ancestors}), then, when the sheet was cloned, the sheet it
+     * was cloned from, that sheet's ancestors, the sheet that one was cloned from, and so on. Each
+     * sheet appears once and the sheet itself never.
+     */
+    static List<String> rateSources(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheet);
+        String at = sheet;
+        while (at != null) {
+            for (String ancestor : ancestors(c, at)) {
+                if (seen.add(ancestor)) {
+                    out.add(ancestor);
+                }
+            }
+            String source = clonedFrom(c, at);
+            if (source == null || !seen.add(source)) {
+                break;
+            }
+            out.add(source);
+            at = source;
+        }
+        return out;
+    }
+
+    /** The sheet the sheet was cloned from: null when it was not cloned. */
+    static String clonedFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The rates of each sheet the sheet falls back on (see {@link #rateSources}), nearest first. */
     static List<List<Rate>> ancestorRates(Connection c, String sheet) throws SQLException {
         List<List<Rate>> out = new ArrayList<>();
-        for (String ancestor : ancestors(c, sheet)) {
+        for (String ancestor : rateSources(c, sheet)) {
             out.add(bySheet(c, ancestor));
         }
         return out;

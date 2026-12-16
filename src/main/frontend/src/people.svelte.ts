@@ -670,13 +670,14 @@ export function gradeOn(p: Person, date: string): Grade | undefined {
  * The grade's percent in force on `date` (yyyy-MM-dd): the rate whose from-date is the latest one
  * on or before it, a rate with no from-date applying from the beginning of time; undefined when none
  * applies, or when that rate's to-date is before `date`. A grade with no rate in force on the
- * sheet uses its parent sheet's, then the parent's parent, up to three levels up. Given `added` (a
+ * sheet uses its parent sheet's, then the parent's parent, up to three levels up, then (for a cloned
+ * sheet) the rates of the sheet it was cloned from, looked for the same way. Given `added` (a
  * claim's), forward-only rates saved after that claim was added are left out: the rate that applies
  * to the claim; without it, the rate in force.
  */
 export function rateOn(grade: Grade | undefined, date: string, added?: number): string | undefined {
   if (grade === undefined) return undefined;
-  // The sheet's own rate, else its parent's, then the parent's parent (up to three levels up).
+  // The sheet's own rate, else those it falls back on: its parents, then the sheet it was cloned from.
   for (const rates of [people.rates, ...(people.settings.parentRates ?? [])]) {
     const applying = added === undefined ? rates : rates.filter((r) => r.forwardAfter == null || r.forwardAfter < added);
     const pct = rateIn(applying, grade, date);

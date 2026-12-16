@@ -49,7 +49,7 @@ public final class AsOf {
             // The sheet's own rows, and its ancestor sheets' (whose rates it falls back on), as they stand now.
             List<String> keys = new ArrayList<>();
             keys.add(literal(sheet));
-            for (String ancestor : RateController.ancestors(c, sheet)) {
+            for (String ancestor : RateController.rateSources(c, sheet)) {
                 keys.add(literal(ancestor));
             }
             String key = String.join(", ", keys);
