@@ -48,7 +48,7 @@ function checkedClaim(amount: string, date: string, note: string): { amount: str
 }
 
 /** An amount in whole cents, so sums are exact. */
-function cents(amount: string): number {
+export function cents(amount: string): number {
   const [whole, frac = ''] = amount.split('.');
   return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
 }

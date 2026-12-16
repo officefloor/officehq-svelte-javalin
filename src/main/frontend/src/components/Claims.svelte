@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { addClaim, updateClaim, type Claim, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, money, type Claim, type Person } from '../people.svelte';
+  import { claimDue } from '../rates.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
 
@@ -54,10 +55,12 @@
 
 <ul data-testid="claim-list">
   {#each person.claims as c (c.id)}
+    {@const due = claimDue(c.amount, person.grade)}
     <li data-testid="claim-row-{c.id}">
       <span data-testid="claim-amount">{c.amount}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note">{c.note}</span>
+      <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
       {#if editingId === c.id}
         <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>

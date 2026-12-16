@@ -1,6 +1,7 @@
 // Who is signed in and which sheet is active, shared by every component.
 import { postJson, setActingUser } from './api/http';
 import { people, loadPeople } from './people.svelte';
+import { rates, loadRates } from './rates.svelte';
 
 export const session = $state<{ user: string | null; sheet: string | null; today: string | null }>({
   user: null,
@@ -19,6 +20,7 @@ export function signIn(name: string): void {
   session.sheet = null;
   session.today = null;
   people.list = [];
+  rates.byGrade = {};
 }
 
 /** Load a sheet by id; an id never used before starts an empty sheet. */
@@ -26,7 +28,7 @@ export async function loadSheet(id: string): Promise<void> {
   const sheet = id.trim();
   if (!sheet) throw new Error('Enter a sheet id.');
   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
-  await loadPeople(res.id);
+  await Promise.all([loadPeople(res.id), loadRates(res.id)]);
   session.sheet = res.id;
   session.today = res.today;
 }

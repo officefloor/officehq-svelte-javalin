@@ -1,5 +1,6 @@
 <script lang="ts">
   import { people, GRADES, addPerson, updatePerson, money, claimedCents, type Person } from '../people.svelte';
+  import { personDue } from '../rates.svelte';
   import Claims from './Claims.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -10,6 +11,12 @@
   let error = $state('');
   let saving = $state(false);
   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
+  // The sheet's due-total: everyone's due-total added up, skipping those with no rate.
+  let dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0)));
+
+  function shownDue(due: number | null): string {
+    return due === null ? 'n/a' : money(due);
+  }
 
   function reset(): void {
     editingId = null;
@@ -66,10 +73,12 @@
         <span data-testid="person-name">{p.name}</span>
         <span data-testid="person-grade">{p.grade}</span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
+        <span>due <span data-testid="person-due-total">{shownDue(personDue(p))}</span></span>
         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
         <Claims {sheet} person={p} />
       </li>
     {/each}
   </ul>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
 </section>
