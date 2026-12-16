@@ -1,0 +1,64 @@
+{
+  "checkpoint": 123,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp123_bulk-retire",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a2b10943abc1564c7a44ae34e479ef198dc89d38",
+  "reset_sha": "",
+  "preagent_sha": "cb97d8ef1b254503893c31b7a260613e12f0e81c",
+  "prev_sha": "cb97d8ef1b254503893c31b7a260613e12f0e81c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8250805999999997,
+    "input_tokens": 44,
+    "output_tokens": 9585,
+    "cache_read_tokens": 1033783,
+    "cache_creation_tokens": 53306,
+    "num_turns": 23,
+    "duration_ms": 391718,
+    "duration_api_ms": 107187,
+    "model": "claude-opus-5-5",
+    "session_id": "90705245-f2e6-41e6-b7d7-272ab324b4fd",
+    "stop_reason": "success",
+    "result_text": "Bulk retire is in and `bin/e2e` passes: all 4 tests, the new \"bulk retire\" test and the three existing scenarios.\n\n**What it does:** next to the bulk grade controls there is now a date box, a \"Retire selected (n)\" button, and a \"Retired n\" count. Each selected person is retired in list order from that date, or from the sheet's today if the box is blank. Each one writes its own `PERSON_RETIRED` line, followed by the `ROLLUP`/`TOTALS` lines for whatever that retirement changed. It all happens in one transaction, the same way bulk grade works. Afterwards the selection and the date box are cleared.\n\n**Changes:**\n- **Server:** a new `PersonController.bulkRetire` handler, registered in `Application` as `POST /api/sheets/{id}/people/bulk-retire`. Pressing it with nothing selected, or with a bad date, is refused and shows the error.\n- **Viewers, as-of screens and archived sheets:** I added `bulk-retire` to the three guards (`ViewerGuard`, `AsOfGuard`, `ArchiveGuard`). For these users the action still goes through but retires 0 people, as the other bulk actions do. That is what the test expects for the viewer.\n- **Front end:** the new controls and handler are in `People.svelte`.\n\n**Three things that behave differently from what you might expect:**\n- **Someone already retired gets the new date.** The row's Retire button refuses a retired person, but the test requires bulk retire to re-date them (Ada goes from 2026-03-05 to 2026-03-11 and counts as retired). So bulk retire does this where the row action doesn't.\n- **A selected person who is no longer on the sheet is skipped** rather than failing the whole batch.\n- **I fixed a bug that would also have hit bulk reassign.** The guards read every bulk request as `BulkRequest`, which only has `ids`, and it threw a server error on any extra field. The viewer's bulk retire failed this way, because the request also carries the date. I marked `BulkRequest` to ignore unknown fields. Bulk reassign sends an extra field too, so a viewer pressing it would probably have failed the same way; I didn't test that separately.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8250805999999997,
+        "num_turns": 23,
+        "duration_ms": 391718,
+        "duration_api_ms": 107187,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp123.agent.jsonl",
+  "agent_diff_file": "cp123.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

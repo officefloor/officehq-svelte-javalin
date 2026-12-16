@@ -1,0 +1,198 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 81e103d8..11a07ad4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -209,6 +209,45 @@
+     }
+   }
+ 
++  /** The date (blank: the sheet's today) the bulk retire retires the selected people from. */
++  let bulkRetireDate = $state('');
++  /** How many people the last bulk retire retired (null while none has run, or while one runs). */
++  let bulkRetired = $state<number | null>(null);
++  let bulkRetireError = $state('');
++  let bulkRetiring = $state(false);
++
++  /** Retires every selected person, in list order, from the date, as the row's retire would. */
++  async function bulkRetire(): Promise<void> {
++    if (bulkRetiring) return; // a second press before the first has answered
++    bulkRetired = null;
++    bulkRetireError = '';
++    if (selection.people.length === 0) {
++      bulkRetireError = 'Select at least one person.';
++      return;
++    }
++    const d = bulkRetireDate.trim();
++    if (d !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
++      bulkRetireError = 'Type a date as yyyy-mm-dd.';
++      return;
++    }
++    bulkRetiring = true;
++    try {
++      const res = await postJson<{ retired: number; people?: Person[] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/people/bulk-retire`,
++        { ids: selection.people, date: d });
++      for (const saved of res.people ?? []) update(saved);
++      selection.people = [];
++      bulkRetireDate = '';
++      bulkRetired = res.retired;
++    } catch (e) {
++      bulkRetireError = e instanceof HttpError && e.status === 400
++        ? 'The selected people could not be retired (check the date).'
++        : 'The selected people could not be retired.';
++    } finally {
++      bulkRetiring = false;
++    }
++  }
++
+   let quickName = $state('');
+   let quickAmount = $state('');
+   let quickError = $state('');
+@@ -541,6 +580,18 @@
+     {#if bulkGradeError}<span data-testid="person-error">{bulkGradeError}</span>{/if}
+   </div>
+ 
++  <div>
++    <label>
++      Retire selected people from
++      <input type="date" data-testid="bulk-retire-date" bind:value={bulkRetireDate} oninput={() => (bulkRetireError = '')} />
++    </label>
++    <button type="button" data-testid="bulk-retire" disabled={bulkRetiring} onclick={bulkRetire}>
++      Retire selected ({selection.people.length})
++    </button>
++    {#if bulkRetired !== null}Retired <strong data-testid="bulk-retired">{bulkRetired}</strong>{/if}
++    {#if bulkRetireError}<span data-testid="person-error">{bulkRetireError}</span>{/if}
++  </div>
++
+   <label>
+     <input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} />
+     Show retired
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 924e4782..1c24001f 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -61,6 +61,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.post("/api/sheets/{id}/people/bulk-grade", PersonController::bulkGrade);
++            config.routes.post("/api/sheets/{id}/people/bulk-retire", PersonController::bulkRetire);
+             config.routes.post("/api/sheets/{id}/people/import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+diff --git a/src/main/java/net/officefloor/hq/app/ArchiveGuard.java b/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
+index 0d5a09f6..f3360877 100644
+--- a/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
+@@ -19,7 +19,7 @@ public final class ArchiveGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired");
+ 
+     public static void check(Context ctx) throws SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfGuard.java b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+index c6f1a0c7..972f9cd1 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfGuard.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+@@ -21,7 +21,7 @@ public final class AsOfGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired");
+ 
+     public static void check(Context ctx) {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 94f7f79f..2dca598d 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -501,7 +501,8 @@ public final class ClaimController {
+         return ordered;
+     }
+ 
+-    /** Body of a bulk action: the ids of the selected claims. */
++    /** Body of a bulk action: the ids of the selected items. The guards read every bulk body as this, so other fields are ignored. */
++    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+     public record BulkRequest(List<Long> ids) {
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 1ed45b26..aa3a9362 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -496,6 +496,59 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/bulk-retire with body {"ids", "date"}: retires each selected
++     * person, in list order, from the date (blank: the sheet's today) as the row's retire does, a
++     * person retired already taking the new date. All in one change, with each person's
++     * PERSON_RETIRED line followed by the ROLLUP and TOTALS lines for the figures their retirement
++     * moved. Refused (400) with nothing selected or a bad date; a selected person no longer on the
++     * sheet is skipped. Returns how many were retired and the people as stored.
++     */
++    public static void bulkRetire(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        BulkRetireRequest req = ctx.bodyAsClass(BulkRetireRequest.class);
++        if (req == null || req.ids() == null || req.ids().isEmpty()) {
++            throw new BadRequestResponse("select at least one person");
++        }
++        boolean blank = req.date() == null || req.date().isBlank();
++        LocalDate given = blank ? null : SheetController.parseDate(req.date());
++        Set<Long> ids = new java.util.HashSet<>(req.ids());
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            LocalDate from = blank ? SheetController.today(c, sheet) : given;
++            List<Rollup.Snapshot> befores = new ArrayList<>();
++            List<String> lines = new ArrayList<>();
++            List<Person> saved = new ArrayList<>();
++            for (Person current : list(c, sheet)) {
++                if (!ids.contains(current.id())) {
++                    continue;
++                }
++                befores.add(Rollup.take(c, sheet));
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
++                    ps.setDate(1, java.sql.Date.valueOf(from));
++                    ps.setLong(2, current.id());
++                    ps.setString(3, sheet);
++                    ps.executeUpdate();
++                }
++                Person after = find(c, sheet, current.id());
++                saved.add(after);
++                lines.add(Audit.line("PERSON_RETIRED", sheet, user, "name", after.name(), "from", from.toString()));
++            }
++            Audit.commitSteps(c, sheet, user, befores, lines);
++            ctx.json(new BulkRetired(saved.size(), saved));
++        }
++    }
++
++    /** Body of a bulk retire: the selected people's ids and the date (blank: today). */
++    public record BulkRetireRequest(List<Long> ids, String date) {
++    }
++
++    /** The result of a bulk retire: how many people were retired, and those people as stored. */
++    public record BulkRetired(int retired, List<Person> people) {
++    }
++
+     /** Body of a bulk grade: the selected people's ids, the grade and its from-date (blank: today). */
+     public record BulkGradeRequest(List<Long> ids, String grade, String from) {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+index c6fd6586..ae78c62e 100644
+--- a/src/main/java/net/officefloor/hq/app/ViewerGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+@@ -19,7 +19,7 @@ public final class ViewerGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired");
+ 
+     public static void check(Context ctx) throws SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
