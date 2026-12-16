@@ -5,7 +5,8 @@
 // above. A pool is a member of at most one pool, never contains itself, and a chain of pools is at
 // most three deep.
 import { getJson, postJson } from './api/http';
-import { people, retired } from './people.svelte';
+import { people, retired, covers } from './people.svelte';
+import { session } from './session.svelte';
 import { settings } from './settings.svelte';
 
 /** A member: a person (personId) or another pool (poolId), the other null. */
@@ -99,6 +100,14 @@ function shareCents(m: PoolMember): number {
   return person && retired(person) ? 0 : toCents(m.share);
 }
 
+/** Whether the member is a person with a hold in force on the sheet's today. */
+function onHoldToday(m: PoolMember): boolean {
+  const today = session.today;
+  if (m.personId === null || today === null) return false;
+  const person = people.list.find((p) => p.id === m.personId);
+  return person !== undefined && person.holds.some((h) => covers(h, today));
+}
+
 /** The pool's total share, in cents: a retired member's share counts as 0.00. */
 export function totalCents(pool: Pool): number {
   return pool.members.reduce((sum, m) => sum + shareCents(m), 0);
@@ -128,11 +137,16 @@ function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
   const pot = potCents(pool, depth);
   if (pot === null) return null;
   const out = new Map<string, bigint>();
+  // A member on hold today gets no cut; the others split the pot by their shares.
+  const withCut = pool.members.filter((m) => !onHoldToday(m));
+  const divisor = BigInt(withCut.reduce((sum, m) => sum + shareCents(m), 0));
+  for (const m of pool.members) out.set(memberKey(m), 0n);
+  if (divisor === 0n) return out;
   let rest = pot;
   let largest: PoolMember | undefined;
-  for (const m of pool.members) {
+  for (const m of withCut) {
     const share = shareCents(m);
-    const cut = divHalfEven(pot * BigInt(share), 10000n);
+    const cut = divHalfEven(pot * BigInt(share), divisor);
     out.set(memberKey(m), cut);
     rest -= cut;
     if (largest === undefined || share > shareCents(largest)) largest = m;
@@ -143,9 +157,10 @@ function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
 
 /** Each member's cut of the pool's pot (two decimals), by member key ({@link memberKey}); null when
  *  the pool is not balanced or has no pot. A member's cut is the pot times their share divided by
- *  100, rounded half to even to two decimals (a retired member's is 0.00); the pot less the cuts
- *  added up goes to the member with the largest share, the earliest added on a tie, so the cuts
- *  total the pot. */
+ *  the shares of the members with a cut added up, rounded half to even to two decimals (a retired
+ *  member's is 0.00, as is that of a person with a hold in force on the sheet's today); the pot less
+ *  the cuts added up goes to the member with a cut with the largest share, the earliest added on a
+ *  tie, so the cuts total the pot (every cut is 0.00 when no member is left with a cut). */
 export function cuts(pool: Pool): Map<string, string> | null {
   const out = cutCents(pool);
   return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));
