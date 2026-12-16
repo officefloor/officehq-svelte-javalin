@@ -1,0 +1,58 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.Context;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+
+/**
+ * The tree search: every person, on the sheet and on every other sheet of its tree (its ancestors
+ * and descendants), whose name or an alias contains the typed text, case ignored. One line per
+ * person as {@code <sheet id> <name> <due-total>}: the sheet's own people first in list order, then
+ * the other sheets' (by sheet id), each in its list order, with the due-total its sheet shows.
+ */
+public final class SearchController {
+
+    private SearchController() {
+    }
+
+    /** GET /api/sheets/{id}/search?q=text: {"lines": [...]}. Changes nothing. */
+    public static void search(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        Session.user(ctx);
+        String q = ctx.queryParam("q");
+        String key = q == null ? "" : PersonController.nameKey(q);
+        List<String> lines = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            List<String> sheets = new ArrayList<>();
+            sheets.add(sheet);
+            sheets.addAll(new TreeSet<>(PersonController.treeSheets(c, sheet)));
+            for (String s : sheets) {
+                Map<Long, List<String>> aliases = PersonController.aliasesBySheet(c, s);
+                for (Map.Entry<Long, Rollup.Figures> e : Rollup.take(c, s).people().entrySet()) {
+                    Rollup.Figures f = e.getValue();
+                    if (matches(f.name(), aliases.getOrDefault(e.getKey(), List.of()), key)) {
+                        lines.add(s + " " + f.name() + " " + f.dueTotal());
+                    }
+                }
+            }
+        }
+        ctx.json(Map.of("lines", lines));
+    }
+
+    private static boolean matches(String name, List<String> aliases, String key) {
+        if (PersonController.nameKey(name).contains(key)) {
+            return true;
+        }
+        for (String alias : aliases) {
+            if (PersonController.nameKey(alias).contains(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
