@@ -1,0 +1,347 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index c23bf044..5443060e 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -1,5 +1,6 @@
+ <script lang="ts">
+-  import { addClaim, updateClaim, type Claim, type Person } from '../people.svelte';
++  import { addClaim, updateClaim, money, type Claim, type Person } from '../people.svelte';
++  import { claimDue } from '../rates.svelte';
+ 
+   let { sheet, person }: { sheet: string; person: Person } = $props();
+ 
+@@ -54,10 +55,12 @@
+ 
+ <ul data-testid="claim-list">
+   {#each person.claims as c (c.id)}
++    {@const due = claimDue(c.amount, person.grade)}
+     <li data-testid="claim-row-{c.id}">
+       <span data-testid="claim-amount">{c.amount}</span>
+       <span data-testid="claim-date">{c.date}</span>
+       <span data-testid="claim-note">{c.note}</span>
++      <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
+       <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
+       {#if editingId === c.id}
+         <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d16d13bc..bc46951f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,6 @@
+ <script lang="ts">
+   import { people, GRADES, addPerson, updatePerson, money, claimedCents, type Person } from '../people.svelte';
++  import { personDue } from '../rates.svelte';
+   import Claims from './Claims.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+@@ -10,6 +11,12 @@
+   let error = $state('');
+   let saving = $state(false);
+   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
++  // The sheet's due-total: everyone's due-total added up, skipping those with no rate.
++  let dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDue(p) ?? 0), 0)));
++
++  function shownDue(due: number | null): string {
++    return due === null ? 'n/a' : money(due);
++  }
+ 
+   function reset(): void {
+     editingId = null;
+@@ -66,10 +73,12 @@
+         <span data-testid="person-name">{p.name}</span>
+         <span data-testid="person-grade">{p.grade}</span>
+         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
++        <span>due <span data-testid="person-due-total">{shownDue(personDue(p))}</span></span>
+         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+         <Claims {sheet} person={p} />
+       </li>
+     {/each}
+   </ul>
+   <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
++  <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+ </section>
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+new file mode 100644
+index 00000000..e37c0f10
+--- /dev/null
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -0,0 +1,52 @@
++<script lang="ts">
++  import { GRADES } from '../people.svelte';
++  import { rates, setRate } from '../rates.svelte';
++
++  let { sheet }: { sheet: string } = $props();
++
++  let grade = $state<string>('A');
++  let pct = $state('');
++  let error = $state('');
++  let saving = $state(false);
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    error = '';
++    saving = true;
++    try {
++      await setRate(sheet, grade, pct);
++      pct = '';
++    } catch (e) {
++      error = (e as Error).message;
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<section data-testid="rates">
++  <h2>Rates</h2>
++  <form data-testid="rate-form" onsubmit={submit}>
++    <label>
++      Grade
++      <select data-testid="rate-form-grade" bind:value={grade} onchange={() => (error = '')}>
++        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++      </select>
++    </label>
++    <label>Rate % <input data-testid="rate-form-pct" inputmode="decimal" bind:value={pct} oninput={() => (error = '')} /></label>
++    <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
++    {#if error}<p role="alert" data-testid="rate-form-error">{error}</p>{/if}
++  </form>
++
++  <ul data-testid="rate-list">
++    {#each GRADES as g (g)}
++      {@const pct = rates.byGrade[g]}
++      <li>
++        Grade {g}: <span data-testid="rate-current-{g}">{pct ?? 'n/a'}</span>
++        {#if pct !== undefined}
++          <span data-testid="rate-row-{g}-start"><span data-testid="rate-pct">{pct}</span>%</span>
++        {/if}
++      </li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 62545de4..e5642c37 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { session, signIn, loadSheet, setToday } from '../session.svelte';
+   import People from '../components/People.svelte';
++  import Rates from '../components/Rates.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -76,6 +77,7 @@
+     </form>
+ 
+     {#key session.sheet}
++      <Rates sheet={session.sheet} />
+       <People sheet={session.sheet} />
+     {/key}
+   {/if}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index afb9a1a5..5e9837e1 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -48,7 +48,7 @@ function checkedClaim(amount: string, date: string, note: string): { amount: str
+ }
+ 
+ /** An amount in whole cents, so sums are exact. */
+-function cents(amount: string): number {
++export function cents(amount: string): number {
+   const [whole, frac = ''] = amount.split('.');
+   return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+ }
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+new file mode 100644
+index 00000000..8e748870
+--- /dev/null
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -0,0 +1,47 @@
++// The active sheet's rate for each grade (a percent with two decimals), and the dues they give.
++import { getJson, postJson } from './api/http';
++import { GRADES, cents, type Grade, type Person } from './people.svelte';
++
++export type Rate = { grade: Grade; pct: string };
++
++export const rates = $state<{ byGrade: Partial<Record<Grade, string>> }>({ byGrade: {} });
++
++const PCT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
++
++function base(sheet: string): string {
++  return `/api/sheets/${encodeURIComponent(sheet)}/rates`;
++}
++
++/** Re-read the sheet's rates from the store. */
++export async function loadRates(sheet: string): Promise<void> {
++  const list = await getJson<Rate[]>(base(sheet));
++  rates.byGrade = Object.fromEntries(list.map((r) => [r.grade, r.pct]));
++}
++
++export async function setRate(sheet: string, grade: string, pct: string): Promise<void> {
++  const p = pct.trim();
++  if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
++  if (!p) throw new Error('Enter a rate.');
++  if (!PCT.test(p)) throw new Error('Enter a rate of 0.00 or more, with up to two decimals.');
++  const saved = await postJson<Rate>(base(sheet), { grade, pct: p });
++  rates.byGrade[saved.grade] = saved.pct;
++}
++
++/** An amount (in cents) times a rate, divided by 100, rounded half up, in cents; null with no rate. */
++function dueCents(amountCents: number, grade: Grade): number | null {
++  const pct = rates.byGrade[grade];
++  if (pct === undefined) return null;
++  // cents × hundredths of a percent = 1/10000 of a cent; amounts are never negative.
++  const exact = BigInt(amountCents) * BigInt(cents(pct));
++  return Number((exact + 5000n) / 10000n);
++}
++
++/** A claim's due for its person's grade, in cents; null when the grade has no rate. */
++export function claimDue(amount: string, grade: Grade): number | null {
++  return dueCents(cents(amount), grade);
++}
++
++/** A person's due-total: their claimed times their grade's rate, in cents; null with no rate. */
++export function personDue(p: Person): number | null {
++  return dueCents(p.claims.reduce((sum, c) => sum + cents(c.amount), 0), p.grade);
++}
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 48966d92..6fbadf94 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,6 +1,7 @@
+ // Who is signed in and which sheet is active, shared by every component.
+ import { postJson, setActingUser } from './api/http';
+ import { people, loadPeople } from './people.svelte';
++import { rates, loadRates } from './rates.svelte';
+ 
+ export const session = $state<{ user: string | null; sheet: string | null; today: string | null }>({
+   user: null,
+@@ -19,6 +20,7 @@ export function signIn(name: string): void {
+   session.sheet = null;
+   session.today = null;
+   people.list = [];
++  rates.byGrade = {};
+ }
+ 
+ /** Load a sheet by id; an id never used before starts an empty sheet. */
+@@ -26,7 +28,7 @@ export async function loadSheet(id: string): Promise<void> {
+   const sheet = id.trim();
+   if (!sheet) throw new Error('Enter a sheet id.');
+   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
+-  await loadPeople(res.id);
++  await Promise.all([loadPeople(res.id), loadRates(res.id)]);
+   session.sheet = res.id;
+   session.today = res.today;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 15c7f54b..11f39e21 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -41,6 +41,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::create);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
++            config.routes.get("/api/sheets/{id}/rates", RateController::list);
++            config.routes.post("/api/sheets/{id}/rates", RateController::set);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+new file mode 100644
+index 00000000..2e401a04
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -0,0 +1,79 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++import java.util.regex.Pattern;
++
++/**
++ * The sheet's rate for each grade: a percent with two decimals, 0.00 or more. A claim's due is its
++ * amount times its person's grade's rate, divided by 100, rounded half up to two decimals.
++ */
++public final class RateController {
++
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
++    private static final Pattern PCT = Pattern.compile("\\d+(\\.\\d{1,2})?|\\.\\d{1,2}");
++
++    private RateController() {
++    }
++
++    /** GET /api/sheets/{id}/rates — the sheet's rates, by grade. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        List<Rate> out = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT grade, pct FROM rate WHERE sheet_id = ? ORDER BY grade")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString()));
++                }
++            }
++        }
++        ctx.json(out);
++    }
++
++    /** POST /api/sheets/{id}/rates — body {@code {"grade": ..., "pct": ...}} sets the grade's rate. */
++    public static void set(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        RateRequest body = ctx.bodyAsClass(RateRequest.class);
++        String grade = body == null || body.grade() == null ? "" : body.grade().trim();
++        String raw = body == null || body.pct() == null ? "" : body.pct().trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("Choose a grade: A, B or C.");
++        }
++        if (raw.isEmpty()) {
++            throw new BadRequestResponse("Enter a rate.");
++        }
++        if (!PCT.matcher(raw).matches()) {
++            throw new BadRequestResponse("Enter a rate of 0.00 or more, with up to two decimals.");
++        }
++        BigDecimal pct = new BigDecimal(raw).setScale(2);
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.today(c, sheet); // 404 when the sheet does not exist
++            try (PreparedStatement ps = c.prepareStatement(
++                    "MERGE INTO rate (sheet_id, grade, pct) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, grade);
++                ps.setBigDecimal(3, pct);
++                ps.executeUpdate();
++            }
++        }
++        Audit.change("RATE_SET", sheet, Audit.user(ctx), "grade=" + grade, "rate=" + pct.toPlainString());
++        ctx.json(new Rate(grade, pct.toPlainString()));
++    }
++
++    public record RateRequest(String grade, String pct) {
++    }
++
++    public record Rate(String grade, String pct) {
++    }
++}
+diff --git a/src/main/resources/db/migration/V6__rate.sql b/src/main/resources/db/migration/V6__rate.sql
+new file mode 100644
+index 00000000..92104d1d
+--- /dev/null
++++ b/src/main/resources/db/migration/V6__rate.sql
+@@ -0,0 +1,8 @@
++-- The sheet's rate for each grade: a percent with two decimals (0.00 or more). A grade with no
++-- row has no rate; setting a grade's rate again replaces it.
++CREATE TABLE rate (
++    sheet_id VARCHAR(200)   NOT NULL REFERENCES sheet (id),
++    grade    CHAR(1)        NOT NULL CHECK (grade IN ('A', 'B', 'C')),
++    pct      DECIMAL(19, 2) NOT NULL CHECK (pct >= 0),
++    PRIMARY KEY (sheet_id, grade)
++);
