@@ -1,0 +1,166 @@
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index 429672d2..e47a5b34 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { session } from '../session.svelte';
+-  import { people, PERM_ACTIONS, policyVersion, type PermAction, type Settings } from '../people.svelte';
++  import { people, PERM_ACTIONS, policyClaimCount, policyVersion, type PermAction, type Settings } from '../people.svelte';
+   import { postJson } from '../api/http';
+ 
+   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
+@@ -96,6 +96,7 @@
+   let graceGradeTouched = $state<Record<SettingGrade, boolean>>({ A: false, B: false, C: false });
+   let latePct = $state('');
+   let lateTouched = $state(false);
++  let policyShown = $state(false);
+   let policyDate = $state('');
+   let policyTouched = $state(false);
+   let numberingFrom = $state('');
+@@ -617,6 +618,17 @@
+ <section data-testid="settings">
+   <h2>Settings</h2>
+   <p>Policy version <strong data-testid="policy-version">{policyVersion()}</strong></p>
++  <p>
++    <button type="button" data-testid="policy-show" onclick={() => (policyShown = true)}>Show policy versions</button>
++    {#if policyShown}<button type="button" data-testid="policy-hide" onclick={() => (policyShown = false)}>Hide</button>{/if}
++  </p>
++  {#if policyShown}
++    <ul data-testid="policy-lines">
++      {#each people.settings.policyHistory ?? [] as v (v.version)}
++        <li data-testid="policy-line">{v.version} {v.from ?? 'start'} {v.key}={v.value ?? ''} {policyClaimCount(v.version)}</li>
++      {/each}
++    </ul>
++  {/if}
+   <form data-testid="settings-form" onsubmit={saveSettings}>
+     <p>Clerk limit <strong data-testid="setting-clerk-limit-current">{fig(people.settings.clerkLimit ?? '')}</strong></p>
+     <label>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index bfb3f73e..40d4f284 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -243,7 +243,10 @@ export type Dated = { from: string; value: string | null };
+  */
+ export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ export type PermAction = (typeof PERM_ACTIONS)[number];
+-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; scoreLog: string; reviewSla: string; pendingSla: string; maxOpen: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>>; policyVersions: (string | null)[] };
++export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; scoreLog: string; reviewSla: string; pendingSla: string; maxOpen: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>>; policyVersions: (string | null)[]; policyHistory: PolicyVersion[] };
++
++/** A policy version as made: its number, the key it saved, that value's from-date (null: none) and the value (null: none). */
++export type PolicyVersion = { version: number; key: string; from: string | null; value: string | null };
+ 
+ /** A reason on the sheet's void list and how many VOID claims were voided with it. */
+ export type VoidReason = { reason: string; count: number };
+@@ -385,7 +388,7 @@ export const people = $state({
+   lastBatch: null as number | null,
+   /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
+   descendants: { people: 0, dueTotal: '0.00', overdueTotal: '0.00' } as Descendants,
+-  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', pendingSla: '', maxOpen: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {}, policyVersions: [] } as Settings,
++  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', pendingSla: '', maxOpen: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {}, policyVersions: [], policyHistory: [] } as Settings,
+ });
+ 
+ /** The keys the people list can be sorted by on this screen. */
+@@ -1125,6 +1128,13 @@ export function policyVersionOn(date: string): number {
+   return people.settings.policyVersions.filter((from) => from === null || from <= date).length;
+ }
+ 
++/** How many of the sheet's claims have `version` as their policy version (that in force on their date). */
++export function policyClaimCount(version: number): number {
++  let n = 0;
++  for (const p of people.list) for (const c of p.claims) if (policyVersionOn(c.date) === version) n++;
++  return n;
++}
++
+ /** A person's excess, in cents: how far the sum of their figures is above the cap less their cut total; 0 otherwise. */
+ export function excessCents(p: Person): number {
+   const sum = figuresCents(p);
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 7459617c..fa6c3bdc 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -117,8 +117,8 @@ public final class CloneController {
+                 + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, pending_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, ? FROM sheet WHERE id = ?", to, user, from, from);
+         execute(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
+                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
+-        execute(c, "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) "
+-                + "SELECT ?, version, setting_key, from_date FROM policy_version WHERE sheet_id = ?", to, from);
++        execute(c, "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting) "
++                + "SELECT ?, version, setting_key, from_date, setting FROM policy_version WHERE sheet_id = ?", to, from);
+         execute(c, "INSERT INTO pot_value (sheet_id, set_on, pot) "
+                 + "SELECT ?, set_on, pot FROM pot_value WHERE sheet_id = ? ORDER BY id", to, from);
+         execute(c, "INSERT INTO sheet_permission (sheet_id, action, roles) "
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index b1cd7dec..8c655f1d 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -860,6 +860,7 @@ public final class SettingsController {
+         out.put("permissions", permissions(c, sheet));
+         out.put("history", history(c, sheet));
+         out.put("policyVersions", policyVersions(c, sheet));
++        out.put("policyHistory", policyHistory(c, sheet));
+         return out;
+     }
+ 
+@@ -881,12 +882,13 @@ public final class SettingsController {
+         }
+         if (POLICY.contains(key)) {
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) SELECT ?, "
+-                            + "COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
++                    "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting) SELECT ?, "
++                            + "COALESCE(MAX(version), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, key);
+                 ps.setDate(3, java.sql.Date.valueOf(from));
+-                ps.setString(4, sheet);
++                ps.setString(4, value);
++                ps.setString(5, sheet);
+                 ps.executeUpdate();
+             }
+         }
+@@ -915,6 +917,30 @@ public final class SettingsController {
+         return out;
+     }
+ 
++    /**
++     * The sheet's policy versions in the order made (version 1 first), each as
++     * {"version", "key", "from": yyyy-MM-dd or null, "value": text or null}.
++     */
++    static List<Map<String, Object>> policyHistory(Connection c, String sheet) throws SQLException {
++        List<Map<String, Object>> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT version, setting_key, from_date, setting FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Map<String, Object> v = new java.util.LinkedHashMap<>();
++                    v.put("version", rs.getInt(1));
++                    v.put("key", rs.getString(2));
++                    java.sql.Date d = rs.getDate(3);
++                    v.put("from", d == null ? null : d.toLocalDate().toString());
++                    v.put("value", rs.getString(4));
++                    out.add(v);
++                }
++            }
++        }
++        return out;
++    }
++
+     /** Every dated value recorded, by key: [{"from": yyyy-MM-dd, "value": text or null}] by from-date. */
+     static Map<String, List<Dated>> history(Connection c, String sheet) throws SQLException {
+         Map<String, List<Dated>> out = new java.util.TreeMap<>();
+diff --git a/src/main/resources/db/migration/V123__policy_version_value.sql b/src/main/resources/db/migration/V123__policy_version_value.sql
+new file mode 100644
+index 00000000..d501e09c
+--- /dev/null
++++ b/src/main/resources/db/migration/V123__policy_version_value.sql
+@@ -0,0 +1,7 @@
++-- A policy version keeps the value it saved (NULL: none), so the versions can be listed as made.
++ALTER TABLE policy_version ADD COLUMN setting VARCHAR(40);
++-- The versions already made take the value saved for their key and from-date.
++UPDATE policy_version pv SET setting = (
++    SELECT sv.setting FROM setting_value sv
++    WHERE sv.sheet_id = pv.sheet_id AND sv.setting_key = pv.setting_key
++      AND sv.from_date = COALESCE(pv.from_date, DATE '0001-01-01'));
