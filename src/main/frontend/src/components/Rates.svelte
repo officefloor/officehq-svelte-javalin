@@ -52,6 +52,25 @@
     }
   }
 
+  let withdrawing = $state(false);
+
+  /** A steward withdraws the newest version of a rate: the version before it applies again, or the rate is gone. */
+  async function withdraw(r: Rate): Promise<void> {
+    if (withdrawing) return;
+    formError = '';
+    withdrawing = true;
+    try {
+      people.rates = await postJson<Rate[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/rates/withdraw`, { grade: r.grade, from: r.from ?? '' });
+    } catch (e) {
+      formError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can withdraw a rate.'
+        : 'The rate could not be withdrawn.';
+    } finally {
+      withdrawing = false;
+    }
+  }
+
   let importText = $state('');
   let importError = $state('');
   /** How many rates the last import set (null while none has run, or while one runs). */
@@ -211,7 +230,7 @@
 <section data-testid="rates">
   <h2>Rates</h2>
   <table data-testid="rates-list">
-    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th></tr></thead>
+    <thead><tr><th>Grade</th><th>From</th><th>To</th><th>Rate (%)</th><th>Versions</th><th></th></tr></thead>
     <tbody>
       {#each people.rates as r (`${r.grade}-${r.from ?? 'start'}`)}
         <tr data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
@@ -220,6 +239,9 @@
           <td data-testid="rate-to">{r.to ?? ''}</td>
           <td data-testid="rate-pct">{fig(r.pct)}</td>
           <td data-testid="rate-version">{r.version}</td>
+          <td>
+            <button type="button" data-testid="rate-withdraw" disabled={withdrawing} onclick={() => withdraw(r)}>Withdraw</button>
+          </td>
         </tr>
       {/each}
     </tbody>

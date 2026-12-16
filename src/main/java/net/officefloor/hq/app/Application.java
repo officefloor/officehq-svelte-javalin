@@ -51,6 +51,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+            config.routes.post("/api/sheets/{id}/rates/withdraw", RateController::withdraw);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
             config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.get("/api/sheets/{id}/duplicates", DuplicateController::list);
