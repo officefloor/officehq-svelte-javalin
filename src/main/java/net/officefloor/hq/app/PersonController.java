@@ -1662,9 +1662,9 @@ public final class PersonController {
         }
     }
 
-    /** Whether the claim is dated within one of the holds. */
+    /** Whether the claim is held itself, or dated within one of the holds. */
     static boolean withinHold(ClaimController.Claim claim, List<Hold> holds) {
-        return holds.stream().anyMatch(h -> h.covers(claim.date()));
+        return claim.held() || holds.stream().anyMatch(h -> h.covers(claim.date()));
     }
 
     /**

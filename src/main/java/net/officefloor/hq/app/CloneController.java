@@ -289,13 +289,13 @@ public final class CloneController {
                         + "cl.opened_by, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, "
                         + "cl.late_entry, cl.reminded_on, cl.ref, cl.tags, cl.void_reason, cl.edited_by, cl.batch, cl.terms, "
                         + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = cl.sheet_id AND l.claim_id = cl.id "
-                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.added_seq, cl.waived, cl.photo_proofs "
+                        + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1), cl.added_seq, cl.waived, cl.photo_proofs, cl.held "
                         + "FROM claim cl WHERE cl.sheet_id = ? AND cl.person_id = ? ORDER BY cl.listed, cl.id");
                 PreparedStatement ins = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, "
                                 + "opened_by, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, "
-                                + "ref, tags, void_reason, edited_by, batch, terms, added_seq, waived, photo_proofs) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                + "ref, tags, void_reason, edited_by, batch, terms, added_seq, waived, photo_proofs, held) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
             for (long person : order) {
                 sel.setString(1, from);
@@ -327,6 +327,7 @@ public final class CloneController {
                         ins.setLong(22, rs.getLong(23)); // keeps its place among forward-only rates
                         ins.setBoolean(23, rs.getBoolean(24));
                         ins.setInt(24, rs.getInt(25));
+                        ins.setBoolean(25, rs.getBoolean(26));
                         long old = rs.getLong(1);
                         long made = insert(ins);
                         claims.put(old, made);

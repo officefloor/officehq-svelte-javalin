@@ -74,6 +74,9 @@ export type Claim = {
   reminded: string | null;
   /** Whether a steward waived its late charge: it then bears none, whatever its overdue state. */
   waived: boolean;
+  /** Whether it is held: an OPEN or PENDING held claim counts in no live total unless a statement bound it,
+   *  exactly as a held person's claims. */
+  held: boolean;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];
@@ -686,9 +689,10 @@ export function counts(c: Claim): boolean {
   return isOpen(c) || c.status === 'SETTLED';
 }
 
-/** Whether a claim is dated within one of its person's holds; once the sheet's today reaches the
+/** Whether a claim is held itself or dated within one of its person's holds; once the sheet's today reaches the
  *  person's retirement date, every claim of theirs is (retirement leaves them out as a hold would). */
 export function withinHold(c: Claim, p: Person): boolean {
+  if (c.held) return true;
   if (p.retiredFrom != null && p.retiredFrom <= session.today) return true;
   return p.holds.some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
 }
