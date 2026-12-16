@@ -805,6 +805,38 @@
     }
   }
 
+  let flagReason = $state('');
+  let flagUntil = $state('');
+  let flagging = $state(false);
+
+  /** Flags the person (a steward only) with the reason typed until the date typed (the sheet's today when blank). */
+  async function addFlag(): Promise<void> {
+    if (flagging) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    const reason = flagReason.trim();
+    const until = flagUntil.trim();
+    if (reason === '') {
+      personError = 'Give a reason for the flag.';
+      return;
+    }
+    if (until !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      personError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    flagging = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/flag`, { reason, until }));
+      flagReason = '';
+      flagUntil = '';
+    } catch {
+      personError = 'The flag could not be set (only a steward may flag a person).';
+    } finally {
+      flagging = false;
+    }
+  }
+
   /** The person chosen to add as a patron (an id, '' for none) and the last refused add's error. */
   let patronChoice = $state('');
   let patronError = $state('');
@@ -1233,6 +1265,12 @@
       <input data-testid="person-hold-from" placeholder={session.today} bind:value={holdFrom} oninput={() => (personError = '')} />
       <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={addHold}>Hold</button>
+    </td>
+    <td>
+      <span data-testid="person-flag-shown">{person.flag ?? ''}</span>
+      <input data-testid="person-flag-reason" placeholder="reason" bind:value={flagReason} oninput={() => (personError = '')} />
+      <input data-testid="person-flag-until" placeholder={session.today} bind:value={flagUntil} oninput={() => (personError = '')} />
+      <button type="button" data-testid="person-flag" disabled={flagging} onclick={addFlag}>Flag</button>
     </td>
     <td>
       <span data-testid="person-watched">{watched ? 'yes' : 'no'}</span>

@@ -641,6 +641,12 @@ public final class ClaimController {
                 }
             }
             boolean steward = SettingsController.role(c, sheet, user).equals("steward");
+            // While its person carries a flag in force, only a steward opens their claim.
+            if (to.equals("OPEN") && claim.status().equals("DRAFT") && !steward
+                    && PersonController.flagged(c, sheet, claim.personId())) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can open a claim of a flagged person");
+            }
             // Only a steward voids a SETTLED claim, and only within days of its settlement.
             boolean reversing = to.equals("VOID") && claim.status().equals("SETTLED");
             if (reversing && !steward) {
