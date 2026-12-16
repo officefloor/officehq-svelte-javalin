@@ -55,7 +55,7 @@ public final class ClaimController {
             boolean late = PeriodController.softClosedOn(c, sheet, dueBy);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -67,6 +67,7 @@ public final class ClaimController {
                 ps.setBoolean(8, late);
                 ps.setString(9, ref);
                 ps.setString(10, tags);
+                ps.setInt(11, SettingsController.termsFor(c, sheet, personId, date));
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
@@ -1010,8 +1011,8 @@ public final class ClaimController {
             String number = nextNumber(c, sheet, dueBy);
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, opened_by, due_by, split_from, late_entry, tags) "
-                            + "VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, opened_by, due_by, split_from, late_entry, tags, terms) "
+                            + "VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, claim.personId());
@@ -1026,6 +1027,7 @@ public final class ClaimController {
                 ps.setBoolean(10, PeriodController.softClosedOn(c, sheet, dueBy));
                 // It carries the original's tags.
                 ps.setString(11, claim.tags());
+                ps.setInt(12, SettingsController.termsFor(c, sheet, claim.personId(), date));
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();

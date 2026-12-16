@@ -15,7 +15,8 @@ import java.util.Set;
 
 /**
  * The sheet's holidays: dates skipped, with weekends, when a claim's due-by is counted in business
- * days at its creation (see {@link SettingsController#dueBy}). A date already on the list is refused.
+ * days at its creation (see {@link SettingsController#dueBy}). Adding one re-fixes the due-by of each
+ * claim not SETTLED or VOID whose due-by is on or after it. A date already on the list is refused.
  */
 public final class HolidayController {
 
@@ -24,7 +25,9 @@ public final class HolidayController {
 
     /**
      * POST /api/sheets/{id}/holidays with body {"date": "yyyy-MM-dd"}: adds a holiday; refused (409)
-     * when the date is already on the list. Writes HOLIDAY_ADDED. Returns all holidays.
+     * when the date is already on the list. Writes HOLIDAY_ADDED (then the rollup lines when a
+     * re-fixed due-by moved a figure). Returns {"holidays": all holidays, "people": the people with
+     * their claims as they are now}.
      */
     public static void add(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -42,14 +45,52 @@ public final class HolidayController {
                 c.rollback();
                 throw new ConflictResponse("that date is already a holiday");
             }
+            Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO holiday (sheet_id, holiday_date) VALUES (?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setDate(2, Date.valueOf(date));
                 ps.executeUpdate();
             }
-            Audit.commit(c, Audit.line("HOLIDAY_ADDED", sheet, user, "date", date.toString()));
-            ctx.json(bySheet(c, sheet));
+            refixDueBys(c, sheet, date);
+            Audit.commit(c, sheet, user, before, Audit.line("HOLIDAY_ADDED", sheet, user, "date", date.toString()));
+            ctx.json(java.util.Map.of("holidays", bySheet(c, sheet), "people", PersonController.list(c, sheet)));
+        }
+    }
+
+    /**
+     * Works out again the due-by of every claim on the sheet not SETTLED or VOID whose due-by is on
+     * or after the new holiday {@code date}: the terms-th business day after its date, with the
+     * terms it was fixed with, over the holidays now on the sheet.
+     */
+    static void refixDueBys(Connection c, String sheet, LocalDate date) throws SQLException {
+        Set<LocalDate> holidays = dates(c, sheet);
+        record Row(long id, LocalDate date, int terms, LocalDate dueBy) {
+        }
+        List<Row> rows = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID') "
+                        + "AND due_by IS NOT NULL AND terms IS NOT NULL AND due_by >= ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.add(new Row(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3),
+                            rs.getDate(4).toLocalDate()));
+                }
+            }
+        }
+        try (PreparedStatement up = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?")) {
+            for (Row r : rows) {
+                LocalDate fresh = businessDaysAfter(holidays, r.date(), r.terms());
+                if (!fresh.equals(r.dueBy())) {
+                    up.setDate(1, Date.valueOf(fresh));
+                    up.setLong(2, r.id());
+                    up.setString(3, sheet);
+                    up.addBatch();
+                }
+            }
+            up.executeBatch();
         }
     }
 
@@ -93,7 +134,7 @@ public final class HolidayController {
     }
 
     /** Whether {@code d} is neither a Saturday, a Sunday nor one of {@code holidays}. */
-    static boolean isBusinessDay(Set<LocalDate> holidays, LocalDate d) {
+    public static boolean isBusinessDay(Set<LocalDate> holidays, LocalDate d) {
         java.time.DayOfWeek w = d.getDayOfWeek();
         return w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d);
     }

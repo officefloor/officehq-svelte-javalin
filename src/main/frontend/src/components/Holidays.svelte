@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { people } from '../people.svelte';
+  import { people, type Person } from '../people.svelte';
   import { postJson } from '../api/http';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -24,8 +24,11 @@
     }
     saving = true;
     try {
-      people.holidays = await postJson<string[]>(
+      // Adding a holiday re-fixes the due-by of claims due on or after it, so the people come back too.
+      const res = await postJson<{ holidays: string[]; people: Person[] }>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/holidays`, { date: d });
+      people.holidays = res.holidays;
+      people.list = res.people;
     } catch {
       formError = 'The holiday could not be added: it may already be on the list.';
     } finally {

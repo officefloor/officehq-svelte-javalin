@@ -111,7 +111,7 @@ public final class PasteClaimsController {
                 boolean late = PeriodController.softClosedOn(c, sheet, dueBy);
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ref, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, line.personId());
@@ -121,6 +121,7 @@ public final class PasteClaimsController {
                     ps.setDate(6, Date.valueOf(dueBy));
                     ps.setBoolean(7, late);
                     ps.setString(8, line.ref());
+                    ps.setInt(9, SettingsController.termsFor(c, sheet, line.personId(), line.date()));
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();

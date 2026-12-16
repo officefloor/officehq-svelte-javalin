@@ -65,7 +65,7 @@ public final class QuickAddController {
             boolean late = PeriodController.softClosedOn(c, sheet, dueBy);
             before.add(Rollup.take(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, '', ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, terms) VALUES (?, ?, ?, ?, '', ?, ?, ?)",
                     java.sql.Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -73,6 +73,7 @@ public final class QuickAddController {
                 ps.setDate(4, Date.valueOf(date));
                 ps.setDate(5, Date.valueOf(dueBy));
                 ps.setBoolean(6, late);
+                ps.setInt(7, SettingsController.termsFor(c, sheet, personId, date));
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
