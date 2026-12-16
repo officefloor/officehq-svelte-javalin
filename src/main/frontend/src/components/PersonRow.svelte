@@ -578,6 +578,26 @@
     }
   }
 
+  let unretiring = $state(false);
+
+  /** Unretires the person: their retirement is kept as a past one, up to the sheet's today. */
+  async function unretire(): Promise<void> {
+    if (unretiring) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    unretiring = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/unretire`, {}));
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 409
+        ? 'This person is not retired.'
+        : 'The person could not be unretired.';
+    } finally {
+      unretiring = false;
+    }
+  }
+
   let holdFrom = $state('');
   let holdTo = $state('');
   let holding = $state(false);
@@ -932,6 +952,13 @@
     <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
     <td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>
     <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+    <td>
+      <ul>
+        {#each person.retirements as r, i (i)}
+          <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
+        {/each}
+      </ul>
+    </td>
     <td data-testid="person-active">{active(person) ? 'yes' : 'no'}</td>
     <td>
       <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
@@ -993,6 +1020,7 @@
         oninput={() => (personError = '')}
       />
       <button type="button" data-testid="person-retire" disabled={retiring} onclick={retire}>Retire</button>
+      <button type="button" data-testid="person-unretire" disabled={unretiring} onclick={unretire}>Unretire</button>
       {#if personError}<span data-testid="person-error">{personError}</span>{/if}
     </td>
   </tr>

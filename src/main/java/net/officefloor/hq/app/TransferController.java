@@ -221,6 +221,7 @@ public final class TransferController {
                 execute(c, "DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);

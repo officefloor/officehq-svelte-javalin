@@ -75,6 +75,8 @@ export type Claim = {
  * the due-total (two decimals, or n/a) and date of the last one (null before the first).
  * `retiredFrom` is the date (yyyy-MM-dd) they are retired from, null when not retired: a person
  * with one counts as retired at once, whatever the date, and no claim dated after it can be added.
+ * `retirements` is their past retirements, oldest first: each from its from-date to the day they
+ * were unretired; no claim dated after the from and before the to of one can be added.
  * `holds` is their holds in from-date order, each from a from-date to an optional to-date (both
  * inclusive); `held` is whether they have any. Their OPEN claims dated within a hold count in no
  * live total (their own claimed and due-total, the sheet's totals, a period's total) unless a
@@ -84,6 +86,9 @@ export type Claim = {
  * no from-date. A claim uses the grade in force on its date, the list the one on the sheet's today
  * (see `gradeOn`); `grade` is the one the store found in force on its today when it sent them.
  */
+/** A past retirement: from its from-date to the day the person was unretired (yyyy-MM-dd). */
+export type Retirement = { from: string; to: string };
+
 export type Person = {
   id: number;
   name: string;
@@ -94,6 +99,7 @@ export type Person = {
   statedTotal: string | null;
   statementDate: string | null;
   retiredFrom: string | null;
+  retirements: Retirement[];
   holds: Hold[];
   held: boolean;
   claims: Claim[];
