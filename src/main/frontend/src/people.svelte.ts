@@ -1135,6 +1135,15 @@ export function policyClaimCount(version: number): number {
   return n;
 }
 
+/** The due, in cents, of the sheet's claims that count (`counts`) and have `version` as their policy version, added up (n/a skipped). */
+export function policyDueCents(version: number): number {
+  let sum = 0;
+  for (const p of people.list) {
+    for (const c of p.claims) if (counts(c) && policyVersionOn(c.date) === version) sum += dueCents(c, p) ?? 0;
+  }
+  return sum;
+}
+
 /** A person's excess, in cents: how far the sum of their figures is above the cap less their cut total; 0 otherwise. */
 export function excessCents(p: Person): number {
   const sum = figuresCents(p);
