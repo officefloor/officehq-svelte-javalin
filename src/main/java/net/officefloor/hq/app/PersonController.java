@@ -72,6 +72,7 @@ public final class PersonController {
      * when the name is taken.
      */
     static long insert(Connection c, String sheet, String name, String grade) throws SQLException {
+        requireNotAlias(c, sheet, name);
         long id;
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO person (sheet_id, name) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
@@ -227,6 +228,7 @@ public final class PersonController {
                 return;
             }
             requireNameFree(c, sheet, req.name(), personId);
+            requireNotAlias(c, sheet, req.name());
             String contact = contact(req);
             requireContactFree(c, sheet, contact, personId);
             LocalDate today = SheetController.today(c, sheet);
@@ -358,7 +360,7 @@ public final class PersonController {
                         holdsBySheet(c, sheet).getOrDefault(personId, List.of()),
                         ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of()),
                         patronsBySheet(c, sheet).getOrDefault(personId, List.of()), (Integer) rs.getObject(7),
-                        rs.getString(8));
+                        rs.getString(8), aliasesBySheet(c, sheet).getOrDefault(personId, List.of()));
             }
         }
     }
@@ -370,6 +372,7 @@ public final class PersonController {
         Map<Long, List<Long>> patrons = patronsBySheet(c, sheet);
         Map<Long, List<DatedGrade>> gradesOf = gradesBySheet(c, sheet);
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
+        Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -382,7 +385,7 @@ public final class PersonController {
                             rs.getInt(4), rs.getString(5), date(rs.getDate(6)), date(rs.getDate(7)),
                             holds.getOrDefault(id, List.of()), claims.getOrDefault(id, List.of()),
                             patrons.getOrDefault(id, List.of()), (Integer) rs.getObject(8),
-                            rs.getString(9)));
+                            rs.getString(9), aliases.getOrDefault(id, List.of())));
                 }
             }
         }
@@ -757,6 +760,89 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/aliases with body {"alias"}: gives the person an alias
+     * (stored with surrounding spaces removed). Refused (400) when blank, (409) when it equals, as
+     * names are compared, any name or alias on the sheet; 404 when the person is not on the sheet.
+     * Returns the person as stored.
+     */
+    public static void addAlias(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        AliasRequest req = ctx.bodyAsClass(AliasRequest.class);
+        if (req == null || req.alias() == null || req.alias().isBlank()) {
+            throw new BadRequestResponse("an alias is required");
+        }
+        String alias = req.alias().strip();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
+            String name = lockName(c, sheet, personId);
+            try {
+                requireNameFree(c, sheet, alias, null);
+                requireNotAlias(c, sheet, alias);
+            } catch (ConflictResponse e) {
+                c.rollback();
+                throw e;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setString(3, alias);
+                try {
+                    ps.executeUpdate();
+                } catch (SQLIntegrityConstraintViolationException e) {
+                    c.rollback();
+                    throw new ConflictResponse("that name is already in use");
+                }
+            }
+            Person person = find(c, sheet, personId);
+            Audit.commit(c, sheet, user, before, Audit.line("PERSON_ALIAS_ADDED", sheet, user,
+                    "name", name, "alias", alias));
+            ctx.json(person);
+        }
+    }
+
+    /** Body of an alias add: the alias. */
+    public record AliasRequest(String alias) {
+    }
+
+    /** Refuses (409) a name that equals, as names are compared, an alias on the sheet. */
+    private static void requireNotAlias(Connection c, String sheet, String name) throws SQLException {
+        if (aliasOwner(c, sheet, name) != null) {
+            throw new ConflictResponse("that name is already in use");
+        }
+    }
+
+    /** The id of the person on the sheet with an alias equal to {@code name} as names are compared, or null. */
+    static Long aliasOwner(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, nameKey(name));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
+    /** Each person's aliases on the sheet, sorted as names are compared, by person id. */
+    static Map<Long, List<String>> aliasesBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY alias_key, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return out;
+    }
+
     /** Body of a patron add: the id of the person named as patron. */
     public record PatronRequest(Long patronId) {
     }
@@ -977,12 +1063,13 @@ public final class PersonController {
      * total unless a statement bound them), and the ids of their patrons in the order named.
      * {@code grade} is the grade in force on the sheet's today (null when none is yet), and
      * {@code grades} all their dated grades, the beginning of time first. {@code terms} are their own
-     * terms in days (null: none), {@code contact} their contact (null: none).
+     * terms in days (null: none), {@code contact} their contact (null: none),
+     * {@code aliases} their aliases, sorted as names are compared.
      */
     public record Person(long id, String name, String grade, List<DatedGrade> grades, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
             List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms,
-            String contact) {
+            String contact, List<String> aliases) {
 
         /** Whether the person has any hold. */
         @com.fasterxml.jackson.annotation.JsonProperty("held")

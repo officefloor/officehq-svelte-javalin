@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * The paste box: lines of {@code name,amount,date,note}, each adding a DRAFT claim for the named
- * person (matched as names are compared). The date may be blank for the sheet's entry date while set, else its today, the note
+ * person (matched as names are compared, by their name or an alias). The date may be blank for the sheet's entry date while set, else its today, the note
  * may be absent and may hold commas. Every line is checked first with the claim form's rules; if
  * any fails nothing is added and nothing is written. Otherwise each claim is added, in order, and
  * written as CLAIM_ADDED.
@@ -68,6 +68,19 @@ public final class PasteClaimsController {
                         String key = PersonController.nameKey(rs.getString(2));
                         ids.putIfAbsent(key, rs.getLong(1));
                         names.putIfAbsent(key, rs.getString(2));
+                    }
+                }
+            }
+            // A line may name a person by an alias as well (aliases never equal a name).
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT a.alias, p.id, p.name FROM person_alias a JOIN person p ON p.id = a.person_id "
+                            + "WHERE a.sheet_id = ? ORDER BY a.id")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String key = PersonController.nameKey(rs.getString(1));
+                        ids.putIfAbsent(key, rs.getLong(2));
+                        names.putIfAbsent(key, rs.getString(3));
                     }
                 }
             }

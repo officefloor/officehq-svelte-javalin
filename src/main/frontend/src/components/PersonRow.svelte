@@ -386,6 +386,42 @@
     }
   }
 
+  /** The alias typed to add to the person. */
+  let aliasInput = $state('');
+  let addingAlias = $state(false);
+
+  /** Gives the person the typed alias; a blank one, or one already in use as a name or alias, is refused. */
+  async function addAlias(): Promise<void> {
+    if (addingAlias) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    const alias = aliasInput.trim();
+    if (alias === '') {
+      personError = 'Type an alias to add.';
+      return;
+    }
+    addingAlias = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/aliases`, { alias }));
+      aliasInput = '';
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 409
+        ? 'That alias is already in use as a name or an alias on this sheet.'
+        : 'The alias could not be added.';
+    } finally {
+      addingAlias = false;
+    }
+  }
+
+  /** Whether the claim's row shows it deferred: deferred now, or voided while its deferral still ran
+   *  (a void keeps the deferral it had; a settled claim was never deferred past the sheet's today). */
+  function deferralShown(c: Claim): boolean {
+    return deferred(c) || (c.status === 'VOID' && c.deferredUntil != null && session.today < c.deferredUntil);
+  }
+
+  const aliasNames = $derived(person.aliases.join(', '));
+
   let watching = $state(false);
   const watched = $derived(people.watched.includes(person.id));
 
@@ -710,6 +746,11 @@
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
     <td data-testid="person-terms">{person.terms ?? ''}</td>
     <td data-testid="person-contact">{person.contact ?? ''}</td>
+    <td data-testid="person-aliases">{aliasNames}</td>
+    <td>
+      <input data-testid="person-alias-input" placeholder="alias" bind:value={aliasInput} oninput={() => (personError = '')} />
+      <button type="button" data-testid="person-alias-add" disabled={addingAlias} onclick={addAlias}>Add alias</button>
+    </td>
     <td data-testid="person-claimed">{claimed}</td>
     <td data-testid="person-due-total">{dueTotal}</td>
     <td data-testid="person-periods">
@@ -779,7 +820,7 @@
     </td>
   </tr>
   <tr>
-    <td colspan="22">
+    <td colspan="24">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount
@@ -841,7 +882,7 @@
       <td data-testid="claim-tags">{showTags(c)}</td>
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
-      <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
+      <td data-testid="claim-deferred">{deferralShown(c) ? 'yes' : 'no'}</td>
       <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
       <td data-testid="claim-proofs">{c.proofs}</td>
       <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>

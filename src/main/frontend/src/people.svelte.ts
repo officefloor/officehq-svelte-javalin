@@ -102,6 +102,8 @@ export type Person = {
   terms: number | null;
   /** Their contact, trimmed and lower-cased (null: none). */
   contact: string | null;
+  /** Their aliases, other names they go by, sorted as names are compared. */
+  aliases: string[];
 };
 /** A hold on a person from a from-date to a to-date (yyyy-MM-dd, inclusive; null: no end). */
 export type Hold = { from: string; to: string | null };

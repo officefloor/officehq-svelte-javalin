@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * The quick-add bar: a DRAFT claim of an amount, dated the sheet's entry date while set, else its today, with an empty note, for a
- * person named by typing. A name not on the sheet adds the person first, with grade A. The whole
+ * person named by typing (by their name or an alias). A name not on the sheet adds the person first, with grade A. The whole
  * quick-add is one change: when the claim is refused no person is added and nothing is written.
  */
 public final class QuickAddController {
@@ -51,6 +51,14 @@ public final class QuickAddController {
                             break;
                         }
                     }
+                }
+            }
+            if (personId == null) {
+                // The typed text may be an alias: the claim is for the person it belongs to.
+                Long owner = PersonController.aliasOwner(c, sheet, typed);
+                if (owner != null) {
+                    personId = owner;
+                    name = PersonController.find(c, sheet, owner).name();
                 }
             }
             if (personId == null) {
