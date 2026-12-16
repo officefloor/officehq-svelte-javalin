@@ -1,0 +1,111 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 12ee7ded..a24586e8 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -158,8 +158,8 @@ export function periodOf(date: string): Period | undefined {
+ 
+ /**
+  * A person's due-total for a period, in cents: while it is closed, the figure fixed for them when
+- * it was closed (0 for a person added later); otherwise the dues of their counted claims whose
+- * date falls in it.
++ * it was closed (0 for a person added later); otherwise the dues (as shown now) of their claims
++ * whose date falls in it that counted at the end of its last day (`countsAsOf`).
+  */
+ export function personPeriodDueCents(p: Person, period: Period): number {
+   if (period.closed) {
+@@ -168,7 +168,7 @@ export function personPeriodDueCents(p: Person, period: Period): number {
+   }
+   let sum = 0;
+   for (const c of p.claims) {
+-    if (countsLive(c, p) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p) ?? 0;
++    if (countsAsOf(c, p, period.to) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p) ?? 0;
+   }
+   return sum;
+ }
+@@ -259,6 +259,26 @@ export function countsLive(c: Claim, p: Person): boolean {
+   return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !withinHold(c, p)));
+ }
+ 
++/** A claim's status at the end of `end` (yyyy-MM-dd), by its status log (whose dates are the
++ *  sheet's today at each change); undefined when it had none yet (added after). */
++export function statusAsOf(c: Claim, end: string): ClaimStatus | undefined {
++  let status: ClaimStatus | undefined;
++  for (const line of c.log) {
++    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
++    if (m && m[2] <= end) status = m[1] as ClaimStatus;
++  }
++  return status;
++}
++
++/** Whether a person's claim counts in a period ending on `end`: by its status then (`statusAsOf`),
++ *  left out when deferred or held as `countsLive` says. */
++export function countsAsOf(c: Claim, p: Person, end: string): boolean {
++  const status = statusAsOf(c, end);
++  if (status === undefined) return false;
++  const open = status === 'OPEN' || status === 'PENDING';
++  return status === 'SETTLED' || (open && !deferred(c) && (c.stated || !withinHold(c, p)));
++}
++
+ /** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */
+ export function claimedCents(p: Person): number {
+   return p.claims.reduce((sum, c) => sum + (countsLive(c, p) ? cents(c.amount) : 0), 0);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 64a9270e..4182c4d4 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -97,7 +97,7 @@ public final class PeriodController {
+ 
+     /**
+      * POST /api/sheets/{id}/periods/{name}/close: closes a period, fixing its due-total as it is now
+-     * (the dues of the counted claims dated inside it). Refused (404/409, writing nothing) when
++     * (the dues of the claims dated inside it that counted at the end of its last day). Refused (404/409, writing nothing) when
+      * there is no such period or it is already closed. Returns all periods.
+      */
+     public static void close(Context ctx) throws SQLException {
+@@ -148,7 +148,7 @@ public final class PeriodController {
+             Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+             for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
+                 for (ClaimController.Claim claim : e.getValue()) {
+-                    if (!PersonController.countsLive(claim, holds.getOrDefault(e.getKey(), List.of()))) {
++                    if (!PersonController.countsAsOf(claim, holds.getOrDefault(e.getKey(), List.of()), to)) {
+                         continue;
+                     }
+                     LocalDate date = LocalDate.parse(claim.date());
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 093e5969..38a725c8 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -496,6 +496,33 @@ public final class PersonController {
+                 || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
+     }
+ 
++    /**
++     * Whether a person's claim counts in a period whose last day is {@code end}: by the status its
++     * log records it had at the end of that day (none: it was added after, and does not count), with
++     * the live rules for deferred and held claims as {@link #countsLive}.
++     */
++    static boolean countsAsOf(ClaimController.Claim claim, List<Hold> holds, LocalDate end) {
++        String status = statusAsOf(claim, end);
++        if (status == null) {
++            return false;
++        }
++        boolean open = status.equals("OPEN") || status.equals("PENDING");
++        return status.equals("SETTLED") || (open && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
++    }
++
++    /** A claim's status at the end of {@code end} by its log; null when it had none yet. */
++    static String statusAsOf(ClaimController.Claim claim, LocalDate end) {
++        String status = null;
++        for (String line : claim.log()) {
++            int on = line.indexOf(" on ");
++            LocalDate date = LocalDate.parse(line.substring(on + 4, on + 14));
++            if (!date.isAfter(end)) {
++                status = line.substring(0, line.indexOf(' '));
++            }
++        }
++        return status;
++    }
++
+     /** Each person's holds on the sheet, by person id, in from-date order. */
+     static Map<Long, List<Hold>> holdsBySheet(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Hold>> out = new java.util.HashMap<>();
