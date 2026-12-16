@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -1097,7 +1097,8 @@
     {#if shows('due-total')}<td data-testid="person-due-total">{fig(dueTotal)}</td>{/if}
     <td data-testid="person-periods">
       {#each people.periods as period (period.name)}
-        <span>{period.name}: <span data-testid="person-period-{period.name}-due-total">{fig(money(personPeriodDueCents(person, period)))}</span></span>
+        <span>{period.name}: <span data-testid="person-period-{period.name}-due-total">{fig(money(personPeriodDueCents(person, period)))}</span>
+          carried <span data-testid="person-period-{period.name}-carried">{fig(money(personPeriodCarriedCents(person, period)))}</span></span>
       {/each}
     </td>
     {#if shows('excess')}<td data-testid="person-excess">{fig(excess)}</td>{/if}

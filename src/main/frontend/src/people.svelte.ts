@@ -486,6 +486,23 @@ export function personPeriodDueCents(p: Person, period: Period): number {
   return sum;
 }
 
+/**
+ * A person's carried figure for a period, in cents: the dues (as shown now) of their claims that
+ * count at the end of its last day (`countsAsOf`) whose due-by falls in a period ending before it
+ * starts, and that were still OPEN or PENDING then (by the status log).
+ */
+export function personPeriodCarriedCents(p: Person, period: Period): number {
+  let sum = 0;
+  for (const c of p.claims) {
+    const from = periodOf(c.dueBy);
+    if (from === undefined || from.to >= period.from) continue;
+    const status = statusAsOf(c, period.to);
+    if (status !== 'OPEN' && status !== 'PENDING') continue;
+    if (countsAsOf(c, p, period.to)) sum += dueCents(c, p) ?? 0;
+  }
+  return sum;
+}
+
 /** A period's due-total, in cents: the people's figures for it (`personPeriodDueCents`) added up. */
 export function periodDueCents(period: Period): number {
   return people.list.reduce((sum, p) => sum + personPeriodDueCents(p, period), 0);
