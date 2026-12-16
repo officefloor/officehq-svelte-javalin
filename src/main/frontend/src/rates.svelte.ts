@@ -78,14 +78,12 @@ function roundingDate(c: Claim, p: Person): string {
   return c.date;
 }
 
-/** An amount (in cents) times a rate, divided by 100, rounded to the cent by the policy date, and
- *  at least the floor in force on the claim's date (a correction, a negative amount, has no floor);
- *  null with no rate. */
-function dueCents(amountCents: number, pct: string | undefined, up: boolean, date: string): number | null {
+/** The rate figure: an amount (in cents) times a rate, divided by 100, rounded to the cent by the
+ *  policy date; null with no rate. The floor is applied last, in `claimDue`. */
+function dueCents(amountCents: number, pct: string | undefined, up: boolean): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent.
-  const due = roundedHundredth(BigInt(amountCents) * BigInt(cents(pct)), up);
-  return amountCents < 0 ? due : Math.max(due, cents(floorOn(date)));
+  return roundedHundredth(BigInt(amountCents) * BigInt(cents(pct)), up);
 }
 
 /** A correction is a claim with a negative amount. */
@@ -94,14 +92,18 @@ export function isCorrection(c: Claim): boolean {
 }
 
 /**
- * A claim's due, in cents: the figure fixed when it was settled, else the one its person's last
- * statement bound it to (never while PENDING), else live at the rate of the grade its person has in force on the claim's
- * date, with the late charge on top; null with none.
+ * A claim's due, in cents: the figure fixed when it was settled; else the greater of the floor in
+ * force on the claim's date and its figure plus its late charge, the figure being the rate figure
+ * its person's last statement bound it to (never while PENDING), else live at the rate of the
+ * grade its person has in force on the claim's date. A correction has no floor and no late
+ * charge. Null with no figure.
  */
 export function claimDue(c: Claim, p: Person): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)), c.date);
-  return figure === null ? null : figure + lateCents(c, figure, session.today);
+  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)));
+  if (figure === null) return null;
+  if (isCorrection(c)) return figure;
+  return Math.max(figure + lateCents(c, figure, session.today), cents(floorOn(c.date)));
 }
 
 /** The days from one date (YYYY-MM-DD) to another. */

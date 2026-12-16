@@ -363,7 +363,7 @@ public final class ClaimController {
         }
         // Settling fixes the claim's due at the figure it has then: the one a statement bound it
         // to, else the rate its person's grade has for the claim's date (none when no rate applies).
-        // The late charge it has then is frozen in with it.
+        // The late charge it has then, and the floor applied last, are frozen in with it.
         // Approving fixes it the same way, at the (live) figure it has at that moment.
         BigDecimal due = null;
         if (t == Transition.SETTLE || t == Transition.APPROVE) {
@@ -871,8 +871,8 @@ public final class ClaimController {
      * the latest from-date on or before it; an undated rate applies from the beginning of time; none
      * when that rate's to-date is before the claim's date):
      * amount × rate ÷ 100, rounded to the cent by the policy date ({@link #rounding}; a correction
-     * by the date of the claim it corrects), and at least the sheet's floor (a
-     * correction has no floor); null when no rate applies.
+     * by the date of the claim it corrects); null when no rate applies. This is the rate figure
+     * alone: the floor is applied last, after the late charge ({@link #withLate}).
      */
     static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -893,12 +893,7 @@ public final class ClaimController {
                 }
                 BigDecimal due = rs.getBigDecimal(1).multiply(pct).movePointLeft(2)
                         .setScale(2, rounding(rs.getDate(4).toLocalDate(), rs.getDate(5).toLocalDate()));
-                boolean correction = rs.getBigDecimal(1).signum() < 0;
-                if (correction) {
-                    return due;
-                }
-                BigDecimal floor = SettingsController.floorOn(c, sheet, rs.getDate(3).toLocalDate());
-                return due.compareTo(floor) < 0 ? floor : due;
+                return due;
             }
         }
     }
@@ -921,6 +916,11 @@ public final class ClaimController {
         /** The late percent in force on the date. */
         BigDecimal pctOn(LocalDate date) {
             return SettingsController.latePctOn(history, date);
+        }
+
+        /** The floor in force on the date. */
+        BigDecimal floorOn(LocalDate date) {
+            return SettingsController.floorOn(history, date);
         }
     }
 
@@ -948,11 +948,23 @@ public final class ClaimController {
      * today) gains, for each full 30 days it is overdue, the late percent in force on that boundary
      * date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded to the cent by the policy
      * date ({@link #rounding}), the charges added up; a boundary whose percent is 0.00 adds nothing.
-     * Null stays null.
+     * The floor is applied last: the result is the greater of the floor in force on the claim's
+     * date and the figure plus its late charge. A SETTLED claim's figure is its frozen due, left as
+     * it is. Null stays null. (A correction has neither; its callers pass it by.)
      */
     static BigDecimal withLate(BigDecimal figure, Late late, String status, LocalDate claimDate, LocalDate dueBy) {
-        if (figure == null || !("OPEN".equals(status) || "PENDING".equals(status)) || late.today() == null) {
+        if (figure == null || "SETTLED".equals(status)) {
             return figure;
+        }
+        BigDecimal floor = late.floorOn(claimDate);
+        BigDecimal total = lateCharged(figure, late, status, claimDate, dueBy);
+        return total.compareTo(floor) < 0 ? floor : total;
+    }
+
+    /** The figure plus its late charge alone (see {@link #withLate}), with no floor. */
+    private static BigDecimal lateCharged(BigDecimal figure, Late late, String status, LocalDate claimDate, LocalDate dueBy) {
+        if (!("OPEN".equals(status) || "PENDING".equals(status)) || late.today() == null) {
+            return figure.setScale(2);
         }
         long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today());
         long periods = days > 0 ? days / 30 : 0;

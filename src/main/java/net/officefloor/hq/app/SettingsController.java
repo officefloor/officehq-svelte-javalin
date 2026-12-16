@@ -531,6 +531,13 @@ public final class SettingsController {
         return v == null ? START_FLOOR : new BigDecimal(v).setScale(2);
     }
 
+    /** The floor in force on the date, from the history read by {@link #history} (1.00 before any is recorded). */
+    static BigDecimal floorOn(Map<String, java.util.NavigableMap<java.time.LocalDate, String>> history,
+            java.time.LocalDate date) {
+        String v = valueOn(history, "floor", date);
+        return v == null ? START_FLOOR : new BigDecimal(v).setScale(2);
+    }
+
     /** The sheet's terms in force on the date, in days (14 before any is recorded). */
     static int termsOn(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
         String v = valueOn(c, sheet, "terms", date);
