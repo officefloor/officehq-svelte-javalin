@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, graceOn, proofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
+    clerkLimitOn, capOn, graceOn, proofThresholdOn, ownProofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
 
@@ -24,6 +24,8 @@
   const ownGrace = (g: Grade): string => valueOn(`grace-${g}`, session.today);
   let gradeGrace = $state<Record<Grade, string>>({ A: ownGrace('A'), B: ownGrace('B'), C: ownGrace('C') });
   let gradeGraceChanged = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  let gradeProof = $state<Record<Grade, string>>({ A: ownProofThresholdOn('A', session.today), B: ownProofThresholdOn('B', session.today), C: ownProofThresholdOn('C', session.today) });
+  let gradeProofChanged = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state(latePctOn(session.today));
   let latePctChanged = $state(false);
   let policyDate = $state(settings.policyDate);
@@ -45,7 +47,7 @@
   let perms = $state<Record<PermissionAction, string>>({ ...settings.permissions });
   let permsChanged = $state<Record<PermissionAction, boolean>>(noChanges());
   const noFroms = (): Record<DatedKey, string> =>
-    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '' });
+    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '' });
   let froms = $state<Record<DatedKey, string>>(noFroms());
   let error = $state('');
   let saving = $state(false);
@@ -64,6 +66,7 @@
         periodNumberingFrom: numberingFromChanged ? numberingFrom : undefined,
         gradeTerms: Object.fromEntries(GRADES.map((g) => [g, gradeTermsChanged[g] ? gradeTerms[g] : undefined])),
         gradeGrace: Object.fromEntries(GRADES.map((g) => [g, gradeGraceChanged[g] ? gradeGrace[g] : undefined])),
+        gradeProofThreshold: Object.fromEntries(GRADES.map((g) => [g, gradeProofChanged[g] ? gradeProof[g] : undefined])),
         cap: capChanged ? cap : undefined,
         graceDays: graceDaysChanged ? graceDays : undefined,
         entryDate: entryDateChanged ? entryDate : undefined,
@@ -85,6 +88,7 @@
       termsChanged = false;
       gradeTermsChanged = { A: false, B: false, C: false };
       gradeGraceChanged = { A: false, B: false, C: false };
+      gradeProofChanged = { A: false, B: false, C: false };
       permsChanged = noChanges();
       froms = noFroms();
     } catch (e) {
@@ -203,6 +207,16 @@
       from
       <input data-testid="setting-proof-threshold-from" placeholder="blank: the sheet's today" bind:value={froms['proof-threshold']} oninput={() => (error = '')} />
     </label>
+    {#each GRADES as g (g)}
+      <label>
+        Proof threshold for grade {g}
+        <input data-testid="setting-proof-threshold-{g}" inputmode="decimal" placeholder="blank: the sheet's" bind:value={gradeProof[g]} oninput={() => { error = ''; gradeProofChanged[g] = true; }} onkeydown={() => { error = ''; gradeProofChanged[g] = true; }} />
+      </label>
+      <label>
+        from
+        <input data-testid="setting-proof-threshold-{g}-from" placeholder="blank: the sheet's today" bind:value={froms[`proof-threshold-${g}`]} oninput={() => (error = '')} />
+      </label>
+    {/each}
     <label>
       Note threshold
       <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="blank: none" bind:value={noteThreshold} oninput={() => { error = ''; noteThresholdChanged = true; }} onkeydown={() => { error = ''; noteThresholdChanged = true; }} />
@@ -244,6 +258,9 @@
   <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
 
   <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{proofThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a proof to be settled or approved)</p>
+  {#each GRADES as g (g)}
+    <p>Proof threshold in force for grade {g}: <span data-testid="setting-proof-threshold-{g}-current">{ownProofThresholdOn(g, session.today)}</span> (blank: the sheet's)</p>
+  {/each}
 
   <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{noteThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a note to be opened)</p>
 

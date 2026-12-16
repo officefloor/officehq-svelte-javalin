@@ -536,7 +536,9 @@ public final class ClaimController {
             due = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
             // A claim due above the proof threshold in force on its date needs a proof first;
             // checked before the clerk limit, so such a claim never goes to PENDING.
-            BigDecimal threshold = SettingsController.proofThresholdOn(c, sheet, claimDate);
+            // The threshold is that of its person's grade on its date when one is set, else the sheet's.
+            BigDecimal threshold = SettingsController.proofThresholdOn(c, sheet,
+                    PersonController.gradeOn(c, personIdOf(c, claimId), claimDate), claimDate);
             if (proofs == 0 && threshold != null && due != null && due.compareTo(threshold) > 0) {
                 throw new ConflictResponse("A claim due above the proof threshold (" + money(threshold)
                         + ") needs a proof before it can be " + (t == Transition.SETTLE ? "settled." : "approved."));
@@ -1316,6 +1318,17 @@ public final class ClaimController {
     /** Whether a statement binds the claim's figure: stated, and not PENDING (which is always live). */
     static boolean bound(Claim claim) {
         return claim.stated() && !"PENDING".equals(claim.status());
+    }
+
+    /** The id of the claim's person. */
+    private static long personIdOf(Connection c, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT person_id FROM claim WHERE id = ?")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
     }
 
     /** The claim's figure now, ignoring a settled due: its bound figure when stated (and not PENDING), else live. */
