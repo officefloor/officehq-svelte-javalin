@@ -142,6 +142,40 @@
     }
   }
 
+  let rolloverYear = $state('');
+  let rolloverMade = $state<number | null>(null);
+  let rolloverError = $state('');
+  let rolling = $state(false);
+
+  async function rollover(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (rolling) return; // a second press before the first has answered
+    rolloverError = '';
+    rolloverMade = null;
+    const y = rolloverYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      rolloverError = 'Type the fiscal year as a four-digit year, yyyy.';
+      return;
+    }
+    rolling = true;
+    try {
+      const res = await postJson<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/periods/rollover`, { year: y });
+      people.periods = res.periods;
+      rolloverMade = res.made;
+    } catch (e) {
+      rolloverError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward may roll the year over.'
+        : e instanceof HttpError && e.status === 409
+        ? 'That fiscal year has no periods.'
+        : e instanceof HttpError && e.status === 400
+        ? 'Type the fiscal year as a four-digit year, yyyy.'
+        : 'The year could not be rolled over.';
+    } finally {
+      rolling = false;
+    }
+  }
+
   let quarterYear = $state('');
 
   async function generateQuarters(event: SubmitEvent): Promise<void> {
@@ -327,6 +361,16 @@
       <input data-testid="period-generate-fy-year" bind:value={fyYear} oninput={() => (genError = '')} />
     </label>
     <button type="submit" data-testid="period-generate-fy" disabled={generating}>Generate fiscal year</button>
+  </form>
+
+  <form data-testid="rollover-form" onsubmit={rollover}>
+    <label>
+      Roll over fiscal year (yyyy)
+      <input data-testid="rollover-year" bind:value={rolloverYear} oninput={() => (rolloverError = '')} />
+    </label>
+    <button type="submit" data-testid="rollover" disabled={rolling}>Roll the year over</button>
+    {#if rolloverMade !== null}<span>Made <strong data-testid="rollover-made">{rolloverMade}</strong></span>{/if}
+    {#if rolloverError}<p data-testid="rollover-error">{rolloverError}</p>{/if}
   </form>
 
   <form data-testid="period-generate-quarters-form" onsubmit={generateQuarters}>
