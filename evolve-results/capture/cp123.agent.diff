@@ -1,0 +1,190 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 68155b23..5158ea10 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
++  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue } from '../periods.svelte';
+@@ -120,6 +120,29 @@
+     }
+   }
+ 
++  // Bulk retire: the date (blank: the sheet's today) the ticked people are retired from, and how
++  // many the last press retired, cleared while the next one runs.
++  let bulkRetireDate = $state('');
++  let retiredCount = $state<number | null>(null);
++  let bulkRetireError = $state('');
++  let bulkRetiring = $state(false);
++
++  async function retireSelected(): Promise<void> {
++    if (bulkRetiring) return; // the last press has not answered yet
++    retiredCount = null;
++    bulkRetireError = '';
++    personErrors = {}; // the press is the next action on every row
++    bulkRetiring = true;
++    try {
++      retiredCount = await bulkRetire(sheet, bulkRetireDate);
++      bulkRetireDate = '';
++    } catch (e) {
++      bulkRetireError = (e as Error).message;
++    } finally {
++      bulkRetiring = false;
++    }
++  }
++
+   function shownDue(due: number | null): string {
+     return due === null ? 'n/a' : money(due);
+   }
+@@ -521,6 +544,19 @@
+     {#if bulkGradeError}<p role="alert" data-testid="person-error">{bulkGradeError}</p>{/if}
+   </div>
+ 
++  <div>
++    <label>
++      Retire selected from
++      <input data-testid="bulk-retire-date" bind:value={bulkRetireDate} placeholder="YYYY-MM-DD (blank: today)"
++        oninput={() => (bulkRetireError = '')} />
++    </label>
++    <button type="button" data-testid="bulk-retire" disabled={bulkRetiring} onclick={retireSelected}>
++      Retire selected ({selection.people.length})
++    </button>
++    {#if retiredCount !== null}<span>retired <span data-testid="bulk-retired">{retiredCount}</span></span>{/if}
++    {#if bulkRetireError}<p role="alert" data-testid="person-error">{bulkRetireError}</p>{/if}
++  </div>
++
+   <ul data-testid="person-list">
+     {#each shown as p (p.id)}
+       {@const aged = agedCents(p, session.today)}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 5699ee8c..dc9046b5 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -573,6 +573,20 @@ export async function bulkGrade(sheet: string, grade: string, gradeFrom: string)
+   return graded;
+ }
+ 
++/** Retire the ticked people together from `date` (blank: the sheet's today): the server retires
++ *  each, in list order, as the row's retire would. Re-reads the people and unticks every person.
++ *  Answers how many were retired. */
++export async function bulkRetire(sheet: string, date: string): Promise<number> {
++  if (selection.people.length === 0) throw new Error('Tick the people to retire.');
++  const d = date.trim();
++  if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Enter the retirement date as YYYY-MM-DD.');
++  const { retired } = await postJson<{ retired: number }>(`/api/sheets/${encodeURIComponent(sheet)}/people/retire`,
++    { personIds: selection.people, date: d });
++  selection.people = [];
++  await loadPeople(sheet);
++  return retired;
++}
++
+ /** Quick-add: a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`
+  *  (added first with grade A when not on the sheet). The server answers the person as they are now. */
+ export async function quickAdd(sheet: string, name: string, amount: string): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2f624b44..af48b1ac 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -67,6 +67,8 @@ public class Application {
+             // Not Rollup.tracked: it takes the lock and records each person's figures itself.
+             config.routes.post("/api/sheets/{id}/people/grade", AsOf.guard(PersonController::bulkGrade));
+             // Not Rollup.tracked: it takes the lock and records each person's figures itself.
++            config.routes.post("/api/sheets/{id}/people/retire", AsOf.guard(PersonController::bulkRetire));
++            // Not Rollup.tracked: it takes the lock and records each person's figures itself.
+             config.routes.post("/api/sheets/{id}/people/import", change(PersonController::importPeople));
+             config.routes.post("/api/sheets/{id}/people/{personId}", change(Rollup.tracked(PersonController::update)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", change(Rollup.tracked(PersonController::statement)));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 9deb0316..e4b9a0cb 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -838,6 +838,86 @@ public final class PersonController {
+         }
+     }
+ 
++    /** The body of a bulk retire: the ticked people and the date they are retired from (blank: today). */
++    public record BulkRetireRequest(List<Long> personIds, String date) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/retire — body {@code {"personIds": [...], "date": ...}}: retires
++     * each selected person, in list order, from the date (blank: the sheet's today) exactly as the
++     * row's retire would. Each is its own change, followed by the figures it moved. A date the row
++     * would refuse refuses the whole request (400); a viewer's, or an archived sheet's, retires no
++     * one. Answers how many were retired.
++     */
++    public static void bulkRetire(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Audit.user(ctx);
++        BulkRetireRequest body = ctx.bodyAsClass(BulkRetireRequest.class);
++        java.util.Set<Long> selected = new java.util.HashSet<>(
++                body == null || body.personIds() == null ? List.of() : body.personIds());
++        if (selected.isEmpty()) {
++            throw new BadRequestResponse("Tick the people to retire.");
++        }
++        String raw = body.date() == null ? "" : body.date().trim();
++        LocalDate given = null;
++        if (!raw.isEmpty()) {
++            try {
++                given = LocalDate.parse(raw);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new BadRequestResponse("Enter the retirement date as YYYY-MM-DD.");
++            }
++        }
++        if (Viewer.is(ctx) || Archive.is(ctx)) {
++            ctx.json(Map.of("retired", 0)); // a viewer's, or an archived sheet's, bulk action does nothing
++            return;
++        }
++        int retired = 0;
++        // Its own lock and snapshots (not Rollup.tracked), so each person's figures follow them.
++        synchronized (Rollup.lock(sheet)) {
++            List<Long> ordered = new ArrayList<>();
++            try (Connection c = Database.dataSource().getConnection();
++                 PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        if (selected.contains(rs.getLong(1))) {
++                            ordered.add(rs.getLong(1));
++                        }
++                    }
++                }
++            }
++            for (long personId : ordered) {
++                Rollup.Snapshot before = Rollup.snapshot(sheet);
++                String name;
++                LocalDate from;
++                try (Connection c = Database.dataSource().getConnection()) {
++                    from = given != null ? given : SheetController.today(c, sheet);
++                    try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
++                        ps.setLong(1, personId);
++                        ps.setString(2, sheet);
++                        try (ResultSet rs = ps.executeQuery()) {
++                            if (!rs.next()) {
++                                continue;
++                            }
++                            name = rs.getString(1);
++                        }
++                    }
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
++                        ps.setDate(1, Date.valueOf(from));
++                        ps.setLong(2, personId);
++                        ps.setString(3, sheet);
++                        ps.executeUpdate();
++                    }
++                }
++                retired++;
++                Audit.change("PERSON_RETIRED", sheet, user, "name=" + name, "from=" + from);
++                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
++            }
++        }
++        ctx.json(Map.of("retired", retired));
++    }
++
+     /** The body of a move: {@code "up"} or {@code "down"}. */
+     public record MoveRequest(String direction) {
+     }
