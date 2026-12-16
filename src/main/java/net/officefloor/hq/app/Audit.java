@@ -102,6 +102,14 @@ public final class Audit {
     public static synchronized void commitTwo(java.sql.Connection c, String user,
             String sheet, Rollup.Snapshot before, String entry,
             String other, Rollup.Snapshot otherBefore, String otherEntry) throws java.sql.SQLException {
+        commitTwo(c, user, sheet, before, entry, other, otherBefore, java.util.List.of(otherEntry));
+    }
+
+    /** As the other commitTwo, the other sheet writing several records (in order) before its figures. */
+    public static synchronized void commitTwo(java.sql.Connection c, String user,
+            String sheet, Rollup.Snapshot before, String entry,
+            String other, Rollup.Snapshot otherBefore, java.util.List<String> otherEntries)
+            throws java.sql.SQLException {
         Rollup.Snapshot after = Rollup.take(c, sheet);
         Rollup.Snapshot otherAfter = Rollup.take(c, other);
         c.commit();
@@ -109,7 +117,9 @@ public final class Audit {
         for (String line : Rollup.lines(sheet, user, before, after)) {
             record(line);
         }
-        record(otherEntry);
+        for (String otherEntry : otherEntries) {
+            record(otherEntry);
+        }
         for (String line : Rollup.lines(other, user, otherBefore, otherAfter)) {
             record(line);
         }

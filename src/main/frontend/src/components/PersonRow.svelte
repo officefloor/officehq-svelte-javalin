@@ -515,7 +515,7 @@
         : e instanceof HttpError && e.status === 404
         ? 'There is no sheet with that id.'
         : e instanceof HttpError && e.status === 409
-        ? 'This person cannot be transferred there: not a retired person, not to this sheet, nor when their name, an alias or their contact is already on that sheet.'
+        ? 'This person cannot be transferred there: not a retired person (nor into one), not to this sheet, nor when their names match more than one person there, their contact is already there, or a sheet of its tree uses their name or an alias.'
         : 'The person could not be transferred.';
     } finally {
       transferring = false;

@@ -27,6 +27,7 @@ import java.util.Set;
  * today when each was first opened, then the order they were added). Figures a statement bound are
  * lost, the statement count starts at 0 and references are not carried. The person then leaves this
  * sheet entirely: patron links, pool memberships, watches, holds, statements and claim comments go.
+ * Arriving where a person already has their name or an alias, they are merged into that person.
  */
 public final class TransferController {
 
@@ -46,9 +47,13 @@ public final class TransferController {
 
     /**
      * POST /api/sheets/{id}/people/{personId}/transfer with body {"toSheet"}: a steward transfers
-     * the person to the other sheet. Refused (403) for anyone but a steward, (409) for a retired
-     * person, this sheet's own id, or a name, alias or contact already on the other sheet
-     * or another sheet of its tree; 404 when the person does not exist. An id never used starts an
+     * the person to the other sheet. When a person there has the same name or alias (as names are
+     * compared) the arriving person is merged into them, as a merge does: their claims follow the
+     * other's, their name and aliases become aliases of the other, bound figures are lost and their
+     * grades, terms and contact are dropped. Refused (403) for anyone but a steward, (409) for a
+     * retired person (either one, when merging), this sheet's own id, names matching more than one
+     * person there, a contact already on the other sheet (when not merging), or a name or alias
+     * another sheet of its tree uses; 404 when the person does not exist. An id never used starts an
      * empty sheet. Returns this sheet's people and pools.
      */
     public static void transfer(Context ctx) throws SQLException {
@@ -98,26 +103,55 @@ public final class TransferController {
                 List<PersonController.DatedGrade> grades =
                         PersonController.gradesBySheet(c, sheet).getOrDefault(personId, List.of());
 
-                // A name, alias or contact already on the other sheet refuses the transfer.
+                // A person on the other sheet with the same name or alias takes the arriving person in,
+                // as a merge does; a name or alias another sheet of the other sheet's tree uses refuses
+                // the transfer (this sheet aside: they leave it).
                 List<String> names = new ArrayList<>();
                 names.add(name);
                 names.addAll(aliases);
-                // So does one another sheet of the other sheet's tree uses (this sheet aside: they leave it).
                 Set<String> tree = PersonController.treeKeys(c, to, sheet);
                 for (String n : names) {
-                    PersonController.requireNameFree(c, to, n, null);
-                    PersonController.requireNotAlias(c, to, n);
                     if (tree.contains(PersonController.nameKey(n))) {
                         throw new ConflictResponse("that name is already in use on a sheet of that tree");
                     }
                 }
-                PersonController.requireContactFree(c, to, contact, null);
+                Long intoId = matching(c, to, names);
+                String into = null;
+                if (intoId == null) {
+                    PersonController.requireContactFree(c, to, contact, null);
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "SELECT name, retired_from FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        ps.setLong(1, intoId);
+                        ps.setString(2, to);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            rs.next();
+                            if (rs.getDate(2) != null) {
+                                throw new ConflictResponse("a retired person cannot be merged");
+                            }
+                            into = rs.getString(1);
+                        }
+                    }
+                }
 
                 Rollup.Snapshot toBefore = Rollup.take(c, to);
                 List<Carried> claims = claims(c, sheet, personId);
 
-                // The person on the other sheet.
+                // The person on the other sheet: the one merged into, or a new one.
                 long newId;
+                if (intoId != null) {
+                    newId = intoId;
+                    // Name and aliases: aliases of the one merged into; grades, terms and contact dropped.
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                        for (String alias : names) {
+                            ps.setString(1, to);
+                            ps.setLong(2, newId);
+                            ps.setString(3, alias);
+                            ps.executeUpdate();
+                        }
+                    }
+                } else {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person (sheet_id, name, terms, contact, origin_sheet, position) VALUES (?, ?, ?, ?, ?, "
                                 + "(SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?))",
@@ -146,6 +180,7 @@ public final class TransferController {
                         ps.setString(3, alias);
                         ps.executeUpdate();
                     }
+                }
                 }
 
                 // Numbers: the other sheet's next, in the order the claims were opened.
@@ -231,15 +266,49 @@ public final class TransferController {
                 }
                 execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, personId);
 
+                List<String> toEntries = new ArrayList<>();
+                toEntries.add(Audit.line("PERSON_TRANSFERRED", to, user, "name", name, "from", sheet));
+                if (into != null) {
+                    toEntries.add(Audit.line("PERSON_MERGED", to, user, "from", name, "into", into));
+                }
                 Audit.commitTwo(c, user,
                         sheet, before, Audit.line("PERSON_TRANSFERRED", sheet, user, "name", name, "to", to),
-                        to, toBefore, Audit.line("PERSON_TRANSFERRED", to, user, "name", name, "from", sheet));
+                        to, toBefore, toEntries);
                 ctx.json(new PersonController.Merged(PersonController.list(c, sheet), PoolController.bySheet(c, sheet)));
             } catch (RuntimeException e) {
                 c.rollback();
                 throw e;
             }
         }
+    }
+
+    /**
+     * The person on the sheet whose name or an alias equals, as names are compared, one of
+     * {@code names}; null when there is none. Refused (409) when they match more than one person.
+     */
+    private static Long matching(Connection c, String sheet, List<String> names) throws SQLException {
+        Set<String> keys = new java.util.HashSet<>();
+        for (String n : names) {
+            keys.add(PersonController.nameKey(n));
+        }
+        Set<Long> found = new java.util.LinkedHashSet<>();
+        for (String sql : List.of("SELECT id, name FROM person WHERE sheet_id = ?",
+                "SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (keys.contains(PersonController.nameKey(rs.getString(2)))) {
+                            found.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+        }
+        if (found.size() > 1) {
+            throw new ConflictResponse("those names belong to more than one person on that sheet");
+        }
+        return found.isEmpty() ? null : found.iterator().next();
     }
 
     /** The person's claims in their list order (oldest listed first), with the day each was first opened. */
