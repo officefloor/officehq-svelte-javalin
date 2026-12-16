@@ -143,7 +143,7 @@
     gradeError = '';
   }
 
-  /** Merges a grade into another: everyone on it today is given the other from the sheet's today. */
+  /** Merges a grade into another, retroactively: everyone on it today is given the other, and all their records on the merged grade become the other. */
   async function merge(): Promise<void> {
     if (merging) return;
     gradeError = '';
