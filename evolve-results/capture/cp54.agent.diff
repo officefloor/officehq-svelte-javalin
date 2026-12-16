@@ -1,0 +1,155 @@
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index f941b3fd..9ffc271e 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -5,6 +5,8 @@
+ 
+   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
+   const ROLES = ['clerk', 'steward'];
++  // The roles a user name may be given: those of the permission matrix, and viewer (changes nothing).
++  const ASSIGNABLE = [...ROLES, 'viewer'];
+ 
+   let clerkLimit = $state('');
+   let floor = $state('');
+@@ -241,8 +243,8 @@
+       roleError = 'Type a user name.';
+       return;
+     }
+-    if (!ROLES.includes(role)) {
+-      roleError = 'The role must be clerk or steward.';
++    if (!ASSIGNABLE.includes(role)) {
++      roleError = 'The role must be clerk, steward or viewer.';
+       return;
+     }
+     savingRole = true;
+@@ -392,7 +394,7 @@
+     <label>
+       Role (clerk or steward)
+       <input data-testid="role-form-role" list="role-options" bind:value={roleValue} oninput={() => (roleError = '')} />
+-      <datalist id="role-options">{#each ROLES as r (r)}<option value={r}></option>{/each}</datalist>
++      <datalist id="role-options">{#each ASSIGNABLE as r (r)}<option value={r}></option>{/each}</datalist>
+     </label>
+     <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>
+     {#if roleError}<p data-testid="role-form-error">{roleError}</p>{/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index bad6fa0e..2e60ca62 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -33,6 +33,9 @@ public class Application {
+             // Readiness probe.
+             config.routes.get("/actuator/health", Application::health);
+ 
++            // A viewer changes nothing: checked before every POST under a sheet but its load.
++            config.routes.before("/api/sheets/{id}/*", ViewerGuard::check);
++
+             // REST endpoints.
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 0d5c5715..42dee54e 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -35,6 +35,9 @@ public final class SettingsController {
+     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
+     private static final Set<String> ROLES = Set.of("clerk", "steward");
++
++    /** The roles a user name may be assigned: those of the permission matrix, and viewer, who may change nothing. */
++    private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
+     private static final List<String> GRADES = List.of("A", "B", "C");
+     /** The settings that are dated: each value holds from a from-date. */
+     private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap", "proof-threshold");
+@@ -305,8 +308,8 @@ public final class SettingsController {
+         if (name.isEmpty()) {
+             throw new BadRequestResponse("a user name is required");
+         }
+-        if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("role must be clerk or steward");
++        if (!ASSIGNABLE.contains(role)) {
++            throw new BadRequestResponse("role must be clerk, steward or viewer");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+@@ -510,7 +513,7 @@ public final class SettingsController {
+         return stored == null ? SheetController.today(c, sheet) : stored;
+     }
+ 
+-    /** A user name's role on the sheet: clerk unless they were made steward. */
++    /** A user name's role on the sheet: clerk unless they were made steward or viewer. */
+     static String role(Connection c, String sheet, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+new file mode 100644
+index 00000000..e3930834
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+@@ -0,0 +1,52 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * A viewer sees every screen and figure and changes nothing. Runs before every POST under a sheet
++ * except its load: a viewer's form submission or action is refused (403) before it writes
++ * anything, while a bulk action goes through with nothing done — every selected item refused.
++ */
++public final class ViewerGuard {
++
++    private ViewerGuard() {
++    }
++
++    /** The bulk endpoints, by last path segment, and the name of their done count. */
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled");
++
++    public static void check(Context ctx) throws SQLException {
++        if (!"POST".equalsIgnoreCase(ctx.method().name())) {
++            return;
++        }
++        String path = ctx.path();
++        if (path.endsWith("/load")) {
++            return;
++        }
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        String role;
++        try (Connection c = Database.dataSource().getConnection()) {
++            role = SettingsController.role(c, sheet, user);
++        }
++        if (!"viewer".equals(role)) {
++            return;
++        }
++        String last = path.substring(path.lastIndexOf('/') + 1);
++        String doneKey = BULK.get(last);
++        if (doneKey != null) {
++            ClaimController.BulkRequest req = ctx.bodyAsClass(ClaimController.BulkRequest.class);
++            int refused = new LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids()).size();
++            ctx.json(Map.of(doneKey, 0, "refused", refused, "claims", List.of()));
++            ctx.skipRemainingHandlers();
++            return;
++        }
++        throw new ForbiddenResponse("a viewer may change nothing on this sheet");
++    }
++}
+diff --git a/src/main/resources/db/migration/V39__role_viewer.sql b/src/main/resources/db/migration/V39__role_viewer.sql
+new file mode 100644
+index 00000000..accc2579
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__role_viewer.sql
+@@ -0,0 +1,10 @@
++-- A third role, viewer: sees everything, changes nothing. The table is rebuilt to widen its check.
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(10)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
