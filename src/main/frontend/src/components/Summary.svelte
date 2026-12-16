@@ -61,4 +61,15 @@
       {/each}
     </tbody>
   </table>
+  <table>
+    <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+    <tbody>
+      {#each people.voidReasons as r (r.reason)}
+        <tr>
+          <td>{r.reason}</td>
+          <td data-testid="summary-void-{r.reason}-count">{r.count}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
 </section>

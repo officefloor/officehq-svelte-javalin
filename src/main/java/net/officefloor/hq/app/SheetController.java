@@ -184,6 +184,7 @@ public final class SheetController {
                     "periods", PeriodController.bySheet(c, id),
                     "settings", SettingsController.view(c, id)));
             out.put("tags", ClaimController.tagsBySheet(c, id));
+            out.put("voidReasons", VoidReasonController.bySheet(c, id));
             return out;
         }
     }

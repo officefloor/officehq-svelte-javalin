@@ -157,6 +157,9 @@ export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reo
 export type PermAction = (typeof PERM_ACTIONS)[number];
 export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
 
+/** A reason on the sheet's void list and how many VOID claims were voided with it. */
+export type VoidReason = { reason: string; count: number };
+
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
@@ -164,6 +167,8 @@ export const people = $state({
   holidays: [] as string[],
   /** Every tag ever used on the sheet, sorted; each shows a due-total (see `tagDueCents`). */
   tags: [] as string[],
+  /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. */
+  voidReasons: [] as VoidReason[],
   periods: [] as Period[],
   watched: [] as number[],
   editing: [] as number[],

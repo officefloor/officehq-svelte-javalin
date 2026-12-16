@@ -42,6 +42,8 @@
   };
   /** The reason typed for rejecting a pending claim, by claim id. */
   let rejectReasons = $state<Record<number, string>>({});
+  /** The void reason chosen from the sheet's list, by claim id. */
+  let voidReasons = $state<Record<number, string>>({});
 
   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
@@ -52,15 +54,25 @@
       claimErrors[c.id] = 'Type a reason for rejecting this claim.';
       return;
     }
+    const voidReason = voidReasons[c.id] ?? '';
+    if (action === 'void' && people.voidReasons.length > 0 && voidReason === '') {
+      claimErrors[c.id] = 'Choose a reason for voiding this claim.';
+      return;
+    }
     changing = c.id;
     try {
       const saved = await postJson<Claim>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/${action}`,
-        action === 'reject' ? { reason } : {});
+        action === 'reject' ? { reason } : action === 'void' && voidReason !== '' ? { reason: voidReason } : {});
       const list = people.list.find((p) => p.id === person.id)?.claims;
       const i = list?.findIndex((x) => x.id === c.id) ?? -1;
       if (list && i >= 0) list[i] = saved;
       if (action === 'reject') delete rejectReasons[c.id];
+      if (action === 'void' && voidReason !== '') {
+        const r = people.voidReasons.find((x) => x.reason === voidReason);
+        if (r) r.count += 1;
+        delete voidReasons[c.id];
+      }
     } catch (e) {
       claimErrors[c.id] = e instanceof HttpError && e.status === 403
         ? c.openedBy === session.user && (action === 'settle' || action === 'approve')
@@ -68,6 +80,8 @@
           : action === 'approve' || action === 'reject'
           ? 'Only a steward can approve or reject a pending claim.'
           : `Your role may not ${action} a claim on this sheet.`
+        : e instanceof HttpError && e.status === 400 && action === 'void'
+        ? 'Choose a reason for voiding this claim from the sheet\'s list.'
         : e instanceof HttpError && e.status === 400
         ? 'Type a reason for rejecting this claim.'
         : e instanceof HttpError && action === 'void' && c.status === 'SETTLED'
@@ -835,6 +849,16 @@
           oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
         />
         <button type="button" data-testid="claim-split" disabled={changing === c.id} onclick={() => split(c)}>Split</button>
+        {#if people.voidReasons.length > 0}
+          <select
+            data-testid="claim-void-reason"
+            value={voidReasons[c.id] ?? ''}
+            onchange={(e) => { voidReasons[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+          >
+            <option value="">Void reason…</option>
+            {#each people.voidReasons as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
+          </select>
+        {/if}
         <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
         <select
           data-testid="claim-reassign-to"

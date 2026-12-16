@@ -307,7 +307,28 @@ public final class ClaimController {
      * number and its frozen figure, which leaves every total; CLAIM_VOIDED then ends reversed=.
      */
     public static void voidClaim(Context ctx) throws SQLException {
-        changeStatus(ctx, "VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING", "SETTLED");
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        VoidRequest req = ctx.body().isBlank() ? null : ctx.bodyAsClass(VoidRequest.class);
+        String reason = req == null || req.reason() == null || req.reason().isBlank() ? null : req.reason().strip();
+        // While the sheet has void reasons, a void needs one chosen from them.
+        List<String> reasons;
+        try (Connection c = Database.dataSource().getConnection()) {
+            reasons = VoidReasonController.reasons(c, sheet);
+        }
+        if (reason == null && !reasons.isEmpty()) {
+            throw new BadRequestResponse("a void needs a reason from the sheet's list");
+        }
+        if (reason != null && !reasons.contains(reason)) {
+            throw new BadRequestResponse("not a void reason on the sheet's list: " + reason);
+        }
+        ctx.json(changeStatus(sheet, user, claimId, "VOID", "CLAIM_VOIDED", reason,
+                "DRAFT", "OPEN", "PENDING", "SETTLED"));
+    }
+
+    /** Body of a void: the reason chosen from the sheet's list (none while the list is empty). */
+    public record VoidRequest(String reason) {
     }
 
     /**
@@ -505,6 +526,16 @@ public final class ClaimController {
                 if (ps.executeUpdate() == 0) {
                     c.rollback();
                     throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            if (to.equals("VOID")) {
+                // The reason a claim was voided with (null when none was needed).
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET void_reason = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, reason);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
                 }
             }
             if (opening) {
