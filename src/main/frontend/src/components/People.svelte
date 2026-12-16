@@ -194,7 +194,7 @@
       quickAmount = '';
     } catch (e) {
       quickError = e instanceof HttpError && e.status === 409
-        ? 'The claim could not be added (its date is in a closed period or after the person retired, or the name is taken).'
+        ? 'The claim could not be added (its due-by is in a closed period, its date after the person retired, or the name is taken).'
         : 'The claim could not be added.';
     } finally {
       quickSaving = false;

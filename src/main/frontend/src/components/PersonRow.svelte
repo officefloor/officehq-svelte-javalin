@@ -141,7 +141,7 @@
         : e instanceof HttpError && e.status === 403
         ? 'Only a steward can re-date a claim.'
         : e instanceof HttpError && e.status === 409
-        ? `This claim cannot be re-dated to that date (it must be OPEN or PENDING, outside a closed period, the new date outside one too and not after the person's retirement).`
+        ? `This claim cannot be re-dated to that date (it must be OPEN or PENDING, its due-by outside a closed period, and the new date not after the person's retirement).`
         : 'The claim could not be re-dated.';
     } finally {
       changing = null;
@@ -548,8 +548,8 @@
       formError = e instanceof HttpError && e.status === 423
         ? 'Someone else is editing this claim: try again once they save or cancel.'
         : e instanceof HttpError && e.status === 409
-        ? id === null ? 'The claim is dated inside a closed period or after the person retired, or corrects no settled claim of this person.'
-          : 'The claim is dated inside a closed period or after the person retired, corrects no settled claim of this person, or is no longer a draft.'
+        ? id === null ? "The claim's due-by is inside a closed period, its date is after the person retired, or corrects no settled claim of this person."
+          : "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, or is no longer a draft."
         : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;
@@ -682,7 +682,7 @@
       <td data-testid="claim-amount">{c.amount}</td>
       <td data-testid="claim-date">{c.date}</td>
       <td data-testid="claim-note">{c.note}</td>
-      <td data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</td>
+      <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>
       <td data-testid="claim-due">{moneyOrNa(dueCents(c, person))}</td>
       <td data-testid="claim-due-by">{dueBy(c)}</td>
       <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>

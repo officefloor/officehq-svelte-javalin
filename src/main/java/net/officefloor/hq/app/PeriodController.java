@@ -21,7 +21,7 @@ import java.util.Set;
 
 /**
  * The sheet's periods: each a name unique on the sheet and an inclusive from and to date, no two
- * overlapping. A claim belongs to the period whose dates contain its date, or to none.
+ * overlapping. A claim belongs to the period whose dates contain its due-by, or to none.
  */
 public final class PeriodController {
 
@@ -163,7 +163,7 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{name}/close: closes a period (open or soft-closed), fixing its
-     * due-total as it is now (the dues of the claims dated inside it that counted at the end of its
+     * due-total as it is now (the dues of the claims whose due-by is inside it that counted at the end of its
      * last day). Refused (403/404/409, writing nothing) when the user's role may not close, there is
      * no such period or it is already closed. Returns all periods.
      */
@@ -173,7 +173,7 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{name}/soft-close: soft-closes an open period, fixing its
-     * due-total and every person's figure for it as a close does, while claims dated inside it can
+     * due-total and every person's figure for it as a close does, while claims whose due-by is inside it can
      * still be added, edited and change status. Refused (403/404/409, writing nothing) when the
      * user's role may not close, there is no such period or it is closed or soft-closed already.
      * Returns all periods.
@@ -235,7 +235,7 @@ public final class PeriodController {
     /**
      * Closes (or, with {@code soft}, soft-closes) a period not closed, on a connection whose
      * transaction holds the sheet's row lock: fixes each person's figure for it and its due-total
-     * (the dues of the claims dated inside it that counted at the end of its last day), replacing
+     * (the dues of the claims whose due-by is inside it that counted at the end of its last day), replacing
      * any fixed by an earlier soft close. Returns the total.
      */
     static BigDecimal closeLocked(Connection c, String sheet, long id, LocalDate from, LocalDate to) throws SQLException {
@@ -260,7 +260,7 @@ public final class PeriodController {
                 if (!PersonController.countsAsOf(claim, holds.getOrDefault(e.getKey(), List.of()), to)) {
                     continue;
                 }
-                LocalDate date = LocalDate.parse(claim.date());
+                LocalDate date = LocalDate.parse(claim.dueBy());
                 if (date.isBefore(from) || date.isAfter(to)) {
                     continue;
                 }

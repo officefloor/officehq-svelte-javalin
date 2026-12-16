@@ -37,7 +37,6 @@ public final class QuickAddController {
             List<Rollup.Snapshot> before = new ArrayList<>();
             List<String> entries = new ArrayList<>();
             LocalDate date = SettingsController.claimDefaultDate(c, sheet); // 404 when the sheet was never loaded; the entry date while set
-            ClaimController.refuseIfClosed(c, sheet, date);
             Long personId = null;
             String name = null;
             try (PreparedStatement ps = c.prepareStatement(
@@ -61,7 +60,9 @@ public final class QuickAddController {
                 entries.add(Audit.line("PERSON_ADDED", sheet, user, "name", name, "grade", "A"));
             }
             PersonController.refuseIfRetired(c, sheet, personId, date);
-            boolean late = PeriodController.softClosedOn(c, sheet, date);
+            LocalDate dueBy = SettingsController.dueBy(c, sheet, personId, date);
+            ClaimController.refuseIfClosed(c, sheet, dueBy);
+            boolean late = PeriodController.softClosedOn(c, sheet, dueBy);
             before.add(Rollup.take(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, '', ?, ?)",
@@ -70,7 +71,7 @@ public final class QuickAddController {
                 ps.setLong(2, personId);
                 ps.setBigDecimal(3, amount);
                 ps.setDate(4, Date.valueOf(date));
-                ps.setDate(5, Date.valueOf(SettingsController.dueBy(c, sheet, personId, date)));
+                ps.setDate(5, Date.valueOf(dueBy));
                 ps.setBoolean(6, late);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {

@@ -104,7 +104,7 @@ export type Rate = { grade: Grade; from: string | null; pct: string; to: string 
 /**
  * A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap.
  * `closedTotal` is the due-total fixed when it was closed (two decimals; null while open). No claim
- * dated inside a closed period can be added, edited or have its status changed.
+ * whose due-by falls inside a closed period can be added, edited or have its status changed.
  */
 export type Period = {
   name: string;
@@ -183,7 +183,7 @@ export function periodOf(date: string): Period | undefined {
 /**
  * A person's due-total for a period, in cents: while it is closed or soft-closed, the figure fixed
  * for them then (0 for a person added later); otherwise the dues (as shown now) of their claims
- * whose date falls in it that counted at the end of its last day (`countsAsOf`).
+ * whose due-by falls in it that counted at the end of its last day (`countsAsOf`).
  */
 export function personPeriodDueCents(p: Person, period: Period): number {
   if (period.closed || period.softClosed) {
@@ -192,7 +192,7 @@ export function personPeriodDueCents(p: Person, period: Period): number {
   }
   let sum = 0;
   for (const c of p.claims) {
-    if (countsAsOf(c, p, period.to) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p) ?? 0;
+    if (countsAsOf(c, p, period.to) && period.from <= c.dueBy && c.dueBy <= period.to) sum += dueCents(c, p) ?? 0;
   }
   return sum;
 }

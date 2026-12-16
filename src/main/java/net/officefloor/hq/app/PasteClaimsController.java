@@ -81,7 +81,7 @@ public final class PasteClaimsController {
                 ClaimController.corrects(claim, amount); // a negative amount must name what it corrects
                 LocalDate date = claim.date() == null || claim.date().isBlank()
                         ? defaultDate : SheetController.parseDate(claim.date());
-                ClaimController.refuseIfClosed(c, sheet, date);
+                ClaimController.refuseIfClosed(c, sheet, SettingsController.dueBy(c, sheet, personId, date));
                 PersonController.refuseIfRetired(c, sheet, personId, date);
                 String note = claim.note() == null ? "" : claim.note().strip();
                 lines.add(new Line(personId, names.get(key), amount, date, note));
@@ -89,7 +89,8 @@ public final class PasteClaimsController {
             List<Rollup.Snapshot> before = new ArrayList<>();
             List<String> entries = new ArrayList<>();
             for (Line line : lines) {
-                boolean late = PeriodController.softClosedOn(c, sheet, line.date());
+                LocalDate dueBy = SettingsController.dueBy(c, sheet, line.personId(), line.date());
+                boolean late = PeriodController.softClosedOn(c, sheet, dueBy);
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -99,7 +100,7 @@ public final class PasteClaimsController {
                     ps.setBigDecimal(3, line.amount());
                     ps.setDate(4, Date.valueOf(line.date()));
                     ps.setString(5, line.note());
-                    ps.setDate(6, Date.valueOf(SettingsController.dueBy(c, sheet, line.personId(), line.date())));
+                    ps.setDate(6, Date.valueOf(dueBy));
                     ps.setBoolean(7, late);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
