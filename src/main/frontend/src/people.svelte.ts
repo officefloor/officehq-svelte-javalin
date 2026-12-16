@@ -301,6 +301,25 @@ export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
   return out;
 }
 
+/**
+ * A person's cut total in cents: their cut in every pool they are a member of, added up; a pool
+ * that shows no cuts (unbalanced, or no pot) adds nothing.
+ */
+export function personCutCents(person: Person): number {
+  const key = String(person.id);
+  let sum = 0n;
+  for (const pool of people.pools) {
+    if (!pool.members.some((m) => m.pool == null && m.personId === person.id)) continue;
+    sum += poolCuts(pool)?.get(key) ?? 0n;
+  }
+  return Number(sum);
+}
+
+/** The sheet's cut total in cents: everyone's cut total, added up. */
+export function sheetCutCents(): number {
+  return people.list.reduce((sum, p) => sum + personCutCents(p), 0);
+}
+
 /** The period whose dates contain `date` (yyyy-MM-dd), or undefined when none does. */
 export function periodOf(date: string): Period | undefined {
   return people.periods.find((p) => p.from <= date && date <= p.to);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimMonths, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimMonths, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -26,6 +26,7 @@
 
   const settledTotal = $derived(money(sheetSettledCents()));
   const openTotal = $derived(money(sheetOpenCents()));
+  const cutTotal = $derived(money(sheetCutCents()));
 
   const overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p).length, 0));
   const overdueTotal = $derived(money(sheetOverdueCents()));
@@ -397,6 +398,7 @@
     totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
   <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong>,
     open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
+  <p>Cut total <strong data-testid="rollup-cut-total">{cutTotal}</strong></p>
   {#if claimMonths().length > 0}
     <p data-testid="month-totals">Due by month:
       {#each claimMonths() as month (month)}
@@ -548,7 +550,7 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th><th></th></tr></thead>
       {#each shown as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
       {/each}
