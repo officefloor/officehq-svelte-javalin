@@ -1233,12 +1233,14 @@ public final class ClaimController {
      * Takes the number for a claim dated {@code date} being opened: with period numbering on (its
      * from date set and the sheet's today on or after it) the next in the sequence of the period
      * holding the date, {@code <period name>-<n>}, or {@code X-<n>} when no period holds it;
-     * otherwise the sheet's next number.
+     * otherwise the next sheet-wide number of the fiscal year (by the sheet's fiscal start month) the
+     * date falls in, {@code FY<yyyy>-<n>}.
      */
     static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
         if (from == null || SheetController.today(c, sheet).isBefore(from)) {
-            return Long.toString(nextSheetNumber(c, sheet));
+            String fy = fiscalYear(date, SettingsController.fiscalStartMonth(c, sheet));
+            return fy + "-" + nextSheetNumber(c, sheet, fy);
         }
         String key = "X";
         String prefix = "X";
@@ -1282,13 +1284,19 @@ public final class ClaimController {
         return prefix + "-" + n;
     }
 
+    /** The fiscal year, FY<yyyy>, {@code date} falls in: named by the calendar year its first day is in. */
+    static String fiscalYear(LocalDate date, int startMonth) {
+        return "FY" + (date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1);
+    }
+
     /**
-     * Takes the next number in the sheet-wide sequence its tree shares: one more than the last number
-     * given on any sheet of the tree (the sheet's top ancestor and every sheet below it). The sheet
-     * then keeps it as its own last number given. The tree's top sheet's row is locked first, then
-     * the sheet's own, so two claims opened at once anywhere in the tree take distinct numbers.
+     * Takes the next number of fiscal year {@code fy} in the sheet-wide sequence its tree shares: one
+     * more than the last number given in that fiscal year on any sheet of the tree (the sheet's top
+     * ancestor and every sheet below it), each sheet keeping its last one in {@code claim_sequence}
+     * under the key {@code FY<yyyy>}. The tree's top sheet's row is locked first, then the sheet's
+     * own, so two claims opened at once anywhere in the tree take distinct numbers.
      */
-    private static long nextSheetNumber(Connection c, String sheet) throws SQLException {
+    private static long nextSheetNumber(Connection c, String sheet, String fy) throws SQLException {
         String root = sheet;
         Set<String> seen = new HashSet<>();
         seen.add(sheet);
@@ -1311,8 +1319,10 @@ public final class ClaimController {
         todo.add(root);
         while (!todo.isEmpty()) {
             String id = todo.poll();
-            try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT last_n FROM claim_sequence WHERE sheet_id = ? AND seq_key = ?")) {
                 ps.setString(1, id);
+                ps.setString(2, fy);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         last = Math.max(last, rs.getLong(1));
@@ -1331,9 +1341,11 @@ public final class ClaimController {
             }
         }
         long n = last + 1;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setLong(1, n);
-            ps.setString(2, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO claim_sequence (sheet_id, seq_key, last_n) KEY (sheet_id, seq_key) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, fy);
+            ps.setLong(3, n);
             ps.executeUpdate();
         }
         return n;
