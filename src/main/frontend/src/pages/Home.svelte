@@ -2,7 +2,7 @@
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
   import { LOCALES, loadLocale, locale, saveLocale, type Locale } from '../locale.svelte';
-  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Crew, type Plan, type Template, type VoidReason, type Note, type Descendants } from '../people.svelte';
+  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Crew, type Plan, type Template, type VoidReason, type Note, type Descendants, type Share } from '../people.svelte';
   import { loadColumns } from '../columns.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
@@ -68,7 +68,7 @@
     }
   }
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; shares?: Record<number, Share[]>; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -88,6 +88,7 @@
     people.crews = sheet.crews ?? [];
     people.comments = sheet.comments ?? {};
     people.lines = sheet.lines ?? {};
+    people.shares = sheet.shares ?? {};
     people.periods = sheet.periods;
     people.settings = sheet.settings;
     people.watched = sheet.watched;

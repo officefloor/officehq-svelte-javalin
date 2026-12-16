@@ -51,6 +51,7 @@ public final class Rollup {
         List<BigDecimal> dues = new ArrayList<>();
         List<BigDecimal> overdues = new ArrayList<>();
         BigDecimal cap = SettingsController.cap(c, sheet);
+        Shared shared = shared(c, sheet, claims, holds);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
             ps.setString(1, sheet);
@@ -59,9 +60,14 @@ public final class Rollup {
                     long id = rs.getLong(1);
                     BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                     BigDecimal due = BigDecimal.ZERO.setScale(2);
+                    // The parts this person holds of others' claims count in their due-total.
+                    BigDecimal parts = shared.held().get(id);
+                    boolean figured = parts != null;
+                    if (parts != null) {
+                        due = due.add(parts);
+                    }
                     BigDecimal overdue = BigDecimal.ZERO.setScale(2);
                     List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
-                    boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         // A hold leaves a claim in every total; only a reached retirement leaves it out.
                         if (claim.corrects() == null // a correction is left out of claimed, not of due
@@ -73,7 +79,7 @@ public final class Rollup {
                         }
                         BigDecimal d = ClaimController.dueNow(c, sheet, claim);
                         if (d != null) {
-                            due = due.add(d);
+                            due = due.add(d.subtract(shared.given().getOrDefault(claim.id(), BigDecimal.ZERO)));
                             figured = true;
                             // Overdue: open with its due-by plus its grade's grace before the sheet's today (never capped).
                             if (ClaimController.isOpen(claim) && ClaimController.graceEnd(c, sheet, claim).isBefore(today)) {
@@ -97,6 +103,43 @@ public final class Rollup {
         }
         return new Snapshot(today, people, claimedTotal.toPlainString(), trimmedSum(dues).setScale(2).toPlainString(),
                 trimmedSum(overdues).setScale(2).toPlainString(), SettingsController.alertThreshold(c, sheet));
+    }
+
+    /**
+     * The parts of shared claims that count live: by claim id, the parts its holders hold (left
+     * out of its own person's due-total), and by person id, the parts they hold of others' claims.
+     */
+    record Shared(Map<Long, BigDecimal> given, Map<Long, BigDecimal> held) {
+    }
+
+    /** The sheet's shared parts as the store (in this transaction) holds them now. */
+    static Shared shared(Connection c, String sheet, Map<Long, List<ClaimController.Claim>> claims,
+            Map<Long, List<PersonController.Hold>> holds) throws SQLException {
+        Map<Long, List<ShareController.Share>> shares = ShareController.bySheet(c, sheet);
+        Map<Long, BigDecimal> given = new java.util.HashMap<>();
+        Map<Long, BigDecimal> held = new java.util.HashMap<>();
+        if (shares.isEmpty()) {
+            return new Shared(given, held);
+        }
+        for (Map.Entry<Long, List<ClaimController.Claim>> e : claims.entrySet()) {
+            List<PersonController.Hold> h = holds.getOrDefault(e.getKey(), List.of());
+            for (ClaimController.Claim claim : e.getValue()) {
+                List<ShareController.Share> of = shares.get(claim.id());
+                if (of == null || !PersonController.countsLive(claim, h)) {
+                    continue;
+                }
+                BigDecimal d = ClaimController.dueNow(c, sheet, claim);
+                if (d == null) {
+                    continue;
+                }
+                for (ShareController.Share s : of) {
+                    BigDecimal part = ShareController.part(d, s.share());
+                    given.merge(claim.id(), part, BigDecimal::add);
+                    held.merge(s.personId(), part, BigDecimal::add);
+                }
+            }
+        }
+        return new Shared(given, held);
     }
 
     /** A sheet total of per-person figures: with three or more, the single highest and lowest are left out. */

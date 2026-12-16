@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personBand, personScore, planNextDates, retired, reviewLate, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, sharesShown, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personBand, personScore, planNextDates, retired, reviewLate, selection, showTags, useTags, type Claim, type Share, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
   import { HttpError, getJson, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -320,6 +320,52 @@
         : e instanceof HttpError && e.status === 400
         ? 'Type a label, a whole quantity of at least 1 and a unit amount with up to two decimals.'
         : 'The line could not be added.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  /** The person and share percent typed to share each claim with, by claim id. */
+  let shareInputs = $state<Record<number, { personId: string; share: string }>>({});
+
+  function shareInput(id: number): { personId: string; share: string } {
+    return shareInputs[id] ?? { personId: '', share: '' };
+  }
+
+  function typeShare(id: number, key: 'personId' | 'share', value: string): void {
+    shareInputs[id] = { ...shareInput(id), [key]: value };
+    delete claimErrors[id];
+  }
+
+  /** Shares a claim with the person chosen, at the share percent typed. */
+  async function addShare(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    delete claimErrors[c.id];
+    const { personId, share } = shareInput(c.id);
+    if (personId === '') {
+      claimErrors[c.id] = 'Choose the person to share this claim with.';
+      return;
+    }
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(share.trim()) || Number(share.trim()) <= 0) {
+      claimErrors[c.id] = 'Type a share percent with up to two decimals, more than 0.00.';
+      return;
+    }
+    changing = c.id;
+    try {
+      people.shares[c.id] = await postJson<Share[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/shares`,
+        { personId: Number(personId), share: share.trim() });
+      delete shareInputs[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'Your role may not share a claim on this sheet.'
+        : e instanceof HttpError && e.status === 409
+        ? "A claim is shared only while not settled, void or deleted, with someone other than its own person who holds no share of it yet, and its shares total at most 100.00."
+        : e instanceof HttpError && e.status === 400
+        ? 'Choose a person and type a share percent with up to two decimals, more than 0.00.'
+        : 'The claim could not be shared.';
     } finally {
       changing = null;
     }
@@ -1650,6 +1696,26 @@
         <ol class="claim-log">
           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
         </ol>
+      </td>
+      <td>
+        <span data-testid="claim-shares">{sharesShown(c)}</span>
+        <select
+          data-testid="claim-share-select"
+          value={shareInput(c.id).personId}
+          onchange={(e) => typeShare(c.id, 'personId', e.currentTarget.value)}
+        >
+          <option value="">Share with</option>
+          {#each people.list as q (q.id)}<option value={String(q.id)}>{q.name}</option>{/each}
+        </select>
+        <input
+          data-testid="claim-share-pct"
+          placeholder="Share %"
+          inputmode="decimal"
+          size="6"
+          value={shareInput(c.id).share}
+          oninput={(e) => typeShare(c.id, 'share', e.currentTarget.value)}
+        />
+        <button type="button" data-testid="claim-share-add" disabled={changing === c.id} onclick={() => addShare(c)}>Share</button>
       </td>
       <td>
         <ol class="claim-lines">

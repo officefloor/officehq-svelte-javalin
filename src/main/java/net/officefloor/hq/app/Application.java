@@ -138,6 +138,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", ClaimController::settlePart);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/comments", CommentController::add);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lines", LineController::add);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/shares", ShareController::add);
         }).start(port);
     }
 

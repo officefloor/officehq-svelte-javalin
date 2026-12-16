@@ -100,6 +100,9 @@ export type Claim = {
  * no from-date. A claim uses the grade in force on its date, the list the one on the sheet's today
  * (see `gradeOn`); `grade` is the one the store found in force on its today when it sent them.
  */
+/** One holder of a claim's share: another person on the sheet and their percent (two decimals). */
+export type Share = { personId: number; share: string };
+
 /** A past retirement: from its from-date to the day the person was unretired (yyyy-MM-dd). */
 export type Retirement = { from: string; to: string };
 
@@ -351,6 +354,8 @@ export const people = $state({
   comments: {} as Record<number, string[]>,
   /** Each claim's lines by claim id, oldest first: `<label> <qty> x <unit>`. */
   lines: {} as Record<number, string[]>,
+  /** Each shared claim's holders by claim id, in the order they were given (see `sharedOutCents`). */
+  shares: {} as Record<number, Share[]>,
   periods: [] as Period[],
   watched: [] as number[],
   /** The signed-in user's role on the sheet as loaded (as of the date shown, when one is). */
@@ -966,9 +971,53 @@ function lateCents(c: Claim, figure: number): number {
  */
 function figuresCents(p: Person): number | null {
   const counted = p.claims.filter((c) => countsLive(c, p));
-  const dues = counted.map((c) => dueCents(c, p));
-  if (rateOn(gradeOn(p, session.today), session.today) === undefined && dues.every((d) => d === null)) return null;
-  return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0);
+  const dues = counted.map((c) => ownDueCents(c, p));
+  const parts = heldParts(p, () => true);
+  if (rateOn(gradeOn(p, session.today), session.today) === undefined && dues.every((d) => d === null)
+    && parts.length === 0) return null;
+  return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0) + parts.reduce((sum, d) => sum + d, 0);
+}
+
+/** A holder's part of a due, in cents: the due times their share divided by 100, rounded half to even. */
+function partCents(due: number, share: string): number {
+  return applyRate(due, share, false);
+}
+
+/** The parts of a claim its holders hold, in cents, added up (0 when it has no figure or no holders). */
+export function sharedOutCents(c: Claim, p: Person): number {
+  const shares = people.shares[c.id];
+  if (!shares || shares.length === 0) return 0;
+  const due = dueCents(c, p);
+  if (due === null) return 0;
+  return shares.reduce((sum, s) => sum + partCents(due, s.share), 0);
+}
+
+/** A claim's due as its own person counts it, in cents: its due less its holders' parts; null for n/a. */
+function ownDueCents(c: Claim, p: Person): number | null {
+  const due = dueCents(c, p);
+  return due === null ? null : due - sharedOutCents(c, p);
+}
+
+/** The parts, in cents, a person holds of others' claims that count live and pass `which`. */
+function heldParts(p: Person, which: (c: Claim) => boolean): number[] {
+  const out: number[] = [];
+  for (const q of people.list) {
+    if (q.id === p.id) continue;
+    for (const c of q.claims) {
+      const share = people.shares[c.id]?.find((s) => s.personId === p.id);
+      if (!share || !countsLive(c, q) || !which(c)) continue;
+      const due = dueCents(c, q);
+      if (due !== null) out.push(partCents(due, share.share));
+    }
+  }
+  return out;
+}
+
+/** A claim's holders as shown on it: `<name> <share>`, comma and space separated. */
+export function sharesShown(c: Claim): string {
+  return (people.shares[c.id] ?? [])
+    .map((s) => `${people.list.find((x) => x.id === s.personId)?.name ?? ''} ${s.share}`)
+    .join(', ');
 }
 
 /**
@@ -989,7 +1038,8 @@ export function personDueCents(p: Person): number | null {
 export function settledTotalCents(p: Person): number {
   return p.claims
     .filter((c) => c.status === 'SETTLED' && countsLive(c, p))
-    .reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
+    .reduce((sum, c) => sum + (ownDueCents(c, p) ?? 0), 0)
+    + heldParts(p, (c) => c.status === 'SETTLED').reduce((sum, d) => sum + d, 0);
 }
 
 /**
@@ -999,7 +1049,8 @@ export function settledTotalCents(p: Person): number {
 export function openTotalCents(p: Person): number {
   return p.claims
     .filter((c) => isOpen(c) && countsLive(c, p))
-    .reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
+    .reduce((sum, c) => sum + (ownDueCents(c, p) ?? 0), 0)
+    + heldParts(p, isOpen).reduce((sum, d) => sum + d, 0);
 }
 
 /** A person's excess, in cents: how far the sum of their figures is above the cap; 0 otherwise. */
