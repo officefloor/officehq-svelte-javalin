@@ -216,8 +216,9 @@ public final class PlanController {
 
     /**
      * POST /api/sheets/{id}/plans/{planId}/amount with body {"amount"}: changes the plan's amount from
-     * the sheet's today; claims already made keep theirs. Refused (400) for an amount the claim form
-     * would refuse. Writes PLAN_CHANGED. Returns the sheet's plans.
+     * the sheet's today; the claims it made that are still DRAFT take it (each edited as the
+     * claim form would, writing CLAIM_EDITED), the others keep theirs. Refused (400) for an amount the claim form
+     * would refuse. Writes PLAN_CHANGED. Returns {plans, people}: the sheet's plans and people.
      */
     public static void changeAmount(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -236,8 +237,9 @@ public final class PlanController {
                 LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
                 long personId;
                 String start;
+                String onSheet;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT person_id, start_date FROM claim_plan WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT person_id, start_date, target_sheet FROM claim_plan WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, planId);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -246,6 +248,7 @@ public final class PlanController {
                         }
                         personId = rs.getLong(1);
                         start = rs.getDate(2).toLocalDate().toString();
+                        onSheet = rs.getString(3) == null ? sheet : rs.getString(3);
                     }
                 }
                 String name = ClaimController.personName(c, sheet, personId);
@@ -266,7 +269,11 @@ public final class PlanController {
                 }
                 Audit.commit(c, Audit.line("PLAN_CHANGED", sheet, user,
                         "name", name, "start", start, "amount", amount.toPlainString()));
-                ctx.json(bySheet(c, sheet));
+                // The plan's claims still DRAFT take the new amount, each edited as the claim form would.
+                for (long claimId : made(c, planId)) {
+                    ClaimController.editAmount(onSheet, user, claimId, amount);
+                }
+                ctx.json(new Changed(bySheet(c, sheet), PersonController.list(c, sheet)));
             } catch (RuntimeException e) {
                 c.rollback();
                 throw e;
@@ -339,6 +346,21 @@ public final class PlanController {
                 return rs.next() ? rs.getLong(1) : null;
             }
         }
+    }
+
+    /** The ids of the claims the plan has made, in the order of their plan dates. */
+    private static List<Long> made(Connection c, long planId) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id FROM claim_plan_made WHERE plan_id = ? ORDER BY plan_date, claim_id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
     }
 
     private static boolean madeOn(Connection c, long planId, LocalDate day) throws SQLException {
@@ -467,6 +489,10 @@ public final class PlanController {
 
     /** Body of a plan add. */
     public record PlanRequest(String amount, String start, String every, String day, String end, String sheet) {
+    }
+
+    /** The result of an amount change: the sheet's plans, and its people with their claims as now stored. */
+    public record Changed(List<Plan> plans, List<PersonController.Person> people) {
     }
 
     /** The result of a generate: how many claims were made, and the sheet's plans and people as stored. */

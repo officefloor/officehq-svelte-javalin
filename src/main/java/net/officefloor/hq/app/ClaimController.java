@@ -204,6 +204,79 @@ public final class ClaimController {
     }
 
     /**
+     * Edits a DRAFT's amount as the claim form would (keeping its date, note, reference and tags),
+     * committed on its own and writing CLAIM_EDITED. Returns false, writing nothing, when the claim
+     * is no longer a DRAFT, already has the amount, or the form would refuse the edit.
+     */
+    static boolean editAmount(String sheet, String user, long claimId, BigDecimal amount) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                long personId;
+                String status;
+                String number;
+                BigDecimal current;
+                LocalDate date;
+                String corrects;
+                String lockedBy;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, status, claim_number, amount, claim_date, due_by, corrects, locked_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            return false;
+                        }
+                        personId = rs.getLong(1);
+                        status = rs.getString(2);
+                        number = rs.getString(3);
+                        current = rs.getBigDecimal(4);
+                        date = rs.getDate(5).toLocalDate();
+                        if (!status.equals("DRAFT") || current.compareTo(amount) == 0) {
+                            c.rollback();
+                            return false;
+                        }
+                        refuseIfClosed(c, sheet, rs.getDate(6).toLocalDate());
+                        corrects = rs.getString(7);
+                        lockedBy = rs.getString(8);
+                    }
+                }
+                refuseIfLockedByOther(c, lockedBy, user);
+                if (LineController.hasLines(c, sheet, claimId)) {
+                    c.rollback();
+                    return false; // a claim with lines has their total as its amount
+                }
+                PersonController.refuseIfRetired(c, sheet, personId, date);
+                if (corrects == null && amount.signum() < 0) {
+                    c.rollback();
+                    return false; // a negative amount needs a claim it corrects
+                }
+                refuseUnlessCorrectable(c, sheet, personId, corrects, amount, claimId);
+                Rollup.Snapshot before = Rollup.take(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setBigDecimal(1, amount);
+                    ps.setString(2, user);
+                    ps.setLong(3, claimId);
+                    ps.setString(4, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.commit(c, sheet, user, before, Audit.line("CLAIM_EDITED", sheet, user, withNumber(number,
+                        "person", personName(c, sheet, personId), "amount", amount.toPlainString(),
+                        "date", date.toString())));
+                return true;
+            } catch (HttpResponseException e) {
+                c.rollback();
+                return false;
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/lock: the edit button. Locks the claim for the signed-in
      * user's editor until it is saved or cancelled, or the sheet's today changes. Refused (423) while
      * another user's editor holds it, and (409) for a claim that cannot be edited: not a DRAFT, or

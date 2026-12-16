@@ -1101,7 +1101,7 @@
   /** Each plan's typed new amount, by plan id. */
   let planNewAmounts = $state<Record<number, string>>({});
 
-  /** Changes the plan's amount from the sheet's today; claims already made keep theirs. */
+  /** Changes the plan's amount from the sheet's today; the claims it made still DRAFT take it, the others keep theirs. */
   async function changePlanAmount(pl: Plan): Promise<void> {
     if (planActing !== null) return;
     planActionErrors[pl.id] = '';
@@ -1112,8 +1112,13 @@
     }
     planActing = pl.id;
     try {
-      people.plans = await postJson<Plan[]>(
+      const res = await postJson<{ plans: Plan[]; people: Person[] }>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/plans/${pl.id}/amount`, { amount: a });
+      people.plans = res.plans;
+      for (const saved of res.people) {
+        const p = people.list.find((x) => x.id === saved.id);
+        if (p) p.claims = saved.claims;
+      }
       planNewAmounts[pl.id] = '';
     } catch {
       planActionErrors[pl.id] = 'The plan amount could not be changed.';
