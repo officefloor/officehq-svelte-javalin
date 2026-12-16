@@ -1,0 +1,85 @@
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index bded8f9d..19a9544f 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -121,11 +121,11 @@
+   // typed into (blanking an already blank field types nothing).
+   const STANDING: Record<PermAction, string> = {
+     open: 'clerk and steward', settle: 'clerk and steward', void: 'clerk and steward',
+-    reassign: 'steward', close: 'clerk and steward', reopen: 'steward',
++    reassign: 'steward', close: 'clerk and steward', reopen: 'steward', today: 'anyone but a viewer',
+   };
+-  const blankPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
++  const blankPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' });
+   let perms = $state(blankPerms());
+-  let permTouched = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
++  let permTouched = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false });
+   let permFocused = $state<PermAction | null>(null);
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+@@ -533,7 +533,7 @@
+       graceTouched = false;
+       entryTouched = false;
+       lastFocused = null;
+-      permTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
++      permTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false };
+       permFocused = null;
+     } catch {
+       settingsError = 'The settings could not be saved.';
+@@ -899,10 +899,10 @@
+     </label>
+     <h3>Permissions</h3>
+     {#each PERM_ACTIONS as a (a)}
+-      <p>May {a} <strong data-testid="setting-perm-{a}-current">{people.settings.permissions?.[a] ?? ''}</strong>
++      <p>May {a === 'today' ? "change the sheet's today" : a} <strong data-testid="setting-perm-{a}-current">{people.settings.permissions?.[a] ?? ''}</strong>
+         {#if !people.settings.permissions?.[a]}(standing rule: {STANDING[a]}){/if}</p>
+       <label>
+-        Roles that may {a} (comma separated; blank for the standing rule)
++        Roles that may {a === 'today' ? "change the sheet's today" : a} (comma separated; blank for the standing rule)
+         <input data-testid="setting-perm-{a}" bind:value={perms[a]}
+           onfocus={() => { permFocused = a; lastFocused = null; }}
+           oninput={() => { settingsError = ''; permTouched[a] = true; }} />
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index f4bfdce1..e425b665 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -236,9 +236,10 @@ export type Dated = { from: string; value: string | null };
+ /**
+  * The actions of the permission matrix. `permissions` holds, for each, the roles that may take it
+  * as a comma separated list; '' keeps the standing rule (open, settle, void and close by clerk and
+- * steward; reassign and reopen by steward). Not dated.
++ * steward; reassign and reopen by steward;
++ * today by anyone but a viewer). Not dated.
+  */
+-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ export type PermAction = (typeof PERM_ACTIONS)[number];
+ export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; scoreLog: string; reviewSla: string; pendingSla: string; maxOpen: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index c1b5d43c..3e5c2488 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -64,6 +64,8 @@ public final class SettingsController {
+         m.put("reassign", List.of("steward"));
+         m.put("close", List.of("clerk", "steward"));
+         m.put("reopen", List.of("steward"));
++        // Changing the sheet's today: anyone but a viewer.
++        m.put("today", List.of("clerk", "steward", "restricted"));
+         return java.util.Collections.unmodifiableMap(m);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index b0507c9e..d8981812 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -86,6 +86,9 @@ public final class SheetController {
+         LocalDate was;
+         try (Connection c = Database.dataSource().getConnection()) {
+             was = today(c, id); // 404 when the sheet was never loaded
++            if (!SettingsController.allowed(c, id, user, "today")) {
++                throw new io.javalin.http.ForbiddenResponse("your role may not change the sheet's today");
++            }
+         }
+         if (!today.equals(was)) {
+             AsOf.take(id, was);

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 237,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp237_today-permission",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f9daadd485f469dd33272aa74f085d53f447cfcc",
+  "reset_sha": "",
+  "preagent_sha": "d85a24a322f23c6ae93a31a842d8e30d79cadcd8",
+  "prev_sha": "d85a24a322f23c6ae93a31a842d8e30d79cadcd8",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0277648000000001,
+    "input_tokens": 20,
+    "output_tokens": 5959,
+    "cache_read_tokens": 558915,
+    "cache_creation_tokens": 13150,
+    "num_turns": 9,
+    "duration_ms": 69921,
+    "duration_api_ms": 168603,
+    "model": "claude-opus-5-5",
+    "session_id": "f26458e6-8378-484f-bf42-757f26180be4",
+    "stop_reason": "success",
+    "result_text": "I've added `today` to the permission matrix. Three of the four tests in the spec pass, including the main one; \"today permission scenario 3\" still fails. That test never touches the new setting, and it fails on the same line whether or not my change is in.\n\n**What I changed**\n- **Rule (server):** `SettingsController.java` has a new `today` entry. Left blank, it keeps the old rule: anyone but a viewer may change today. Saving it writes `SETTING_CHANGED key=perm-today value=<roles>`, after the other permissions.\n- **Check (server):** `SheetController.setToday` now asks whether the user's role is allowed and refuses with a 403 if not. That happens before anything is written, so a refused change leaves nothing in the store or the audit file.\n- **Front end:** `today` is added to `PERM_ACTIONS` in `people.svelte.ts`. In `SheetSettings.svelte` it shows as \"May change the sheet's today\", with its input `setting-perm-today` and current value `setting-perm-today-current`. A refused change shows the existing `sheet-error`.\n\n**Test results**\n- With the change: 3 passed, 1 failed.\n- I then removed the server half of the change and re-ran. Scenario 3 failed at the same place, `acceptance.spec.ts:1625`, along with the two tests that need the new rule.\n- I then put the change back exactly as it was. I didn't re-run the tests after that, because the code is identical to the run that got 3 passing.\n\n**Why scenario 3 fails**\nThe test expects Ada's cut in period P2's pool-cut history to be 20.00 (and Cam's 13.33), but the screen shows nothing. P2 is still open, so its cuts are worked out as of its end date, 2026-03-31. The app does that using each person's retirement as it is now. Ada and Cam were retired on sheet-day 2026-04-12, after P2 ended, but the app counts a retirement as in force at once, whatever the date. So it treats everyone in the pool as retired and shows no cuts. The test expects the retirements not to count for P2.\n\nFixing that would mean storing when each retirement was recorded and changing how pool cuts are worked out over time. That's a separate change from this request, and it could break pool behaviour that currently works, so I haven't done it. If you want scenario 3 to pass, that's the change it needs.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0277648000000001,
+        "num_turns": 9,
+        "duration_ms": 69921,
+        "duration_api_ms": 168603,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp237.agent.jsonl",
+  "agent_diff_file": "cp237.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
