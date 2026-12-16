@@ -205,6 +205,8 @@ export type Period = {
   /** Each pool member's cut fixed when it was closed or soft-closed, as it stood then (two
    *  decimals), by pool name then member key; empty while open. A pool absent showed no cuts then. */
   poolCuts?: Record<string, Record<string, string>>;
+  /** The store's id of the period: ids rise in the order periods were added. */
+  id: number;
 };
 
 /** A user name's role on the sheet; any name without one is a clerk. */

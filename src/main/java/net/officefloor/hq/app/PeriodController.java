@@ -957,7 +957,7 @@ public final class PeriodController {
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
                             ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id, "total"), rs.getBoolean(7),
                             (Integer) rs.getObject(8), personTotals(c, id, "carried"), openings(c, id), rs.getBoolean(9),
-                            poolCuts(c, id)));
+                            poolCuts(c, id), id));
                 }
             }
         }
@@ -1019,11 +1019,13 @@ public final class PeriodController {
      * person's opening balances pasted for it, added up, by person id (part of the carried figure),
      * and whether a steward has locked it (a locked period cannot be reopened), and each pool
      * member's cut fixed when it was closed or soft-closed, by pool name then member key (empty
-     * while open; a pool that showed no cuts then has none).
+     * while open; a pool that showed no cuts then has none), and its id (ids rise in the order
+     * periods are added).
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
             Map<String, String> personTotals, boolean softClosed, Integer cap, Map<String, String> personCarried,
-            Map<String, String> personOpenings, boolean locked, Map<String, Map<String, String>> poolCuts) {
+            Map<String, String> personOpenings, boolean locked, Map<String, Map<String, String>> poolCuts,
+            long id) {
     }
 
     /** Body of a fiscal year generate: the calendar year its first day falls in. */

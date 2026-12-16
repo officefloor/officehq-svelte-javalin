@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, personNamed, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, personNamed, showTags, tagDueCents, useTags, personDueCents, personPeriodDueCents, personPeriodCarriedCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import ColumnChooser from './ColumnChooser.svelte';
   import { HttpError, postJson } from '../api/http';
@@ -100,6 +100,22 @@
       }
     }
     download(lines, `claims-${session.sheet}.csv`);
+  }
+
+  /**
+   * Downloads each person's period figures as CSV with the values their row shows: people in list
+   * order (retired too), each person's periods in the order they were added.
+   */
+  function exportPeriods(): void {
+    const lines = ['person,period,figure,carried'];
+    const periods = [...people.periods].sort((a, b) => a.id - b.id);
+    for (const p of people.list) {
+      for (const period of periods) {
+        lines.push([p.name, period.name, money(personPeriodDueCents(p, period)),
+          money(personPeriodCarriedCents(p, period))].map(csvValue).join(','));
+      }
+    }
+    download(lines, `periods-${session.sheet}.csv`);
   }
 
   /** Puts a person as the store returned them into the list. */
@@ -704,6 +720,7 @@
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
+  <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods (CSV)</button>
 
   <div>
     <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={bulkOpen}>
