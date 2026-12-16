@@ -89,9 +89,10 @@ public final class PasteClaimsController {
             List<Rollup.Snapshot> before = new ArrayList<>();
             List<String> entries = new ArrayList<>();
             for (Line line : lines) {
+                boolean late = PeriodController.softClosedOn(c, sheet, line.date());
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, line.personId());
@@ -99,6 +100,7 @@ public final class PasteClaimsController {
                     ps.setDate(4, Date.valueOf(line.date()));
                     ps.setString(5, line.note());
                     ps.setDate(6, Date.valueOf(SettingsController.dueBy(c, sheet, line.personId(), line.date())));
+                    ps.setBoolean(7, late);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -107,6 +109,11 @@ public final class PasteClaimsController {
                 }
                 entries.add(Audit.line("CLAIM_ADDED", sheet, user, "person", line.person(),
                         "amount", line.amount().toPlainString(), "date", line.date().toString()));
+                if (late) {
+                    before.add(Rollup.take(c, sheet));
+                    entries.add(Audit.line("LATE_ENTRY", sheet, user, "person", line.person(),
+                            "amount", line.amount().toPlainString(), "date", line.date().toString()));
+                }
             }
             List<PersonController.Person> people = new ArrayList<>();
             for (long personId : lines.stream().map(Line::personId).distinct().toList()) {

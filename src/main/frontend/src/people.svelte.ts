@@ -55,6 +55,8 @@ export type Claim = {
   proofs: number;
   /** For a claim split off another: the original's number; null otherwise. */
   splitFrom: string | null;
+  /** Whether it was added while its period was soft-closed. */
+  lateEntry: boolean;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];
@@ -113,6 +115,9 @@ export type Period = {
   /** Each person's figure fixed when it was closed (two decimals), by person id; empty while open.
    *  A person with none (added after the close) shows 0.00 for it. */
   personTotals: Record<string, string>;
+  /** Whether it is soft-closed: its due-total and people's figures are fixed as for a close, but
+   *  claims dated inside it can still be added, edited and have their status changed. */
+  softClosed: boolean;
 };
 
 /** A user name's role on the sheet; any name without one is a clerk. */
@@ -175,12 +180,12 @@ export function periodOf(date: string): Period | undefined {
 }
 
 /**
- * A person's due-total for a period, in cents: while it is closed, the figure fixed for them when
- * it was closed (0 for a person added later); otherwise the dues (as shown now) of their claims
+ * A person's due-total for a period, in cents: while it is closed or soft-closed, the figure fixed
+ * for them then (0 for a person added later); otherwise the dues (as shown now) of their claims
  * whose date falls in it that counted at the end of its last day (`countsAsOf`).
  */
 export function personPeriodDueCents(p: Person, period: Period): number {
-  if (period.closed) {
+  if (period.closed || period.softClosed) {
     const fixed = period.personTotals?.[String(p.id)];
     return fixed == null ? 0 : cents(fixed);
   }

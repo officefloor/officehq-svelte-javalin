@@ -61,15 +61,17 @@ public final class QuickAddController {
                 entries.add(Audit.line("PERSON_ADDED", sheet, user, "name", name, "grade", "A"));
             }
             PersonController.refuseIfRetired(c, sheet, personId, today);
+            boolean late = PeriodController.softClosedOn(c, sheet, today);
             before.add(Rollup.take(c, sheet));
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, '', ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, '', ?, ?)",
                     java.sql.Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
                 ps.setBigDecimal(3, amount);
                 ps.setDate(4, Date.valueOf(today));
                 ps.setDate(5, Date.valueOf(SettingsController.dueBy(c, sheet, personId, today)));
+                ps.setBoolean(6, late);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
@@ -78,6 +80,11 @@ public final class QuickAddController {
             }
             entries.add(Audit.line("CLAIM_ADDED", sheet, user,
                     "person", name, "amount", amount.toPlainString(), "date", today.toString()));
+            if (late) {
+                before.add(Rollup.take(c, sheet));
+                entries.add(Audit.line("LATE_ENTRY", sheet, user,
+                        "person", name, "amount", amount.toPlainString(), "date", today.toString()));
+            }
             PersonController.Person person = PersonController.find(c, sheet, personId);
             Audit.commitSteps(c, sheet, user, before, entries);
             ctx.json(person);
