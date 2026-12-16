@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, showTags, useTags, type Claim, type Person } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, showTags, useTags, type Claim, type Person, type Pool } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -416,6 +416,40 @@
     }
   }
 
+  /** The person chosen to merge this one into (an id, '' for none). */
+  let mergeInto = $state('');
+  let merging = $state(false);
+
+  /** Merges this person into the chosen one (a steward only); on success this row leaves the list. */
+  async function merge(): Promise<void> {
+    if (merging) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    if (mergeInto === '') {
+      personError = 'Choose the person to merge this one into.';
+      return;
+    }
+    merging = true;
+    try {
+      const r = await postJson<{ people: Person[]; pools: Pool[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/merge`, { intoId: Number(mergeInto) });
+      const gone = person.id;
+      people.watched = people.watched.filter((id) => id !== gone);
+      selection.people = selection.people.filter((id) => id !== gone);
+      selection.claims = [];
+      people.pools = r.pools;
+      people.list = r.people;
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward may merge people.'
+        : e instanceof HttpError && e.status === 409
+        ? 'These people cannot be merged: a person cannot be merged into themselves, nor a retired person, nor into one.'
+        : 'The people could not be merged.';
+    } finally {
+      merging = false;
+    }
+  }
+
   /** Whether the claim's row shows it deferred: deferred now, or voided while its deferral still ran
    *  (a void keeps the deferral it had; a settled claim was never deferred past the sheet's today). */
   function deferralShown(c: Claim): boolean {
@@ -824,6 +858,13 @@
       </select>
       <button type="button" data-testid="person-patron-add" disabled={addingPatron} onclick={addPatron}>Add patron</button>
       {#if patronError}<span data-testid="person-patron-error">{patronError}</span>{/if}
+    </td>
+    <td>
+      <select data-testid="person-merge-into" bind:value={mergeInto} onchange={() => (personError = '')}>
+        <option value="">Merge into…</option>
+        {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+      </select>
+      <button type="button" data-testid="person-merge" disabled={merging} onclick={merge}>Merge</button>
     </td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
     <td>
