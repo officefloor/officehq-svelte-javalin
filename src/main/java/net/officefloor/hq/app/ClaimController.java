@@ -331,7 +331,59 @@ public final class ClaimController {
      * a clerk settles it while its due is above the clerk limit.
      */
     public static void settle(Context ctx) throws SQLException {
-        changeStatus(ctx, "SETTLED", "CLAIM_SETTLED", "OPEN");
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        SettleRequest req = ctx.body().isBlank() ? null : ctx.bodyAsClass(SettleRequest.class);
+        String onText = req == null || req.on() == null ? "" : req.on().strip();
+        SettleAsOf asOf = null;
+        if (!onText.isEmpty()) {
+            LocalDate on;
+            try {
+                on = LocalDate.parse(onText);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BadRequestResponse("type the date to settle as of as yyyy-MM-dd");
+            }
+            asOf = settleAsOf(sheet, claimId, on);
+        }
+        ctx.json(changeStatusIn(sheet, user, claimId, "SETTLED", "CLAIM_SETTLED", null, null, false, asOf, "OPEN"));
+    }
+
+    /** Body of a settle: the date (yyyy-MM-dd) to settle as of; blank or absent settles as of today. */
+    public record SettleRequest(String on) {
+    }
+
+    /** A settle as of a date: the date, and the claim's due as it stood at the end of it (null: n/a). */
+    record SettleAsOf(LocalDate on, BigDecimal due) {
+    }
+
+    /**
+     * The claim's due as it stood at the end of {@code on}, worked out as the as-of view does.
+     * Refused (409) for a date after the sheet's today, or a claim the sheet did not hold then.
+     */
+    private static SettleAsOf settleAsOf(String sheet, long claimId, LocalDate on) throws SQLException {
+        LocalDate today;
+        try (Connection c = Database.dataSource().getConnection()) {
+            today = SheetController.today(c, sheet);
+        }
+        if (on.isAfter(today)) {
+            throw new ConflictResponse("a claim cannot be settled as of a date after the sheet's today");
+        }
+        BigDecimal[] due = new BigDecimal[1];
+        boolean held = AsOf.view(sheet, on, (c, rows) -> {
+            Claim then;
+            try {
+                then = find(c, rows, claimId);
+            } catch (NotFoundResponse e) {
+                return false;
+            }
+            due[0] = dueNow(c, rows, then);
+            return true;
+        });
+        if (!held) {
+            throw new ConflictResponse("the claim did not exist on " + on);
+        }
+        return new SettleAsOf(on, due[0]);
     }
 
     /**
@@ -480,7 +532,7 @@ public final class ClaimController {
             boolean refusedAny = ordered.size() < ids.size();
             for (int i = 0; i < ordered.size() && !refusedAny; i++) {
                 try {
-                    changeStatusIn(sheet, user, ordered.get(i), "SETTLED", "CLAIM_SETTLED", null, null, true, "OPEN");
+                    changeStatusIn(sheet, user, ordered.get(i), "SETTLED", "CLAIM_SETTLED", null, null, true, null, "OPEN");
                 } catch (io.javalin.http.HttpResponseException e) {
                     refusedAny = true;
                 }
@@ -556,7 +608,7 @@ public final class ClaimController {
         List<Claim> done = new ArrayList<>();
         for (long id : ordered) {
             try {
-                done.add(changeStatusIn(sheet, user, id, to, event, null, batch, false, from));
+                done.add(changeStatusIn(sheet, user, id, to, event, null, batch, false, null, from));
             } catch (io.javalin.http.HttpResponseException e) {
                 refused++;
             }
@@ -601,7 +653,7 @@ public final class ClaimController {
      */
     private static Claim changeStatus(String sheet, String user, long claimId, String to, String event,
             String reason, String... from) throws SQLException {
-        return changeStatusIn(sheet, user, claimId, to, event, reason, null, false, from);
+        return changeStatusIn(sheet, user, claimId, to, event, reason, null, false, null, from);
     }
 
     /**
@@ -611,10 +663,10 @@ public final class ClaimController {
      * checked: a refusal is thrown as usual, otherwise nothing is written and null is returned.
      */
     private static Claim changeStatusIn(String sheet, String user, long claimId, String to, String event,
-            String reason, Integer bulkBatch, boolean checkOnly, String... from) throws SQLException {
+            String reason, Integer bulkBatch, boolean checkOnly, SettleAsOf asOf, String... from) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            StatusChange change = changeStatusOn(c, sheet, user, claimId, to, event, reason, bulkBatch, checkOnly, false, from);
+            StatusChange change = changeStatusOn(c, sheet, user, claimId, to, event, reason, bulkBatch, checkOnly, false, asOf, from);
             if (change == null) {
                 return null;
             }
@@ -635,7 +687,7 @@ public final class ClaimController {
      * without committing: a refusal throws, and the caller rolls back.
      */
     static StatusChange openOn(Connection c, String sheet, String user, long claimId) throws SQLException {
-        return changeStatusOn(c, sheet, user, claimId, "OPEN", "CLAIM_OPENED", null, null, false, false, "DRAFT");
+        return changeStatusOn(c, sheet, user, claimId, "OPEN", "CLAIM_OPENED", null, null, false, false, null, "DRAFT");
     }
 
     /**
@@ -645,7 +697,7 @@ public final class ClaimController {
      */
     private static StatusChange changeStatusOn(Connection c, String sheet, String user, long claimId, String to,
             String event, String reason, Integer bulkBatch, boolean checkOnly, boolean judgedOnOriginal,
-            String... from) throws SQLException {
+            SettleAsOf asOf, String... from) throws SQLException {
         {
             Claim claim = find(c, sheet, claimId);
             refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
@@ -738,7 +790,7 @@ public final class ClaimController {
             // n/a is within any limit); one above it goes to PENDING for a steward to approve.
             if (to.equals("SETTLED") && claim.status().equals("OPEN") && !steward) {
                 BigDecimal limit = SettingsController.clerkLimitFor(c, sheet, claim.personId());
-                BigDecimal due = dueNow(c, sheet, claim);
+                BigDecimal due = asOf != null ? asOf.due() : dueNow(c, sheet, claim);
                 if (limit != null && due != null && due.compareTo(limit) > 0) {
                     to = "PENDING";
                     event = "CLAIM_PENDING";
@@ -781,7 +833,8 @@ public final class ClaimController {
             // A claim bound by a statement is settled at its bound figure.
             // Its late charge on the sheet's today is frozen in with it.
             // Voiding a settled claim keeps its frozen figure (shown, but counted in no total).
-            BigDecimal settledDue = to.equals("SETTLED") ? dueNow(c, sheet, claim)
+            // Settled as of a date: frozen at its due as it stood at the end of that date.
+            BigDecimal settledDue = to.equals("SETTLED") ? (asOf != null ? asOf.due() : dueNow(c, sheet, claim))
                     : reversing && claim.settledDue() != null ? new BigDecimal(claim.settledDue()) : null;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, batch = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
@@ -828,6 +881,12 @@ public final class ClaimController {
                 fields = java.util.Arrays.copyOf(fields, fields.length + 2);
                 fields[fields.length - 2] = "due";
                 fields[fields.length - 1] = settledDue == null ? "n/a" : settledDue.toPlainString();
+                if (asOf != null) {
+                    // Settled as of a date: the line ends with that date.
+                    fields = java.util.Arrays.copyOf(fields, fields.length + 2);
+                    fields[fields.length - 2] = "on";
+                    fields[fields.length - 1] = asOf.on().toString();
+                }
             }
             if (reversing) {
                 // A voided settled claim's line ends with the frozen figure it reversed.
@@ -1544,7 +1603,7 @@ public final class ClaimController {
             }
             SplitChange split = splitOn(c, sheet, user, claimId, part);
             StatusChange settle = changeStatusOn(c, sheet, user, split.createdId(), "SETTLED", "CLAIM_SETTLED",
-                    null, null, false, true, "OPEN");
+                    null, null, false, true, null, "OPEN");
             Audit.commitGroups(c, sheet, user, List.of(split.before(), settle.before()),
                     List.of(split.entries(), settle.entries()));
             ctx.json(new Split(find(c, sheet, claimId), find(c, sheet, split.createdId())));

@@ -47,6 +47,8 @@
   };
   /** The reason typed for rejecting a pending claim, by claim id. */
   let rejectReasons = $state<Record<number, string>>({});
+  /** The date typed to settle each claim as of (blank: the sheet's today), by claim id. */
+  let settleDates = $state<Record<number, string>>({});
   /** The void reason chosen from the sheet's list, by claim id. */
   let voidReasons = $state<Record<number, string>>({});
 
@@ -71,15 +73,18 @@
       claimErrors[c.id] = 'Choose a reason for voiding this claim.';
       return;
     }
+    const settleOn = action === 'settle' ? (settleDates[c.id] ?? '').trim() : '';
     changing = c.id;
     try {
       const saved = await postJson<Claim>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/${action}`,
-        action === 'reject' ? { reason } : action === 'void' && voidReason !== '' ? { reason: voidReason } : {});
+        action === 'reject' ? { reason } : action === 'void' && voidReason !== '' ? { reason: voidReason }
+          : action === 'settle' && settleOn !== '' ? { on: settleOn } : {});
       const list = people.list.find((p) => p.id === person.id)?.claims;
       const i = list?.findIndex((x) => x.id === c.id) ?? -1;
       if (list && i >= 0) list[i] = saved;
       if (action === 'reject') delete rejectReasons[c.id];
+      if (action === 'settle') delete settleDates[c.id];
       if (action === 'void' && voidReason !== '') {
         const r = people.voidReasons.find((x) => x.reason === voidReason);
         if (r) r.count += 1;
@@ -96,6 +101,10 @@
           : action === 'approve' || action === 'reject'
           ? 'Only a steward can approve or reject a pending claim.'
           : `Your role may not ${action} a claim on this sheet.`
+        : e instanceof HttpError && e.status === 400 && action === 'settle'
+        ? 'Type the date to settle as of as yyyy-MM-dd.'
+        : e instanceof HttpError && e.status === 409 && action === 'settle' && settleOn !== '' && c.status === 'OPEN'
+        ? `This claim cannot be settled as of ${settleOn} (the date must be on or before today, the claim must have existed then, and the claim must be settleable now).`
         : e instanceof HttpError && e.status === 400 && action === 'void'
         ? 'Choose a reason for voiding this claim from the sheet\'s list.'
         : e instanceof HttpError && e.status === 400
@@ -1567,6 +1576,12 @@
       </td>
       <td>
         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
+        <input
+          data-testid="claim-settle-date"
+          placeholder="Settle as of"
+          value={settleDates[c.id] ?? ''}
+          oninput={(e) => { settleDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
         <button type="button" data-testid="claim-settle" disabled={changing === c.id} onclick={() => changeStatus(c, 'settle')}>Settle</button>
         <button type="button" data-testid="claim-resettle" disabled={changing === c.id} onclick={() => resettle(c)}>Re-settle</button>
         <button type="button" data-testid="claim-approve" disabled={changing === c.id} onclick={() => changeStatus(c, 'approve')}>Approve</button>
