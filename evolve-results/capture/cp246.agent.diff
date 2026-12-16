@@ -1,0 +1,60 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 92a0765b..6d43a54a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -907,7 +907,7 @@
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+     <table data-testid="people-list">
+-      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Set grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Statement lines</th><th>Timeline</th><th>Active</th><th>Hold</th><th>Flag</th><th>Approver</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
++      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Set grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Open claims</th><th>Settled claims</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Snapshots</th><th>Statement lines</th><th>Timeline</th><th>Active</th><th>Hold</th><th>Flag</th><th>Approver</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+       {#each shown as p (p.id)}
+         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
+       {/each}
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 28926144..35a83751 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -2,7 +2,7 @@
+   import { fig } from '../locale.svelte';
+   import { shows } from '../columns.svelte';
+   import { session } from '../session.svelte';
+-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, sharesShown, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personBand, personScore, planNextDates, retired, reviewLate, pendingLate, selection, showTags, useTags, type Claim, type Share, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
++  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, sharesShown, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personBand, personScore, personStatusCount, planNextDates, retired, reviewLate, pendingLate, selection, showTags, useTags, type Claim, type Share, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
+   import { HttpError, getJson, postJson } from '../api/http';
+   import { untrack } from 'svelte';
+ 
+@@ -1275,6 +1275,8 @@
+   const settledTotal = $derived(money(settledTotalCents(person)));
+   const openTotal = $derived(money(openTotalCents(person)));
+   const overdueCount = $derived(overdueClaims(person).length);
++  const openCount = $derived(personStatusCount(person, 'OPEN'));
++  const settledCount = $derived(personStatusCount(person, 'SETTLED'));
+   const score = $derived(personScore(person));
+   const band = $derived(personBand(person));
+   const overdueTotal = $derived(money(overdueCents(person)));
+@@ -1590,6 +1592,8 @@
+     <td data-testid="person-cut-total">{fig(cutTotal)}</td>
+     <td data-testid="person-settled-total">{fig(settledTotal)}</td>
+     <td data-testid="person-open-total">{fig(openTotal)}</td>
++    <td data-testid="person-claims-OPEN-count">{openCount}</td>
++    <td data-testid="person-claims-SETTLED-count">{settledCount}</td>
+     {#if shows('overdue-count')}<td data-testid="person-overdue-count">{overdueCount}</td>{/if}
+     <td data-testid="person-score">{score}</td>
+     <td data-testid="person-band">{band}</td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index da665265..322670e5 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -1369,6 +1369,11 @@ export function statusCount(s: ClaimStatus): number {
+   return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0);
+ }
+ 
++/** How many of the person's claims are in the status. */
++export function personStatusCount(p: Person, s: ClaimStatus): number {
++  return p.claims.filter((c) => c.status === s).length;
++}
++
+ /** How many REVIEW claims on the sheet are assigned to `user`. */
+ export function reviewsAssignedTo(user: string): number {
+   return people.list.reduce(
