@@ -14,6 +14,7 @@
   import Periods from '../components/Periods.svelte';
   import SheetSettings from '../components/SheetSettings.svelte';
   import Summary from '../components/Summary.svelte';
+  import Dashboard from '../components/Dashboard.svelte';
   import Header from '../components/Header.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
@@ -62,7 +63,7 @@
     }
   }
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -83,6 +84,7 @@
     people.periods = sheet.periods;
     people.settings = sheet.settings;
     people.watched = sheet.watched;
+    people.role = sheet.role ?? 'clerk';
     people.editing = sheet.editing ?? [];
     people.lastBatch = sheet.lastBatch ?? null;
     people.descendants = sheet.descendants ?? { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
@@ -288,7 +290,7 @@
       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<Header /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
+    {#key session.sheet}<Header /><Dashboard /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}

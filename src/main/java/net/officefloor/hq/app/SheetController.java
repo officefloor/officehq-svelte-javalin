@@ -283,6 +283,8 @@ public final class SheetController {
                     "holidays", HolidayController.bySheet(c, id),
                     "periods", PeriodController.bySheet(c, id),
                     "settings", SettingsController.view(c, id)));
+            // The user's role on the sheet as it stands (a delegation covering its today counts).
+            out.put("role", SettingsController.role(c, id, user));
             out.put("tags", ClaimController.tagsBySheet(c, id));
             out.put("voidReasons", VoidReasonController.bySheet(c, id));
             out.put("templates", TemplateController.bySheet(c, id));

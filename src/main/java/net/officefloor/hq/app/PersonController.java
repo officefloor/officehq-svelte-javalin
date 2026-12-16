@@ -1795,14 +1795,14 @@ public final class PersonController {
 
     /**
      * Each person's statement lines, by person id: one per statement still standing (a cancelled
-     * one is gone), oldest first by statement date (ties in the order of their history), as
+     * one is gone), in the order they were issued (a statement as of a past date among them), as
      * "&lt;statement date&gt; &lt;due-total&gt;". Statements a merge or transfer brought over are among them.
      */
     static Map<Long, List<String>> statementsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<String>> out = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, statement_date, stated_total FROM statement WHERE sheet_id = ? "
-                        + "ORDER BY person_id, statement_date, seq")) {
+                        + "ORDER BY person_id, seq")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

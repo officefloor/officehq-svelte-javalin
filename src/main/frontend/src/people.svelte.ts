@@ -311,6 +311,8 @@ export const people = $state({
   lines: {} as Record<number, string[]>,
   periods: [] as Period[],
   watched: [] as number[],
+  /** The signed-in user's role on the sheet as loaded (as of the date shown, when one is). */
+  role: 'clerk' as string,
   editing: [] as number[],
   /** The number of the sheet's last bulk settle batch; null when there has been none. */
   lastBatch: null as number | null,
@@ -1083,6 +1085,11 @@ export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SE
 /** The number of claims on the sheet in a status, retired people's included. */
 export function statusCount(s: ClaimStatus): number {
   return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0);
+}
+
+/** How many claims on the sheet are overdue and count live, retired people's included. */
+export function overdueCount(): number {
+  return people.list.reduce((n, p) => n + overdueClaims(p).length, 0);
 }
 
 /** The sheet's due-total in cents: every person's due-total added up, n/a skipped, trimmed. */
