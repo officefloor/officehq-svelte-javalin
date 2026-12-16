@@ -25,6 +25,8 @@
   let policyDateChanged = $state(false);
   let numberingFrom = $state(settings.periodNumberingFrom);
   let numberingFromChanged = $state(false);
+  let cap = $state(settings.cap);
+  let capChanged = $state(false);
   let error = $state('');
   let saving = $state(false);
 
@@ -47,9 +49,11 @@
         periodNumberingFrom: numberingFromChanged || numberingFrom.trim() !== settings.periodNumberingFrom ? numberingFrom : undefined,
         gradeTerms: Object.fromEntries(GRADES.map((g) => [g,
           gradeTermsChanged[g] || gradeTerms[g].trim() !== ownTerms(g) ? gradeTerms[g] : undefined])),
+        cap: capChanged || cap.trim() !== settings.cap ? cap : undefined,
         latePct: latePctChanged || (latePct.trim() !== '' && latePct.trim() !== settings.latePct) ? latePct : undefined,
       });
       latePctChanged = false;
+      capChanged = false;
       policyDateChanged = false;
       numberingFromChanged = false;
       limitChanged = false;
@@ -113,6 +117,10 @@
       Period numbering from
       <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={numberingFrom} oninput={() => { error = ''; numberingFromChanged = true; }} onkeydown={() => { error = ''; numberingFromChanged = true; }} />
     </label>
+    <label>
+      Cap
+      <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: none" bind:value={cap} oninput={() => { error = ''; capChanged = true; }} onkeydown={() => { error = ''; capChanged = true; }} />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
@@ -126,6 +134,8 @@
   <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate}</span> (blank: the sheet's today; a claim dated before it rounds half up, on or after it half to even)</p>
 
   <p>Period numbering from: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</span> (blank: off; on or after it, a claim opened is numbered within its period, or X-n in no period)</p>
+
+  <p>Cap in force: <span data-testid="setting-cap-current">{settings.cap}</span> (blank: none; a person's due-total is at most it)</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole}>

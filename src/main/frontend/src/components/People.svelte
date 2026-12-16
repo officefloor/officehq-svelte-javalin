@@ -1,6 +1,6 @@
 <script lang="ts">
   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, selection, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
-  import { personDue, overdueClaims, overdueCents } from '../rates.svelte';
+  import { personDue, personExcess, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
   import Claims from './Claims.svelte';
@@ -265,6 +265,7 @@
         <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
+        <span>excess <span data-testid="person-excess">{money(personExcess(p, session.today))}</span></span>
         <span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>
         <span>overdue due <span data-testid="person-overdue-total">{money(overdueCents(p, session.today))}</span></span>
         <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>

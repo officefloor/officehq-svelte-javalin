@@ -165,8 +165,30 @@ export function overdueCents(p: Person, today: string | null): number {
  * it, unless a counted claim has a figure (fixed, or live at an earlier grade's rate): then it is
  * the sum of the figures there are.
  */
-export function personDue(p: Person, today: string | null): number | null {
+function figuresDue(p: Person, today: string | null): number | null {
   const list = counted(p);
   if (rateOn(gradeOn(p, today), today) === undefined && !list.some((c) => claimDue(c, p) !== null)) return null;
   return list.reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+}
+
+/** The sheet's cap in cents; null when there is none. */
+function capCents(): number | null {
+  return settings.cap === '' ? null : cents(settings.cap);
+}
+
+/**
+ * A person's due-total, in cents, as shown and as every total adds it up: the sum of their
+ * figures (see above), at most the sheet's cap. Null (n/a) is not capped.
+ */
+export function personDue(p: Person, today: string | null): number | null {
+  const sum = figuresDue(p, today);
+  const cap = capCents();
+  return sum === null || cap === null ? sum : Math.min(sum, cap);
+}
+
+/** A person's excess, in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+export function personExcess(p: Person, today: string | null): number {
+  const sum = figuresDue(p, today);
+  const cap = capCents();
+  return sum === null || cap === null ? 0 : Math.max(sum - cap, 0);
 }

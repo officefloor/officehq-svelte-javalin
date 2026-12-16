@@ -96,6 +96,7 @@ public final class Rollup {
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
             ClaimController.Late late = ClaimController.late(c, sheet);
             Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+            BigDecimal cap = SettingsController.cap(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
                             + " FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
@@ -133,6 +134,7 @@ public final class Rollup {
                         // As the screen shows it: n/a when the grade in force today has no rate
                         // today and no counted claim has a figure.
                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
+                        due = SettingsController.capped(due, cap);
                         people.put(id, new Figures(rs.getString(2), claimed,
                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due))));
                         claimedTotal = claimedTotal.add(claimed);

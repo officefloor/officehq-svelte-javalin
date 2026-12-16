@@ -277,7 +277,7 @@ public final class PersonController {
                 // As the screen shows it: n/a when the grade in force today has no rate today
                 // and no counting claim has a figure.
                 String shown = !fixed && !RateController.hasRate(c, sheet, grade, today)
-                        ? "n/a" : ClaimController.money(total);
+                        ? "n/a" : ClaimController.money(SettingsController.capped(total, SettingsController.cap(c, sheet)));
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET statement_count = statement_count + 1, stated_total = ?,"
                                 + " statement_date = ? WHERE id = ?")) {

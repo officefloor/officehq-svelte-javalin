@@ -14,7 +14,9 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
   /** Period numbering from (YYYY-MM-DD); '' when blank (off). */
   periodNumberingFrom: string;
   /** The grades' own terms (whole days), by grade; a grade not listed uses the sheet's terms. */
-  gradeTerms: Partial<Record<Grade, number>> };
+  gradeTerms: Partial<Record<Grade, number>>;
+  /** The cap (two decimals): a person's due-total is at most it; '' when blank (none). */
+  cap: string };
 
 export const ROLES = ['clerk', 'steward'] as const;
 
@@ -24,7 +26,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {} });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '' });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -43,6 +45,7 @@ function apply(s: Settings): void {
   settings.policyDate = s.policyDate ?? '';
   settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
   settings.gradeTerms = s.gradeTerms ?? {};
+  settings.cap = s.cap ?? '';
 }
 
 /** The terms in force for a grade: its own, else the sheet's. */
@@ -57,13 +60,13 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {} });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '' });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>> }): Promise<void> {
-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string }): Promise<void> {
+  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -103,6 +106,11 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     const v = changed.periodNumberingFrom.trim();
     if (v && !DATE.test(v)) throw new Error('Enter the period numbering from date as YYYY-MM-DD, or leave it blank for off.');
     body.periodNumberingFrom = v;
+  }
+  if (changed.cap !== undefined) {
+    const v = changed.cap.trim();
+    if (v && !MONEY.test(v)) throw new Error('Enter the cap as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
+    body.cap = v;
   }
   apply(await postJson<Settings>(`${base(sheet)}/settings`, body));
 }
