@@ -354,23 +354,25 @@ function frozen(c: Claim): boolean {
 /**
  * A claim's due, in cents: the figure fixed when it was settled, otherwise the figure its last
  * statement bound it to, otherwise its amount times the rate in force on the claim's date of the
- * person's grade in force on that date, raised to the sheet's floor in force on that date; null when it has no figure (n/a).
+ * person's grade in force on that date, plus its late charge, raised to the sheet's floor in force on that date; null when it has no figure (n/a).
  */
 export function dueCents(c: Claim, p: Person): number | null {
   if (frozen(c)) return cents(c.settledDue!);
   const figure = figureCents(c, gradeOn(p, c.date));
-  return figure === null ? null : figure + lateCents(c, figure);
+  if (figure === null) return null;
+  const charged = figure + lateCents(c, figure);
+  // The floor is applied last; a correction has no floor.
+  return isCorrection(c) ? charged : Math.max(charged, cents(settingOn('floor', c.date, '1.00') ?? '1.00'));
 }
 
 /**
- * A claim's figure before any late charge: bound by its statement (unless PENDING), otherwise its
- * floored live due.
+ * A claim's figure before any late charge and floor: bound by its statement (unless PENDING),
+ * otherwise its amount times its rate.
  */
 function figureCents(c: Claim, grade: Grade | undefined): number | null {
   if (c.stated && c.status !== 'PENDING') return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
-  if (pct !== undefined && isCorrection(c)) return applyRate(cents(c.amount), pct, roundsHalfUp(c)); // no floor
-  return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct, roundsHalfUp(c)), cents(settingOn('floor', c.date, '1.00') ?? '1.00'));
+  return pct === undefined ? null : applyRate(cents(c.amount), pct, roundsHalfUp(c));
 }
 
 /** Whole days from one yyyy-MM-dd date to another. */
