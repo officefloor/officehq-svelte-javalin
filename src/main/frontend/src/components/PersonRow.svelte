@@ -105,6 +105,40 @@
     }
   }
 
+  /** The new date typed to re-date each claim to, by claim id. */
+  let redateDates = $state<Record<number, string>>({});
+
+  /** A steward re-dates an OPEN or PENDING claim to the date typed for it. */
+  async function redate(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    const date = (redateDates[c.id] ?? '').trim();
+    if (date === '') {
+      claimErrors[c.id] = 'Type the new date for this claim.';
+      return;
+    }
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/redate`, { date });
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+      delete redateDates[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 400
+        ? 'Type the date as yyyy-MM-dd.'
+        : e instanceof HttpError && e.status === 403
+        ? 'Only a steward can re-date a claim.'
+        : e instanceof HttpError && e.status === 409
+        ? `This claim cannot be re-dated to that date (it must be OPEN or PENDING, outside a closed period, the new date outside one too and not after the person's retirement).`
+        : 'The claim could not be re-dated.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The amount typed to split off each claim, by claim id. */
   let splitAmounts = $state<Record<number, string>>({});
 
@@ -577,6 +611,13 @@
           oninput={(e) => { deferDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
         />
         <button type="button" data-testid="claim-defer" disabled={changing === c.id} onclick={() => defer(c)}>Defer</button>
+        <input
+          data-testid="claim-date-new"
+          placeholder="New date"
+          value={redateDates[c.id] ?? ''}
+          oninput={(e) => { redateDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-redate" disabled={changing === c.id} onclick={() => redate(c)}>Re-date</button>
         <button type="button" data-testid="claim-proof" disabled={changing === c.id} onclick={() => addProof(c)}>Add proof</button>
         <input
           data-testid="claim-split-amount"

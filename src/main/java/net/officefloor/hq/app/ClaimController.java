@@ -544,6 +544,89 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/redate with body {"date"}: a steward moves an OPEN or
+     * PENDING claim to a new date. Its due-by stays as it was fixed and a statement binding stays;
+     * its period follows the new date, and with period numbering on a change of period gives it the
+     * next number of its new period's sequence (the old one is never used again). CLAIM_REDATED ends
+     * old=&lt;old date&gt; new=&lt;new date&gt;. Refused (403) for a non-steward; refused (409) for a
+     * claim not OPEN or PENDING, a claim dated inside a closed period, a new date inside one, or a
+     * new date after the person's retirement.
+     */
+    public static void redate(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        RedateRequest req = ctx.bodyAsClass(RedateRequest.class);
+        LocalDate date = SheetController.parseDate(req == null ? null : req.date());
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            if (!SettingsController.role(c, sheet, user).equals("steward")) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can re-date a claim");
+            }
+            Claim claim = find(c, sheet, claimId);
+            if (!List.of("OPEN", "PENDING").contains(claim.status())) {
+                c.rollback();
+                throw new ConflictResponse("a " + claim.status() + " claim cannot be re-dated");
+            }
+            LocalDate old = LocalDate.parse(claim.date());
+            refuseIfClosed(c, sheet, old);
+            refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, sheet, claim.personId(), date);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            String number = claim.number();
+            if (periodNumberingOn(c, sheet) && !periodKey(c, sheet, old).equals(periodKey(c, sheet, date))) {
+                number = nextNumber(c, sheet, date);
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET claim_date = ?, claim_number = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setString(2, number);
+                ps.setLong(3, claimId);
+                ps.setString(4, sheet);
+                ps.setString(5, claim.status());
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            String[] fields = withNumber(number,
+                    "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
+                    "date", date.toString());
+            fields = java.util.Arrays.copyOf(fields, fields.length + 4);
+            fields[fields.length - 4] = "old";
+            fields[fields.length - 3] = old.toString();
+            fields[fields.length - 2] = "new";
+            fields[fields.length - 1] = date.toString();
+            Audit.commit(c, sheet, user, before, Audit.line("CLAIM_REDATED", sheet, user, fields));
+            ctx.json(find(c, sheet, claimId));
+        }
+    }
+
+    /** Body of a re-date: the claim's new date. */
+    public record RedateRequest(String date) {
+    }
+
+    /** Whether period numbering is on: its from date set and the sheet's today on or after it. */
+    private static boolean periodNumberingOn(Connection c, String sheet) throws SQLException {
+        LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
+        return from != null && !SheetController.today(c, sheet).isBefore(from);
+    }
+
+    /** The numbering sequence key of the period holding {@code date}: P&lt;period id&gt;, or X when none. */
+    private static String periodKey(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? "P" + rs.getLong(1) : "X";
+            }
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/defer with body {"until"}: defers an OPEN claim until a
      * date after the sheet's today. Refused (400) for a blank or bad date; refused (409) for a claim
      * not OPEN, a date not after today, or a claim dated inside a closed period.
