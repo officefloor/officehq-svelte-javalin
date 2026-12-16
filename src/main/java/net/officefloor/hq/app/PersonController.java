@@ -1,0 +1,102 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** People on a sheet: each has a name (required) and a grade (A, B or C). */
+public final class PersonController {
+
+    private static final Set<String> GRADES = Set.of("A", "B", "C");
+
+    private PersonController() {
+    }
+
+    /** GET /api/sheets/{id}/people — the sheet's people in the order they were added. */
+    public static void list(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(people(c, sheet));
+        }
+    }
+
+    /** POST /api/sheets/{id}/people — body {@code {"name": ..., "grade": ...}} adds a person. */
+    public static void create(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.today(c, sheet); // 404 when the sheet does not exist
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, sheet);
+                ps.setString(2, body.name());
+                ps.setString(3, body.grade());
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade()));
+                }
+            }
+        }
+    }
+
+    /** POST /api/sheets/{id}/people/{personId} — replaces the person's name and grade. */
+    public static void update(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setString(1, body.name());
+            ps.setString(2, body.grade());
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("No such person");
+            }
+            ctx.json(new Person(personId, body.name(), body.grade()));
+        }
+    }
+
+    private static PersonRequest valid(PersonRequest body) {
+        String name = body == null || body.name() == null ? "" : body.name().trim();
+        String grade = body == null || body.grade() == null ? "" : body.grade().trim();
+        if (name.isEmpty()) {
+            throw new BadRequestResponse("Enter a name.");
+        }
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("Choose a grade: A, B or C.");
+        }
+        return new PersonRequest(name, grade);
+    }
+
+    private static List<Person> people(Connection c, String sheet) throws SQLException {
+        List<Person> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                }
+            }
+        }
+        return out;
+    }
+
+    public record PersonRequest(String name, String grade) {
+    }
+
+    public record Person(long id, String name, String grade) {
+    }
+}

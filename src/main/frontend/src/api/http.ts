@@ -3,7 +3,7 @@
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
-    throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
+    throw new Error((await message(res)) || `${init?.method ?? 'GET'} ${path} -> ${res.status}`);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
@@ -18,4 +18,16 @@ export function postJson<T>(path: string, body: unknown): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+// The reason the server gave for a refusal: Javalin's error body is JSON with a `title`, or text.
+async function message(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '');
+  try {
+    const body = JSON.parse(text) as { title?: unknown };
+    if (typeof body.title === 'string') return body.title;
+  } catch {
+    // not JSON: the text itself
+  }
+  return text.trim();
 }
