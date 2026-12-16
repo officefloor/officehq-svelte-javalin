@@ -46,7 +46,9 @@ public final class ClaimController {
         SETTLE("settle", List.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "Only an open claim can be settled."),
         APPROVE("approve", List.of("PENDING"), "SETTLED", "CLAIM_APPROVED", "Only a pending claim can be approved."),
         REJECT("reject", List.of("PENDING"), "OPEN", "CLAIM_REJECTED", "Only a pending claim can be rejected."),
-        VOID("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "Only a draft, open, pending or settled claim can be voided.");
+        VOID("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "Only a draft, open, pending or settled claim can be voided."),
+        DELETE("delete", List.of("DRAFT"), "DELETED", "CLAIM_DELETED", "Only a draft claim can be deleted."),
+        RESTORE("restore", List.of("DELETED"), "DRAFT", "CLAIM_RESTORED", "Only a deleted claim can be restored.");
 
         final String action;
         final List<String> from;
@@ -299,7 +301,9 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle or void the claim. A change its
+     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, void, delete or restore the claim.
+     * A DRAFT claim can be deleted (DELETED: it counts nowhere and can only be restored); on the
+     * sheet's today it was deleted it can be restored to DRAFT, on a later day that is refused. A change its
      * current status does not allow is refused (409) and writes nothing. Opening gives the claim the
      * sheet's next number; a voided claim keeps its number (it is never given out again).
      */
@@ -563,6 +567,14 @@ public final class ClaimController {
                 voidReason = reason;
             }
         }
+        // A deleted claim is restored only on the sheet's today it was deleted (its log's last DELETED line).
+        if (t == Transition.RESTORE) {
+            LocalDate deletedOn = lastLogged(c, claimId, "DELETED");
+            LocalDate today = SheetController.today(c, sheet);
+            if (deletedOn == null || today == null || !today.equals(deletedOn)) {
+                throw new ConflictResponse("A deleted claim can be restored only on the day it was deleted.");
+            }
+        }
         if (t == Transition.SETTLE && "OPEN".equals(status) && deferred) {
             throw new ConflictResponse("A deferred claim cannot be settled until the sheet's today reaches its date.");
         }
@@ -794,8 +806,8 @@ public final class ClaimController {
                         dueBy = rs.getDate(4).toLocalDate();
                     }
                 }
-                if ("SETTLED".equals(status) || "VOID".equals(status)) {
-                    throw new ConflictResponse("A settled or voided claim cannot take a proof.");
+                if ("SETTLED".equals(status) || "VOID".equals(status) || "DELETED".equals(status)) {
+                    throw new ConflictResponse("A settled, voided or deleted claim cannot take a proof.");
                 }
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET proofs = proofs + 1 WHERE id = ?")) {
@@ -1879,9 +1891,15 @@ public final class ClaimController {
 
     /** The sheet's today on the claim's latest SETTLED status-log line; null with none. */
     private static LocalDate lastSettled(Connection c, long claimId) throws SQLException {
+        return lastLogged(c, claimId, "SETTLED");
+    }
+
+    /** The sheet's today on the claim's latest status-log line with the status; null with none. */
+    private static LocalDate lastLogged(Connection c, long claimId, String status) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT log_date FROM claim_log WHERE claim_id = ? AND status = 'SETTLED' ORDER BY id DESC LIMIT 1")) {
+                "SELECT log_date FROM claim_log WHERE claim_id = ? AND status = ? ORDER BY id DESC LIMIT 1")) {
             ps.setLong(1, claimId);
+            ps.setString(2, status);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getDate(1).toLocalDate() : null;
             }

@@ -6,7 +6,7 @@ import { loadPools } from './pools.svelte';
 import { loadPeriods } from './periods.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** Given when opened: the sheet-wide number (1, 2, ...), or within its period (P1-1, X-1). */
   number: string | null;
@@ -50,7 +50,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The user whose open editor locks the claim for everyone else; null when no one is editing it. */
   lockedBy: string | null };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle' | 'delete' | 'restore';
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and an
  *  OPEN or PENDING claim dated within one of its person's holds, or of a person whose retirement

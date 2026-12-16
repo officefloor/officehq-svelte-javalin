@@ -92,7 +92,7 @@ public final class HolidayController {
             holidays.add(LocalDate.parse(d));
         }
         try (PreparedStatement sel = c.prepareStatement(
-                "SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID')"
+                "SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID', 'DELETED')"
                         + " AND due_by >= ?");
                 PreparedStatement upd = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
             sel.setString(1, sheet);

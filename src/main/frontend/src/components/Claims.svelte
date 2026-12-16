@@ -364,6 +364,8 @@
         </label>
       {/if}
       <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
+      <button type="button" data-testid="claim-delete" disabled={acting === c.id} onclick={() => act(c, 'delete')}>Delete</button>
+      <button type="button" data-testid="claim-restore" disabled={acting === c.id} onclick={() => act(c, 'restore')}>Restore</button>
       <label>Defer until <input data-testid="claim-defer-date" placeholder="YYYY-MM-DD" bind:value={deferUntil[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-defer" disabled={acting === c.id} onclick={() => defer(c)}>Defer</button>
       <label>New date <input data-testid="claim-date-new" placeholder="YYYY-MM-DD" bind:value={redateTo[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
