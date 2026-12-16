@@ -96,6 +96,9 @@ public final class SheetController {
                 ps.executeQuery().close();
             }
             Rollup.Snapshot before = Rollup.take(c, id); // 404 when the sheet was never loaded
+            // While the score log is on, each person's score on the day being left, taken before the change.
+            java.util.List<java.util.Map.Entry<String, Long>> scores =
+                    SettingsController.scoreLog(c, id) ? Rollup.scores(c, id) : java.util.List.of();
             // A SNAPSHOT reports the day being left, so it carries for= when a delegation covered that day.
             String delegator = SettingsController.delegator(c, id, user);
             // A change of today releases every open editor's lock.
@@ -112,6 +115,10 @@ public final class SheetController {
             // the figures it moved.
             java.util.List<String> entries = new java.util.ArrayList<>();
             if (!today.equals(before.today())) {
+                for (java.util.Map.Entry<String, Long> e : scores) {
+                    String line = Audit.line("SCORE", id, user, "name", e.getKey(), "score", e.getValue().toString());
+                    entries.add(delegator == null ? line : line + " for=" + delegator);
+                }
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person_snapshot (sheet_id, person_id, left_date, due_total) VALUES (?, ?, ?, ?)")) {
                     for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {

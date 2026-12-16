@@ -144,4 +144,46 @@ public final class Rollup {
         }
         return out;
     }
+
+    /**
+     * Each person's score as the store (in this transaction) holds it now, in list order, name to
+     * score (a list: two people may share a name): their settled-total (the dues of their SETTLED claims that count live) divided by 100,
+     * minus 5 for every open claim of theirs that counts live and is overdue, rounded half to even.
+     */
+    public static List<Map.Entry<String, Long>> scores(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet);
+        List<Map.Entry<String, Long>> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long id = rs.getLong(1);
+                    List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
+                    BigDecimal settled = BigDecimal.ZERO;
+                    int overdue = 0;
+                    for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                        if (!PersonController.countsLive(claim, held)) {
+                            continue;
+                        }
+                        if (claim.status().equals("SETTLED")) {
+                            BigDecimal d = ClaimController.dueNow(c, sheet, claim);
+                            if (d != null) {
+                                settled = settled.add(d);
+                            }
+                        } else if (ClaimController.isOpen(claim)
+                                && ClaimController.graceEnd(c, sheet, claim).isBefore(today)) {
+                            overdue++;
+                        }
+                    }
+                    long score = settled.movePointLeft(2).subtract(BigDecimal.valueOf(5L * overdue))
+                            .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();
+                    out.add(Map.entry(rs.getString(2), score));
+                }
+            }
+        }
+        return out;
+    }
 }
