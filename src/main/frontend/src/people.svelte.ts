@@ -10,6 +10,8 @@
 //   people.periods // Period[], by from-date
 //   people.settings // Settings: the clerk limit, the floor and the roles
 //   people.watched  // number[]: the ids of the people the signed-in user watches
+//   people.editing  // number[]: the ids of the claims the signed-in user's open editors lock, as
+//                   // the store held them when the sheet was loaded (replaced on every load)
 
 import { session } from './session.svelte';
 
@@ -146,6 +148,7 @@ export const people = $state({
   rates: [] as Rate[],
   periods: [] as Period[],
   watched: [] as number[],
+  editing: [] as number[],
   settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 

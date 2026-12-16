@@ -4,6 +4,8 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HttpResponseException;
+import io.javalin.http.HttpStatus;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -91,8 +93,9 @@ public final class ClaimController {
             String statedDue;
             String dueBy;
             int proofs;
+            String lockedBy;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due, claim_date, due_by, proofs FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due, claim_date, due_by, proofs, locked_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -109,8 +112,11 @@ public final class ClaimController {
                     refuseIfClosed(c, sheet, rs.getDate(8).toLocalDate());
                     dueBy = rs.getDate(9).toLocalDate().toString();
                     proofs = rs.getInt(10);
+                    lockedBy = rs.getString(11);
                 }
             }
+            // Another user's open editor holds the claim.
+            refuseIfLockedByOther(c, lockedBy, user);
             // Only a DRAFT may be edited: an OPEN claim is changed by voiding it and adding a new one.
             if (!status.equals("DRAFT")) {
                 c.rollback();
@@ -121,7 +127,7 @@ public final class ClaimController {
             refuseUnlessCorrectable(c, sheet, personId, corrects);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, amount);
                 ps.setDate(2, Date.valueOf(date));
                 ps.setString(3, note);
@@ -135,6 +141,100 @@ public final class ClaimController {
                     "date", date.toString())));
             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
                     settledDue, openedBy, stated, statedDue, corrects, dueBy, log(c, sheet, claimId), null, false, proofs, null));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/lock: the edit button. Locks the claim for the signed-in
+     * user's editor until it is saved or cancelled, or the sheet's today changes. Refused (423) while
+     * another user's editor holds it, and (409) for a claim that cannot be edited: not a DRAFT, or
+     * dated inside a closed period; a refused edit takes no lock.
+     */
+    public static void lock(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT status, claim_date, locked_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new NotFoundResponse("no such claim");
+                    }
+                    String status = rs.getString(1);
+                    if (!status.equals("DRAFT")) {
+                        c.rollback();
+                        throw new ConflictResponse("a " + status + " claim cannot be edited");
+                    }
+                    refuseIfClosed(c, sheet, rs.getDate(2).toLocalDate());
+                    refuseIfLockedByOther(c, rs.getString(3), user);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET locked_by = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, user);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            c.commit();
+        }
+        ctx.json(Map.of("id", claimId, "lockedBy", user));
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/unlock: the cancel button. Releases the signed-in
+     * user's lock on the claim; a lock held by anyone else is left as it is.
+     */
+    public static void unlock(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET locked_by = NULL WHERE id = ? AND sheet_id = ? AND locked_by = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            ps.setString(3, user);
+            ps.executeUpdate();
+        }
+        ctx.json(Map.of("id", claimId));
+    }
+
+    /** Releases every lock on the sheet's claims (the sheet's today changed). */
+    static void releaseLocks(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
+            ps.setString(1, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** The ids of the sheet's claims locked by the user's open editor. */
+    static List<Long> lockedBy(Connection c, String sheet, String user) throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM claim WHERE sheet_id = ? AND locked_by = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setString(2, user);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        return ids;
+    }
+
+    /** Refuses (423) a claim whose lock is held by a user other than {@code user}. */
+    private static void refuseIfLockedByOther(Connection c, String lockedBy, String user) throws SQLException {
+        if (lockedBy != null && !lockedBy.equals(user)) {
+            c.rollback();
+            throw new HttpResponseException(HttpStatus.LOCKED.getCode(), "the claim is being edited by " + lockedBy);
         }
     }
 

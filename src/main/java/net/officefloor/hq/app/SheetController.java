@@ -58,6 +58,10 @@ public final class SheetController {
                 ps.executeQuery().close();
             }
             Rollup.Snapshot before = Rollup.take(c, id); // 404 when the sheet was never loaded
+            // A change of today releases every open editor's lock.
+            if (!today.equals(today(c, id))) {
+                ClaimController.releaseLocks(c, id);
+            }
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(today));
                 ps.setString(2, id);
@@ -142,6 +146,7 @@ public final class SheetController {
         try (Connection c = Database.dataSource().getConnection()) {
             return Map.of("id", id, "today", today(c, id).toString(), "archived", archived(c, id),
                     "watched", WatchController.watchedBy(c, id, user),
+                    "editing", ClaimController.lockedBy(c, id, user),
                     "people", PersonController.list(c, id),
                     "rates", RateController.bySheet(c, id),
                     "periods", PeriodController.bySheet(c, id),

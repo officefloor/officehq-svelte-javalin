@@ -19,7 +19,7 @@
   let savingToday = $state(false);
   let archiving = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings; watched: number[]; archived: boolean };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -31,6 +31,7 @@
     people.periods = sheet.periods;
     people.settings = sheet.settings;
     people.watched = sheet.watched;
+    people.editing = sheet.editing ?? [];
     selection.claims = [];
   }
 
