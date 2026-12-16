@@ -447,6 +447,17 @@ public final class ClaimController {
                     throw new ConflictResponse("a claim whose due is above the proof threshold needs a proof first");
                 }
             }
+            // A claim whose due is above the note threshold in force on its date is not opened while
+            // its note is empty (a due of n/a is within any threshold).
+            if (to.equals("OPEN") && claim.status().equals("DRAFT")
+                    && (claim.note() == null || claim.note().isBlank())) {
+                BigDecimal threshold = SettingsController.noteThreshold(c, sheet, LocalDate.parse(claim.date()));
+                BigDecimal due = dueNow(c, sheet, claim);
+                if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                    c.rollback();
+                    throw new ConflictResponse("a claim whose due is above the note threshold needs a note before it is opened");
+                }
+            }
             // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
             // n/a is within any limit); one above it goes to PENDING for a steward to approve.
             if (to.equals("SETTLED") && claim.status().equals("OPEN") && !steward) {

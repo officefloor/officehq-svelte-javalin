@@ -16,6 +16,10 @@
   // cannot be settled or approved while it has no proof.
   let proofThreshold = $state('');
   let proofTouched = $state(false);
+  // The note threshold (blank for none): a claim whose due is above the one in force on its date
+  // cannot be opened while its note is empty.
+  let noteThreshold = $state('');
+  let noteTouched = $state(false);
   // The settings typed into since the last save: only those are saved.
   let limitTouched = $state(false);
   let floorTouched = $state(false);
@@ -37,11 +41,11 @@
   let graceTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'grace' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold';
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
   let froms = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
   });
   // The permission matrix as typed: each action's roles, comma separated; blank for the standing rule.
   // An entry is saved when typed into, or when it was the field last focused while nothing else was
@@ -96,17 +100,17 @@
     // The clerk limit is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
     const limitChanged = limitTouched || (!floorTouched && !termsTouched && !lateTouched && !anyGradeTouched
-      && !capTouched && !proofTouched && !policyTouched && !numberingTouched && !graceTouched && lastFocused === 'limit');
+      && !capTouched && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && !graceTouched && lastFocused === 'limit');
     const othersTouched = limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
     // The grace days are saved when typed into, or when they were the field last focused while no
     // other setting was typed into (blanking an already blank field types nothing).
-    const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !policyTouched
+    const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !noteTouched && !policyTouched
       && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'grace');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; cap?: string; proofThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; cap?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
-        && !capTouched && !proofTouched && !policyTouched && !numberingTouched && !graceChanged)) continue;
+        && !capTouched && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && !graceChanged)) continue;
       const roles = perms[a].split(',').map((r) => r.trim());
       if (perms[a].trim() !== '' && roles.some((r) => !ROLES.includes(r))) {
         settingsError = `Type the roles that may ${a} as a comma separated list of clerk and steward, or leave it blank for the standing rule.`;
@@ -117,18 +121,20 @@
     const permChanged = body.permissions !== undefined;
     // The cap is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
-    const capChanged = capTouched || (!othersTouched && !graceChanged && !proofTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
+    const capChanged = capTouched || (!othersTouched && !graceChanged && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
     // The proof threshold likewise.
-    const proofChanged = proofTouched || (!othersTouched && !graceChanged && !capChanged && !policyTouched && !numberingTouched && lastFocused === 'proof');
+    const proofChanged = proofTouched || (!othersTouched && !graceChanged && !capChanged && !noteTouched && !policyTouched && !numberingTouched && lastFocused === 'proof');
+    // The note threshold likewise.
+    const noteChanged = noteTouched || (!othersTouched && !graceChanged && !capChanged && !proofChanged && !policyTouched && !numberingTouched && lastFocused === 'note');
     // The period numbering from date is saved likewise: when typed into, or when it differs from
     // the one saved while no other setting was typed into.
     const numberingChanged = numberingTouched
-      || (!othersTouched && !graceChanged && !permChanged && !capChanged && !proofChanged && !policyTouched && lastFocused !== 'policy'
+      || (!othersTouched && !graceChanged && !permChanged && !capChanged && !proofChanged && !noteChanged && !policyTouched && lastFocused !== 'policy'
         && (lastFocused === 'numbering' || numbering !== people.settings.periodNumberingFrom));
     const policyChanged = policyTouched
-      || (!othersTouched && !graceChanged && !permChanged && !capChanged && !proofChanged && !numberingTouched && lastFocused !== 'numbering'
+      || (!othersTouched && !graceChanged && !permChanged && !capChanged && !proofChanged && !noteChanged && !numberingTouched && lastFocused !== 'numbering'
         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
-    const both = !othersTouched && !graceChanged && !capChanged && !proofChanged && !policyChanged && !numberingChanged && !permChanged;
+    const both = !othersTouched && !graceChanged && !capChanged && !proofChanged && !noteChanged && !policyChanged && !numberingChanged && !permChanged;
     if (limitChanged || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -182,6 +188,14 @@
       }
       body.proofThreshold = most;
     }
+    if (noteChanged) {
+      const most = noteThreshold.trim();
+      if (most !== '' && !LIMIT.test(most)) {
+        settingsError = 'Type the note threshold as 0.00 or more, with up to two decimals, or leave it blank for none.';
+        return;
+      }
+      body.noteThreshold = most;
+    }
     if (policyChanged) {
       if (policy !== '' && !validDate(policy)) {
         settingsError = 'Type the policy date as yyyy-MM-dd, or leave it blank for the sheet\'s today.';
@@ -213,6 +227,7 @@
     if (body.latePct !== undefined) saved.push('late-pct');
     if (body.cap !== undefined) saved.push('cap');
     if (body.proofThreshold !== undefined) saved.push('proof-threshold');
+    if (body.noteThreshold !== undefined) saved.push('note-threshold');
     for (const key of saved) {
       const from = froms[key].trim();
       if (from === '') continue;
@@ -232,6 +247,7 @@
       lateTouched = false;
       capTouched = false;
       proofTouched = false;
+      noteTouched = false;
       policyTouched = false;
       numberingTouched = false;
       graceTouched = false;
@@ -254,6 +270,7 @@
     else if (key === 'late-pct') lateTouched = true;
     else if (key === 'cap') capTouched = true;
     else if (key === 'proof-threshold') proofTouched = true;
+    else if (key === 'note-threshold') noteTouched = true;
     else gradeTouched[key.slice(6) as Grade] = true;
   }
 
@@ -396,6 +413,18 @@
       From (blank for the sheet's today)
       <input data-testid="setting-proof-threshold-from" bind:value={froms['proof-threshold']}
         oninput={() => fromTyped('proof-threshold')} />
+    </label>
+    <p>Note threshold <strong data-testid="setting-note-threshold-current">{people.settings.noteThreshold ?? ''}</strong></p>
+    <label>
+      Note threshold (a claim due above it needs a note to be opened; blank for none)
+      <input data-testid="setting-note-threshold" bind:value={noteThreshold}
+        onfocus={() => (lastFocused = 'note')}
+        oninput={() => { settingsError = ''; noteTouched = true; }} />
+    </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-note-threshold-from" bind:value={froms['note-threshold']}
+        oninput={() => fromTyped('note-threshold')} />
     </label>
     <p>Policy date <strong data-testid="setting-policy-date-current">{people.settings.policyDate}</strong></p>
     <label>

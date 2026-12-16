@@ -43,7 +43,7 @@ public final class SettingsController {
     private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
     private static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that are dated: each value holds from a from-date. */
-    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap", "proof-threshold");
+    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap", "proof-threshold", "note-threshold");
 
     /** The actions of the permission matrix, in order, and the roles each may be taken by when its entry is blank. */
     static final Map<String, List<String>> STANDING = permissionsStanding();
@@ -84,6 +84,7 @@ public final class SettingsController {
         boolean setGrace = req != null && req.graceDays() != null;
         boolean setCap = req != null && req.cap() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
+        boolean setNote = req != null && req.noteThreshold() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
         // Each permission entry given, in action order: the roles as a comma separated list ("" for blank).
         Map<String, String> perms = new java.util.LinkedHashMap<>();
@@ -102,7 +103,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setGradeTerms && !setCap && !setProof) {
+        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setGradeTerms && !setCap && !setProof && !setNote) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -133,6 +134,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("the proof threshold must be 0.00 or more with up to two decimals, or blank");
                 }
                 proofThreshold = new BigDecimal(text).setScale(2);
+            }
+        }
+        BigDecimal noteThreshold = null;
+        if (setNote) {
+            String text = req.noteThreshold().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("the note threshold must be 0.00 or more with up to two decimals, or blank");
+                }
+                noteThreshold = new BigDecimal(text).setScale(2);
             }
         }
         BigDecimal floor = null;
@@ -301,6 +312,11 @@ public final class SettingsController {
                 entries.add(record(c, sheet, user, "proof-threshold",
                         proofThreshold == null ? null : proofThreshold.toPlainString(), froms, today));
             }
+            if (setNote) {
+                before.add(Rollup.take(c, sheet));
+                entries.add(record(c, sheet, user, "note-threshold",
+                        noteThreshold == null ? null : noteThreshold.toPlainString(), froms, today));
+            }
             for (Map.Entry<String, String> e : perms.entrySet()) {
                 before.add(Rollup.take(c, sheet));
                 if (e.getValue().isEmpty()) {
@@ -384,6 +400,8 @@ public final class SettingsController {
         out.put("cap", cap == null ? null : cap.toPlainString());
         BigDecimal proof = proofThreshold(c, sheet, today);
         out.put("proofThreshold", proof == null ? null : proof.toPlainString());
+        BigDecimal note = noteThreshold(c, sheet, today);
+        out.put("noteThreshold", note == null ? null : note.toPlainString());
         out.put("roles", roles);
         out.put("delegations", delegations(c, sheet));
         out.put("permissions", permissions(c, sheet));
@@ -463,6 +481,14 @@ public final class SettingsController {
      */
     static BigDecimal proofThreshold(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
         return moneyOn(c, sheet, "proof-threshold", date, null);
+    }
+
+    /**
+     * The sheet's note threshold in force on {@code date}, or null when it has none: a claim dated
+     * then whose due is above it is not opened while its note is empty.
+     */
+    static BigDecimal noteThreshold(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        return moneyOn(c, sheet, "note-threshold", date, null);
     }
 
     /** The sheet's cap in force on its today: the most a person's due-total can be, or null when it has none. */
@@ -725,7 +751,7 @@ public final class SettingsController {
     /** Body of a settings change. */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
-            Map<String, String> permissions, String graceDays) {
+            Map<String, String> permissions, String graceDays, String noteThreshold) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */
