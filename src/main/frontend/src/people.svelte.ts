@@ -171,8 +171,11 @@ export type VoidReason = { reason: string; count: number };
 /** A claim template: a name, an amount (two decimals) and a note. A claim made from it copies them. */
 export type Template = { name: string; amount: string; note: string };
 
-/** A pool member: a person of the sheet and their share percent (two decimals). */
-export type PoolMember = { personId: number; name: string; share: string };
+/**
+ * A pool member: a person of the sheet (personId, pool null) or another pool of the sheet (pool, its
+ * name; personId null), and the share percent (two decimals).
+ */
+export type PoolMember = { personId: number | null; pool: string | null; name: string; share: string };
 /** A pool: a unique name and its members, in the order added. */
 export type Pool = { name: string; members: PoolMember[] };
 
@@ -221,6 +224,81 @@ export const selection = $state({ claims: [] as number[], people: [] as number[]
 /** Whether a person is retired: they are as soon as they have a retirement date, whatever it is. */
 export function retired(p: Person): boolean {
   return p.retiredFrom != null;
+}
+
+/** A pool member's key, unique in its pool: the person's id, or `pool-<name>` for a pool. */
+export function memberKey(m: PoolMember): string {
+  return m.pool != null ? `pool-${m.pool}` : String(m.personId);
+}
+
+/** Whether a pool member is a retired person (one with a retirement date); a pool never is. */
+function memberRetired(m: PoolMember): boolean {
+  if (m.personId == null) return false;
+  const p = people.list.find((x) => x.id === m.personId);
+  return p !== undefined && retired(p);
+}
+
+function shareCents(text: string): number {
+  return Math.round(Number(text) * 100);
+}
+
+/** The total of a pool's shares in cents, a retired member's share as 0.00. */
+export function poolTotalCents(pool: Pool): number {
+  return pool.members.reduce((sum, m) => sum + (memberRetired(m) ? 0 : shareCents(m.share)), 0);
+}
+
+/** The pool a pool is a member of, if any. */
+export function parentPool(name: string): Pool | undefined {
+  return people.pools.find((p) => p.members.some((m) => m.pool === name));
+}
+
+/** A whole number of hundredths divided by 10000, rounded half to even. */
+function shareOfHalfEven(n: bigint): bigint {
+  const q = n / 10000n;
+  const r = n % 10000n;
+  if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) return q + 1n;
+  return q;
+}
+
+/**
+ * A pool's pot in cents: the sheet's pot for a pool that is a member of none, else its cut in the
+ * pool above. Null when there is none (no sheet pot, or the pool above has no cuts).
+ */
+export function poolPotCents(pool: Pool, depth = 0): bigint | null {
+  const above = depth < 10 ? parentPool(pool.name) : undefined;
+  if (above === undefined) {
+    const potText = people.settings.pot;
+    return potText == null || potText === '' ? null : BigInt(shareCents(potText));
+  }
+  return poolCuts(above, depth + 1)?.get(`pool-${pool.name}`) ?? null;
+}
+
+/**
+ * Each member's cut of the pool's pot in cents, by member key: the pot times their share over 100,
+ * rounded half to even, a retired member's 0; the remainder goes to the member with the largest
+ * share, the earliest added on a tie. Null when the pool is unbalanced or has no pot.
+ */
+export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
+  if (poolTotalCents(pool) !== 10000) return null;
+  const potCents = poolPotCents(pool, depth);
+  if (potCents === null) return null;
+  const out = new Map<string, bigint>();
+  let sum = 0n;
+  let top: { key: string; share: number } | null = null;
+  for (const m of pool.members) {
+    const key = memberKey(m);
+    if (memberRetired(m)) {
+      out.set(key, 0n);
+      continue;
+    }
+    const s = shareCents(m.share);
+    const cut = shareOfHalfEven(potCents * BigInt(s));
+    out.set(key, cut);
+    sum += cut;
+    if (top === null || s > top.share) top = { key, share: s };
+  }
+  if (top !== null) out.set(top.key, (out.get(top.key) ?? 0n) + potCents - sum);
+  return out;
 }
 
 /** The period whose dates contain `date` (yyyy-MM-dd), or undefined when none does. */

@@ -10,14 +10,16 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * The sheet's pools: each a unique name and members, a member being a person of the sheet with a
- * share percent. A person may be in several pools, but in each at most once.
+ * The sheet's pools: each a unique name and members, a member being a person of the sheet or
+ * another pool, with a share percent. A person may be in several pools, but in each at most once; a
+ * pool is in at most one pool, never in itself through any chain, and chains are at most three deep.
  */
 public final class PoolController {
 
@@ -59,9 +61,10 @@ public final class PoolController {
     }
 
     /**
-     * POST /api/sheets/{id}/pools/{name}/members with body {"personId", "share"}: adds the person to
-     * the pool with the share (more than 0.00, at most 100.00, up to two decimals). Refused (400) for
-     * a bad share, (404) for no such pool or person, (409) when the person is in the pool already.
+     * POST /api/sheets/{id}/pools/{name}/members with body {"personId" or "pool", "share"}: adds the
+     * person, or the named pool, to the pool with the share (more than 0.00, at most 100.00, up to two decimals). Refused (400) for
+     * a bad share, (404) for no such pool or person, (409) when the person is in the pool already, or the
+     * pool may not be nested there (see {@link #nestRefusal}).
      * Writes POOL_MEMBER_ADDED. Returns the sheet's pools.
      */
     public static void addMember(Context ctx) throws SQLException {
@@ -69,8 +72,9 @@ public final class PoolController {
         String user = Session.user(ctx);
         String pool = ctx.pathParam("name").strip();
         MemberRequest req = ctx.bodyAsClass(MemberRequest.class);
-        if (req == null || req.personId() == null) {
-            throw new BadRequestResponse("choose a person");
+        String memberPool = req == null || req.pool() == null ? null : req.pool().strip();
+        if (req == null || (req.personId() == null && (memberPool == null || memberPool.isEmpty()))) {
+            throw new BadRequestResponse("choose a person or a pool");
         }
         BigDecimal share = share(req.share());
         try (Connection c = Database.dataSource().getConnection()) {
@@ -81,41 +85,108 @@ public final class PoolController {
                 c.rollback();
                 throw new NotFoundResponse("no such pool");
             }
-            String person;
-            try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
-                ps.setLong(1, req.personId());
-                ps.setString(2, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        c.rollback();
-                        throw new NotFoundResponse("no such person");
+            String memberName;
+            Long personId = null;
+            Long memberPoolId = null;
+            if (req.personId() != null) {
+                personId = req.personId();
+                try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            throw new NotFoundResponse("no such person");
+                        }
+                        memberName = rs.getString(1);
                     }
-                    person = rs.getString(1);
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT 1 FROM pool_member WHERE pool_id = ? AND person_id = ?")) {
+                    ps.setLong(1, poolId);
+                    ps.setLong(2, personId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            c.rollback();
+                            throw new ConflictResponse("the person is in the pool already");
+                        }
+                    }
+                }
+            } else {
+                memberPoolId = poolId(c, sheet, memberPool);
+                if (memberPoolId == null) {
+                    c.rollback();
+                    throw new NotFoundResponse("no such pool");
+                }
+                memberName = memberPool;
+                String refusal = nestRefusal(c, sheet, poolId, memberPoolId);
+                if (refusal != null) {
+                    c.rollback();
+                    throw new ConflictResponse(refusal);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT 1 FROM pool_member WHERE pool_id = ? AND person_id = ?")) {
-                ps.setLong(1, poolId);
-                ps.setLong(2, req.personId());
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        c.rollback();
-                        throw new ConflictResponse("the person is in the pool already");
-                    }
-                }
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, poolId);
-                ps.setLong(3, req.personId());
-                ps.setBigDecimal(4, share);
+                ps.setObject(3, personId);
+                ps.setObject(4, memberPoolId);
+                ps.setBigDecimal(5, share);
                 ps.executeUpdate();
             }
             Audit.commit(c, Audit.line("POOL_MEMBER_ADDED", sheet, user,
-                    "pool", pool, "name", person, "share", share.toPlainString()));
+                    "pool", pool, "name", memberName, "share", share.toPlainString()));
             ctx.json(bySheet(c, sheet));
         }
+    }
+
+    /** The longest chain of pools allowed: a pool, a pool in it, and a pool in that. */
+    private static final int MAX_DEPTH = 3;
+
+    /**
+     * Why the pool {@code member} may not be made a member of {@code pool}, or null when it may: it
+     * is the pool itself, a member of a pool already, contains the pool through some chain, or the
+     * chain of pools would pass three deep.
+     */
+    private static String nestRefusal(Connection c, String sheet, long pool, long member) throws SQLException {
+        if (pool == member) {
+            return "a pool cannot be a member of itself";
+        }
+        Map<Long, Long> parent = new HashMap<>();
+        Map<Long, List<Long>> children = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pool_id, member_pool_id FROM pool_member WHERE sheet_id = ? AND member_pool_id IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    parent.put(rs.getLong(2), rs.getLong(1));
+                    children.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
+                }
+            }
+        }
+        if (parent.containsKey(member)) {
+            return "the pool is a member of a pool already";
+        }
+        int above = 1; // the pool and the pools it is in
+        for (Long p = parent.get(pool); p != null; p = parent.get(p)) {
+            if (p == member) {
+                return "a pool cannot contain itself";
+            }
+            above++;
+        }
+        if (above + height(member, children) > MAX_DEPTH) {
+            return "a chain of pools is at most three deep";
+        }
+        return null;
+    }
+
+    /** How many pools deep the chain from this pool down goes, the pool itself counting one. */
+    private static int height(long pool, Map<Long, List<Long>> children) {
+        int max = 0;
+        for (long child : children.getOrDefault(pool, List.of())) {
+            max = Math.max(max, height(child, children));
+        }
+        return max + 1;
     }
 
     /** A share percent, two decimals: more than 0.00 and at most 100.00, or a 400. */
@@ -161,14 +232,20 @@ public final class PoolController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, p.name, m.share FROM pool_member m JOIN person p ON p.id = m.person_id "
+                "SELECT m.pool_id, m.person_id, p.name, m.share, q.name FROM pool_member m "
+                        + "LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id "
                         + "WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Pool pool = pools.get(rs.getLong(1));
                     if (pool != null) {
-                        pool.members().add(new Member(rs.getLong(2), rs.getString(3), rs.getBigDecimal(4).toPlainString()));
+                        long personId = rs.getLong(2);
+                        boolean isPerson = !rs.wasNull();
+                        String share = rs.getBigDecimal(4).toPlainString();
+                        pool.members().add(isPerson
+                                ? new Member(personId, null, rs.getString(3), share)
+                                : new Member(null, rs.getString(5), rs.getString(5), share));
                     }
                 }
             }
@@ -180,8 +257,11 @@ public final class PoolController {
     public record Pool(String name, List<Member> members) {
     }
 
-    /** A member: the person's id and name, and their share (two decimals). */
-    public record Member(long personId, String name, String share) {
+    /**
+     * A member: a person (their id and name, pool null) or another pool (pool and name its name,
+     * personId null), and the share (two decimals).
+     */
+    public record Member(Long personId, String pool, String name, String share) {
     }
 
     /** Body of a pool add. */
@@ -189,6 +269,6 @@ public final class PoolController {
     }
 
     /** Body of a member add. */
-    public record MemberRequest(Long personId, String share) {
+    public record MemberRequest(Long personId, String pool, String share) {
     }
 }
