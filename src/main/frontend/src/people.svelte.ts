@@ -870,3 +870,15 @@ export function trimmedSum(figures: number[]): number {
   if (figures.length < 3) return sum;
   return sum - Math.max(...figures) - Math.min(...figures);
 }
+
+/** A name as names are compared: surrounding spaces removed, lower-cased. */
+export function nameKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/** The person on the sheet whose name or an alias equals {@code name} as names are compared, if any. */
+export function personNamed(name: string): Person | undefined {
+  const key = nameKey(name);
+  if (key === '') return undefined;
+  return people.list.find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key));
+}

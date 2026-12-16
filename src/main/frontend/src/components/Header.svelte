@@ -1,11 +1,16 @@
 <script lang="ts">
-  import { money, people, sheetDueCents, sheetOverdueCents, STATUSES, statusCount } from '../people.svelte';
+  import { money, moneyOrNa, overdueCents, people, personDueCents, personNamed, sheetDueCents, sheetOverdueCents, STATUSES, statusCount } from '../people.svelte';
+  import { session } from '../session.svelte';
 
   // The same figures the summary and the sheet's totals show, from the same functions.
   const peopleCount = $derived(people.list.length); // retired people included
   const byStatus = $derived(STATUSES.map((s) => ({ status: s, count: statusCount(s) })));
   const dueTotal = $derived(money(sheetDueCents()));
   const overdueTotal = $derived(money(sheetOverdueCents()));
+  // The signed-in user's own figures: those of the person with their name or alias, if any.
+  const me = $derived(personNamed(session.user));
+  const myDueTotal = $derived(me ? moneyOrNa(personDueCents(me)) : '');
+  const myOverdueTotal = $derived(me ? money(overdueCents(me)) : '');
 </script>
 
 <header data-testid="header">
@@ -15,4 +20,6 @@
   {/each}
   <span>Due total <strong data-testid="header-due-total">{dueTotal}</strong></span>
   <span>Overdue total <strong data-testid="header-overdue-total">{overdueTotal}</strong></span>
+  <span>My due total <strong data-testid="my-due-total">{myDueTotal}</strong></span>
+  <span>My overdue total <strong data-testid="my-overdue-total">{myOverdueTotal}</strong></span>
 </header>
