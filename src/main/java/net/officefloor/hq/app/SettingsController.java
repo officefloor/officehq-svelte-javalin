@@ -493,6 +493,13 @@ public final class SettingsController {
                     ps.setString(2, sheet);
                     ps.executeUpdate();
                 }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO pot_value (sheet_id, set_on, pot) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setObject(2, today);
+                    ps.setBigDecimal(3, pot);
+                    ps.executeUpdate();
+                }
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "pot", "value", pot == null ? "" : pot.toPlainString()));
             }
@@ -674,6 +681,7 @@ public final class SettingsController {
         out.put("cap", cap == null ? null : cap.toPlainString());
         BigDecimal pot = pot(c, sheet);
         out.put("pot", pot == null ? null : pot.toPlainString());
+        out.put("potHistory", potHistory(c, sheet));
         BigDecimal alert = alertThreshold(c, sheet);
         out.put("alertThreshold", alert == null ? null : alert.toPlainString());
         Integer escalate = escalateAfter(c, sheet);
@@ -996,6 +1004,26 @@ public final class SettingsController {
                 return rs.next() ? rs.getBigDecimal(1) : null;
             }
         }
+    }
+
+    /**
+     * Every save of the sheet's pot in the order saved: {"from": the sheet's today it was saved on
+     * (yyyy-MM-dd), "value": two decimals, or null for blank}. The pot at the end of a day is the
+     * latest saved on or before it.
+     */
+    static List<Dated> potHistory(Connection c, String sheet) throws SQLException {
+        List<Dated> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT set_on, pot FROM pot_value WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal v = rs.getBigDecimal(2);
+                    out.add(new Dated(rs.getString(1), v == null ? null : v.toPlainString()));
+                }
+            }
+        }
+        return out;
     }
 
     /** The sheet's pot: null when it is blank (none). */

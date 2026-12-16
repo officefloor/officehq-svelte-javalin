@@ -117,6 +117,8 @@ public final class CloneController {
                 + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds FROM sheet WHERE id = ?", to, user, from);
         execute(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
+        execute(c, "INSERT INTO pot_value (sheet_id, set_on, pot) "
+                + "SELECT ?, set_on, pot FROM pot_value WHERE sheet_id = ? ORDER BY id", to, from);
         execute(c, "INSERT INTO sheet_permission (sheet_id, action, roles) "
                 + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?", to, from);
         execute(c, "INSERT INTO sheet_role (sheet_id, user_name, role) "
@@ -215,24 +217,25 @@ public final class CloneController {
 
         // Pools, then their members (a member may be another pool).
         Map<Long, Long> pools = new HashMap<>();
-        try (PreparedStatement sel = c.prepareStatement("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id");
-                PreparedStatement ins = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)",
+        try (PreparedStatement sel = c.prepareStatement("SELECT id, name, added_on FROM pool WHERE sheet_id = ? ORDER BY id");
+                PreparedStatement ins = c.prepareStatement("INSERT INTO pool (sheet_id, name, added_on) VALUES (?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
             sel.setString(1, from);
             try (ResultSet rs = sel.executeQuery()) {
                 while (rs.next()) {
                     ins.setString(1, to);
                     ins.setString(2, rs.getString(2));
+                    ins.setDate(3, rs.getDate(3));
                     pools.put(rs.getLong(1), insert(ins));
                 }
             }
         }
         try (PreparedStatement sel = c.prepareStatement(
-                "SELECT pool_id, person_id, member_pool_id, share, from_date, to_date FROM pool_member "
+                "SELECT pool_id, person_id, member_pool_id, share, from_date, to_date, added_on FROM pool_member "
                         + "WHERE sheet_id = ? ORDER BY id");
                 PreparedStatement ins = c.prepareStatement(
-                        "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, from_date, to_date) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                        "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, from_date, to_date, added_on) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
             sel.setString(1, from);
             try (ResultSet rs = sel.executeQuery()) {
                 while (rs.next()) {
@@ -245,6 +248,7 @@ public final class CloneController {
                     ins.setBigDecimal(5, rs.getBigDecimal(4));
                     ins.setDate(6, rs.getDate(5));
                     ins.setDate(7, rs.getDate(6));
+                    ins.setDate(8, rs.getDate(7));
                     ins.executeUpdate();
                 }
             }
@@ -252,8 +256,8 @@ public final class CloneController {
 
         // Crews, then their members.
         Map<Long, Long> crews = new HashMap<>();
-        try (PreparedStatement sel = c.prepareStatement("SELECT id, name, lead_id FROM crew WHERE sheet_id = ? ORDER BY id");
-                PreparedStatement ins = c.prepareStatement("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)",
+        try (PreparedStatement sel = c.prepareStatement("SELECT id, name, lead_id, added_on FROM crew WHERE sheet_id = ? ORDER BY id");
+                PreparedStatement ins = c.prepareStatement("INSERT INTO crew (sheet_id, name, lead_id, added_on) VALUES (?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
             sel.setString(1, from);
             try (ResultSet rs = sel.executeQuery()) {
@@ -262,20 +266,22 @@ public final class CloneController {
                     ins.setString(2, rs.getString(2));
                     Long lead = (Long) rs.getObject(3);
                     ins.setObject(3, lead == null ? null : people.get(lead));
+                    ins.setDate(4, rs.getDate(4));
                     crews.put(rs.getLong(1), insert(ins));
                 }
             }
         }
         try (PreparedStatement sel = c.prepareStatement(
-                "SELECT crew_id, person_id FROM crew_member WHERE sheet_id = ? ORDER BY id");
+                "SELECT crew_id, person_id, added_on FROM crew_member WHERE sheet_id = ? ORDER BY id");
                 PreparedStatement ins = c.prepareStatement(
-                        "INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)")) {
+                        "INSERT INTO crew_member (sheet_id, crew_id, person_id, added_on) VALUES (?, ?, ?, ?)")) {
             sel.setString(1, from);
             try (ResultSet rs = sel.executeQuery()) {
                 while (rs.next()) {
                     ins.setString(1, to);
                     ins.setLong(2, crews.get(rs.getLong(1)));
                     ins.setLong(3, people.get(rs.getLong(2)));
+                    ins.setDate(4, rs.getDate(3));
                     ins.executeUpdate();
                 }
             }

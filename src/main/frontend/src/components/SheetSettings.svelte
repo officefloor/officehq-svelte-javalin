@@ -13,7 +13,7 @@
   let floor = $state('');
   let cap = $state('');
   let capTouched = $state(false);
-  // The pot (blank for none; not dated): shared out as cuts among each balanced pool's members.
+  // The pot (blank for none; the value in force now — each save is also kept with the day it was saved on, for the cut history): shared out as cuts among each balanced pool's members.
   let pot = $state('');
   let potTouched = $state(false);
   // The alert threshold (blank for off; not dated): a due-total crossing above it writes an ALERT.

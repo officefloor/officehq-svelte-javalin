@@ -225,7 +225,7 @@ export type Dated = { from: string; value: string | null };
  */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; alertThreshold: string | null; escalateAfter: string; reviewSla: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; reviewSla: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
 
 /** A reason on the sheet's void list and how many VOID claims were voided with it. */
 export type VoidReason = { reason: string; count: number };
@@ -284,13 +284,17 @@ export type PoolMember = {
   share: string;
   from: string | null;
   to: string | null;
+  /** The sheet's today it was added on (yyyy-MM-dd). */
+  addedOn?: string;
 };
 /** A pool: a unique name and its members, in the order added. `crew` marks a crew's pool (see
- *  `crewPool`): its members are the crew's, not added to it as a pool's are. */
-export type Pool = { name: string; members: PoolMember[]; crew?: boolean };
+ *  `crewPool`): its members are the crew's, not added to it as a pool's are. `addedOn` is the
+ *  sheet's today it was added on (yyyy-MM-dd). */
+export type Pool = { name: string; addedOn?: string; members: PoolMember[]; crew?: boolean };
 
-/** A crew: its name, its lead (id and name) and its members (each a person of the sheet), in the order added. */
-export type Crew = { name: string; leadId: number | null; lead: string; members: { personId: number; name: string }[] };
+/** A crew: its name, its lead (id and name), the sheet's today it was added on, and its members
+ *  (each a person of the sheet, with the sheet's today they were added on), in the order added. */
+export type Crew = { name: string; leadId: number | null; lead: string; addedOn?: string; members: { personId: number; name: string; addedOn?: string }[] };
 
 /** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
 /** `withSelf`: the sheet's own live figures are already added in (a screen showing the sheet as of a
@@ -329,7 +333,7 @@ export const people = $state({
   lastBatch: null as number | null,
   /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
   descendants: { people: 0, dueTotal: '0.00', overdueTotal: '0.00' } as Descendants,
-  settings: { history: {}, clerkLimit: null, cap: null, pot: null, alertThreshold: null, escalateAfter: '', reviewSla: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', reviewSla: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 
 /** The keys the people list can be sorted by on this screen. */
@@ -397,25 +401,23 @@ function shareCents(text: string): number {
   return Math.round(Number(text) * 100);
 }
 
-/** Whether a pool member is a person with a hold in force on the sheet's today; a pool never is. */
-function memberHeld(m: PoolMember): boolean {
+/** Whether a pool member is a person with a hold in force on the sheet's today (or on `today`); a pool never is. */
+function memberHeld(m: PoolMember, today = session.today): boolean {
   if (m.personId == null) return false;
   const p = people.list.find((x) => x.id === m.personId);
-  const today = session.today;
   return p !== undefined && p.holds.some((h) => h.from <= today && (h.to === null || today <= h.to));
 }
 
 /** Whether a pool membership's dates include the sheet's today; one that does not is left out of
  *  the pool entirely (not in its total share, nor its balance, and no cut). */
-export function memberInDates(m: PoolMember): boolean {
-  const today = session.today;
+export function memberInDates(m: PoolMember, today = session.today): boolean {
   return (m.from == null || m.from <= today) && (m.to == null || today <= m.to);
 }
 
 /** The total of a pool's shares in cents, a retired member's share counted as given, a member out
  *  of its dates left out. */
-export function poolTotalCents(pool: Pool): number {
-  return pool.members.reduce((sum, m) => sum + (!memberInDates(m) ? 0 : shareCents(m.share)), 0);
+export function poolTotalCents(pool: Pool, today = session.today): number {
+  return pool.members.reduce((sum, m) => sum + (!memberInDates(m, today) ? 0 : shareCents(m.share)), 0);
 }
 
 /**
@@ -430,6 +432,7 @@ export function crewPool(crew: Crew): Pool {
   if (ids.length > 0) shares[0] += 10000 - each * ids.length;
   return {
     name: crew.name,
+    addedOn: crew.addedOn,
     crew: true,
     members: ids.map((m, i) => ({
       personId: m.personId,
@@ -447,9 +450,50 @@ export function allPools(): Pool[] {
   return [...people.pools, ...people.crews.map(crewPool)];
 }
 
-/** The pool a pool is a member of, if any. */
-export function parentPool(name: string): Pool | undefined {
-  return people.pools.find((p) => p.members.some((m) => m.pool === name));
+/** The pool a pool is a member of, if any (among `pools`, the sheet's pools by default). */
+export function parentPool(name: string, pools: Pool[] = people.pools): Pool | undefined {
+  return pools.find((p) => p.members.some((m) => m.pool === name));
+}
+
+/**
+ * The pools, the pot and the day a cut is worked out on: by default the sheet's pools and pot as
+ * they are now, on the sheet's today (see `cutsAsOf` for an earlier day).
+ */
+export type CutBasis = { day: string; pools: Pool[]; pot: string | null };
+
+function currentBasis(): CutBasis {
+  return { day: session.today, pools: people.pools, pot: people.settings.pot };
+}
+
+/** The pot as it stood at the end of `day`: the latest saved on or before it, null when none. */
+function potAsOf(day: string): string | null {
+  let pot: string | null = null;
+  for (const d of people.settings.potHistory ?? []) {
+    if (d.from <= day) pot = d.value;
+  }
+  return pot;
+}
+
+/** Whether something added on `addedOn` (none: from the start) had been added by the end of `day`. */
+function addedBy(addedOn: string | undefined, day: string): boolean {
+  return addedOn == null || addedOn <= day;
+}
+
+/**
+ * Each member's cut of the named pool (or crew) as it stood at the end of `day`, with that day as
+ * the sheet's today: the pools, crews and members added by then, the pot as it stood then, the
+ * holds in force that day. Null when the pool did not exist then or showed no cuts (see poolCuts).
+ */
+export function cutsAsOf(name: string, day: string): Map<string, bigint> | null {
+  const pools = people.pools
+    .filter((p) => addedBy(p.addedOn, day))
+    .map((p) => ({ ...p, members: p.members.filter((m) => addedBy(m.addedOn, day)) }));
+  const crews = people.crews
+    .filter((c) => addedBy(c.addedOn, day))
+    .map((c) => crewPool({ ...c, members: c.members.filter((m) => addedBy(m.addedOn, day)) }));
+  const pool = [...pools, ...crews].find((p) => p.name === name);
+  if (pool === undefined) return null;
+  return poolCuts(pool, 0, { day, pools, pot: potAsOf(day) });
 }
 
 /** A non-negative whole number divided by a positive one, rounded half to even. */
@@ -464,13 +508,13 @@ function bigDivHalfEven(n: bigint, d: bigint): bigint {
  * A pool's pot in cents: the sheet's pot for a pool that is a member of none, else its cut in the
  * pool above. Null when there is none (no sheet pot, or the pool above has no cuts).
  */
-export function poolPotCents(pool: Pool, depth = 0): bigint | null {
-  const above = depth < 10 ? parentPool(pool.name) : undefined;
+export function poolPotCents(pool: Pool, depth = 0, basis: CutBasis = currentBasis()): bigint | null {
+  const above = depth < 10 ? parentPool(pool.name, basis.pools) : undefined;
   if (above === undefined) {
-    const potText = people.settings.pot;
+    const potText = basis.pot;
     return potText == null || potText === '' ? null : BigInt(shareCents(potText));
   }
-  return poolCuts(above, depth + 1)?.get(`pool-${pool.name}`) ?? null;
+  return poolCuts(above, depth + 1, basis)?.get(`pool-${pool.name}`) ?? null;
 }
 
 /**
@@ -483,20 +527,22 @@ export function poolPotCents(pool: Pool, depth = 0): bigint | null {
  * dates has no cut at all. Null when the pool is unbalanced, has no pot, or every member in its
  * dates is retired.
  */
-export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
-  if (poolTotalCents(pool) !== 10000) return null;
-  const potCents = poolPotCents(pool, depth);
+export function poolCuts(pool: Pool, depth = 0, basis: CutBasis = currentBasis()): Map<string, bigint> | null {
+  const day = basis.day;
+  const inDay = (m: PoolMember) => memberInDates(m, day);
+  if (poolTotalCents(pool, day) !== 10000) return null;
+  const potCents = poolPotCents(pool, depth, basis);
   if (potCents === null) return null;
-  const inDates = pool.members.filter(memberInDates);
+  const inDates = pool.members.filter(inDay);
   if (inDates.length > 0 && inDates.every(memberRetired)) return null;
   const out = new Map<string, bigint>();
-  const withCut = (m: PoolMember) => memberInDates(m) && !memberRetired(m) && !memberHeld(m);
+  const withCut = (m: PoolMember) => inDay(m) && !memberRetired(m) && !memberHeld(m, day);
   const cutShares = BigInt(pool.members.reduce((t, m) => t + (withCut(m) ? shareCents(m.share) : 0), 0));
   let sum = 0n;
   let top: { key: string; cut: bigint } | null = null;
   let lastShared: string | null = null;
   for (const m of pool.members) {
-    if (!memberInDates(m)) continue; // left out entirely: no cut
+    if (!inDay(m)) continue; // left out entirely: no cut
     const key = memberKey(m);
     if (!withCut(m) || cutShares <= 0n) {
       out.set(key, 0n);

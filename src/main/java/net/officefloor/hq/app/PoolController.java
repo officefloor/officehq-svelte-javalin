@@ -55,9 +55,10 @@ public final class PoolController {
                 c.rollback();
                 throw new ConflictResponse("the sheet has a crew of that name, and a crew is a pool");
             }
-            try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name, added_on) VALUES (?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
+                ps.setObject(3, SheetController.today(c, sheet));
                 ps.executeUpdate();
             }
             Audit.commit(c, Audit.line("POOL_ADDED", sheet, user, "name", name));
@@ -137,7 +138,7 @@ public final class PoolController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, from_date, to_date) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, from_date, to_date, added_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, poolId);
                 ps.setObject(3, personId);
@@ -145,6 +146,7 @@ public final class PoolController {
                 ps.setBigDecimal(5, share);
                 ps.setObject(6, from);
                 ps.setObject(7, to);
+                ps.setObject(8, SheetController.today(c, sheet));
                 ps.executeUpdate();
             }
             List<String> fields = new ArrayList<>(List.of("pool", pool, "name", memberName, "share", share.toPlainString()));
@@ -244,16 +246,16 @@ public final class PoolController {
     /** The sheet's pools in the order added, each with its members in the order added. */
     public static List<Pool> bySheet(Connection c, String sheet) throws SQLException {
         Map<Long, Pool> pools = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, name, added_on FROM pool WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    pools.put(rs.getLong(1), new Pool(rs.getString(2), new ArrayList<>()));
+                    pools.put(rs.getLong(1), new Pool(rs.getString(2), rs.getString(3), new ArrayList<>()));
                 }
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, p.name, m.share, q.name, m.from_date, m.to_date FROM pool_member m "
+                "SELECT m.pool_id, m.person_id, p.name, m.share, q.name, m.from_date, m.to_date, m.added_on FROM pool_member m "
                         + "LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id "
                         + "WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
@@ -266,9 +268,10 @@ public final class PoolController {
                         String share = rs.getBigDecimal(4).toPlainString();
                         String from = rs.getString(6);
                         String to = rs.getString(7);
+                        String addedOn = rs.getString(8);
                         pool.members().add(isPerson
-                                ? new Member(personId, null, rs.getString(3), share, from, to)
-                                : new Member(null, rs.getString(5), rs.getString(5), share, from, to));
+                                ? new Member(personId, null, rs.getString(3), share, from, to, addedOn)
+                                : new Member(null, rs.getString(5), rs.getString(5), share, from, to, addedOn));
                     }
                 }
             }
@@ -276,16 +279,16 @@ public final class PoolController {
         return new ArrayList<>(pools.values());
     }
 
-    /** A pool: its name and members. */
-    public record Pool(String name, List<Member> members) {
+    /** A pool: its name, the sheet's today it was added on (yyyy-MM-dd), and members. */
+    public record Pool(String name, String addedOn, List<Member> members) {
     }
 
     /**
      * A member: a person (their id and name, pool null) or another pool (pool and name its name,
      * personId null), the share (two decimals), and the membership's from- and to-date (yyyy-MM-dd,
-     * inclusive; null when open).
+     * inclusive; null when open), and the sheet's today it was added on (yyyy-MM-dd).
      */
-    public record Member(Long personId, String pool, String name, String share, String from, String to) {
+    public record Member(Long personId, String pool, String name, String share, String from, String to, String addedOn) {
     }
 
     /** Body of a pool add. */

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { memberKey, people, poolCuts, poolTotalCents, type Pool } from '../people.svelte';
+  import { cutsAsOf, memberKey, people, poolCuts, poolTotalCents, type Pool } from '../people.svelte';
   import { postJson } from '../api/http';
 
   let { pool }: { pool: Pool } = $props();
@@ -26,6 +26,13 @@
 
   /** Each member's cut of the pool's pot by member key, or null (see poolCuts). */
   const cuts = $derived(poolCuts(pool));
+
+  /** For every period ended by the sheet's today, each member's cut as it stood at its to-date. */
+  const history = $derived(
+    people.periods
+      .filter((p) => p.to <= session.today)
+      .map((p) => ({ name: p.name, cuts: cutsAsOf(pool.name, p.to) })),
+  );
 
   function money(c: bigint): string {
     const neg = c < 0n;
@@ -89,6 +96,9 @@
           <span data-testid="pool-share">{fig(m.share)}</span>
           {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? ''}–{m.to ?? ''}</span>{/if}
           <span data-testid="pool-cut">{fig(cuts?.has(memberKey(m)) ? money(cuts.get(memberKey(m))!) : '')}</span>
+          {#each history as h (h.name)}
+            <span class="cut-history">{h.name}: <span data-testid="pool-cut-{h.name}">{fig(h.cuts?.has(memberKey(m)) ? money(h.cuts.get(memberKey(m))!) : '')}</span></span>
+          {/each}
         </li>
       {/each}
     </ul>

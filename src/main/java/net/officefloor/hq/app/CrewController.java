@@ -58,10 +58,11 @@ public final class CrewController {
                 throw new ConflictResponse("the sheet has a pool of that name, and a crew is a pool");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)")) {
+                    "INSERT INTO crew (sheet_id, name, lead_id, added_on) VALUES (?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
                 ps.setLong(3, req.leadId());
+                ps.setObject(4, SheetController.today(c, sheet));
                 ps.executeUpdate();
             }
             Audit.commit(c, Audit.line("CREW_ADDED", sheet, user, "name", name, "lead", lead));
@@ -111,10 +112,11 @@ public final class CrewController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)")) {
+                    "INSERT INTO crew_member (sheet_id, crew_id, person_id, added_on) VALUES (?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, crewId);
                 ps.setLong(3, personId);
+                ps.setObject(4, SheetController.today(c, sheet));
                 ps.executeUpdate();
             }
             Audit.commit(c, Audit.line("CREW_MEMBER_ADDED", sheet, user, "crew", crew, "name", name));
@@ -186,24 +188,24 @@ public final class CrewController {
     public static List<Crew> bySheet(Connection c, String sheet) throws SQLException {
         Map<Long, Crew> crews = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.id, r.name, r.lead_id, p.name FROM crew r LEFT JOIN person p ON p.id = r.lead_id "
+                "SELECT r.id, r.name, r.lead_id, p.name, r.added_on FROM crew r LEFT JOIN person p ON p.id = r.lead_id "
                         + "WHERE r.sheet_id = ? ORDER BY r.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    crews.put(rs.getLong(1), new Crew(rs.getString(2), (Long) rs.getObject(3), rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>()));
+                    crews.put(rs.getLong(1), new Crew(rs.getString(2), (Long) rs.getObject(3), rs.getString(4) == null ? "" : rs.getString(4), rs.getString(5), new ArrayList<>()));
                 }
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id "
+                "SELECT m.crew_id, m.person_id, p.name, m.added_on FROM crew_member m JOIN person p ON p.id = m.person_id "
                         + "WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Crew crew = crews.get(rs.getLong(1));
                     if (crew != null) {
-                        crew.members().add(new Member(rs.getLong(2), rs.getString(3)));
+                        crew.members().add(new Member(rs.getLong(2), rs.getString(3), rs.getString(4)));
                     }
                 }
             }
@@ -211,12 +213,12 @@ public final class CrewController {
         return new ArrayList<>(crews.values());
     }
 
-    /** A crew: its name, its lead (id and name; null and blank when it has none) and its members. */
-    public record Crew(String name, Long leadId, String lead, List<Member> members) {
+    /** A crew: its name, its lead (id and name; null and blank when it has none), the sheet's today it was added on (yyyy-MM-dd) and its members. */
+    public record Crew(String name, Long leadId, String lead, String addedOn, List<Member> members) {
     }
 
-    /** A crew member: the person's id and name. */
-    public record Member(long personId, String name) {
+    /** A crew member: the person's id and name, and the sheet's today they were added on (yyyy-MM-dd). */
+    public record Member(long personId, String name, String addedOn) {
     }
 
     /** Body of a crew add. */
