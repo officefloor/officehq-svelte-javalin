@@ -450,6 +450,27 @@ export function personDueCents(p: Person): number | null {
   return sum !== null && cap != null ? Math.min(sum, cents(cap)) : sum;
 }
 
+/**
+ * A person's settled-total, in cents: the dues of their SETTLED claims that count, at their frozen
+ * figures (corrections included). Not capped. With `openTotalCents` it adds up to the sum of their
+ * figures before the cap.
+ */
+export function settledTotalCents(p: Person): number {
+  return p.claims
+    .filter((c) => c.status === 'SETTLED' && countsLive(c, p))
+    .reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
+}
+
+/**
+ * A person's open-total, in cents: the dues of their open (OPEN or PENDING) claims that count live
+ * (a held, deferred or retired-and-excluded one is left out, as from the due-total). Not capped.
+ */
+export function openTotalCents(p: Person): number {
+  return p.claims
+    .filter((c) => isOpen(c) && countsLive(c, p))
+    .reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
+}
+
 /** A person's excess, in cents: how far the sum of their figures is above the cap; 0 otherwise. */
 export function excessCents(p: Person): number {
   const sum = figuresCents(p);
@@ -539,6 +560,16 @@ export function statusCount(s: ClaimStatus): number {
 /** The sheet's due-total in cents: every person's due-total added up, n/a skipped, trimmed. */
 export function sheetDueCents(): number {
   return trimmedSum(people.list.map(personDueCents).filter((c): c is number => c !== null && c !== undefined));
+}
+
+/** The sheet's settled-total in cents: every person's settled-total added up (not trimmed). */
+export function sheetSettledCents(): number {
+  return people.list.reduce((sum, p) => sum + settledTotalCents(p), 0);
+}
+
+/** The sheet's open-total in cents: every person's open-total added up (not trimmed). */
+export function sheetOpenCents(): number {
+  return people.list.reduce((sum, p) => sum + openTotalCents(p), 0);
 }
 
 /** The sheet's overdue-total in cents: every person's overdue claims' dues added up, trimmed. */

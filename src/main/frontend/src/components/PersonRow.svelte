@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -447,6 +447,8 @@
   const claimed = $derived(money(claimedCents(person)));
   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
   const excess = $derived(money(excessCents(person)));
+  const settledTotal = $derived(money(settledTotalCents(person)));
+  const openTotal = $derived(money(openTotalCents(person)));
   const overdueCount = $derived(overdueClaims(person).length);
   const overdueTotal = $derived(money(overdueCents(person)));
   const aged = $derived(agedCents(person));
@@ -602,6 +604,8 @@
       {/each}
     </td>
     <td data-testid="person-excess">{excess}</td>
+    <td data-testid="person-settled-total">{settledTotal}</td>
+    <td data-testid="person-open-total">{openTotal}</td>
     <td data-testid="person-overdue-count">{overdueCount}</td>
     <td data-testid="person-overdue-total">{overdueTotal}</td>
     <td data-testid="person-aged-0-30" title="Open dues aged 0 to 30 days">{money(aged.d0to30)}</td>
