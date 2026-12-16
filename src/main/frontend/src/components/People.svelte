@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -344,6 +344,7 @@
         <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
         <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
+        <span>active <span data-testid="person-active">{active(p, session.today) ? 'yes' : 'no'}</span></span>
         <ul>
           {#each p.holds as h, i (i)}
             <li data-testid="person-hold-line">held from {h.from} to {h.to ?? 'open'}</li>

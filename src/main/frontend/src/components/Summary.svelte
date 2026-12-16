@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, GRADES, gradeOn, retired, money } from '../people.svelte';
+  import { people, GRADES, gradeOn, retired, active, money } from '../people.svelte';
   import { periods, periodDue } from '../periods.svelte';
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -10,7 +10,7 @@
   let byGrade = $derived(
     GRADES.map((g) => {
       const on = people.list.filter((p) => !retired(p) && gradeOn(p, session.today) === g);
-      return { grade: g, count: on.length, due: on.reduce((sum, p) => sum + (personDue(p, session.today) ?? 0), 0) };
+      return { grade: g, count: on.length, active: on.filter((p) => active(p, session.today)).length, due: on.reduce((sum, p) => sum + (personDue(p, session.today) ?? 0), 0) };
     }),
   );
 
@@ -26,13 +26,14 @@
 <section data-testid="summary">
   <h2>Summary</h2>
   <table>
-    <thead><tr><th>Grade</th><th>People</th><th>Due</th></tr></thead>
+    <thead><tr><th>Grade</th><th>People</th><th>Due</th><th>Active</th></tr></thead>
     <tbody>
       {#each byGrade as g (g.grade)}
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
           <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
+          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
     </tbody>

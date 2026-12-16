@@ -91,6 +91,16 @@ export function bound(c: Claim): boolean {
 export function counted(p: Person): Claim[] {
   return p.claims.filter((c) => counts(c, p));
 }
+/** Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
+ *  30 days up to and including the sheet's today. */
+export function active(p: Person, today: string | null): boolean {
+  if (today === null) return false;
+  const d = new Date(today + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 29);
+  const since = d.toISOString().slice(0, 10);
+  return p.claims.some((c) => live(c) && counts(c, p) && since <= c.date && c.date <= today);
+}
+
 /** A hold on a person, from its from-date to its to-date (null: open-ended), both inclusive. */
 export type Hold = { from: string; to: string | null };
 /** A grade recorded for a person, in force from its from-date. */
