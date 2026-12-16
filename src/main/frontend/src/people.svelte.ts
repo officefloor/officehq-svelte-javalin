@@ -46,6 +46,8 @@ export type Claim = {
    *  grade in force on that date. */
   dueBy: string;
   corrects: string | null;
+  /** The date (yyyy-MM-dd) it was last deferred until; null when never deferred. See `deferred`. */
+  deferredUntil: string | null;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];
@@ -233,6 +235,12 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
+/** Whether a claim is deferred now: open, with a deferred-until date after the sheet's today. Until
+ *  then it counts in no total, is not overdue and cannot be settled. */
+export function deferred(c: Claim): boolean {
+  return isOpen(c) && c.deferredUntil != null && session.today < c.deferredUntil;
+}
+
 /** Whether a claim counts toward claimed and the totals: only open and SETTLED ones do. */
 export function counts(c: Claim): boolean {
   return isOpen(c) || c.status === 'SETTLED';
@@ -244,9 +252,9 @@ export function withinHold(c: Claim, p: Person): boolean {
 }
 
 /** Whether a person's claim counts in the live totals: as `counts`, but not an open one dated
- *  within one of their holds, unless a statement bound it. */
+ *  within one of their holds, unless a statement bound it, nor a deferred one. */
 export function countsLive(c: Claim, p: Person): boolean {
-  return c.status === 'SETTLED' || (isOpen(c) && (c.stated || !withinHold(c, p)));
+  return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !withinHold(c, p)));
 }
 
 /** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */
@@ -386,7 +394,7 @@ export function dueBy(c: Claim): string {
 
 /** Whether a claim is overdue: open (OPEN or PENDING), with its due-by before the sheet's today. */
 export function overdue(c: Claim): boolean {
-  return isOpen(c) && dueBy(c) < session.today;
+  return isOpen(c) && !deferred(c) && dueBy(c) < session.today;
 }
 
 /** A person's overdue claims that count live. */

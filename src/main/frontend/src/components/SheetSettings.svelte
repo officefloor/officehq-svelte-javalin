@@ -27,7 +27,7 @@
   let numberingTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap';
   let froms = $state<Record<DatedKey, string>>({
@@ -65,7 +65,11 @@
     // sheet's today). Saving another setting leaves an untouched policy date as it is stored.
     const numbering = numberingFrom.trim();
     const anyGradeTouched = GRADES.some((g) => gradeTouched[g]);
-    const othersTouched = limitTouched || floorTouched || termsTouched || lateTouched || anyGradeTouched;
+    // The clerk limit is saved when typed into, or when it was the field last focused while no other
+    // setting was typed into (blanking an already blank field types nothing).
+    const limitChanged = limitTouched || (!floorTouched && !termsTouched && !lateTouched && !anyGradeTouched
+      && !capTouched && !policyTouched && !numberingTouched && lastFocused === 'limit');
+    const othersTouched = limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
     // The cap is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
     const capChanged = capTouched || (!othersTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
@@ -79,7 +83,7 @@
         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
     const both = !othersTouched && !capChanged && !policyChanged && !numberingChanged;
     const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
-    if (limitTouched || both) {
+    if (limitChanged || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
         return;
@@ -217,6 +221,7 @@
     <label>
       Clerk limit (blank for no limit)
       <input data-testid="setting-clerk-limit" bind:value={clerkLimit}
+        onfocus={() => (lastFocused = 'limit')}
         oninput={() => { settingsError = ''; limitTouched = true; }} />
     </label>
     <label>

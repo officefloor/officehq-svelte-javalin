@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, backingCents, claimedCents, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
+  import { SIGNED_AMOUNT, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   let { person, onEdit, onSaved }: {
@@ -62,6 +62,38 @@
         : e instanceof HttpError && e.status === 409
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
         : 'The status could not be changed.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  /** The date typed to defer each claim until, by claim id. */
+  let deferDates = $state<Record<number, string>>({});
+
+  /** Defers an open claim until the date typed for it. */
+  async function defer(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    const until = (deferDates[c.id] ?? '').trim();
+    if (until === '') {
+      claimErrors[c.id] = 'Type the date to defer this claim until.';
+      return;
+    }
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/defer`, { until });
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+      delete deferDates[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 400
+        ? 'Type the date as yyyy-MM-dd.'
+        : e instanceof HttpError && e.status === 409
+        ? `This claim cannot be deferred to that date (it must be OPEN, outside a closed period, and the date after today).`
+        : 'The claim could not be deferred.';
     } finally {
       changing = null;
     }
@@ -427,6 +459,8 @@
       <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+      <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
+      <td data-testid="claim-deferred-until">{deferred(c) ? c.deferredUntil : ''}</td>
       <td>
         <ol class="claim-log">
           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
@@ -444,6 +478,13 @@
           oninput={(e) => { rejectReasons[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
         />
         <button type="button" data-testid="claim-reject" disabled={changing === c.id} onclick={() => changeStatus(c, 'reject')}>Reject</button>
+        <input
+          data-testid="claim-defer-date"
+          placeholder="Defer until"
+          value={deferDates[c.id] ?? ''}
+          oninput={(e) => { deferDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-defer" disabled={changing === c.id} onclick={() => defer(c)}>Defer</button>
         <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
         <select
           data-testid="claim-reassign-to"

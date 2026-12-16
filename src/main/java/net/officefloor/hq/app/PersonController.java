@@ -258,7 +258,7 @@ public final class PersonController {
             List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
                     .getOrDefault(personId, List.of()).stream()
                     .filter(x -> x.status().equals("SETTLED")
-                            || (ClaimController.isOpen(x) && !withinHold(x, holds))).toList();
+                            || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, holds))).toList();
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ?")) {
                 ps.setLong(1, personId);
@@ -488,11 +488,12 @@ public final class PersonController {
 
     /**
      * Whether a claim counts in the live totals: SETTLED, or OPEN/PENDING unless it is dated within
-     * one of its person's holds and not bound by a statement (a stated claim counts whatever its date).
+     * one of its person's holds and not bound by a statement (a stated claim counts whatever its date),
+     * or deferred (its deferred-until date after the sheet's today).
      */
     static boolean countsLive(ClaimController.Claim claim, List<Hold> holds) {
         return claim.status().equals("SETTLED")
-                || (ClaimController.isOpen(claim) && (claim.stated() || !withinHold(claim, holds)));
+                || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
     }
 
     /** Each person's holds on the sheet, by person id, in from-date order. */
