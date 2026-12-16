@@ -292,14 +292,15 @@ public final class ClaimController {
     /**
      * The claim's due at the rate in force for its person's grade on the claim's date (the rate with
      * the latest from-date on or before it; an undated rate applies from the beginning of time):
-     * amount × rate ÷ 100, rounded half to even to the cent; null when no rate applies.
+     * amount × rate ÷ 100, rounded half to even to the cent, and at least the sheet's floor; null
+     * when no rate applies.
      */
     static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, (SELECT r.pct FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = p.grade"
                         + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
-                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1)"
-                        + " FROM claim c JOIN person p ON p.id = c.person_id"
+                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1), s.floor"
+                        + " FROM claim c JOIN sheet s ON s.id = c.sheet_id JOIN person p ON p.id = c.person_id"
                         + " WHERE c.id = ? AND c.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
@@ -309,7 +310,9 @@ public final class ClaimController {
                 if (pct == null) {
                     return null;
                 }
-                return rs.getBigDecimal(1).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+                BigDecimal due = rs.getBigDecimal(1).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+                BigDecimal floor = rs.getBigDecimal(3);
+                return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
             }
         }
     }

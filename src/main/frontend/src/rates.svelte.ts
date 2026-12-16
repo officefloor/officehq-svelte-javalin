@@ -2,6 +2,7 @@
 // from-date), and the dues they give.
 import { getJson, postJson } from './api/http';
 import { GRADES, cents, counted, type Claim, type Grade, type Person } from './people.svelte';
+import { settings } from './settings.svelte';
 
 /** A rate; `from` is null for a rate that applies from the beginning of time. */
 export type Rate = { grade: Grade; pct: string; from: string | null };
@@ -49,7 +50,8 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
   return best?.pct;
 }
 
-/** An amount (in cents) times a rate, divided by 100, rounded half to even, in cents; null with no rate. */
+/** An amount (in cents) times a rate, divided by 100, rounded half to even, in cents, and at least
+ *  the sheet's floor; null with no rate. */
 function dueCents(amountCents: number, pct: string | undefined): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent; amounts are never negative.
@@ -57,7 +59,7 @@ function dueCents(amountCents: number, pct: string | undefined): number | null {
   const whole = exact / 10000n;
   const rest = exact % 10000n;
   const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
-  return Number(up ? whole + 1n : whole);
+  return Math.max(Number(up ? whole + 1n : whole), cents(settings.floor));
 }
 
 /** Whether the claim keeps a figure that no rate or grade change alters: settled, or bound by a statement. */

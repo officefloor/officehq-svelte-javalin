@@ -1,9 +1,14 @@
 <script lang="ts">
-  import { settings, saveClerkLimit, setRole } from '../settings.svelte';
+  import { settings, saveSettings, setRole } from '../settings.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
   let limit = $state('');
+  let floor = $state('');
+  // Only the fields typed into since the last save, or showing a value other than the one in
+  // force, are sent (a blank floor field is left out unless typed into).
+  let limitChanged = $state(false);
+  let floorChanged = $state(false);
   let error = $state('');
   let saving = $state(false);
 
@@ -18,7 +23,12 @@
     error = '';
     saving = true;
     try {
-      await saveClerkLimit(sheet, limit);
+      await saveSettings(sheet, {
+        clerkLimit: limitChanged || limit.trim() !== (settings.clerkLimit ?? '') ? limit : undefined,
+        floor: floorChanged || (floor.trim() !== '' && floor.trim() !== settings.floor) ? floor : undefined,
+      });
+      limitChanged = false;
+      floorChanged = false;
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -48,12 +58,17 @@
   <form data-testid="settings-form" onsubmit={submit}>
     <label>
       Clerk limit
-      <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit" bind:value={limit} oninput={() => (error = '')} />
+      <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit" bind:value={limit} oninput={() => { error = ''; limitChanged = true; }} />
+    </label>
+    <label>
+      Floor
+      <input data-testid="setting-floor" inputmode="decimal" placeholder="least live due" bind:value={floor} oninput={() => { error = ''; floorChanged = true; }} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
   <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
+  <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole}>

@@ -1,13 +1,16 @@
-// The active sheet's settings: the clerk limit (two decimals; null is no limit) and the role of
-// each user name (clerk, the default for any name, or steward).
+// The active sheet's settings: the clerk limit (two decimals; null is no limit), the floor (two
+// decimals, 1.00 unless set: a claim's live due is at least it) and the role of each user name
+// (clerk, the default for any name, or steward).
 import { getJson, postJson } from './api/http';
 
 export type Role = { user: string; role: string };
-export type Settings = { clerkLimit: string | null; roles: Role[] };
+export type Settings = { clerkLimit: string | null; floor: string; roles: Role[] };
 
 export const ROLES = ['clerk', 'steward'] as const;
 
-export const settings = $state<Settings>({ clerkLimit: null, roles: [] });
+export const DEFAULT_FLOOR = '1.00';
+
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, roles: [] });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 
@@ -17,6 +20,7 @@ function base(sheet: string): string {
 
 function apply(s: Settings): void {
   settings.clerkLimit = s.clerkLimit;
+  settings.floor = s.floor;
   settings.roles = s.roles;
 }
 
@@ -27,14 +31,24 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, roles: [] });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, roles: [] });
 }
 
-/** Save the clerk limit; blank removes it. */
-export async function saveClerkLimit(sheet: string, limit: string): Promise<void> {
-  const v = limit.trim();
-  if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
-  apply(await postJson<Settings>(`${base(sheet)}/settings`, { clerkLimit: v }));
+/** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
+ *  it; the floor must be an amount. */
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string }): Promise<void> {
+  const body: { clerkLimit?: string; floor?: string } = {};
+  if (changed.clerkLimit !== undefined) {
+    const v = changed.clerkLimit.trim();
+    if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
+    body.clerkLimit = v;
+  }
+  if (changed.floor !== undefined) {
+    const v = changed.floor.trim();
+    if (!MONEY.test(v)) throw new Error('Enter the floor as an amount of 0.00 or more, with up to two decimals.');
+    body.floor = v;
+  }
+  apply(await postJson<Settings>(`${base(sheet)}/settings`, body));
 }
 
 /** Assign a role to a user name. */
