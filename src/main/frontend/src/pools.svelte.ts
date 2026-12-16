@@ -160,3 +160,24 @@ function formatBig(cents: bigint): string {
 export function formatCents(cents: number): string {
   return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
 }
+
+/** The person's cut total in cents: their cuts across every pool they are a member of, added up;
+ *  a pool that shows no cuts (not balanced, or no pot) adds nothing. */
+export function personCutCents(personId: number): bigint {
+  let sum = 0n;
+  for (const pool of pools.list) {
+    if (!pool.members.some((m) => m.personId === personId)) continue;
+    sum += cutCents(pool)?.get(String(personId)) ?? 0n;
+  }
+  return sum;
+}
+
+/** The person's cut total, two decimals. */
+export function personCutTotal(personId: number): string {
+  return formatBig(personCutCents(personId));
+}
+
+/** The sheet's cut total, two decimals: everyone's cut total added up. */
+export function sheetCutTotal(ids: number[]): string {
+  return formatBig(ids.reduce((sum, id) => sum + personCutCents(id), 0n));
+}
