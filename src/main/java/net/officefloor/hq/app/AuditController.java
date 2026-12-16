@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
  * The audit viewer: the sheet's lines exactly as the audit file holds them, newest first,
  * optionally only those about one person (carrying {@code name=} or {@code person=} that name).
  * When that person was transferred here, the lines about them from the sheet they came from
- * follow, newest first, each as that sheet's file holds it.
+ * follow, newest first, each as that sheet's file holds it. With a name, the lines about them on
+ * the sheet's descendants come between the two: each sheet's newest first, the sheets by id.
  */
 public final class AuditController {
 
@@ -28,12 +29,36 @@ public final class AuditController {
         List<String> all = Audit.lines();
         List<String> out = lines(all, sheet, filter);
         if (!filter.isEmpty()) {
+            for (String descendant : descendants(sheet)) {
+                out.addAll(lines(all, descendant, filter));
+            }
             String origin = originOf(sheet, filter);
             if (origin != null) {
                 out.addAll(lines(all, origin, filter));
             }
         }
         ctx.json(Map.of("lines", out));
+    }
+
+    /** Every sheet below this one (its children, their children ...), by id; never the sheet itself. */
+    private static List<String> descendants(String sheet) throws java.sql.SQLException {
+        java.util.Set<String> found = new java.util.TreeSet<>();
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
+        try (java.sql.Connection c = Database.dataSource().getConnection();
+             java.sql.PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
+            while (!todo.isEmpty()) {
+                ps.setString(1, todo.pop());
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String child = rs.getString(1);
+                        if (!child.equals(sheet) && found.add(child)) {
+                            todo.add(child);
+                        }
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(found);
     }
 
     /** The sheet the person named by the filter on this sheet was transferred from; null when none. */
