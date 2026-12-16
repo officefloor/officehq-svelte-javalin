@@ -607,9 +607,10 @@ export function active(p: Person): boolean {
   return p.claims.some((c) => isOpen(c) && countsLive(c, p) && since <= c.date && c.date <= session.today);
 }
 
-/** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */
+/** The sum of a person's claims that count live (open unless held, or SETTLED), in cents,
+ *  leaving out claims that correct another. */
 export function claimedCents(p: Person): number {
-  return p.claims.reduce((sum, c) => sum + (countsLive(c, p) ? cents(c.amount) : 0), 0);
+  return p.claims.reduce((sum, c) => sum + (countsLive(c, p) && c.corrects == null ? cents(c.amount) : 0), 0);
 }
 
 /**

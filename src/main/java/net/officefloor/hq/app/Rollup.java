@@ -66,7 +66,9 @@ public final class Rollup {
                         if (!PersonController.countsLive(claim, held)) {
                             continue;
                         }
-                        claimed = claimed.add(new BigDecimal(claim.amount()));
+                        if (claim.corrects() == null) { // a correction is left out of claimed, not of due
+                            claimed = claimed.add(new BigDecimal(claim.amount()));
+                        }
                         BigDecimal d = ClaimController.dueNow(c, sheet, claim);
                         if (d != null) {
                             due = due.add(d);
