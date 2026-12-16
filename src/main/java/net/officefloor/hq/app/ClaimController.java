@@ -381,6 +381,21 @@ public final class ClaimController {
     private static Bulk bulkChange(String sheet, String user, BulkRequest req, String to, String event,
             String... from) throws SQLException {
         java.util.Set<Long> ids = new java.util.LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids());
+        List<Long> ordered = inListOrder(sheet, ids);
+        int refused = ids.size() - ordered.size(); // ids not on the sheet
+        List<Claim> done = new ArrayList<>();
+        for (long id : ordered) {
+            try {
+                done.add(changeStatus(sheet, user, id, to, event, null, from));
+            } catch (io.javalin.http.HttpResponseException e) {
+                refused++;
+            }
+        }
+        return new Bulk(done, refused);
+    }
+
+    /** The given claim ids that are on the sheet, in list order (people as added, newest claim first). */
+    private static List<Long> inListOrder(String sheet, java.util.Collection<Long> ids) throws SQLException {
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
@@ -394,16 +409,7 @@ public final class ClaimController {
                 }
             }
         }
-        int refused = ids.size() - ordered.size(); // ids not on the sheet
-        List<Claim> done = new ArrayList<>();
-        for (long id : ordered) {
-            try {
-                done.add(changeStatus(sheet, user, id, to, event, null, from));
-            } catch (io.javalin.http.HttpResponseException e) {
-                refused++;
-            }
-        }
-        return new Bulk(done, refused);
+        return ordered;
     }
 
     /** Body of a bulk action: the ids of the selected claims. */
@@ -606,7 +612,52 @@ public final class ClaimController {
         if (req == null || req.personId() == null) {
             throw new BadRequestResponse("choose the person to move the claim to");
         }
-        long toId = req.personId();
+        ctx.json(reassignOne(sheet, user, claimId, req.personId(), false));
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/bulk-reassign with body {"ids": [...], "personId"}: moves each
+     * selected claim in list order (people in the order they were added, each person's newest
+     * claim first) to the chosen person by the rules of moving one claim, each in its own change
+     * with its own CLAIM_REASSIGNED and rollup lines; one that cannot be moved is refused and left
+     * as it is. A selected claim already the chosen person's is moved to the top of their list.
+     * Returns the counts and the claims moved, in the order they were moved.
+     */
+    public static void bulkReassign(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        BulkReassignRequest req = ctx.bodyAsClass(BulkReassignRequest.class);
+        if (req == null || req.personId() == null) {
+            throw new BadRequestResponse("choose the person to move the claims to");
+        }
+        List<Long> ids = req.ids() == null ? List.of() : req.ids();
+        List<Long> ordered = inListOrder(sheet, ids);
+        int refused = new java.util.LinkedHashSet<>(ids).size() - ordered.size();
+        List<Claim> done = new ArrayList<>();
+        for (long id : ordered) {
+            try {
+                done.add(reassignOne(sheet, user, id, req.personId(), true));
+            } catch (io.javalin.http.HttpResponseException e) {
+                refused++;
+            }
+        }
+        ctx.json(new BulkReassigned(done.size(), refused, done));
+    }
+
+    /** Body of a bulk reassignment: the selected claims' ids and the person they move to. */
+    public record BulkReassignRequest(List<Long> ids, Long personId) {
+    }
+
+    /** The result of a bulk reassignment: how many were moved and refused, and the claims moved. */
+    public record BulkReassigned(int reassigned, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * Moves one claim to another person in its own change; {@code sameAllowed} lets a claim
+     * already the person's be moved to the top of their list rather than refused.
+     */
+    private static Claim reassignOne(String sheet, String user, long claimId, long toId, boolean sameAllowed)
+            throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             if (!SettingsController.allowed(c, sheet, user, "reassign")) {
@@ -618,7 +669,7 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("a " + claim.status() + " claim cannot be reassigned");
             }
-            if (claim.personId() == toId) {
+            if (claim.personId() == toId && !sameAllowed) {
                 c.rollback();
                 throw new ConflictResponse("the claim is already this person's");
             }
@@ -650,10 +701,10 @@ public final class ClaimController {
             fields[fields.length - 2] = "to";
             fields[fields.length - 1] = to;
             Audit.commit(c, sheet, user, before, Audit.line("CLAIM_REASSIGNED", sheet, user, fields));
-            ctx.json(new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
+            return new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
                     claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(),
-                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags()));
+                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags());
         }
     }
 
