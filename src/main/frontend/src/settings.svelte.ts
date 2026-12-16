@@ -1,4 +1,5 @@
-// The active sheet's settings: the clerk limit (two decimals; null is no limit), the floor (two
+// The active sheet's settings (the figures below are those in force on the sheet's today when the
+// settings were read; use the *On functions for a given date): the clerk limit (two decimals; null is no limit), the floor (two
 // decimals, 1.00 unless set: a claim's live due is at least it), the terms (whole days, 14 unless
 // set: a claim is due by its date plus them), the late percent (two decimals, 0.00 unless set:
 // an overdue claim's due gains it for every full 30 days overdue) and the role of each user name
@@ -6,6 +7,15 @@
 // decides how a claim's live figures round: before it half up, on or after it half to even.
 import { getJson, postJson } from './api/http';
 import type { Grade } from './people.svelte';
+
+// The settings that carry a figure are dated: each value is recorded from a from-date, and the
+// value in force on a date is the one with the latest from-date on or before it; before every
+// from-date, the sheet's starting value (floor 1.00, late percent 0.00, terms 14; none for the
+// clerk limit, the cap and a grade's own terms). The policy date and period numbering are not dated.
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'] as const;
+export type DatedKey = (typeof DATED_KEYS)[number];
+/** A value recorded from a date (YYYY-MM-DD); '' is a blank value. */
+export type Dated = { from: string; value: string };
 
 export type Role = { user: string; role: string };
 export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[];
@@ -16,7 +26,9 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
   /** The grades' own terms (whole days), by grade; a grade not listed uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, number>>;
   /** The cap (two decimals): a person's due-total is at most it; '' when blank (none). */
-  cap: string };
+  cap: string;
+  /** Every value recorded for the dated settings, by key, oldest from-date first. */
+  history: Partial<Record<DatedKey, Dated[]>> };
 
 export const ROLES = ['clerk', 'steward'] as const;
 
@@ -26,7 +38,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '' });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {} });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -46,11 +58,54 @@ function apply(s: Settings): void {
   settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
   settings.gradeTerms = s.gradeTerms ?? {};
   settings.cap = s.cap ?? '';
+  settings.history = s.history ?? {};
 }
 
-/** The terms in force for a grade: its own, else the sheet's. */
-export function termsFor(grade: Grade): number {
-  return settings.gradeTerms[grade] ?? settings.terms;
+/** The key's value in force on the date; '' when none is recorded on or before it, or it is blank. */
+export function valueOn(key: DatedKey, date: string | null): string {
+  if (date === null) return '';
+  let best: Dated | undefined;
+  for (const d of settings.history[key] ?? []) {
+    if (d.from <= date && (best === undefined || d.from > best.from)) best = d;
+  }
+  return best?.value ?? '';
+}
+
+/** The floor in force on the date (a claim's live due is at least it). */
+export function floorOn(date: string | null): string {
+  return valueOn('floor', date) || DEFAULT_FLOOR;
+}
+
+/** The late percent in force on the date. */
+export function latePctOn(date: string | null): string {
+  return valueOn('late-pct', date) || DEFAULT_LATE_PCT;
+}
+
+/** The sheet's terms in force on the date, in days. */
+export function sheetTermsOn(date: string | null): number {
+  const v = valueOn('terms', date);
+  return v === '' ? DEFAULT_TERMS : Number(v);
+}
+
+/** A grade's own terms in force on the date; undefined when it uses the sheet's. */
+export function ownTermsOn(grade: Grade, date: string | null): number | undefined {
+  const v = valueOn(`terms-${grade}`, date);
+  return v === '' ? undefined : Number(v);
+}
+
+/** The terms in force for a grade on the date: its own, else the sheet's. */
+export function termsOn(grade: Grade, date: string | null): number {
+  return ownTermsOn(grade, date) ?? sheetTermsOn(date);
+}
+
+/** The clerk limit in force on the date; '' when none. */
+export function clerkLimitOn(date: string | null): string {
+  return valueOn('clerk-limit', date);
+}
+
+/** The cap in force on the date; '' when none. */
+export function capOn(date: string | null): string {
+  return valueOn('cap', date);
 }
 
 /** Re-read the sheet's settings from the store. */
@@ -60,13 +115,14 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '' });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {} });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string }): Promise<void> {
-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string } = {};
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string },
+  from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
+  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; from?: Partial<Record<DatedKey, string>> } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -112,6 +168,20 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     if (v && !MONEY.test(v)) throw new Error('Enter the cap as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
     body.cap = v;
   }
+  // The from-date of each dated key saved (blank: the sheet's today).
+  const sent: Record<DatedKey, boolean> = {
+    'clerk-limit': body.clerkLimit !== undefined, floor: body.floor !== undefined, terms: body.terms !== undefined,
+    'terms-A': body.gradeTerms?.A !== undefined, 'terms-B': body.gradeTerms?.B !== undefined, 'terms-C': body.gradeTerms?.C !== undefined,
+    'late-pct': body.latePct !== undefined, cap: body.cap !== undefined,
+  };
+  const froms: Partial<Record<DatedKey, string>> = {};
+  for (const key of DATED_KEYS) {
+    const f = (from[key] ?? '').trim();
+    if (!sent[key] || f === '') continue;
+    if (!DATE.test(f)) throw new Error(`Enter the from-date for ${key} as YYYY-MM-DD, or leave it blank for the sheet's today.`);
+    froms[key] = f;
+  }
+  if (Object.keys(froms).length > 0) body.from = froms;
   apply(await postJson<Settings>(`${base(sheet)}/settings`, body));
 }
 

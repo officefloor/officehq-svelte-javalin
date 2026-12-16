@@ -641,7 +641,7 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN r.pct END FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOnSql("c.claim_date")
                         + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
-                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1), s.floor,"
+                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1), c.claim_date,"
                         + " COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = c.sheet_id AND k.person_id = c.person_id"
                         + " AND k.number = c.corrects LIMIT 1), c.claim_date), COALESCE(s.policy_date, s.today)"
                         + " FROM claim c JOIN sheet s ON s.id = c.sheet_id JOIN person p ON p.id = c.person_id"
@@ -656,9 +656,12 @@ public final class ClaimController {
                 }
                 BigDecimal due = rs.getBigDecimal(1).multiply(pct).movePointLeft(2)
                         .setScale(2, rounding(rs.getDate(4).toLocalDate(), rs.getDate(5).toLocalDate()));
-                BigDecimal floor = rs.getBigDecimal(3);
                 boolean correction = rs.getBigDecimal(1).signum() < 0;
-                return !correction && floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
+                if (correction) {
+                    return due;
+                }
+                BigDecimal floor = SettingsController.floorOn(c, sheet, rs.getDate(3).toLocalDate());
+                return due.compareTo(floor) < 0 ? floor : due;
             }
         }
     }
@@ -671,13 +674,22 @@ public final class ClaimController {
         return claimDate.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
     }
 
-    /** What the late charge depends on: the sheet's today, late percent and policy date. */
-    record Late(LocalDate today, BigDecimal pct, LocalDate policyDate) {
+    /**
+     * What the late charge depends on: the sheet's today, the late percents recorded (a claim's is
+     * the one in force on its date) and the policy date.
+     */
+    record Late(LocalDate today, java.util.Map<String, java.util.NavigableMap<LocalDate, String>> history,
+            LocalDate policyDate) {
+
+        /** The late percent in force on the claim's date. */
+        BigDecimal pctOn(LocalDate claimDate) {
+            return SettingsController.latePctOn(history, claimDate);
+        }
     }
 
     static Late late(Connection c, String sheet) throws SQLException {
         return new Late(SheetController.today(c, sheet),
-                SettingsController.latePct(c, sheet), SettingsController.policyDate(c, sheet));
+                SettingsController.history(c, sheet), SettingsController.policyDate(c, sheet));
     }
 
     /**
@@ -687,12 +699,12 @@ public final class ClaimController {
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
         String grade = PersonController.gradeOn(c, personId, claimDate);
-        return claimDate.plusDays(SettingsController.termsFor(c, sheet, grade));
+        return claimDate.plusDays(SettingsController.termsFor(c, sheet, grade, claimDate));
     }
 
     /**
      * The figure with its late charge on top: an OPEN or PENDING claim overdue (its due-by before
-     * today) gains the late percent of the figure for every full 30 days it is overdue, rounded
+     * today) gains the late percent in force on its date of the figure for every full 30 days it is overdue, rounded
      * to the cent by the policy date ({@link #rounding}). Null stays null.
      */
     static BigDecimal withLate(BigDecimal figure, Late late, String status, LocalDate claimDate, LocalDate dueBy) {
@@ -701,10 +713,11 @@ public final class ClaimController {
         }
         long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today());
         long periods = days > 0 ? days / 30 : 0;
-        if (periods == 0 || late.pct().signum() == 0) {
+        BigDecimal pct = late.pctOn(claimDate);
+        if (periods == 0 || pct.signum() == 0) {
             return figure;
         }
-        BigDecimal charge = figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
+        BigDecimal charge = figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
                 .movePointLeft(2).setScale(2, rounding(claimDate, late.policyDate()));
         return figure.add(charge).setScale(2);
     }

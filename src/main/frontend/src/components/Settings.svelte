@@ -1,39 +1,38 @@
 <script lang="ts">
-  import { settings, saveSettings, setRole, termsFor } from '../settings.svelte';
+  import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
+    clerkLimitOn, capOn, type DatedKey } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
+  import { session } from '../session.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
-  // The fields start at the values in force when the sheet is loaded (the form is made afresh for
-  // each sheet loaded), so a field left untouched sends nothing.
-  let limit = $state(settings.clerkLimit ?? '');
-  let floor = $state(settings.floor);
-  // Only the fields typed into since the last save, or showing a value other than the one in
-  // force, are sent (a blank floor or terms field is left out unless typed into). A key pressed in
-  // the clerk limit counts as typing into it, so clearing an already blank limit still saves it.
+  // The fields start at the values in force on the sheet's today when the sheet is loaded (the
+  // form is made afresh for each sheet loaded). Only the fields typed into since the last save are
+  // sent; a key pressed counts as typing, so clearing an already blank field still saves it. Each
+  // dated setting has its own from-date (blank: the sheet's today).
+  let limit = $state(clerkLimitOn(session.today));
   let limitChanged = $state(false);
+  let floor = $state(floorOn(session.today));
   let floorChanged = $state(false);
-  let terms = $state(String(settings.terms));
+  let terms = $state(String(sheetTermsOn(session.today)));
   let termsChanged = $state(false);
   // Each grade's own terms; blank: the grade uses the sheet's terms.
-  const ownTerms = (g: Grade): string => (settings.gradeTerms[g] === undefined ? '' : String(settings.gradeTerms[g]));
+  const ownTerms = (g: Grade): string => valueOn(`terms-${g}`, session.today);
   let gradeTerms = $state<Record<Grade, string>>({ A: ownTerms('A'), B: ownTerms('B'), C: ownTerms('C') });
   let gradeTermsChanged = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
-  let latePct = $state(settings.latePct);
+  let latePct = $state(latePctOn(session.today));
   let latePctChanged = $state(false);
   let policyDate = $state(settings.policyDate);
   let policyDateChanged = $state(false);
   let numberingFrom = $state(settings.periodNumberingFrom);
   let numberingFromChanged = $state(false);
-  let cap = $state(settings.cap);
+  let cap = $state(capOn(session.today));
   let capChanged = $state(false);
+  const noFroms = (): Record<DatedKey, string> =>
+    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' });
+  let froms = $state<Record<DatedKey, string>>(noFroms());
   let error = $state('');
   let saving = $state(false);
-
-  let roleUser = $state('');
-  let roleValue = $state('');
-  let roleError = $state('');
-  let savingRole = $state(false);
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -42,16 +41,15 @@
     saving = true;
     try {
       await saveSettings(sheet, {
-        clerkLimit: limitChanged || limit.trim() !== (settings.clerkLimit ?? '') ? limit : undefined,
-        floor: floorChanged || (floor.trim() !== '' && floor.trim() !== settings.floor) ? floor : undefined,
-        terms: termsChanged || (terms.trim() !== '' && terms.trim() !== String(settings.terms)) ? terms : undefined,
-        policyDate: policyDateChanged || policyDate.trim() !== settings.policyDate ? policyDate : undefined,
-        periodNumberingFrom: numberingFromChanged || numberingFrom.trim() !== settings.periodNumberingFrom ? numberingFrom : undefined,
-        gradeTerms: Object.fromEntries(GRADES.map((g) => [g,
-          gradeTermsChanged[g] || gradeTerms[g].trim() !== ownTerms(g) ? gradeTerms[g] : undefined])),
-        cap: capChanged || cap.trim() !== settings.cap ? cap : undefined,
-        latePct: latePctChanged || (latePct.trim() !== '' && latePct.trim() !== settings.latePct) ? latePct : undefined,
-      });
+        clerkLimit: limitChanged ? limit : undefined,
+        floor: floorChanged && floor.trim() !== '' ? floor : undefined,
+        terms: termsChanged && terms.trim() !== '' ? terms : undefined,
+        policyDate: policyDateChanged ? policyDate : undefined,
+        periodNumberingFrom: numberingFromChanged ? numberingFrom : undefined,
+        gradeTerms: Object.fromEntries(GRADES.map((g) => [g, gradeTermsChanged[g] ? gradeTerms[g] : undefined])),
+        cap: capChanged ? cap : undefined,
+        latePct: latePctChanged && latePct.trim() !== '' ? latePct : undefined,
+      }, froms);
       latePctChanged = false;
       capChanged = false;
       policyDateChanged = false;
@@ -60,12 +58,18 @@
       floorChanged = false;
       termsChanged = false;
       gradeTermsChanged = { A: false, B: false, C: false };
+      froms = noFroms();
     } catch (e) {
       error = (e as Error).message;
     } finally {
       saving = false;
     }
   }
+
+  let roleUser = $state('');
+  let roleValue = $state('');
+  let roleError = $state('');
+  let savingRole = $state(false);
 
   async function submitRole(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -92,22 +96,42 @@
       <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit" bind:value={limit} oninput={() => { error = ''; limitChanged = true; }} onkeydown={() => { error = ''; limitChanged = true; }} />
     </label>
     <label>
+      from
+      <input data-testid="setting-clerk-limit-from" placeholder="blank: the sheet's today" bind:value={froms['clerk-limit']} oninput={() => (error = '')} />
+    </label>
+    <label>
       Floor
-      <input data-testid="setting-floor" inputmode="decimal" placeholder="least live due" bind:value={floor} oninput={() => { error = ''; floorChanged = true; }} />
+      <input data-testid="setting-floor" inputmode="decimal" placeholder="least live due" bind:value={floor} oninput={() => { error = ''; floorChanged = true; }} onkeydown={() => { error = ''; floorChanged = true; }} />
+    </label>
+    <label>
+      from
+      <input data-testid="setting-floor-from" placeholder="blank: the sheet's today" bind:value={froms['floor']} oninput={() => (error = '')} />
     </label>
     <label>
       Terms (days)
-      <input data-testid="setting-terms" inputmode="numeric" placeholder="days to due-by" bind:value={terms} oninput={() => { error = ''; termsChanged = true; }} />
+      <input data-testid="setting-terms" inputmode="numeric" placeholder="days to due-by" bind:value={terms} oninput={() => { error = ''; termsChanged = true; }} onkeydown={() => { error = ''; termsChanged = true; }} />
+    </label>
+    <label>
+      from
+      <input data-testid="setting-terms-from" placeholder="blank: the sheet's today" bind:value={froms['terms']} oninput={() => (error = '')} />
     </label>
     {#each GRADES as g (g)}
       <label>
         Terms for grade {g} (days)
         <input data-testid="setting-terms-{g}" inputmode="numeric" placeholder="blank: the sheet's terms" bind:value={gradeTerms[g]} oninput={() => { error = ''; gradeTermsChanged[g] = true; }} onkeydown={() => { error = ''; gradeTermsChanged[g] = true; }} />
       </label>
+      <label>
+        from
+        <input data-testid="setting-terms-{g}-from" placeholder="blank: the sheet's today" bind:value={froms[`terms-${g}`]} oninput={() => (error = '')} />
+      </label>
     {/each}
     <label>
       Late percent
-      <input data-testid="setting-late-pct" inputmode="decimal" placeholder="per 30 days overdue" bind:value={latePct} oninput={() => { error = ''; latePctChanged = true; }} />
+      <input data-testid="setting-late-pct" inputmode="decimal" placeholder="per 30 days overdue" bind:value={latePct} oninput={() => { error = ''; latePctChanged = true; }} onkeydown={() => { error = ''; latePctChanged = true; }} />
+    </label>
+    <label>
+      from
+      <input data-testid="setting-late-pct-from" placeholder="blank: the sheet's today" bind:value={froms['late-pct']} oninput={() => (error = '')} />
     </label>
     <label>
       Policy date
@@ -121,21 +145,25 @@
       Cap
       <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: none" bind:value={cap} oninput={() => { error = ''; capChanged = true; }} onkeydown={() => { error = ''; capChanged = true; }} />
     </label>
+    <label>
+      from
+      <input data-testid="setting-cap-from" placeholder="blank: the sheet's today" bind:value={froms['cap']} oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
-  <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
-  <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
-  <p>Terms in force: <span data-testid="setting-terms-current">{settings.terms}</span> days</p>
+  <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{clerkLimitOn(session.today)}</span></p>
+  <p>Floor in force: <span data-testid="setting-floor-current">{floorOn(session.today)}</span></p>
+  <p>Terms in force: <span data-testid="setting-terms-current">{sheetTermsOn(session.today)}</span> days</p>
   {#each GRADES as g (g)}
-    <p>Terms in force for grade {g}: <span data-testid="setting-terms-{g}-current">{termsFor(g)}</span> days{settings.gradeTerms[g] === undefined ? " (the sheet's)" : ''}</p>
+    <p>Terms in force for grade {g}: <span data-testid="setting-terms-{g}-current">{termsOn(g, session.today)}</span> days{ownTermsOn(g, session.today) === undefined ? " (the sheet's)" : ''}</p>
   {/each}
-  <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span>% per 30 days overdue</p>
+  <p>Late percent in force: <span data-testid="setting-late-pct-current">{latePctOn(session.today)}</span>% per 30 days overdue</p>
   <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate}</span> (blank: the sheet's today; a claim dated before it rounds half up, on or after it half to even)</p>
 
   <p>Period numbering from: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</span> (blank: off; on or after it, a claim opened is numbered within its period, or X-n in no period)</p>
 
-  <p>Cap in force: <span data-testid="setting-cap-current">{settings.cap}</span> (blank: none; a person's due-total is at most it)</p>
+  <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole}>

@@ -2,7 +2,7 @@
 // from-date and to-date), and the dues they give.
 import { getJson, postJson } from './api/http';
 import { GRADES, bound, cents, counted, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
-import { settings } from './settings.svelte';
+import { settings, capOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
 
 /** A rate; `from` is null for a rate that applies from the beginning of time, `to` null for one
@@ -79,12 +79,13 @@ function roundingDate(c: Claim, p: Person): string {
 }
 
 /** An amount (in cents) times a rate, divided by 100, rounded to the cent by the policy date, and
- *  at least the sheet's floor (a correction, a negative amount, has no floor); null with no rate. */
-function dueCents(amountCents: number, pct: string | undefined, up: boolean): number | null {
+ *  at least the floor in force on the claim's date (a correction, a negative amount, has no floor);
+ *  null with no rate. */
+function dueCents(amountCents: number, pct: string | undefined, up: boolean, date: string): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent.
   const due = roundedHundredth(BigInt(amountCents) * BigInt(cents(pct)), up);
-  return amountCents < 0 ? due : Math.max(due, cents(settings.floor));
+  return amountCents < 0 ? due : Math.max(due, cents(floorOn(date)));
 }
 
 /** A correction is a claim with a negative amount. */
@@ -99,7 +100,7 @@ export function isCorrection(c: Claim): boolean {
  */
 export function claimDue(c: Claim, p: Person): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)));
+  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)), c.date);
   return figure === null ? null : figure + lateCents(c, figure, session.today);
 }
 
@@ -109,7 +110,7 @@ function daysBetween(from: string, to: string): number {
 }
 
 /**
- * A claim's late charge, in cents: when it is overdue, the sheet's late percent of its figure (the
+ * A claim's late charge, in cents: when it is overdue, the late percent in force on its date of its figure (the
  * bound figure when stated, else the live one) for every full 30 days overdue, rounded to the
  * cent by the policy date. Never bound by a statement; frozen into the due when the claim is settled.
  */
@@ -117,7 +118,7 @@ export function lateCents(c: Claim, figureCents: number, today: string | null): 
   if (!overdue(c, today) || today === null || isCorrection(c)) return 0;
   const periods = Math.floor(daysBetween(dueBy(c), today) / 30);
   if (periods <= 0) return 0;
-  return roundedHundredth(BigInt(figureCents) * BigInt(cents(settings.latePct)) * BigInt(periods), halfUp(c.date));
+  return roundedHundredth(BigInt(figureCents) * BigInt(cents(latePctOn(c.date))) * BigInt(periods), halfUp(c.date));
 }
 
 /** A product in 1/10000 of a cent, rounded to the cent half up (`up`) or half to even, symmetric
@@ -141,7 +142,7 @@ function addDays(date: string, days: number): string {
 
 /** A claim's due-by, fixed when it was created (its date plus the terms of its person's grade then). */
 export function dueBy(c: Claim): string {
-  return c.dueBy ?? addDays(c.date, settings.terms);
+  return c.dueBy ?? addDays(c.date, sheetTermsOn(c.date));
 }
 
 /** A claim is overdue when it is OPEN or PENDING and its due-by is before the sheet's today. */
@@ -171,9 +172,10 @@ function figuresDue(p: Person, today: string | null): number | null {
   return list.reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
 }
 
-/** The sheet's cap in cents; null when there is none. */
+/** The sheet's cap in force on its today, in cents; null when there is none. */
 function capCents(): number | null {
-  return settings.cap === '' ? null : cents(settings.cap);
+  const cap = capOn(session.today);
+  return cap === '' ? null : cents(cap);
 }
 
 /**
