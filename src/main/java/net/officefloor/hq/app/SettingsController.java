@@ -811,7 +811,7 @@ public final class SettingsController {
     /** The terms in days a claim of the person dated {@code date} gets (see {@link #dueBy}). */
     public static int termsFor(Connection c, String sheet, long personId, java.time.LocalDate date)
             throws SQLException {
-        Integer person = PersonController.ownTerms(c, sheet, personId);
+        Integer person = PersonController.ownTerms(c, sheet, personId, date);
         if (person != null) {
             return person;
         }

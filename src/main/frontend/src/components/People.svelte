@@ -14,6 +14,8 @@
   let gradeFrom = $state('');
   /** The person's own terms in days; blank is none. */
   let terms = $state('');
+  /** The from-date of the terms; blank records them from the beginning of time. */
+  let termsFrom = $state('');
   /** The person's contact; blank is none. */
   let contact = $state('');
   /** The person's tags, comma separated; blank is none. */
@@ -89,6 +91,8 @@
       p.grade = saved.grade;
       p.grades = saved.grades;
       p.terms = saved.terms;
+      p.baseTerms = saved.baseTerms;
+      p.datedTerms = saved.datedTerms;
       p.contact = saved.contact;
       p.tags = saved.tags;
       p.aliases = saved.aliases;
@@ -443,6 +447,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    termsFrom = '';
     contact = '';
     tags = '';
     editingId = null;
@@ -455,7 +460,10 @@
     name = p.name;
     grade = gradeOn(p, session.today) ?? 'A';
     gradeFrom = '';
-    terms = p.terms === null ? '' : String(p.terms);
+    // The terms from the beginning of time: a save leaving them and their from-date as they are
+    // changes no terms.
+    terms = p.baseTerms === null ? '' : String(p.baseTerms);
+    termsFrom = '';
     contact = p.contact ?? '';
     tags = showTags(p);
   }
@@ -490,11 +498,11 @@
     saving = true;
     try {
       if (id === null) {
-        const added = await postJson<Person>(base, { name, grade, gradeFrom, terms, contact, tags });
+        const added = await postJson<Person>(base, { name, grade, gradeFrom, terms, termsFrom, contact, tags });
         people.list.push(added);
         useTags(added);
       } else {
-        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, terms, contact, tags, version: editingVersion });
+        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, terms, termsFrom, contact, tags, version: editingVersion });
         update(saved);
         useTags(saved);
       }
@@ -508,7 +516,8 @@
           editingVersion = conflict.version;
           name = conflict.name;
           grade = gradeOn(conflict, session.today) ?? 'A';
-          terms = conflict.terms === null ? '' : String(conflict.terms);
+          terms = conflict.baseTerms === null ? '' : String(conflict.baseTerms);
+          termsFrom = '';
           contact = conflict.contact ?? '';
           tags = showTags(conflict);
         }
@@ -518,7 +527,7 @@
       formError = e instanceof HttpError && e.status === 409
         ? (errorTitle(e).includes('contact') ? 'That contact is already in use.' : 'That name is already in use.')
         : e instanceof HttpError && e.status === 400 && id !== null
-          ? 'The person could not be saved (check the grade from-date).'
+          ? 'The person could not be saved (check the grade and terms from-dates).'
           : id === null ? 'The person could not be added.' : 'The person could not be saved.';
     } finally {
       saving = false;
@@ -568,6 +577,10 @@
     <label>
       Terms (days, blank for none)
       <input data-testid="person-form-terms" bind:value={terms} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Terms from (blank for always)
+      <input type="date" data-testid="person-form-terms-from" bind:value={termsFrom} oninput={() => (formError = '')} />
     </label>
     <label>
       Contact (blank for none)

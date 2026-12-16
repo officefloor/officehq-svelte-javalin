@@ -108,6 +108,7 @@ public final class TransferController {
                 List<String> aliases = PersonController.aliasesBySheet(c, sheet).getOrDefault(personId, List.of());
                 List<PersonController.DatedGrade> grades =
                         PersonController.gradesBySheet(c, sheet).getOrDefault(personId, List.of());
+                List<PersonController.DatedTerms> datedTerms = PersonController.datedTerms(c, sheet, personId);
 
                 // A person on the other sheet with the same name or alias takes the arriving person in,
                 // as a merge does; a name or alias another sheet of the other sheet's tree uses refuses
@@ -177,6 +178,9 @@ public final class TransferController {
                 for (PersonController.DatedGrade g : grades) {
                     PersonController.recordGrade(c, to, newId, g.grade(),
                             g.from() == null ? null : LocalDate.parse(g.from()));
+                }
+                for (PersonController.DatedTerms t : datedTerms) {
+                    PersonController.recordDatedTerms(c, to, newId, t.terms(), LocalDate.parse(t.from()));
                 }
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
@@ -275,6 +279,7 @@ public final class TransferController {
                 execute(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                execute(c, "DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE person_id = ?")) {
                     ps.setLong(1, personId);

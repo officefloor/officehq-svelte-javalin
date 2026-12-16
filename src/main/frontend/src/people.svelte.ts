@@ -112,8 +112,14 @@ export type Person = {
   held: boolean;
   claims: Claim[];
   patrons: number[];
-  /** Their own terms in days (null: none, the terms of their grade or the sheet's apply). */
+  /** Their own terms in days in force on the sheet's today (null: none, the terms of their grade or
+   *  the sheet's apply). */
   terms: number | null;
+  /** Their own terms from the beginning of time (null: none). */
+  baseTerms: number | null;
+  /** Their own terms recorded from a from-date (yyyy-MM-dd), by from-date; a claim uses those with
+   *  the latest from-date on or before its date, or else `baseTerms`. */
+  datedTerms: DatedTerms[];
   /** Their contact, trimmed and lower-cased (null: none). */
   contact: string | null;
   /** Their tags, trimmed, lower-cased, without repeats, sorted and joined by commas ("a,b"); null when none. */

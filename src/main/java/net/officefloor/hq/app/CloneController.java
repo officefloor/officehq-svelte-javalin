@@ -187,6 +187,9 @@ public final class CloneController {
                 "SELECT person_id, grade, from_date FROM person_grade WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO person_grade (sheet_id, person_id, grade, from_date) VALUES (?, ?, ?, ?)");
         copyByPerson(c, from, to, people,
+                "SELECT person_id, from_date, terms FROM person_terms WHERE sheet_id = ? ORDER BY id",
+                "INSERT INTO person_terms (sheet_id, person_id, from_date, terms) VALUES (?, ?, ?, ?)");
+        copyByPerson(c, from, to, people,
                 "SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)");
         copyByPerson(c, from, to, people,
