@@ -1,0 +1,310 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 1524ae3b..939f3c00 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { people, view, GRADES, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, retired, money, claimedCents, type Person } from '../people.svelte';
++  import { people, view, GRADES, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
+   import { personDue, overdueClaims, overdueCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import Claims from './Claims.svelte';
+@@ -33,6 +33,7 @@
+   async function statement(p: Person): Promise<void> {
+     if (stating === p.id) return; // the last statement of this person has not answered yet
+     delete personErrors[p.id];
++    delete patronErrors[p.id];
+     stating = p.id;
+     try {
+       await takeStatement(sheet, p.id);
+@@ -52,6 +53,7 @@
+   async function retire(p: Person): Promise<void> {
+     if (retiring === p.id) return;
+     delete personErrors[p.id];
++    delete patronErrors[p.id];
+     retiring = p.id;
+     try {
+       await retirePerson(sheet, p.id, retireDates[p.id] ?? '');
+@@ -68,6 +70,7 @@
+   async function toggleHold(p: Person): Promise<void> {
+     if (holding === p.id) return;
+     delete personErrors[p.id];
++    delete patronErrors[p.id];
+     holding = p.id;
+     try {
+       await holdPerson(sheet, p.id, !p.held);
+@@ -78,6 +81,36 @@
+     }
+   }
+ 
++  // The patron chosen on each row, and the add in flight.
++  let patronChoices = $state<Record<number, number | null>>({});
++  let patronErrors = $state<Record<number, string>>({});
++  let patronAdding = $state<number | null>(null);
++
++  // The person's patrons' names, sorted, comma and space separated.
++  function patronNames(p: Person): string {
++    return patronsOf(p).map((x) => x.name).sort((a, b) => a.localeCompare(b)).join(', ');
++  }
++
++  // The person's backing: their patrons' due-totals added up, skipping those with no rate.
++  function backing(p: Person): string {
++    return money(patronsOf(p).reduce((sum, x) => sum + (personDue(x, session.today) ?? 0), 0));
++  }
++
++  async function patron(p: Person): Promise<void> {
++    if (patronAdding === p.id) return;
++    delete patronErrors[p.id];
++    delete personErrors[p.id];
++    patronAdding = p.id;
++    try {
++      await addPatron(sheet, p.id, patronChoices[p.id] ?? null);
++      delete patronChoices[p.id];
++    } catch (e) {
++      patronErrors[p.id] = (e as Error).message;
++    } finally {
++      patronAdding = null;
++    }
++  }
++
+   function reset(): void {
+     editingId = null;
+     name = '';
+@@ -87,6 +120,7 @@
+ 
+   function openEditor(p: Person): void {
+     delete personErrors[p.id];
++    delete patronErrors[p.id];
+     editingId = p.id;
+     editingVersion = p.version;
+     name = p.name;
+@@ -179,6 +213,18 @@
+             oninput={() => delete personErrors[p.id]} />
+         </label>
+         <button type="button" data-testid="person-retire" disabled={retiring === p.id} onclick={() => retire(p)}>Retire</button>
++        <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
++        <span>backing <span data-testid="person-backing">{backing(p)}</span></span>
++        <label>
++          Patron
++          <select data-testid="person-patron-select" bind:value={patronChoices[p.id]}
++            onchange={() => delete patronErrors[p.id]}>
++            <option value={null}></option>
++            {#each people.list.filter((x) => x.id !== p.id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
++          </select>
++        </label>
++        <button type="button" data-testid="person-patron-add" disabled={patronAdding === p.id} onclick={() => patron(p)}>Add patron</button>
++        {#if patronErrors[p.id]}<p role="alert" data-testid="person-patron-error">{patronErrors[p.id]}</p>{/if}
+         {#if personErrors[p.id]}<p role="alert" data-testid="person-error">{personErrors[p.id]}</p>{/if}
+         <Claims {sheet} person={p} />
+       </li>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 706b4389..845d0445 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -31,7 +31,9 @@ export type Person = { id: number; name: string; grade: Grade;
+   /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
+   retiredFrom: string | null;
+   /** On hold: their OPEN claims count in no total; their SETTLED claims still count. */
+-  held: boolean };
++  held: boolean;
++  /** The ids of the other people on the sheet named as this person's patrons. */
++  patrons: number[] };
+ 
+ /** A person with a retirement date set counts as retired, whatever the date. */
+ export function retired(p: Person): boolean {
+@@ -94,6 +96,20 @@ export async function holdPerson(sheet: string, id: number, held: boolean): Prom
+   people.list = people.list.map((p) => (p.id === id ? saved : p));
+ }
+ 
++/** Name another person on the sheet as the person's patron; the server refuses the person
++ *  themselves and a patron named already. */
++export async function addPatron(sheet: string, id: number, patronId: number | null): Promise<void> {
++  if (patronId === null) throw new Error('Choose a patron.');
++  if (patronId === id) throw new Error('A person cannot be their own patron.');
++  const saved = await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId });
++  people.list = people.list.map((p) => (p.id === id ? saved : p));
++}
++
++/** The person's patrons, as people on the sheet. */
++export function patronsOf(p: Person): Person[] {
++  return p.patrons.map((id) => people.list.find((x) => x.id === id)).filter((x): x is Person => x !== undefined);
++}
++
+ const AMOUNT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 28b10286..b67573ee 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -43,6 +43,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(PersonController::statement));
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", Rollup.tracked(PersonController::retire));
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", Rollup.tracked(PersonController::hold));
++            config.routes.post("/api/sheets/{id}/people/{personId}/patrons", Rollup.tracked(PersonController::addPatron));
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::create));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 17a80264..43e2144b 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -13,6 +13,7 @@ import java.sql.SQLException;
+ import java.sql.Statement;
+ import java.time.LocalDate;
+ import java.util.ArrayList;
++import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+@@ -53,7 +54,7 @@ public final class PersonController {
+                         "name=" + body.name(), "grade=" + body.grade());
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false));
++                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false, List.of()));
+                 }
+             }
+         }
+@@ -304,6 +305,54 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/patrons — body {@code {"patronId": ...}} names another
++     * person on the sheet as the person's patron. Refused when it is the person themselves (400) or
++     * already one of their patrons (409).
++     */
++    public static void addPatron(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        PatronRequest body = ctx.bodyAsClass(PatronRequest.class);
++        if (body == null || body.patronId() == null) {
++            throw new BadRequestResponse("Choose a patron.");
++        }
++        long patronId = body.patronId();
++        if (patronId == personId) {
++            throw new BadRequestResponse("A person cannot be their own patron.");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            String name = nameOf(c, sheet, personId);
++            String patron = nameOf(c, sheet, patronId);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)")) {
++                ps.setLong(1, personId);
++                ps.setLong(2, patronId);
++                ps.executeUpdate();
++            } catch (SQLException e) {
++                if ("23505".equals(e.getSQLState())) {
++                    throw new ConflictResponse(patron + " is already a patron of " + name + ".");
++                }
++                throw e;
++            }
++            Audit.change("PATRON_ADDED", sheet, Audit.user(ctx), "name=" + name, "patron=" + patron);
++            ctx.json(person(c, sheet, personId));
++        }
++    }
++
++    private static String nameOf(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("No such person");
++                }
++                return rs.getString(1);
++            }
++        }
++    }
++
+     /** Refuses a claim of the person dated after the date they are retired from. */
+     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate day) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -328,11 +377,12 @@ public final class PersonController {
+     private static List<Person> people(Connection c, String sheet) throws SQLException {
+         List<Person> out = new ArrayList<>();
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
++        Map<Long, List<Long>> patrons = patronsBySheet(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    out.add(person(rs, claims));
++                    out.add(person(rs, claims, patrons));
+                 }
+             }
+         }
+@@ -347,18 +397,36 @@ public final class PersonController {
+                 if (!rs.next()) {
+                     throw new NotFoundResponse("No such person");
+                 }
+-                return person(rs, ClaimController.claimsBySheet(c, sheet));
++                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet));
+             }
+         }
+     }
+ 
+-    private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims) throws SQLException {
++    /** Each person's patrons on the sheet, by person id: the patrons' ids in the order they were named. */
++    private static Map<Long, List<Long>> patronsBySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, List<Long>> out = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT pp.person_id, pp.patron_id FROM person_patron pp JOIN person p ON p.id = pp.person_id"
++                        + " WHERE p.sheet_id = ? ORDER BY pp.seq")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
++                }
++            }
++        }
++        return out;
++    }
++
++    private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
++            Map<Long, List<Long>> patrons) throws SQLException {
+         long id = rs.getLong(1);
+         Date date = rs.getDate(7);
+         Date retired = rs.getDate(8);
+         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
+                 rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString(),
+-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
++                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
++                patrons.getOrDefault(id, List.of()));
+     }
+ 
+     public record PersonRequest(String name, String grade, Integer version) {
+@@ -370,12 +438,17 @@ public final class PersonController {
+     public record HoldRequest(Boolean held) {
+     }
+ 
++    public record PatronRequest(Long patronId) {
++    }
++
+     /**
+      * {@code statedTotal} and {@code statementDate} are the last statement's; null before the first.
+      * {@code retiredFrom} is the date the person is retired from; null while they are not retired.
+      * {@code held}: on hold, their OPEN claims count in no total.
++     * {@code patrons}: the ids of the other people on the sheet the person has named as patrons.
+      */
+     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
+-            int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held) {
++            int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
++            List<Long> patrons) {
+     }
+ }
+diff --git a/src/main/resources/db/migration/V22__person_patron.sql b/src/main/resources/db/migration/V22__person_patron.sql
+new file mode 100644
+index 00000000..4e7ac1bb
+--- /dev/null
++++ b/src/main/resources/db/migration/V22__person_patron.sql
+@@ -0,0 +1,8 @@
++-- The people a person has named as their patrons: other people on the same sheet, each at most once.
++CREATE TABLE person_patron (
++    seq       BIGINT AUTO_INCREMENT PRIMARY KEY,
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    patron_id BIGINT NOT NULL REFERENCES person (id),
++    CONSTRAINT person_patron_once UNIQUE (person_id, patron_id),
++    CHECK (person_id <> patron_id)
++);
