@@ -220,6 +220,19 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }
 
+/** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward's); it keeps its
+ *  number and date, loses any figure a statement bound it to, and is listed as its new person's
+ *  newest claim. The server refuses a settled or voided claim, and a user who is not a steward. */
+export async function reassignClaim(sheet: string, claimId: number, personId: number | null): Promise<void> {
+  if (personId === null) throw new Error('Choose the person to move the claim to.');
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/reassign`, { personId });
+  for (const p of people.list) {
+    if (p.id !== saved.personId) p.claims = p.claims.filter((c) => c.id !== claimId);
+  }
+  const to = people.list.find((x) => x.id === saved.personId);
+  if (to) to.claims = [saved, ...to.claims.filter((c) => c.id !== claimId)];
+}
+
 /** Open the ticked claims together: the server opens, in list order, each that can be opened and
  *  leaves the rest as they are. Re-reads the people and unticks every claim. */
 export async function bulkOpen(sheet: string): Promise<{ opened: number; refused: number }> {

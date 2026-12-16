@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, changeClaimStatus, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, changeClaimStatus, reassignClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -26,6 +26,24 @@
     try {
       await changeClaimStatus(sheet, c.id, action, action === 'reject' ? (rejectReasons[c.id] ?? '') : '');
       if (action === 'reject') delete rejectReasons[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  // The person chosen to move each claim to.
+  let reassignTo = $state<Record<number, number | null>>({});
+  const others = $derived(people.list.filter((p) => p.id !== person.id));
+
+  async function reassign(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await reassignClaim(sheet, c.id, reassignTo[c.id] ?? null);
+      delete reassignTo[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -114,6 +132,13 @@
       <label>Reason <input data-testid="claim-reject-reason" bind:value={rejectReasons[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-reject" disabled={acting === c.id} onclick={() => act(c, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
+      <label>Move to
+        <select data-testid="claim-reassign-to" bind:value={reassignTo[c.id]} onchange={() => delete claimErrors[c.id]}>
+          <option value={null}>—</option>
+          {#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+        </select>
+      </label>
+      <button type="button" data-testid="claim-reassign" disabled={acting === c.id} onclick={() => reassign(c)}>Move</button>
       {#if claimErrors[c.id]}<p role="alert" data-testid="claim-error">{claimErrors[c.id]}</p>{/if}
     </li>
   {/each}
