@@ -2,6 +2,7 @@
   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
+  import { periods, personPeriodDue } from '../periods.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
   import Claims from './Claims.svelte';
   import QuickAdd from './QuickAdd.svelte';
@@ -295,6 +296,9 @@
         <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
+        {#each periods.list as pd (pd.id)}
+          <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDue(pd, p))}</span></span>
+        {/each}
         <span>excess <span data-testid="person-excess">{money(personExcess(p, session.today))}</span></span>
         <span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>
         <span>overdue due <span data-testid="person-overdue-total">{money(overdueCents(p, session.today))}</span></span>

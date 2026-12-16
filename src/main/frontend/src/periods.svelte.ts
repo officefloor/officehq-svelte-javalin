@@ -6,7 +6,9 @@ import { claimDue } from './rates.svelte';
 
 export type Period = { id: number; name: string; from: string; to: string;
   /** Closed: its due-total is fixed (closedTotal) and its claims can no longer change. */
-  closed: boolean; closedTotal: string | null };
+  closed: boolean; closedTotal: string | null;
+  /** When closed: each person's due-total for it, fixed at closing, by person id. */
+  personTotals: Record<string, string> };
 
 /** Every period of the sheet, by from-date. */
 export const periods = $state<{ list: Period[] }>({ list: [] });
@@ -57,14 +59,23 @@ export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A period's due-total, in cents: the due of the counted claims whose date falls in it. */
-export function periodDue(period: Period, list: Person[]): number {
-  if (period.closed && period.closedTotal !== null) return cents(period.closedTotal);
+/**
+ * A person's due-total for a period, in cents: the due of their counted claims dated in it; when
+ * the period is closed, the figure fixed at closing (0 for a person added after it closed).
+ */
+export function personPeriodDue(period: Period, person: Person): number {
+  if (period.closed) {
+    const fixed = period.personTotals?.[String(person.id)];
+    return fixed === undefined ? 0 : cents(fixed);
+  }
   let sum = 0;
-  for (const p of list) {
-    for (const c of p.claims) {
-      if (counts(c, p) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, p) ?? 0;
-    }
+  for (const c of person.claims) {
+    if (counts(c, person) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, person) ?? 0;
   }
   return sum;
+}
+
+/** A period's due-total, in cents: the sum of the people's figures for it. */
+export function periodDue(period: Period, list: Person[]): number {
+  return list.reduce((sum, p) => sum + personPeriodDue(period, p), 0);
 }
