@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Transferring a person to another sheet by id. The person arrives on the other sheet with every
@@ -46,8 +47,9 @@ public final class TransferController {
     /**
      * POST /api/sheets/{id}/people/{personId}/transfer with body {"toSheet"}: a steward transfers
      * the person to the other sheet. Refused (403) for anyone but a steward, (409) for a retired
-     * person, this sheet's own id, or a name, alias or contact already on the other sheet; 404
-     * when the person or the other sheet does not exist. Returns this sheet's people and pools.
+     * person, this sheet's own id, or a name, alias or contact already on the other sheet
+     * or another sheet of its tree; 404 when the person does not exist. An id never used starts an
+     * empty sheet. Returns this sheet's people and pools.
      */
     public static void transfer(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -68,7 +70,9 @@ public final class TransferController {
                 if (to.equals(sheet)) {
                     throw new ConflictResponse("a person cannot be transferred to their own sheet");
                 }
-                if (SheetController.archived(c, to)) { // 404 when the other sheet does not exist
+                // An id never used starts an empty sheet, as loading it would.
+                SheetController.start(c, to, user);
+                if (SheetController.archived(c, to)) {
                     throw new ConflictResponse("the other sheet is archived");
                 }
                 String name;
@@ -98,9 +102,14 @@ public final class TransferController {
                 List<String> names = new ArrayList<>();
                 names.add(name);
                 names.addAll(aliases);
+                // So does one another sheet of the other sheet's tree uses (this sheet aside: they leave it).
+                Set<String> tree = PersonController.treeKeys(c, to, sheet);
                 for (String n : names) {
                     PersonController.requireNameFree(c, to, n, null);
                     PersonController.requireNotAlias(c, to, n);
+                    if (tree.contains(PersonController.nameKey(n))) {
+                        throw new ConflictResponse("that name is already in use on a sheet of that tree");
+                    }
                 }
                 PersonController.requireContactFree(c, to, contact, null);
 

@@ -26,19 +26,25 @@ public final class SheetController {
 
     /** POST /api/sheets/{id}/load with header X-User: returns the sheet as the store holds it now. */
     @SuppressWarnings("unchecked")
-    public static void load(Context ctx) throws SQLException {
-        String id = sheetId(ctx);
-        String user = Session.user(ctx);
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO sheet (id, created_by, today) "
-                                + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
+    /** Starts an empty sheet with the id when the id was never used; does nothing otherwise. */
+    static void start(Connection c, String id, String user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO sheet (id, created_by, today) "
+                        + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
             ps.setString(1, id);
             ps.setString(2, user);
             // The only read of the real clock: a new sheet's today starts as the real date.
             ps.setDate(3, Date.valueOf(LocalDate.now()));
             ps.setString(4, id);
             ps.executeUpdate();
+        }
+    }
+
+    public static void load(Context ctx) throws SQLException {
+        String id = sheetId(ctx);
+        String user = Session.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            start(c, id, user);
         }
         String asOf = ctx.header(AsOfGuard.HEADER);
         if (asOf == null || asOf.isBlank()) {

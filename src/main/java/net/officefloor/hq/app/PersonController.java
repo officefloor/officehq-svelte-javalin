@@ -44,6 +44,7 @@ public final class PersonController {
             c.setAutoCommit(false);
             Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
             requireNameFree(c, sheet, req.name(), null);
+            requireTreeFree(c, sheet, req.name());
             String contact = contact(req);
             requireContactFree(c, sheet, contact, null);
             long id = insert(c, sheet, req.name(), req.grade());
@@ -73,6 +74,7 @@ public final class PersonController {
      */
     static long insert(Connection c, String sheet, String name, String grade) throws SQLException {
         requireNotAlias(c, sheet, name);
+        requireTreeFree(c, sheet, name);
         long id;
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO person (sheet_id, name) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
@@ -229,6 +231,11 @@ public final class PersonController {
             }
             requireNameFree(c, sheet, req.name(), personId);
             requireNotAlias(c, sheet, req.name());
+            // Across the sheet's tree: the new name, and the aliases the person keeps, must be free.
+            requireTreeFree(c, sheet, req.name());
+            for (String alias : current.aliases()) {
+                requireTreeFree(c, sheet, alias);
+            }
             String contact = contact(req);
             requireContactFree(c, sheet, contact, personId);
             LocalDate today = SheetController.today(c, sheet);
@@ -360,7 +367,8 @@ public final class PersonController {
                         holdsBySheet(c, sheet).getOrDefault(personId, List.of()),
                         ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of()),
                         patronsBySheet(c, sheet).getOrDefault(personId, List.of()), (Integer) rs.getObject(7),
-                        rs.getString(8), aliasesBySheet(c, sheet).getOrDefault(personId, List.of()));
+                        rs.getString(8), aliasesBySheet(c, sheet).getOrDefault(personId, List.of()),
+                        clashes(treeKeys(c, sheet), rs.getString(1), aliasesBySheet(c, sheet).getOrDefault(personId, List.of())));
             }
         }
     }
@@ -373,6 +381,7 @@ public final class PersonController {
         Map<Long, List<DatedGrade>> gradesOf = gradesBySheet(c, sheet);
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
+        Set<String> tree = treeKeys(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -385,7 +394,8 @@ public final class PersonController {
                             rs.getInt(4), rs.getString(5), date(rs.getDate(6)), date(rs.getDate(7)),
                             holds.getOrDefault(id, List.of()), claims.getOrDefault(id, List.of()),
                             patrons.getOrDefault(id, List.of()), (Integer) rs.getObject(8),
-                            rs.getString(9), aliases.getOrDefault(id, List.of())));
+                            rs.getString(9), aliases.getOrDefault(id, List.of()),
+                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of()))));
                 }
             }
         }
@@ -782,6 +792,7 @@ public final class PersonController {
             try {
                 requireNameFree(c, sheet, alias, null);
                 requireNotAlias(c, sheet, alias);
+                requireTreeFree(c, sheet, alias);
             } catch (ConflictResponse e) {
                 c.rollback();
                 throw e;
@@ -1230,6 +1241,98 @@ public final class PersonController {
         }
     }
 
+    /**
+     * The other sheets of the sheet's tree, among the sheets that exist: its ancestors (its parent,
+     * the parent's parent, ...) and its descendants (the sheets naming it as parent, theirs, ...).
+     */
+    static Set<String> treeSheets(Connection c, String sheet) throws SQLException {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        Set<String> seen = new java.util.HashSet<>(Set.of(sheet));
+        for (String at = SettingsController.parent(c, sheet); at != null && seen.add(at); at = SettingsController.parent(c, at)) {
+            if (sheetExists(c, at)) {
+                out.add(at);
+            }
+        }
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(List.of(sheet));
+        Set<String> visited = new java.util.HashSet<>(Set.of(sheet));
+        while (!queue.isEmpty()) {
+            String at = queue.poll();
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
+                ps.setString(1, at);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String child = rs.getString(1);
+                        if (visited.add(child)) {
+                            out.add(child);
+                            queue.add(child);
+                        }
+                    }
+                }
+            }
+        }
+        out.remove(sheet);
+        return out;
+    }
+
+    private static boolean sheetExists(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** Every name and alias, as names are compared, used on the other sheets of the sheet's tree. */
+    static Set<String> treeKeys(Connection c, String sheet) throws SQLException {
+        return treeKeys(c, sheet, null);
+    }
+
+    /** As {@link #treeKeys(Connection, String)}, leaving out the sheet {@code except} (null: none). */
+    static Set<String> treeKeys(Connection c, String sheet, String except) throws SQLException {
+        Set<String> keys = new java.util.HashSet<>();
+        for (String other : treeSheets(c, sheet)) {
+            if (other.equals(except)) {
+                continue;
+            }
+            for (String sql : List.of("SELECT name FROM person WHERE sheet_id = ?",
+                    "SELECT alias FROM person_alias WHERE sheet_id = ?")) {
+                try (PreparedStatement ps = c.prepareStatement(sql)) {
+                    ps.setString(1, other);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            keys.add(nameKey(rs.getString(1)));
+                        }
+                    }
+                }
+            }
+        }
+        return keys;
+    }
+
+    /** Refuses (409) a name or alias another sheet of the sheet's tree already uses as a name or alias. */
+    static void requireTreeFree(Connection c, String sheet, String name) throws SQLException {
+        if (treeKeys(c, sheet).contains(nameKey(name))) {
+            throw new ConflictResponse("that name is already in use on a sheet of this tree");
+        }
+    }
+
+    /** Whether the person's name or any alias of theirs is used on another sheet of the tree. */
+    private static boolean clashes(Set<String> tree, String name, List<String> aliases) {
+        if (tree.isEmpty()) {
+            return false;
+        }
+        if (tree.contains(nameKey(name))) {
+            return true;
+        }
+        for (String alias : aliases) {
+            if (tree.contains(nameKey(alias))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Runs an insert or update, turning a clash on the unique name index into a 409. */
     static int executeUnique(PreparedStatement ps) throws SQLException {
         try {
@@ -1283,7 +1386,7 @@ public final class PersonController {
     public record Person(long id, String name, String grade, List<DatedGrade> grades, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
             List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms,
-            String contact, List<String> aliases) {
+            String contact, List<String> aliases, boolean clashing) {
 
         /** Whether the person has any hold. */
         @com.fasterxml.jackson.annotation.JsonProperty("held")

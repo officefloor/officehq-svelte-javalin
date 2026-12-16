@@ -104,6 +104,8 @@ export type Person = {
   contact: string | null;
   /** Their aliases, other names they go by, sorted as names are compared. */
   aliases: string[];
+  /** Whether their name or an alias is used on another sheet of the sheet's tree. */
+  clashing: boolean;
 };
 /** A hold on a person from a from-date to a to-date (yyyy-MM-dd, inclusive; null: no end). */
 export type Hold = { from: string; to: string | null };

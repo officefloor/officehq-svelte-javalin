@@ -816,6 +816,7 @@
     // An edit is saved only once its claim is locked for this user (a refused lock has shown its error).
     if (id !== null && !(await lockPending)) {
       saving = false;
+      formError = 'This claim could not be locked for editing: cancel the editor first.';
       return;
     }
     try {
@@ -861,6 +862,7 @@
     <td data-testid="person-terms">{person.terms ?? ''}</td>
     <td data-testid="person-contact">{person.contact ?? ''}</td>
     <td data-testid="person-aliases">{aliasNames}</td>
+    <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
     <td>
       <input data-testid="person-alias-input" placeholder="alias" bind:value={aliasInput} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-alias-add" disabled={addingAlias} onclick={addAlias}>Add alias</button>
