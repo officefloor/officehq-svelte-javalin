@@ -706,10 +706,11 @@ public final class ClaimController {
     }
 
     /**
-     * {@code figure} plus the late charge of an overdue claim: the sheet's late percent in force on
-     * the claim's date of the figure
-     * for every full 30 days past its due-by (fixed when it was created) on the sheet's today, rounded
-     * to cents by the claim's rounding; the figure as it is when there is none (null stays null).
+     * {@code figure} plus the late charge of an overdue claim: for every full 30 days past its due-by
+     * (fixed when it was created) on the sheet's today, the sheet's late percent in force on that
+     * boundary date (due-by plus 30, 60, 90 ... days) of the figure, rounded to cents by the claim's
+     * rounding, the charges added up (a boundary at 0.00 adds nothing); the figure as it is when
+     * there is none (null stays null).
      */
     private static BigDecimal withLateCharge(Connection c, String sheet, Claim claim, BigDecimal figure)
             throws SQLException {
@@ -723,9 +724,16 @@ public final class ClaimController {
         if (periods == 0) {
             return figure;
         }
-        BigDecimal pct = SettingsController.latePct(c, sheet, LocalDate.parse(claim.date()));
-        BigDecimal charge = figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
-                .divide(BigDecimal.valueOf(100)).setScale(2, rounding(c, sheet, claim));
+        // Each full 30 days overdue charges the late percent in force on that boundary date.
+        java.math.RoundingMode mode = rounding(c, sheet, claim);
+        BigDecimal charge = BigDecimal.ZERO.setScale(2);
+        for (long k = 1; k <= periods; k++) {
+            BigDecimal pct = SettingsController.latePct(c, sheet, dueBy.plusDays(30 * k));
+            if (pct.signum() == 0) {
+                continue;
+            }
+            charge = charge.add(due(figure, pct, mode));
+        }
         return figure.add(charge);
     }
 

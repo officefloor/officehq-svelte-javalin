@@ -370,16 +370,26 @@ function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 }
 
+/** A yyyy-MM-dd date plus whole days. */
+function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+}
+
 /**
- * An overdue claim's late charge on its figure, in cents: the sheet's late percent in force on the
- * claim's date of the figure for
- * every full 30 days past its due-by, rounded like a due; 0 when it is not overdue. Never bound by
- * a statement: it follows the sheet's today until the claim is settled.
+ * An overdue claim's late charge on its figure, in cents: for every full 30 days past its due-by,
+ * the sheet's late percent in force on that boundary date (due-by plus 30, 60, 90 ... days) of the
+ * figure, rounded like a due, the charges added up (a boundary at 0.00 adds nothing); 0 when it is
+ * not overdue. Never bound by a statement: it follows the sheet's today until the claim is settled.
  */
 function lateCents(c: Claim, figure: number): number {
   if (!overdue(c) || isCorrection(c)) return 0;
   const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
-  return periods === 0 ? 0 : applyRate(figure * periods, settingOn('late-pct', c.date, '0.00') ?? '0.00', roundsHalfUp(c));
+  let charge = 0;
+  for (let k = 1; k <= periods; k++) {
+    const pct = settingOn('late-pct', addDays(dueBy(c), 30 * k), '0.00') ?? '0.00';
+    if (cents(pct) !== 0) charge += applyRate(figure, pct, roundsHalfUp(c));
+  }
+  return charge;
 }
 
 /**
