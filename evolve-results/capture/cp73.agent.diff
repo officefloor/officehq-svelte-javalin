@@ -1,0 +1,412 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index aa828dc5..711225ae 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -97,6 +97,8 @@
+   // A refused action on a person, shown on that person's row until their next action is taken.
+   let personErrors = $state<Record<number, string>>({});
+   let stating = $state<number | null>(null);
++  // The statement date typed on each row (blank: the statement is taken now).
++  let asOfDates = $state<Record<number, string>>({});
+ 
+   async function statement(p: Person): Promise<void> {
+     if (stating === p.id) return; // the last statement of this person has not answered yet
+@@ -104,7 +106,8 @@
+     delete patronErrors[p.id];
+     stating = p.id;
+     try {
+-      await takeStatement(sheet, p.id);
++      await takeStatement(sheet, p.id, asOfDates[p.id] ?? '');
++      delete asOfDates[p.id];
+     } catch (e) {
+       personErrors[p.id] = (e as Error).message;
+     } finally {
+@@ -380,6 +383,11 @@
+         <button type="button" data-testid="person-watch" disabled={watching === p.id} onclick={() => watch(p)}>
+           {watchedBy(p, session.user) ? 'Unwatch' : 'Watch'}</button>
+         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
++        <label>
++          Statement as of
++          <input data-testid="person-statement-asof" placeholder="YYYY-MM-DD (blank: now)" bind:value={asOfDates[p.id]}
++            oninput={() => delete personErrors[p.id]} />
++        </label>
+         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
+         <button type="button" data-testid="person-unstate" disabled={stating === p.id} onclick={() => unstate(p)}>Cancel statement</button>
+         <label>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index ebcbe941..3ebd8d79 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -209,9 +209,12 @@ export async function updatePerson(sheet: string, id: number, version: number, n
+   people.list = people.list.map((p) => (p.id === id ? saved : p));
+ }
+ 
+-/** Take the person's statement: binds their counting claims to their figures now. */
+-export async function takeStatement(sheet: string, id: number): Promise<void> {
+-  const saved = await postJson<Person>(`${base(sheet)}/${id}/statement`, {});
++/** Take the person's statement: binds their counting claims to their figures now, or as of the
++ *  date `asOf` (on or before the sheet's today; blank: now). */
++export async function takeStatement(sheet: string, id: number, asOf = ''): Promise<void> {
++  const date = asOf.trim();
++  if (date && !DATE.test(date)) throw new Error("Enter the statement's date as YYYY-MM-DD.");
++  const saved = await postJson<Person>(`${base(sheet)}/${id}/statement`, date ? { asOf: date } : {});
+   people.list = people.list.map((p) => (p.id === id ? saved : p));
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index acd1e576..084c6a66 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -252,17 +252,28 @@ public final class PersonController {
+      * POST /api/sheets/{id}/people/{personId}/statement — takes the person's statement: records
+      * their due-total now, and binds each of their counting claims to the figure it has now (a
+      * claim that does not count is unbound, live again). The statement is dated the sheet's today.
++     * With body {@code {"asOf": "YYYY-MM-DD"}} (on or before the sheet's today; blank: now) it is
++     * taken as of the end of that date instead: the claims that counted then are bound to their
++     * figures as they stood then, from the sheet as it stood at the end of that date ({@link
++     * Snapshot}), with that date standing in for the sheet's today, and the statement is dated it.
++     * A date after the sheet's today is refused (400); so is one when the person was not yet on the
++     * sheet (409).
+      */
+     public static void statement(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+         String user = Audit.user(ctx);
++        StatementRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(StatementRequest.class);
++        String rawAsOf = body == null || body.asOf() == null ? "" : body.asOf().trim();
++        LocalDate asOf = rawAsOf.isEmpty() ? null : parseDate(rawAsOf, "Enter the statement's date as YYYY-MM-DD.");
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
+                 LocalDate today = SheetController.today(c, sheet);
++                if (asOf != null && asOf.isAfter(today)) {
++                    throw new BadRequestResponse("A statement cannot be taken as of a date after the sheet's today (" + today + ").");
++                }
+                 String name;
+-                String grade;
+                 // The person's row stays locked until commit, so two statements of the same
+                 // person at once are taken one after the other.
+                 try (PreparedStatement ps = c.prepareStatement(
+@@ -276,50 +287,44 @@ public final class PersonController {
+                         name = rs.getString(1);
+                     }
+                 }
+-                grade = gradeOn(c, personId, today);
+-                List<Hold> holds = countingHoldsBySheet(c, sheet, today).getOrDefault(personId, List.of());
++                LocalDate dated = asOf == null ? today : asOf;
++                Stated stated;
++                if (dated.equals(today)) {
++                    stated = stated(c, sheet, personId, today);
++                } else {
++                    String schema = Snapshot.asOf(c, sheet, dated);
++                    stated = null;
++                    if (schema != null) {
++                        Connection then = Snapshot.open(schema, sheet, dated);
++                        try {
++                            if (exists(then, sheet, personId)) {
++                                stated = stated(then, sheet, personId, dated);
++                            }
++                        } finally {
++                            Snapshot.close(then);
++                        }
++                    }
++                    if (stated == null) {
++                        throw new ConflictResponse(name + " was not on the sheet on " + dated + ".");
++                    }
++                }
+                 List<ClaimController.Claim> claims =
+                         ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of());
+-                BigDecimal total = BigDecimal.ZERO.setScale(2);
+-                boolean fixed = false;
+-                int counted = 0;
+-                ClaimController.Late late = ClaimController.late(c, sheet);
+                 try (PreparedStatement bind = c.prepareStatement(
+                         "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
+                     for (ClaimController.Claim claim : claims) {
+-                        boolean counts = ClaimController.counts(claim, holds);
+-                        BigDecimal figure = null;
+-                        if (counts) {
+-                            counted++;
+-                            if (claim.due() != null) {
+-                                figure = new BigDecimal(claim.due());
+-                            } else if (ClaimController.bound(claim)) {
+-                                figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+-                            } else {
+-                                figure = ClaimController.currentDue(c, sheet, claim.id());
+-                            }
+-                            if (figure != null) {
+-                                // The statement binds the figure; its total shows the late
+-                                // charge on top, which keeps following the sheet's today.
+-                                total = total.add(ClaimController.withLate(figure, late, claim));
+-                                fixed = true;
+-                            }
+-                        }
++                        boolean counts = stated.figures().containsKey(claim.id());
+                         bind.setBoolean(1, counts);
+-                        bind.setBigDecimal(2, figure);
++                        bind.setBigDecimal(2, counts ? stated.figures().get(claim.id()) : null);
+                         bind.setLong(3, claim.id());
+                         bind.executeUpdate();
+                     }
+                 }
+-                // As the screen shows it: n/a when the grade in force today has no rate today
+-                // and no counting claim has a figure.
+-                String shown = !fixed && !RateController.hasRate(c, sheet, grade, today)
+-                        ? "n/a" : ClaimController.money(SettingsController.capped(total, SettingsController.cap(c, sheet)));
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "UPDATE person SET statement_count = statement_count + 1, stated_total = ?,"
+                                 + " statement_date = ? WHERE id = ?")) {
+-                    ps.setString(1, shown);
+-                    ps.setDate(2, Date.valueOf(today));
++                    ps.setString(1, stated.shown());
++                    ps.setDate(2, Date.valueOf(dated));
+                     ps.setLong(3, personId);
+                     ps.executeUpdate();
+                 }
+@@ -331,7 +336,12 @@ public final class PersonController {
+                 }
+                 Person out = person(c, sheet, personId);
+                 c.commit();
+-                Audit.change("STATEMENT", sheet, user, "name=" + name, "due-total=" + shown, "claims=" + counted);
++                List<String> fields = new ArrayList<>(List.of(
++                        "name=" + name, "due-total=" + stated.shown(), "claims=" + stated.figures().size()));
++                if (asOf != null) {
++                    fields.add("asof=" + asOf);
++                }
++                Audit.change("STATEMENT", sheet, user, fields.toArray(String[]::new));
+                 ctx.json(out);
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -342,6 +352,54 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * What a statement of the person taken on {@code today} (the sheet's today on the connection)
++     * states, written nowhere: each counting claim's figure by claim id (null: it has none, n/a),
++     * and the due-total as the screen shows it.
++     */
++    private static Stated stated(Connection c, String sheet, long personId, LocalDate today) throws SQLException {
++        String grade = gradeOn(c, personId, today);
++        List<Hold> holds = countingHoldsBySheet(c, sheet, today).getOrDefault(personId, List.of());
++        List<ClaimController.Claim> claims =
++                ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of());
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        boolean fixed = false;
++        Map<Long, BigDecimal> figures = new java.util.LinkedHashMap<>();
++        ClaimController.Late late = ClaimController.late(c, sheet);
++        for (ClaimController.Claim claim : claims) {
++            if (!ClaimController.counts(claim, holds)) {
++                continue;
++            }
++            BigDecimal figure;
++            if (claim.due() != null) {
++                figure = new BigDecimal(claim.due());
++            } else if (ClaimController.bound(claim)) {
++                figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
++            } else {
++                figure = ClaimController.currentDue(c, sheet, claim.id());
++            }
++            if (figure != null) {
++                // The statement binds the figure; its total shows the late charge on top, which
++                // keeps following the sheet's today.
++                total = total.add(ClaimController.withLate(figure, late, claim));
++                fixed = true;
++            }
++            figures.put(claim.id(), figure);
++        }
++        // As the screen shows it: n/a when the grade in force today has no rate today and no
++        // counting claim has a figure.
++        String shown = !fixed && !RateController.hasRate(c, sheet, grade, today)
++                ? "n/a" : ClaimController.money(SettingsController.capped(total, SettingsController.cap(c, sheet)));
++        return new Stated(shown, figures);
++    }
++
++    /** A statement's figures: see {@link #stated}. */
++    private record Stated(String shown, Map<Long, BigDecimal> figures) {
++    }
++
++    public record StatementRequest(String asOf) {
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/unstate — cancels the person's last statement: the
+      * claims it bound are live again (a figure an earlier statement bound is not restored), the
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 73483fb5..60d6eb66 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -46,6 +46,12 @@ public final class SheetController {
+             throw new BadRequestResponse("Enter today as a date (YYYY-MM-DD).");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
++            // The sheet as it stands at the end of the today it is leaving, for a statement as of
++            // a date (Snapshot).
++            LocalDate leaving = today(c, id);
++            if (!date.equals(leaving)) {
++                Snapshot.take(id, leaving);
++            }
+             c.setAutoCommit(false);
+             java.util.List<PeriodController.Period> closed;
+             try {
+diff --git a/src/main/java/net/officefloor/hq/app/Snapshot.java b/src/main/java/net/officefloor/hq/app/Snapshot.java
+new file mode 100644
+index 00000000..738f61ec
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Snapshot.java
+@@ -0,0 +1,139 @@
++package net.officefloor.hq.app;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * A sheet as it stood at the end of one of its todays: when the sheet's today moves to another date,
++ * every row of the sheet is copied into a schema of its own ({@code SNAP_<id>}) with the same tables
++ * as the app's, recorded in {@code sheet_snapshot} with the today it was taken at the end of. A
++ * figure as of a date is then worked out by the app's own code on a connection whose schema is the
++ * snapshot's ({@link #open}): it holds every change made while the sheet's today was on or before
++ * that date, and none made later.
++ */
++final class Snapshot {
++
++    private static final String SCHEMA = "PUBLIC";
++
++    private Snapshot() {
++    }
++
++    /** Copies the sheet's rows as they are now, as the state at the end of its today {@code today}. */
++    static void take(String sheet, LocalDate today) throws SQLException {
++        try (Connection c = Database.dataSource().getConnection()) {
++            long id;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO sheet_snapshot (sheet_id, today) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
++                ps.setString(1, sheet);
++                ps.setDate(2, Date.valueOf(today));
++                ps.executeUpdate();
++                try (ResultSet keys = ps.getGeneratedKeys()) {
++                    keys.next();
++                    id = keys.getLong(1);
++                }
++            }
++            String schema = "SNAP_" + id;
++            String literal = "'" + sheet.replace("'", "''") + "'";
++            try (Statement st = c.createStatement()) {
++                st.execute("CREATE SCHEMA " + schema);
++                for (String[] t : tables(c)) {
++                    String name = t[0];
++                    String filter = switch (t[1]) {
++                        case "SHEET_ID" -> "sheet_id = " + literal;
++                        case "SHEET" -> "id = " + literal;
++                        case "PERSON_ID" -> "person_id IN (SELECT id FROM " + SCHEMA + ".person WHERE sheet_id = " + literal + ")";
++                        case "PERIOD_ID" -> "period_id IN (SELECT id FROM " + SCHEMA + ".period WHERE sheet_id = " + literal + ")";
++                        default -> "FALSE";
++                    };
++                    st.execute("CREATE TABLE " + schema + "." + name + " AS SELECT * FROM " + SCHEMA + "." + name
++                            + " WHERE " + filter);
++                }
++            }
++        }
++    }
++
++    /** The app's tables, each with how its rows belong to a sheet. */
++    private static List<String[]> tables(Connection c) throws SQLException {
++        List<String[]> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT t.TABLE_NAME,"
++                        + " (SELECT LISTAGG(k.COLUMN_NAME, ',') FROM INFORMATION_SCHEMA.COLUMNS k"
++                        + "   WHERE k.TABLE_SCHEMA = t.TABLE_SCHEMA AND k.TABLE_NAME = t.TABLE_NAME)"
++                        + " FROM INFORMATION_SCHEMA.TABLES t WHERE t.TABLE_SCHEMA = ? AND t.TABLE_TYPE = 'BASE TABLE'")) {
++            ps.setString(1, SCHEMA);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    String name = rs.getString(1);
++                    if (name.equalsIgnoreCase("flyway_schema_history") || name.equalsIgnoreCase("sheet_snapshot")) {
++                        continue;
++                    }
++                    List<String> cols = List.of(rs.getString(2).split(","));
++                    String how = name.equalsIgnoreCase("sheet") ? "SHEET"
++                            : cols.contains("SHEET_ID") ? "SHEET_ID"
++                            : cols.contains("PERSON_ID") ? "PERSON_ID"
++                            : cols.contains("PERIOD_ID") ? "PERIOD_ID" : "NONE";
++                    out.add(new String[] {name, how});
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The schema of the sheet as it stood at the end of {@code date}: the last snapshot taken at the
++     * end of a today on or before it; null when there is none.
++     */
++    static String asOf(Connection c, String sheet, LocalDate date) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM sheet_snapshot WHERE sheet_id = ? AND today <= ? ORDER BY id DESC LIMIT 1")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? "SNAP_" + rs.getLong(1) : null;
++            }
++        }
++    }
++
++    /**
++     * A connection reading the snapshot's schema, with the date standing in for the sheet's today.
++     * Nothing done on it is kept: closing it rolls it back and puts the schema back.
++     */
++    static Connection open(String schema, String sheet, LocalDate today) throws SQLException {
++        Connection c = Database.dataSource().getConnection();
++        try {
++            c.setAutoCommit(false);
++            try (Statement st = c.createStatement()) {
++                st.execute("SET SCHEMA " + schema);
++            }
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++                ps.setDate(1, Date.valueOf(today));
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
++        } catch (SQLException | RuntimeException e) {
++            close(c);
++            throw e;
++        }
++        return c;
++    }
++
++    /** Gives back a connection from {@link #open}, dropping what was done on it. */
++    static void close(Connection c) throws SQLException {
++        try {
++            c.rollback();
++            try (Statement st = c.createStatement()) {
++                st.execute("SET SCHEMA " + SCHEMA);
++            }
++            c.setAutoCommit(true);
++        } finally {
++            c.close();
++        }
++    }
++}
+diff --git a/src/main/resources/db/migration/V49__sheet_snapshot.sql b/src/main/resources/db/migration/V49__sheet_snapshot.sql
+new file mode 100644
+index 00000000..9fabf411
+--- /dev/null
++++ b/src/main/resources/db/migration/V49__sheet_snapshot.sql
+@@ -0,0 +1,10 @@
++-- A sheet as it stood at the end of one of its todays: taken when the sheet's today moves to
++-- another date. Each snapshot's rows are a copy of the sheet's rows in every table, kept in a
++-- schema of their own named SNAP_<id> (made by the server). A statement as of a date reads the
++-- last snapshot taken at the end of a today on or before that date.
++CREATE TABLE sheet_snapshot (
++    id       BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    today    DATE         NOT NULL
++);
++CREATE INDEX sheet_snapshot_sheet ON sheet_snapshot (sheet_id, today, id);
