@@ -1,6 +1,6 @@
 <script lang="ts">
   import { money, people } from '../people.svelte';
-  import { addPeriod, periodDue, periods } from '../periods.svelte';
+  import { addPeriod, closePeriod, periodDue, periods, type Period } from '../periods.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -9,6 +9,22 @@
   let to = $state('');
   let error = $state('');
   let saving = $state(false);
+
+  let periodErrors = $state<Record<number, string>>({});
+  let closing = $state<Record<number, boolean>>({});
+
+  async function close(p: Period): Promise<void> {
+    if (closing[p.id]) return;
+    periodErrors[p.id] = '';
+    closing[p.id] = true;
+    try {
+      await closePeriod(sheet, p);
+    } catch (e) {
+      periodErrors[p.id] = (e as Error).message;
+    } finally {
+      closing[p.id] = false;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -47,6 +63,9 @@
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
         <span>due <span data-testid="period-due-total">{money(periodDue(p, people.list))}</span></span>
+        <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
+        <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>Close</button>
+        {#if periodErrors[p.id]}<p role="alert" data-testid="period-error">{periodErrors[p.id]}</p>{/if}
       </li>
     {/each}
   </ul>

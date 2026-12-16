@@ -1,10 +1,12 @@
 // The active sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive,
 // no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
 import { getJson, postJson } from './api/http';
-import { counts, type Person } from './people.svelte';
+import { cents, counts, type Person } from './people.svelte';
 import { claimDue } from './rates.svelte';
 
-export type Period = { id: number; name: string; from: string; to: string };
+export type Period = { id: number; name: string; from: string; to: string;
+  /** Closed: its due-total is fixed (closedTotal) and its claims can no longer change. */
+  closed: boolean; closedTotal: string | null };
 
 /** Every period of the sheet, by from-date. */
 export const periods = $state<{ list: Period[] }>({ list: [] });
@@ -38,6 +40,12 @@ export async function addPeriod(sheet: string, name: string, from: string, to: s
   periods.list = ordered([...periods.list, created]);
 }
 
+/** Close a period, fixing its due-total; the server refuses a period already closed. */
+export async function closePeriod(sheet: string, period: Period): Promise<void> {
+  const closed = await postJson<Period>(`${base(sheet)}/${period.id}/close`, {});
+  periods.list = periods.list.map((p) => (p.id === closed.id ? closed : p));
+}
+
 /** The period whose dates contain the date, or undefined with none. */
 export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
@@ -45,6 +53,7 @@ export function periodOf(date: string): Period | undefined {
 
 /** A period's due-total, in cents: the due of the counted claims whose date falls in it. */
 export function periodDue(period: Period, list: Person[]): number {
+  if (period.closed && period.closedTotal !== null) return cents(period.closedTotal);
   let sum = 0;
   for (const p of list) {
     for (const c of p.claims) {

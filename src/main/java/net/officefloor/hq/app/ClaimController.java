@@ -70,6 +70,7 @@ public final class ClaimController {
         ClaimRequest body = ctx.bodyAsClass(ClaimRequest.class);
         try (Connection c = Database.dataSource().getConnection()) {
             Valid v = valid(c, sheet, body);
+            PeriodController.refuseIfClosed(c, sheet, v.date());
             String person;
             try (PreparedStatement check = c.prepareStatement(
                     "SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
@@ -109,6 +110,18 @@ public final class ClaimController {
         ClaimRequest body = ctx.bodyAsClass(ClaimRequest.class);
         try (Connection c = Database.dataSource().getConnection()) {
             Valid v = valid(c, sheet, body);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT claim_date FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such claim");
+                    }
+                    PeriodController.refuseIfClosed(c, sheet, rs.getDate(1).toLocalDate());
+                }
+            }
+            PeriodController.refuseIfClosed(c, sheet, v.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, v.amount());
@@ -167,7 +180,7 @@ public final class ClaimController {
         Integer number;
         String openedBy;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT status, number, opened_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT status, number, opened_by, claim_date FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -177,6 +190,7 @@ public final class ClaimController {
                 status = rs.getString(1);
                 number = (Integer) rs.getObject(2);
                 openedBy = rs.getString(3);
+                PeriodController.refuseIfClosed(c, sheet, rs.getDate(4).toLocalDate());
             }
         }
         if (!t.from.contains(status)) {
@@ -225,6 +239,17 @@ public final class ClaimController {
                         money(rs.getBigDecimal(11)));
             }
         }
+    }
+
+    /** The claim's figure now: its settled due, else its bound figure when stated, else live. */
+    static BigDecimal figureOf(Connection c, String sheet, Claim claim) throws SQLException {
+        if (claim.due() != null) {
+            return new BigDecimal(claim.due());
+        }
+        if (claim.stated()) {
+            return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+        }
+        return currentDue(c, sheet, claim.id());
     }
 
     /** The claim's figure now, ignoring a settled due: its bound figure when stated, else live. */
