@@ -158,7 +158,9 @@ export type Person = { id: number; name: string;
    *  due-by is fixed; null when they have none. */
   terms: number | null;
   /** The person's contact, trimmed and lower-cased, unique on the sheet; null when they have none. */
-  contact: string | null };
+  contact: string | null;
+  /** The sheet the person was transferred from; null when they were not transferred. */
+  origin: string | null };
 
 /** Whether the user watches the person. */
 export function watchedBy(p: Person, user: string | null): boolean {

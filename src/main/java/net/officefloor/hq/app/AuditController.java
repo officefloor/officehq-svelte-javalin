@@ -11,6 +11,8 @@ import java.util.regex.Pattern;
 /**
  * The audit viewer: the sheet's lines exactly as the audit file holds them, newest first,
  * optionally only those about one person (carrying {@code name=} or {@code person=} that name).
+ * When that person was transferred here, the lines about them from the sheet they came from
+ * follow, newest first, each as that sheet's file holds it.
  */
 public final class AuditController {
 
@@ -20,11 +22,37 @@ public final class AuditController {
     private AuditController() {
     }
 
-    public static void list(Context ctx) {
+    public static void list(Context ctx) throws java.sql.SQLException {
         String sheet = ctx.pathParam("id").trim();
         String filter = norm(ctx.queryParam("filter"));
+        List<String> all = Audit.lines();
+        List<String> out = lines(all, sheet, filter);
+        if (!filter.isEmpty()) {
+            String origin = originOf(sheet, filter);
+            if (origin != null) {
+                out.addAll(lines(all, origin, filter));
+            }
+        }
+        ctx.json(Map.of("lines", out));
+    }
+
+    /** The sheet the person named by the filter on this sheet was transferred from; null when none. */
+    private static String originOf(String sheet, String name) throws java.sql.SQLException {
+        try (java.sql.Connection c = Database.dataSource().getConnection();
+             java.sql.PreparedStatement ps = c.prepareStatement(
+                     "SELECT origin_sheet FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The sheet's lines, newest first, only those about the named person when a name is given. */
+    private static List<String> lines(List<String> all, String sheet, String filter) {
         List<String> out = new ArrayList<>();
-        for (String line : Audit.lines()) {
+        for (String line : all) {
             Map<String, List<String>> fields = fields(line);
             if (!fields.getOrDefault("sheet", List.of()).contains(sheet)) {
                 continue;
@@ -35,7 +63,7 @@ public final class AuditController {
             out.add(line);
         }
         Collections.reverse(out);
-        ctx.json(Map.of("lines", out));
+        return out;
     }
 
     private static boolean about(Map<String, List<String>> fields, String name) {

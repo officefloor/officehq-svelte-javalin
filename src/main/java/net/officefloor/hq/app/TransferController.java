@@ -26,7 +26,7 @@ import java.util.Map;
  * starts at 0; references, settle batches and editor locks are not carried. The person leaves this
  * sheet entirely: patron links (either way), pool memberships, watches, holds, statements and closed
  * periods' figures are dropped. Each sheet records {@code PERSON_TRANSFERRED} followed by its
- * rollup lines.
+ * rollup lines. The person shows the sheet they came from as their origin.
  */
 public final class TransferController {
 
@@ -149,10 +149,11 @@ public final class TransferController {
                     }
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
-                                + " version = version + 1 WHERE id = ?")) {
+                        "UPDATE person SET sheet_id = ?, origin_sheet = ?, statement_count = 0, stated_total = NULL,"
+                                + " statement_date = NULL, version = version + 1 WHERE id = ?")) {
                     ps.setString(1, target);
-                    ps.setLong(2, personId);
+                    ps.setString(2, sheet);
+                    ps.setLong(3, personId);
                     ps.executeUpdate();
                 }
                 c.commit();

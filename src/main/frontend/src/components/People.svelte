@@ -540,6 +540,7 @@
         <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
         <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
         <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
+        <span>from sheet <span data-testid="person-origin">{p.origin ?? ''}</span></span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
         <span>settled <span data-testid="person-settled-total">{money(settledCents(p))}</span></span>

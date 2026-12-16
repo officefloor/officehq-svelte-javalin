@@ -1545,7 +1545,7 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person";
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet FROM person";
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
@@ -1612,7 +1612,8 @@ public final class PersonController {
                 watchers.getOrDefault(id, List.of()), terms, rs.getString(10),
                 aliases.getOrDefault(id, List.of()),
                 treeKeys.contains(key(rs.getString(2)))
-                        || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))));
+                        || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
+                rs.getString(11));
     }
 
     public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms,
@@ -1655,11 +1656,12 @@ public final class PersonController {
      * {@code aliases}: the other names the person is found by, sorted as names are compared.
      * {@code clashing}: whether their name or an alias is used, as a name or alias, on another sheet
      * of the sheet's tree (its ancestors and descendants, as they are now).
+     * {@code origin}: the sheet the person was transferred from; null when they were not transferred.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
-            Integer terms, String contact, List<String> aliases, boolean clashing) {
+            Integer terms, String contact, List<String> aliases, boolean clashing, String origin) {
     }
 
     public record AliasRequest(String alias) {
