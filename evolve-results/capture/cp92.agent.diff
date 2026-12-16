@@ -1,0 +1,90 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 68aac1c0..623ecec6 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -45,6 +45,12 @@
+   /** The void reason chosen from the sheet's list, by claim id. */
+   let voidReasons = $state<Record<number, string>>({});
+ 
++  /** Whether a refusal is the four-eyes rule for the claim's last editor (the server's message says so). */
++  function lastEditedByMe(e: HttpError): boolean {
++    const title = (e.body as { title?: unknown } | undefined)?.title;
++    return typeof title === 'string' && title.includes('last edited');
++  }
++
+   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
+@@ -77,6 +83,8 @@
+       claimErrors[c.id] = e instanceof HttpError && e.status === 403
+         ? c.openedBy === session.user && (action === 'settle' || action === 'approve')
+           ? `You opened this claim, so someone else must ${action === 'approve' ? 'approve' : 'settle'} it.`
++          : (action === 'settle' || action === 'approve') && lastEditedByMe(e)
++          ? `You last edited this claim, so someone else must ${action === 'approve' ? 'approve' : 'settle'} it.`
+           : action === 'approve' || action === 'reject'
+           ? 'Only a steward can approve or reject a pending claim.'
+           : `Your role may not ${action} a claim on this sheet.`
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 07e0fc65..c123b702 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -144,15 +144,16 @@ public final class ClaimController {
+             refuseIfRefUsed(c, sheet, ref, claimId);
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?, locked_by = NULL WHERE id = ? AND sheet_id = ?")) {
++                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?, locked_by = NULL, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
+                 ps.setBigDecimal(1, amount);
+                 ps.setDate(2, Date.valueOf(date));
+                 ps.setString(3, note);
+                 ps.setObject(4, corrects);
+                 ps.setString(5, ref);
+                 ps.setString(6, tags);
+-                ps.setLong(7, claimId);
+-                ps.setString(8, sheet);
++                ps.setString(7, user);
++                ps.setLong(8, claimId);
++                ps.setString(9, sheet);
+                 ps.executeUpdate();
+             }
+             recordTags(c, sheet, tags);
+@@ -449,6 +450,11 @@ public final class ClaimController {
+                 c.rollback();
+                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
+             }
++            // Nor may the user who last edited it.
++            if (to.equals("SETTLED") && user.equals(editedBy(c, sheet, claimId))) {
++                c.rollback();
++                throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
++            }
+             boolean steward = SettingsController.role(c, sheet, user).equals("steward");
+             // Only a steward voids a SETTLED claim, and only within days of its settlement.
+             boolean reversing = to.equals("VOID") && claim.status().equals("SETTLED");
+@@ -1244,6 +1250,18 @@ public final class ClaimController {
+                 "date", claim.date());
+     }
+ 
++    /** The user who last saved an edit of a claim, or null when it was never edited. */
++    private static String editedBy(Connection c, String sheet, long claimId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
+     /** One claim on the sheet; a 404 when there is no such claim. */
+     private static Claim find(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/resources/db/migration/V58__claim_edited_by.sql b/src/main/resources/db/migration/V58__claim_edited_by.sql
+new file mode 100644
+index 00000000..7f7a291a
+--- /dev/null
++++ b/src/main/resources/db/migration/V58__claim_edited_by.sql
+@@ -0,0 +1,3 @@
++-- The user who last saved an edit of a claim (its form or its row's amount entry); null when never
++-- edited. Like its opener, that user may not settle or approve it (four eyes).
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(200);
