@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
 
 /**
  * The sheet's rates for each grade: a percent with two decimals, 0.00 or more, each with an optional
- * from-date (none applies from the beginning of time). A claim uses the rate of its person's grade
- * whose from-date is the latest on or before the claim's date; its due is its amount times that
+ * from-date (none applies from the beginning of time) and an optional to-date it applies through. A
+ * claim uses the rate of its person's grade whose from-date is the latest on or before the claim's
+ * date (none when that rate's to-date is before the claim's date); its due is its amount times that
  * rate, divided by 100, rounded half up to two decimals.
  */
 public final class RateController {
@@ -36,13 +37,15 @@ public final class RateController {
         List<Rate> out = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+                        "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(3);
+                    Date to = rs.getDate(4);
                     out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
-                            from == null ? null : from.toLocalDate().toString()));
+                            from == null ? null : from.toLocalDate().toString(),
+                            to == null ? null : to.toLocalDate().toString()));
                 }
             }
         }
@@ -60,6 +63,7 @@ public final class RateController {
         String grade = body == null || body.grade() == null ? "" : body.grade().trim();
         String raw = body == null || body.pct() == null ? "" : body.pct().trim();
         String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
+        String rawTo = body == null || body.to() == null ? "" : body.to().trim();
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("Choose a grade: A, B or C.");
         }
@@ -75,6 +79,17 @@ public final class RateController {
                 from = LocalDate.parse(rawFrom);
             } catch (DateTimeParseException e) {
                 throw new BadRequestResponse("Enter the from-date as YYYY-MM-DD.");
+            }
+        }
+        LocalDate to = null;
+        if (!rawTo.isEmpty()) {
+            try {
+                to = LocalDate.parse(rawTo);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("Enter the to-date as YYYY-MM-DD.");
+            }
+            if (from != null && to.isBefore(from)) {
+                throw new BadRequestResponse("The to-date cannot be before the from-date.");
             }
         }
         BigDecimal pct = new BigDecimal(raw).setScale(2);
@@ -99,11 +114,12 @@ public final class RateController {
                     ps.executeUpdate();
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)")) {
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
                     ps.setString(1, sheet);
                     ps.setString(2, grade);
                     ps.setBigDecimal(3, pct);
                     ps.setObject(4, from == null ? null : Date.valueOf(from), java.sql.Types.DATE);
+                    ps.setObject(5, to == null ? null : Date.valueOf(to), java.sql.Types.DATE);
                     ps.executeUpdate();
                 }
                 c.commit();
@@ -118,27 +134,39 @@ public final class RateController {
         if (from != null) {
             fields.add("from=" + from);
         }
+        if (to != null) {
+            fields.add("to=" + to);
+        }
         Audit.change("RATE_SET", sheet, Audit.user(ctx), fields.toArray(String[]::new));
-        ctx.json(new Rate(grade, pct.toPlainString(), from == null ? null : from.toString()));
+        ctx.json(new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
+                to == null ? null : to.toString()));
     }
 
-    /** Whether the grade has a rate in force on the date. */
+    /** Whether the grade has a rate in force on the date (the latest from-date on or before it, not ended before it). */
     static boolean hasRate(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)")) {
+                "SELECT to_date FROM rate WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?)"
+                        + " ORDER BY from_date DESC NULLS LAST LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
             ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+                if (!rs.next()) {
+                    return false;
+                }
+                Date to = rs.getDate(1);
+                return to == null || !to.toLocalDate().isBefore(date);
             }
         }
     }
 
-    public record RateRequest(String grade, String pct, String from) {
+    public record RateRequest(String grade, String pct, String from, String to) {
     }
 
-    /** A rate; {@code from} is null for a rate that applies from the beginning of time. */
-    public record Rate(String grade, String pct, String from) {
+    /**
+     * A rate; {@code from} is null for a rate that applies from the beginning of time, {@code to}
+     * null for one that applies with no end (else it applies through that date).
+     */
+    public record Rate(String grade, String pct, String from, String to) {
     }
 }

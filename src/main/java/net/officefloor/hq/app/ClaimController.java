@@ -533,14 +533,15 @@ public final class ClaimController {
 
     /**
      * The claim's due at the rate in force for its person's grade on the claim's date (the rate with
-     * the latest from-date on or before it; an undated rate applies from the beginning of time):
+     * the latest from-date on or before it; an undated rate applies from the beginning of time; none
+     * when that rate's to-date is before the claim's date):
      * amount × rate ÷ 100, rounded to the cent by the policy date ({@link #rounding}; a correction
      * by the date of the claim it corrects), and at least the sheet's floor (a
      * correction has no floor); null when no rate applies.
      */
     static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, (SELECT r.pct FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOnSql("c.claim_date")
+                "SELECT c.amount, (SELECT CASE WHEN r.to_date IS NULL OR r.to_date >= c.claim_date THEN r.pct END FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOnSql("c.claim_date")
                         + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
                         + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1), s.floor,"
                         + " COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = c.sheet_id AND k.person_id = c.person_id"

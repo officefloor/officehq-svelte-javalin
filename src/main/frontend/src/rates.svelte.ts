@@ -1,12 +1,13 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
-// from-date), and the dues they give.
+// from-date and to-date), and the dues they give.
 import { getJson, postJson } from './api/http';
 import { GRADES, bound, cents, counted, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
 import { settings } from './settings.svelte';
 import { session } from './session.svelte';
 
-/** A rate; `from` is null for a rate that applies from the beginning of time. */
-export type Rate = { grade: Grade; pct: string; from: string | null };
+/** A rate; `from` is null for a rate that applies from the beginning of time, `to` null for one
+ *  with no end (else it applies through that date). */
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
 
 /** Every rate of the sheet, by grade then from-date (the undated one first). */
 export const rates = $state<{ list: Rate[] }>({ list: [] });
@@ -28,19 +29,24 @@ export async function loadRates(sheet: string): Promise<void> {
   rates.list = ordered(await getJson<Rate[]>(base(sheet)));
 }
 
-/** Set a grade's rate from a date (blank: from the beginning of time), replacing the grade's rate for that from-date. */
-export async function setRate(sheet: string, grade: string, pct: string, from: string): Promise<void> {
+/** Set a grade's rate from a date (blank: from the beginning of time) through a date (blank: no
+ *  end), replacing the grade's rate for that from-date. */
+export async function setRate(sheet: string, grade: string, pct: string, from: string, to: string): Promise<void> {
   const p = pct.trim();
   const f = from.trim();
+  const t = to.trim();
   if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
   if (!p) throw new Error('Enter a rate.');
   if (!PCT.test(p)) throw new Error('Enter a rate of 0.00 or more, with up to two decimals.');
   if (f && !DATE.test(f)) throw new Error('Enter the from-date as YYYY-MM-DD.');
-  const saved = await postJson<Rate>(base(sheet), { grade, pct: p, from: f });
+  if (t && !DATE.test(t)) throw new Error('Enter the to-date as YYYY-MM-DD.');
+  if (t && f && t < f) throw new Error('The to-date cannot be before the from-date.');
+  const saved = await postJson<Rate>(base(sheet), { grade, pct: p, from: f, to: t });
   rates.list = ordered([...rates.list.filter((r) => !(r.grade === saved.grade && r.from === saved.from)), saved]);
 }
 
-/** The grade's rate in force on the date: the one with the latest from-date on or before it; undefined with none. */
+/** The grade's rate in force on the date: the one with the latest from-date on or before it,
+ *  unless its to-date is before the date; undefined with none. */
 export function rateOn(grade: Grade, date: string | null): string | undefined {
   let best: Rate | undefined;
   for (const r of rates.list) {
@@ -48,7 +54,8 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
     if (r.from !== null && (date === null || r.from > date)) continue;
     if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
   }
-  return best?.pct;
+  if (best === undefined || (best.to !== null && date !== null && best.to < date)) return undefined;
+  return best.pct;
 }
 
 /** The policy date in force: the one set, else the sheet's today. */
