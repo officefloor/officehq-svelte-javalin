@@ -1,0 +1,64 @@
+{
+  "checkpoint": 89,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp89_claim-tags",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim may carry tags: a comma separated text on the claim form, each tag trimmed and lower-cased,\nrepeats dropped; the claim shows its tags sorted, comma and space separated. The form can change a\nclaim's tags when it can edit the claim. For every tag ever used on the sheet, the sheet shows a\ndue-total per tag: the due of the claims that count which carry it (a claim with two tags counts in\nboth). CLAIM_ADDED gains tags=<comma separated, sorted> at its end when any were given. A claim\nsplit off another carries the original's tags.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim may carry tags: a comma separated text on the claim form, each tag trimmed and lower-cased,\nrepeats dropped; the claim shows its tags sorted, comma and space separated. The form can change a\nclaim's tags when it can edit the claim. For every tag ever used on the sheet, the sheet shows a\ndue-total per tag: the due of the claims that count which carry it (a claim with two tags counts in\nboth). CLAIM_ADDED gains tags=<comma separated, sorted> at its end when any were given. A claim\nsplit off another carries the original's tags.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9893fdce442ff6c361579b4ae596aaa9502fe8b2",
+  "reset_sha": "",
+  "preagent_sha": "2bbfe1925ec18f1d2d0ce780cdc9cf9e314e2fdb",
+  "prev_sha": "2bbfe1925ec18f1d2d0ce780cdc9cf9e314e2fdb",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0113402,
+    "input_tokens": 40,
+    "output_tokens": 10494,
+    "cache_read_tokens": 1043541,
+    "cache_creation_tokens": 74074,
+    "num_turns": 20,
+    "duration_ms": 193291,
+    "duration_api_ms": 108593,
+    "model": "claude-opus-5-5",
+    "session_id": "19a61091-0cc8-48b0-aaa9-e8769f66674f",
+    "stop_reason": "success",
+    "result_text": "Claims can now carry tags, and all 4 tests in `bin/e2e` pass.\n\n**What you'll see**\n- The claim form has a new **Tags** field. You type tags separated by commas; each one is trimmed and lower-cased, and repeats are dropped. The claim row shows them sorted as \"a, b\".\n- The editor fills the field with the claim's current tags, so editing a claim can change them. Only draft claims can be edited, as before.\n- Under the sheet totals there is a line showing the due-total for each tag. A tag's total adds up the due of the claims that count toward the sheet's live totals and carry that tag. A claim with two tags counts in both.\n- These tag totals are never capped or trimmed, unlike the sheet's due-total.\n- A claim split off another keeps the original's tags.\n- `CLAIM_ADDED` now ends with `tags=a,b` when tags were given. It comes after `ref=` when the claim has both.\n\n**How it's stored**\n- A new migration, `V55__claim_tags.sql`, adds a `tags` column to `claim`. Tags are saved already cleaned up and sorted, e.g. `a,b`.\n- The same migration adds a `sheet_tag` table that records every tag ever used on a sheet. That's what keeps a tag's total showing at 0.00 after no claim carries it any more. Tags from a refused add are never recorded.\n- The sheet load now also returns the sheet's tags.\n\n**Code changes**\n- **Server:** the work is in `ClaimController` (add, edit, split, reading claims back) and `SheetController`.\n- **Front end:** the work is in `PersonRow.svelte` (the form field and claim cell), `People.svelte` (the tag totals) and `people.svelte.ts` (the tag total calculation).\n- The inline amount edit on a draft now sends the claim's existing tags too. Without that, changing an amount there would have wiped its tags.\n\nQuick-add and pasted claims have no tags field, so claims added those ways have no tags.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0113402,
+        "num_turns": 20,
+        "duration_ms": 193291,
+        "duration_api_ms": 108593,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp89.agent.jsonl",
+  "agent_diff_file": "cp89.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
