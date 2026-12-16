@@ -1,5 +1,5 @@
-// The active sheet's holidays: a claim's due-by, fixed when the claim is created, is moved past any
-// holiday on the sheet then, to the next day that is not a holiday.
+// The active sheet's holidays: a claim's due-by, fixed when the claim is created, counts its terms in
+// business days, skipping Saturdays, Sundays and the holidays on the sheet then.
 import { getJson, postJson } from './api/http';
 
 export const holidays = $state<{ list: string[] }>({ list: [] });

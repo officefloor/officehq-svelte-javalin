@@ -1210,15 +1210,15 @@ public final class ClaimController {
 
     /**
      * The due-by of a claim of the person dated {@code claimDate}, fixed when the claim is created:
-     * its date plus the first of: the person's own terms, the terms of the person's grade in force
-     * on that date, the sheet's terms in force on that date; moved, when it falls on a holiday on
-     * the sheet now, to the next day that is not a holiday.
+     * the terms-th business day after its date (skipping Saturdays, Sundays and the holidays on the
+     * sheet now), the terms being the first of: the person's own terms, the terms of the person's
+     * grade in force on that date, the sheet's terms in force on that date.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
         Integer own = PersonController.termsOf(c, sheet, personId);
         int terms = own != null ? own
                 : SettingsController.termsFor(c, sheet, PersonController.gradeOn(c, personId, claimDate), claimDate);
-        return HolidayController.nextWorkingDay(c, sheet, claimDate.plusDays(terms));
+        return HolidayController.businessDaysAfter(c, sheet, claimDate, terms);
     }
 
     /**

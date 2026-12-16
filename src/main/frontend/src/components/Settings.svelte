@@ -131,7 +131,7 @@
     </label>
     <label>
       Terms (days)
-      <input data-testid="setting-terms" inputmode="numeric" placeholder="days to due-by" bind:value={terms} oninput={() => { error = ''; termsChanged = true; }} onkeydown={() => { error = ''; termsChanged = true; }} />
+      <input data-testid="setting-terms" inputmode="numeric" placeholder="business days to due-by" bind:value={terms} oninput={() => { error = ''; termsChanged = true; }} onkeydown={() => { error = ''; termsChanged = true; }} />
     </label>
     <label>
       from
@@ -209,9 +209,9 @@
   </form>
   <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{clerkLimitOn(session.today)}</span></p>
   <p>Floor in force: <span data-testid="setting-floor-current">{floorOn(session.today)}</span></p>
-  <p>Terms in force: <span data-testid="setting-terms-current">{sheetTermsOn(session.today)}</span> days</p>
+  <p>Terms in force: <span data-testid="setting-terms-current">{sheetTermsOn(session.today)}</span> business days</p>
   {#each GRADES as g (g)}
-    <p>Terms in force for grade {g}: <span data-testid="setting-terms-{g}-current">{termsOn(g, session.today)}</span> days{ownTermsOn(g, session.today) === undefined ? " (the sheet's)" : ''}</p>
+    <p>Terms in force for grade {g}: <span data-testid="setting-terms-{g}-current">{termsOn(g, session.today)}</span> business days{ownTermsOn(g, session.today) === undefined ? " (the sheet's)" : ''}</p>
   {/each}
   <p>Late percent in force: <span data-testid="setting-late-pct-current">{latePctOn(session.today)}</span>% per 30 days overdue</p>
   <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate}</span> (blank: the sheet's today; a claim dated before it rounds half up, on or after it half to even)</p>

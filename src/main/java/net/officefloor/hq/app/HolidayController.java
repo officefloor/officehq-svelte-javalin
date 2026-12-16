@@ -13,8 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The sheet's holidays. A claim's due-by, fixed at its creation, is moved past the holidays on the
- * sheet then ({@link #nextWorkingDay}); a holiday added later leaves existing due-by dates as they are.
+ * The sheet's holidays. A claim's due-by, fixed at its creation, counts its terms in business days,
+ * skipping the weekends and the holidays on the sheet then ({@link #businessDaysAfter}); a holiday
+ * added later leaves existing due-by dates as they are.
  */
 public final class HolidayController {
 
@@ -78,21 +79,30 @@ public final class HolidayController {
         return out;
     }
 
-    /** The day itself when it is not a holiday on the sheet, else the next day that is not. */
-    static LocalDate nextWorkingDay(Connection c, String sheet, LocalDate day) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM sheet_holiday WHERE sheet_id = ? AND holiday_date = ?")) {
-            ps.setString(1, sheet);
-            while (true) {
-                ps.setDate(2, Date.valueOf(day));
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        return day;
-                    }
-                }
-                day = day.plusDays(1);
+    /**
+     * The terms-th business day after the date: counting forward from the day after it, skipping every
+     * Saturday, Sunday and holiday on the sheet. With terms 0 it is the date itself.
+     */
+    static LocalDate businessDaysAfter(Connection c, String sheet, LocalDate date, int terms) throws SQLException {
+        java.util.Set<LocalDate> holidays = new java.util.HashSet<>();
+        for (String d : list(c, sheet)) {
+            holidays.add(LocalDate.parse(d));
+        }
+        return businessDaysAfter(holidays, date, terms);
+    }
+
+    /** As above, against the given holidays. */
+    public static LocalDate businessDaysAfter(java.util.Set<LocalDate> holidays, LocalDate date, int terms) {
+        LocalDate day = date;
+        int counted = 0;
+        while (counted < terms) {
+            day = day.plusDays(1);
+            java.time.DayOfWeek dow = day.getDayOfWeek();
+            if (dow != java.time.DayOfWeek.SATURDAY && dow != java.time.DayOfWeek.SUNDAY && !holidays.contains(day)) {
+                counted++;
             }
         }
+        return day;
     }
 
     public record HolidayRequest(String date) {

@@ -4,6 +4,7 @@ import { getJson, postJson } from './api/http';
 import { GRADES, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
 import { settings, capOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
+import { holidays } from './holidays.svelte';
 
 /** A rate; `from` is null for a rate that applies from the beginning of time, `to` null for one
  *  with no end (else it applies through that date). */
@@ -151,9 +152,22 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** A claim's due-by, fixed when it was created (its date plus the terms of its person's grade then). */
+/** The terms-th business day after the date: counting from the day after it, skipping Saturdays,
+ *  Sundays and the sheet's holidays (the date itself with terms 0). */
+export function businessDaysAfter(date: string, terms: number): string {
+  let day = date;
+  let counted = 0;
+  while (counted < terms) {
+    day = addDays(day, 1);
+    const dow = new Date(day + 'T00:00:00Z').getUTCDay();
+    if (dow !== 0 && dow !== 6 && !holidays.list.includes(day)) counted++;
+  }
+  return day;
+}
+
+/** A claim's due-by, fixed by the server when it was created (the terms-th business day after its date). */
 export function dueBy(c: Claim): string {
-  return c.dueBy ?? addDays(c.date, sheetTermsOn(c.date));
+  return c.dueBy ?? businessDaysAfter(c.date, sheetTermsOn(c.date));
 }
 
 /** A claim is overdue when it is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */

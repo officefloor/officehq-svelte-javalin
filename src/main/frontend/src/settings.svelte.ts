@@ -1,7 +1,7 @@
 // The active sheet's settings (the figures below are those in force on the sheet's today when the
 // settings were read; use the *On functions for a given date): the clerk limit (two decimals; null is no limit), the floor (two
 // decimals, 1.00 unless set: a claim's live due is at least it), the terms (whole days, 14 unless
-// set: a claim is due by its date plus them), the late percent (two decimals, 0.00 unless set:
+// set: a claim is due by the terms-th business day after its date), the late percent (two decimals, 0.00 unless set:
 // an overdue claim's due gains it for every full 30 days overdue) and the role of each user name
 // (clerk, the default for any name, steward, or viewer, who can change nothing). The policy date (blank: the sheet's today)
 // decides how a claim's live figures round: before it half up, on or after it half to even.
