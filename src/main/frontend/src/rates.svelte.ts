@@ -3,6 +3,7 @@
 import { getJson, postJson } from './api/http';
 import { GRADES, cents, counted, type Claim, type Grade, type Person } from './people.svelte';
 import { settings } from './settings.svelte';
+import { session } from './session.svelte';
 
 /** A rate; `from` is null for a rate that applies from the beginning of time. */
 export type Rate = { grade: Grade; pct: string; from: string | null };
@@ -55,11 +56,7 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
 function dueCents(amountCents: number, pct: string | undefined): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent; amounts are never negative.
-  const exact = BigInt(amountCents) * BigInt(cents(pct));
-  const whole = exact / 10000n;
-  const rest = exact % 10000n;
-  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
-  return Math.max(Number(up ? whole + 1n : whole), cents(settings.floor));
+  return Math.max(roundedHundredth(BigInt(amountCents) * BigInt(cents(pct))), cents(settings.floor));
 }
 
 /** Whether the claim keeps a figure that no rate or grade change alters: settled, or bound by a statement. */
@@ -69,13 +66,38 @@ function fixedFigure(c: Claim): boolean {
 
 /**
  * A claim's due, in cents: the figure fixed when it was settled, else the one its person's last
- * statement bound it to, else live at the rate its person's grade has on the claim's date; null
- * with none.
+ * statement bound it to, else live at the rate its person's grade has on the claim's date, with
+ * the late charge on top; null with none.
  */
 export function claimDue(c: Claim, grade: Grade): number | null {
   if (c.due !== null) return cents(c.due);
-  if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
-  return dueCents(cents(c.amount), rateOn(grade, c.date));
+  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(grade, c.date));
+  return figure === null ? null : figure + lateCents(c, figure, session.today);
+}
+
+/** The days from one date (YYYY-MM-DD) to another. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * A claim's late charge, in cents: when it is overdue, the sheet's late percent of its figure (the
+ * bound figure when stated, else the live one) for every full 30 days overdue, rounded half to
+ * even. Never bound by a statement; frozen into the due when the claim is settled.
+ */
+export function lateCents(c: Claim, figureCents: number, today: string | null): number {
+  if (!overdue(c, today) || today === null) return 0;
+  const periods = Math.floor(daysBetween(dueBy(c), today) / 30);
+  if (periods <= 0) return 0;
+  return roundedHundredth(BigInt(figureCents) * BigInt(cents(settings.latePct)) * BigInt(periods));
+}
+
+/** A product in 1/10000 of a cent, rounded half to even to the cent. */
+function roundedHundredth(exact: bigint): number {
+  const whole = exact / 10000n;
+  const rest = exact % 10000n;
+  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
+  return Number(up ? whole + 1n : whole);
 }
 
 /**

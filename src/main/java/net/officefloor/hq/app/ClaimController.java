@@ -192,6 +192,7 @@ public final class ClaimController {
         String status;
         Integer number;
         String openedBy;
+        LocalDate claimDate;
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT status, number, opened_by, claim_date FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, claimId);
@@ -203,7 +204,8 @@ public final class ClaimController {
                 status = rs.getString(1);
                 number = (Integer) rs.getObject(2);
                 openedBy = rs.getString(3);
-                PeriodController.refuseIfClosed(c, sheet, rs.getDate(4).toLocalDate());
+                claimDate = rs.getDate(4).toLocalDate();
+                PeriodController.refuseIfClosed(c, sheet, claimDate);
             }
         }
         if (!t.from.contains(status)) {
@@ -221,7 +223,12 @@ public final class ClaimController {
         }
         // Settling fixes the claim's due at the figure it has then: the one a statement bound it
         // to, else the rate its person's grade has for the claim's date (none when no rate applies).
-        BigDecimal due = t == Transition.SETTLE ? figure(c, sheet, claimId) : null;
+        // The late charge it has then is frozen in with it.
+        BigDecimal due = null;
+        if (t == Transition.SETTLE) {
+            BigDecimal figure = figure(c, sheet, claimId);
+            due = withLate(figure, late(c, sheet), status, claimDate);
+        }
         // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
         // n/a is within any limit); a steward settles any.
         if (t == Transition.SETTLE && due != null) {
@@ -315,6 +322,38 @@ public final class ClaimController {
                 return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
             }
         }
+    }
+
+    /** What the late charge depends on: the sheet's today, terms and late percent. */
+    record Late(LocalDate today, int terms, BigDecimal pct) {
+    }
+
+    static Late late(Connection c, String sheet) throws SQLException {
+        return new Late(SheetController.today(c, sheet), SettingsController.terms(c, sheet),
+                SettingsController.latePct(c, sheet));
+    }
+
+    /**
+     * The figure with its late charge on top: an OPEN claim overdue (its date plus the terms before
+     * today) gains the late percent of the figure for every full 30 days it is overdue, rounded
+     * half to even to the cent. Null stays null.
+     */
+    static BigDecimal withLate(BigDecimal figure, Late late, String status, LocalDate claimDate) {
+        if (figure == null || !"OPEN".equals(status) || late.today() == null) {
+            return figure;
+        }
+        long days = java.time.temporal.ChronoUnit.DAYS.between(claimDate.plusDays(late.terms()), late.today());
+        long periods = days > 0 ? days / 30 : 0;
+        if (periods == 0 || late.pct().signum() == 0) {
+            return figure;
+        }
+        BigDecimal charge = figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
+                .movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        return figure.add(charge).setScale(2);
+    }
+
+    static BigDecimal withLate(BigDecimal figure, Late late, Claim claim) {
+        return withLate(figure, late, claim.status(), LocalDate.parse(claim.date()));
     }
 
     static String money(BigDecimal value) {

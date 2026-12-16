@@ -8,11 +8,14 @@
   let limit = $state(settings.clerkLimit ?? '');
   let floor = $state(settings.floor);
   // Only the fields typed into since the last save, or showing a value other than the one in
-  // force, are sent (a blank floor or terms field is left out unless typed into).
+  // force, are sent (a blank floor or terms field is left out unless typed into). A key pressed in
+  // the clerk limit counts as typing into it, so clearing an already blank limit still saves it.
   let limitChanged = $state(false);
   let floorChanged = $state(false);
   let terms = $state(String(settings.terms));
   let termsChanged = $state(false);
+  let latePct = $state(settings.latePct);
+  let latePctChanged = $state(false);
   let error = $state('');
   let saving = $state(false);
 
@@ -31,7 +34,9 @@
         clerkLimit: limitChanged || limit.trim() !== (settings.clerkLimit ?? '') ? limit : undefined,
         floor: floorChanged || (floor.trim() !== '' && floor.trim() !== settings.floor) ? floor : undefined,
         terms: termsChanged || (terms.trim() !== '' && terms.trim() !== String(settings.terms)) ? terms : undefined,
+        latePct: latePctChanged || (latePct.trim() !== '' && latePct.trim() !== settings.latePct) ? latePct : undefined,
       });
+      latePctChanged = false;
       limitChanged = false;
       floorChanged = false;
       termsChanged = false;
@@ -64,7 +69,7 @@
   <form data-testid="settings-form" onsubmit={submit}>
     <label>
       Clerk limit
-      <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit" bind:value={limit} oninput={() => { error = ''; limitChanged = true; }} />
+      <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit" bind:value={limit} oninput={() => { error = ''; limitChanged = true; }} onkeydown={() => { error = ''; limitChanged = true; }} />
     </label>
     <label>
       Floor
@@ -74,12 +79,17 @@
       Terms (days)
       <input data-testid="setting-terms" inputmode="numeric" placeholder="days to due-by" bind:value={terms} oninput={() => { error = ''; termsChanged = true; }} />
     </label>
+    <label>
+      Late percent
+      <input data-testid="setting-late-pct" inputmode="decimal" placeholder="per 30 days overdue" bind:value={latePct} oninput={() => { error = ''; latePctChanged = true; }} />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
   <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
   <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
   <p>Terms in force: <span data-testid="setting-terms-current">{settings.terms}</span> days</p>
+  <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span>% per 30 days overdue</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole}>

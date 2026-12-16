@@ -165,6 +165,7 @@ public final class PersonController {
                 BigDecimal total = BigDecimal.ZERO.setScale(2);
                 boolean fixed = false;
                 int counted = 0;
+                ClaimController.Late late = ClaimController.late(c, sheet);
                 try (PreparedStatement bind = c.prepareStatement(
                         "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
                     for (ClaimController.Claim claim : claims) {
@@ -180,7 +181,9 @@ public final class PersonController {
                                 figure = ClaimController.currentDue(c, sheet, claim.id());
                             }
                             if (figure != null) {
-                                total = total.add(figure);
+                                // The statement binds the figure; its total shows the late
+                                // charge on top, which keeps following the sheet's today.
+                                total = total.add(ClaimController.withLate(figure, late, claim));
                                 if (claim.due() != null || claim.stated()) {
                                     fixed = true;
                                 }

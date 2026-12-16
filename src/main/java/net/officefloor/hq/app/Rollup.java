@@ -94,6 +94,7 @@ public final class Rollup {
                 }
             }
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
+            ClaimController.Late late = ClaimController.late(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
                 ps.setString(1, sheet);
@@ -120,6 +121,7 @@ public final class Rollup {
                             } else {
                                 figure = ClaimController.currentDue(c, sheet, claim.id());
                             }
+                            figure = ClaimController.withLate(figure, late, claim);
                             if (figure != null) {
                                 due = due.add(figure);
                             }
