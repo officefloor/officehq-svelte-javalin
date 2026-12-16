@@ -195,6 +195,66 @@ public final class PlanController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/amount with body {"amount"}: changes the plan's amount from
+     * the sheet's today; claims already made keep theirs. Refused (400) for an amount the claim form
+     * would refuse. Writes PLAN_CHANGED. Returns the sheet's plans.
+     */
+    public static void changeAmount(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        AmountRequest req = ctx.bodyAsClass(AmountRequest.class);
+        if (req == null) {
+            throw new BadRequestResponse("a plan change needs an amount");
+        }
+        ClaimController.ClaimRequest asClaim = new ClaimController.ClaimRequest(req.amount(), null, null, null);
+        BigDecimal amount = ClaimController.signedAmount(asClaim);
+        ClaimController.corrects(asClaim, amount); // a negative amount without a claim it corrects is refused
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+                long personId;
+                String start;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, start_date FROM claim_plan WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, planId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new io.javalin.http.NotFoundResponse("no such plan");
+                        }
+                        personId = rs.getLong(1);
+                        start = rs.getDate(2).toLocalDate().toString();
+                    }
+                }
+                String name = ClaimController.personName(c, sheet, personId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim_plan SET amount = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setBigDecimal(1, amount);
+                    ps.setLong(2, planId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim_plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, planId);
+                    ps.setDate(3, Date.valueOf(today));
+                    ps.setBigDecimal(4, amount);
+                    ps.executeUpdate();
+                }
+                Audit.commit(c, Audit.line("PLAN_CHANGED", sheet, user,
+                        "name", name, "start", start, "amount", amount.toPlainString()));
+                ctx.json(bySheet(c, sheet));
+            } catch (RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
     /** Makes the plan's claim for the day; false (writing nothing) when the claim form refuses it. */
     private static boolean make(String sheet, String user, Plan plan, LocalDate day) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
@@ -248,6 +308,7 @@ public final class PlanController {
                         + "FROM claim_plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
             ps.setString(1, sheet);
             java.util.Map<Long, List<Pause>> pauses = pauses(c, sheet);
+            java.util.Map<Long, List<Change>> changes = changes(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     List<Pause> ps2 = pauses.getOrDefault(rs.getLong(1), List.of());
@@ -255,7 +316,7 @@ public final class PlanController {
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
                             rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(), rs.getInt(8),
-                            paused, ps2));
+                            paused, ps2, changes.getOrDefault(rs.getLong(1), List.of())));
                 }
             }
         }
@@ -279,12 +340,29 @@ public final class PlanController {
         return out;
     }
 
+    /** The sheet's plans' amount changes, by plan, oldest first. */
+    private static java.util.Map<Long, List<Change>> changes(Connection c, String sheet) throws SQLException {
+        java.util.Map<Long, List<Change>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT plan_id, changed_on, amount FROM claim_plan_change WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Change(
+                            rs.getDate(2).toLocalDate().toString(), rs.getBigDecimal(3).toPlainString()));
+                }
+            }
+        }
+        return out;
+    }
+
     /**
      * A plan: its person, amount (two decimals), start, either an interval in days ({@code every})
-     * or a day of the month ({@code day}, the other null), end and claims made.
+     * or a day of the month ({@code day}, the other null), end, claims made, pauses and amount changes
+     * (oldest first; {@code amount} is the one in force now).
      */
     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated,
-            boolean paused, List<Pause> pauses) {
+            boolean paused, List<Pause> pauses, List<Change> changes) {
 
         /** Whether the date falls in a pause: on or after its pause day and before its resume day. */
         boolean skipped(LocalDate d) {
@@ -323,6 +401,14 @@ public final class PlanController {
 
     /** A plan's pause: the day it was paused and the day it was resumed (null while paused), yyyy-MM-dd. */
     public record Pause(String paused, String resumed) {
+    }
+
+    /** A plan's amount change: the sheet's today it was made on (yyyy-MM-dd) and the new amount. */
+    public record Change(String date, String amount) {
+    }
+
+    /** Body of a plan amount change. */
+    public record AmountRequest(String amount) {
     }
 
     /** Body of a plan add. */

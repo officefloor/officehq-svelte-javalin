@@ -1018,6 +1018,30 @@
     }
   }
 
+  /** Each plan's typed new amount, by plan id. */
+  let planNewAmounts = $state<Record<number, string>>({});
+
+  /** Changes the plan's amount from the sheet's today; claims already made keep theirs. */
+  async function changePlanAmount(pl: Plan): Promise<void> {
+    if (planActing !== null) return;
+    planActionErrors[pl.id] = '';
+    const a = (planNewAmounts[pl.id] ?? '').trim();
+    if (!SIGNED_AMOUNT.test(a) || (a.startsWith('-') && Number(a) !== 0)) {
+      planActionErrors[pl.id] = 'Type an amount 0.00 or more with up to two decimals.';
+      return;
+    }
+    planActing = pl.id;
+    try {
+      people.plans = await postJson<Plan[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/plans/${pl.id}/amount`, { amount: a });
+      planNewAmounts[pl.id] = '';
+    } catch {
+      planActionErrors[pl.id] = 'The plan amount could not be changed.';
+    } finally {
+      planActing = null;
+    }
+  }
+
   /** Adds a plan for this person: an amount, a start, every N days or a day of the month, and an end. */
   async function addPlan(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -1451,9 +1475,16 @@
               <td>made <span data-testid="plan-generated">{pl.generated}</span></td>
               <td>next <span data-testid="plan-next-dates">{planNextDates(pl, session.today).join(', ')}</span></td>
               <td>paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span></td>
+              <td data-testid="plan-changes">
+                {#each pl.changes as ch, i (i)}
+                  <div data-testid="plan-change-line">{ch.date} amount={ch.amount}</div>
+                {/each}
+              </td>
               <td>
                 <button type="button" data-testid="plan-pause" disabled={planActing !== null} onclick={() => setPlanPaused(pl, true)}>Pause</button>
                 <button type="button" data-testid="plan-resume" disabled={planActing !== null} onclick={() => setPlanPaused(pl, false)}>Resume</button>
+                <input data-testid="plan-amount" placeholder="New amount" aria-label="New plan amount" bind:value={planNewAmounts[pl.id]} oninput={() => (planActionErrors[pl.id] = '')} />
+                <button type="button" data-testid="plan-amount-save" disabled={planActing !== null} onclick={() => changePlanAmount(pl)}>Save amount</button>
                 {#if planActionErrors[pl.id]}<span data-testid="plan-error">{planActionErrors[pl.id]}</span>{/if}
               </td>
             </tr>
