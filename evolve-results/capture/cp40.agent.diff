@@ -1,0 +1,469 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 135be56b..6ed56da3 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -109,15 +109,20 @@
+     }
+   }
+ 
++  // The hold dates typed on each row (from blank: the sheet's today; to blank: open-ended).
++  let holdFroms = $state<Record<number, string>>({});
++  let holdTos = $state<Record<number, string>>({});
+   let holding = $state<number | null>(null);
+ 
+-  async function toggleHold(p: Person): Promise<void> {
++  async function addHold(p: Person): Promise<void> {
+     if (holding === p.id) return;
+     delete personErrors[p.id];
+     delete patronErrors[p.id];
+     holding = p.id;
+     try {
+-      await holdPerson(sheet, p.id, !p.held);
++      await holdPerson(sheet, p.id, holdFroms[p.id] ?? '', holdTos[p.id] ?? '');
++      delete holdFroms[p.id];
++      delete holdTos[p.id];
+     } catch (e) {
+       personErrors[p.id] = (e as Error).message;
+     } finally {
+@@ -267,9 +272,22 @@
+         <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
+         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+         <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
+-        <button type="button" data-testid="person-hold-toggle" disabled={holding === p.id} onclick={() => toggleHold(p)}>
+-          {p.held ? 'Release' : 'Hold'}
+-        </button>
++        <ul>
++          {#each p.holds as h, i (i)}
++            <li data-testid="person-hold-line">held from {h.from} to {h.to ?? 'open'}</li>
++          {/each}
++        </ul>
++        <label>
++          Hold from
++          <input data-testid="person-hold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={holdFroms[p.id]}
++            oninput={() => delete personErrors[p.id]} />
++        </label>
++        <label>
++          to
++          <input data-testid="person-hold-to" placeholder="YYYY-MM-DD (blank: open)" bind:value={holdTos[p.id]}
++            oninput={() => delete personErrors[p.id]} />
++        </label>
++        <button type="button" data-testid="person-hold-toggle" disabled={holding === p.id} onclick={() => addHold(p)}>Hold</button>
+         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
+         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
+         <label>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index b0aaf3a3..37b6fa41 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -23,10 +23,16 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   log: string[] };
+ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+ 
+-/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and the
+- *  OPEN and PENDING claims of a person on hold count toward none. */
++/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and an
++ *  OPEN or PENDING claim dated within one of its person's holds counts toward none, unless a
++ *  statement binds it. */
+ export function counts(c: Claim, p: Person): boolean {
+-  return c.status === 'SETTLED' || (live(c) && !p.held);
++  return c.status === 'SETTLED' || (live(c) && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
++}
++
++/** Whether the date falls within the hold (both ends inclusive; no to-date: open-ended). */
++export function covers(h: Hold, date: string): boolean {
++  return h.from <= date && (h.to === null || date <= h.to);
+ }
+ 
+ /** OPEN or PENDING: not yet settled, so it goes overdue and a hold takes it out of the totals. */
+@@ -43,6 +49,8 @@ export function bound(c: Claim): boolean {
+ export function counted(p: Person): Claim[] {
+   return p.claims.filter((c) => counts(c, p));
+ }
++/** A hold on a person, from its from-date to its to-date (null: open-ended), both inclusive. */
++export type Hold = { from: string; to: string | null };
+ /** A grade recorded for a person, in force from its from-date. */
+ export type DatedGrade = { grade: Grade; from: string };
+ export type Person = { id: number; name: string;
+@@ -56,8 +64,10 @@ export type Person = { id: number; name: string;
+   statementCount: number; statedTotal: string | null; statementDate: string | null;
+   /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
+   retiredFrom: string | null;
+-  /** On hold: their OPEN and PENDING claims count in no total; their SETTLED claims still count. */
++  /** Whether the person has any hold. */
+   held: boolean;
++  /** The person's holds, in the order they were added. */
++  holds: Hold[];
+   /** The ids of the other people on the sheet named as this person's patrons. */
+   patrons: number[] };
+ 
+@@ -138,9 +148,14 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
+   people.list = people.list.map((p) => (p.id === id ? saved : p));
+ }
+ 
+-/** Put the person on hold (true) or take them off it (false). */
+-export async function holdPerson(sheet: string, id: number, held: boolean): Promise<void> {
+-  const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
++/** Add a hold to the person from `from` (blank: the sheet's today) to `to` (blank: open-ended). */
++export async function holdPerson(sheet: string, id: number, from: string, to: string): Promise<void> {
++  const f = from.trim();
++  const t = to.trim();
++  if (f && !DATE.test(f)) throw new Error("Enter the hold's from-date as YYYY-MM-DD.");
++  if (t && !DATE.test(t)) throw new Error("Enter the hold's to-date as YYYY-MM-DD.");
++  if (f && t && t < f) throw new Error("The hold's to-date cannot be before its from-date.");
++  const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { from: f, to: t });
+   people.list = people.list.map((p) => (p.id === id ? saved : p));
+ }
+ 
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 34f39c5a..53f29f35 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -142,7 +142,7 @@ export function overdue(c: Claim, today: string | null): boolean {
+   return live(c) && today !== null && dueBy(c) < today;
+ }
+ 
+-/** A person's overdue claims that count toward the totals (a held person's OPEN and PENDING claims count in none). */
++/** A person's overdue claims that count toward the totals (an unbound OPEN or PENDING claim dated within a hold counts in none). */
+ export function overdueClaims(p: Person, today: string | null): Claim[] {
+   return counted(p).filter((c) => overdue(c, today));
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 1269148f..1ffdc60f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -27,8 +27,8 @@ import java.util.regex.Pattern;
+  * clerk limit puts it in PENDING instead: a steward other than its opener approves it (SETTLED) or
+  * rejects it with a reason (back to OPEN). A PENDING claim is handled like an OPEN one, except that
+  * no statement binds it: it shows and totals its live figure. Only OPEN, PENDING and SETTLED
+- * claims count toward the totals, and the OPEN and PENDING claims of a person on hold count toward
+- * none.
++ * claims count toward the totals, and the OPEN and PENDING claims of a person dated within one of
++ * their holds, and not bound by a statement, count toward none.
+  * <p>
+  * A claim with a negative amount is a correction: it names, by number, a SETTLED claim of the same
+  * person that it corrects, and is refused otherwise. Its due is its amount times the rate, rounded
+@@ -700,24 +700,18 @@ public final class ClaimController {
+     }
+ 
+     /** The sheet's claims grouped by person, each list newest first. */
+-    /** Whether the claim counts toward the totals: OPEN, PENDING or SETTLED, and not OPEN or PENDING while its person is held. */
+-    static boolean counts(Claim claim, boolean held) {
+-        return "SETTLED".equals(claim.status())
+-                || (("OPEN".equals(claim.status()) || "PENDING".equals(claim.status())) && !held);
+-    }
+-
+-    /** The ids of the sheet's people on hold. */
+-    static java.util.Set<Long> heldPeople(Connection c, String sheet) throws SQLException {
+-        java.util.Set<Long> out = new java.util.HashSet<>();
+-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND held")) {
+-            ps.setString(1, sheet);
+-            try (ResultSet rs = ps.executeQuery()) {
+-                while (rs.next()) {
+-                    out.add(rs.getLong(1));
+-                }
+-            }
++    /**
++     * Whether the claim counts toward the totals: SETTLED, or OPEN or PENDING unless it is dated
++     * within one of its person's holds and not bound by a statement.
++     */
++    static boolean counts(Claim claim, List<PersonController.Hold> holds) {
++        if ("SETTLED".equals(claim.status())) {
++            return true;
+         }
+-        return out;
++        if (!"OPEN".equals(claim.status()) && !"PENDING".equals(claim.status())) {
++            return false;
++        }
++        return bound(claim) || holds.stream().noneMatch(h -> h.covers(claim.date()));
+     }
+ 
+     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 02493a6d..e4fca827 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -158,7 +158,7 @@ public final class PeriodController {
+                     }
+                 }
+                 BigDecimal total = BigDecimal.ZERO.setScale(2);
+-                java.util.Set<Long> held = ClaimController.heldPeople(c, sheet);
++                Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+                 ClaimController.Late late = ClaimController.late(c, sheet);
+                 for (Map.Entry<Long, List<ClaimController.Claim>> entry : ClaimController.claimsBySheet(c, sheet).entrySet()) {
+                     for (ClaimController.Claim claim : entry.getValue()) {
+@@ -166,7 +166,7 @@ public final class PeriodController {
+                         if (day.isBefore(from) || day.isAfter(to)) {
+                             continue;
+                         }
+-                        if (!ClaimController.counts(claim, held.contains(entry.getKey()))) {
++                        if (!ClaimController.counts(claim, holds.getOrDefault(entry.getKey(), List.of()))) {
+                             continue;
+                         }
+                         BigDecimal figure = ClaimController.withLate(ClaimController.figureOf(c, sheet, claim), late, claim);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 7937a193..73fa0a2a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -54,7 +54,7 @@ public final class PersonController {
+                         "name=" + body.name(), "grade=" + body.grade());
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false, List.of(), List.of()));
++                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false, List.of(), List.of(), List.of()));
+                 }
+             }
+         }
+@@ -226,11 +226,10 @@ public final class PersonController {
+                 LocalDate today = SheetController.today(c, sheet);
+                 String name;
+                 String grade;
+-                boolean held;
+                 // The person's row stays locked until commit, so two statements of the same
+                 // person at once are taken one after the other.
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                        "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                     ps.setLong(1, personId);
+                     ps.setString(2, sheet);
+                     try (ResultSet rs = ps.executeQuery()) {
+@@ -238,10 +237,10 @@ public final class PersonController {
+                             throw new NotFoundResponse("No such person");
+                         }
+                         name = rs.getString(1);
+-                        held = rs.getBoolean(2);
+                     }
+                 }
+                 grade = gradeOn(c, personId, today);
++                List<Hold> holds = holdsOf(c, sheet, personId);
+                 List<ClaimController.Claim> claims =
+                         ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of());
+                 BigDecimal total = BigDecimal.ZERO.setScale(2);
+@@ -251,7 +250,7 @@ public final class PersonController {
+                 try (PreparedStatement bind = c.prepareStatement(
+                         "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ?")) {
+                     for (ClaimController.Claim claim : claims) {
+-                        boolean counts = ClaimController.counts(claim, held);
++                        boolean counts = ClaimController.counts(claim, holds);
+                         BigDecimal figure = null;
+                         if (counts) {
+                             counted++;
+@@ -345,45 +344,66 @@ public final class PersonController {
+     }
+ 
+     /**
+-     * POST /api/sheets/{id}/people/{personId}/hold — body {@code {"held": true|false}} puts the
+-     * person on hold or takes them off it. Refused (409) when they are already so, e.g. when
+-     * someone else has just done it.
++     * POST /api/sheets/{id}/people/{personId}/hold — body {@code {"from": ..., "to": ...}} adds a
++     * hold to the person from the from-date (blank: the sheet's today) to the optional to-date
++     * (blank: open-ended). Refused (400) for a date not YYYY-MM-DD or a to-date before the from-date.
+      */
+     public static void hold(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+         HoldRequest body = ctx.bodyAsClass(HoldRequest.class);
+-        if (body == null || body.held() == null) {
+-            throw new BadRequestResponse("Say whether to hold or release the person.");
+-        }
+-        boolean held = body.held();
++        String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
++        String rawTo = body == null || body.to() == null ? "" : body.to().trim();
+         try (Connection c = Database.dataSource().getConnection()) {
+-            String name;
+-            try (PreparedStatement ps = c.prepareStatement("SELECT name, held FROM person WHERE id = ? AND sheet_id = ?")) {
+-                ps.setLong(1, personId);
+-                ps.setString(2, sheet);
+-                try (ResultSet rs = ps.executeQuery()) {
+-                    if (!rs.next()) {
+-                        throw new NotFoundResponse("No such person");
+-                    }
+-                    name = rs.getString(1);
+-                }
++            String name = nameOf(c, sheet, personId);
++            LocalDate from = rawFrom.isEmpty() ? SheetController.today(c, sheet) : parseDate(rawFrom, "Enter the hold's from-date as YYYY-MM-DD.");
++            LocalDate to = rawTo.isEmpty() ? null : parseDate(rawTo, "Enter the hold's to-date as YYYY-MM-DD.");
++            if (to != null && to.isBefore(from)) {
++                throw new BadRequestResponse("The hold's to-date cannot be before its from-date.");
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ? AND held = ?")) {
+-                ps.setBoolean(1, held);
+-                ps.setLong(2, personId);
+-                ps.setString(3, sheet);
+-                ps.setBoolean(4, !held);
+-                if (ps.executeUpdate() == 0) {
+-                    throw new ConflictResponse(held ? "This person is already on hold." : "This person is not on hold.");
+-                }
++                    "INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
++                ps.setLong(1, personId);
++                ps.setDate(2, Date.valueOf(from));
++                ps.setDate(3, to == null ? null : Date.valueOf(to));
++                ps.executeUpdate();
+             }
+-            Audit.change(held ? "PERSON_HELD" : "PERSON_RELEASED", sheet, Audit.user(ctx), "name=" + name);
++            Audit.change("PERSON_HELD", sheet, Audit.user(ctx), "name=" + name, "from=" + from);
+             ctx.json(person(c, sheet, personId));
+         }
+     }
+ 
++    private static LocalDate parseDate(String raw, String message) {
++        try {
++            return LocalDate.parse(raw);
++        } catch (java.time.format.DateTimeParseException e) {
++            throw new BadRequestResponse(message);
++        }
++    }
++
++    /** Each person's holds on the sheet, by person id, in the order they were added. */
++    static Map<Long, List<Hold>> holdsBySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, List<Hold>> out = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT h.person_id, h.from_date, h.to_date FROM person_hold h JOIN person p ON p.id = h.person_id"
++                        + " WHERE p.sheet_id = ? ORDER BY h.id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Date to = rs.getDate(3);
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Hold(
++                            rs.getDate(2).toLocalDate().toString(), to == null ? null : to.toLocalDate().toString()));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** The person's holds. */
++    static List<Hold> holdsOf(Connection c, String sheet, long personId) throws SQLException {
++        return holdsBySheet(c, sheet).getOrDefault(personId, List.of());
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/patrons — body {@code {"patronId": ...}} names another
+      * person on the sheet as the person's patron. Refused when it is the person themselves (400) or
+@@ -451,18 +471,19 @@ public final class PersonController {
+     }
+ 
+     private static final String COLUMNS =
+-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person";
++            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person";
+ 
+     private static List<Person> people(Connection c, String sheet) throws SQLException {
+         List<Person> out = new ArrayList<>();
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
+         Map<Long, List<Long>> patrons = patronsBySheet(c, sheet);
+         Map<Long, List<DatedGrade>> grades = gradesBySheet(c, sheet);
++        Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    out.add(person(rs, claims, patrons, grades));
++                    out.add(person(rs, claims, patrons, grades, holds));
+                 }
+             }
+         }
+@@ -477,7 +498,7 @@ public final class PersonController {
+                 if (!rs.next()) {
+                     throw new NotFoundResponse("No such person");
+                 }
+-                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet));
++                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet));
+             }
+         }
+     }
+@@ -499,14 +520,14 @@ public final class PersonController {
+     }
+ 
+     private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
+-            Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades) throws SQLException {
++            Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades, Map<Long, List<Hold>> holds) throws SQLException {
+         long id = rs.getLong(1);
+         Date date = rs.getDate(7);
+         Date retired = rs.getDate(8);
+         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
+                 rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString(),
+-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
+-                patrons.getOrDefault(id, List.of()), grades.getOrDefault(id, List.of()));
++                retired == null ? null : retired.toLocalDate().toString(), !holds.getOrDefault(id, List.of()).isEmpty(),
++                holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()), grades.getOrDefault(id, List.of()));
+     }
+ 
+     public record PersonRequest(String name, String grade, Integer version, String gradeFrom) {
+@@ -519,7 +540,15 @@ public final class PersonController {
+     public record RetireRequest(String date) {
+     }
+ 
+-    public record HoldRequest(Boolean held) {
++    public record HoldRequest(String from, String to) {
++    }
++
++    /** A hold: from its from-date to its to-date, both inclusive; {@code to} null: open-ended. */
++    public record Hold(String from, String to) {
++        /** Whether the date (YYYY-MM-DD) falls within the hold. */
++        boolean covers(String date) {
++            return from.compareTo(date) <= 0 && (to == null || date.compareTo(to) <= 0);
++        }
+     }
+ 
+     public record PatronRequest(Long patronId) {
+@@ -528,13 +557,14 @@ public final class PersonController {
+     /**
+      * {@code statedTotal} and {@code statementDate} are the last statement's; null before the first.
+      * {@code retiredFrom} is the date the person is retired from; null while they are not retired.
+-     * {@code held}: on hold, their OPEN claims count in no total.
++     * {@code held}: whether the person has any hold; {@code holds} their holds, in the order they were
++     * added. Their OPEN and PENDING claims dated within a hold and not bound by a statement count in no total.
+      * {@code patrons}: the ids of the other people on the sheet the person has named as patrons.
+      * {@code grade} is the first grade the person was given, in force from the beginning of time;
+      * {@code grades} the grades recorded since, each in force from its from-date, in from-date order.
+      */
+     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+-            List<Long> patrons, List<DatedGrade> grades) {
++            List<Hold> holds, List<Long> patrons, List<DatedGrade> grades) {
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d6aa7002..0d0b2e45 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -95,16 +95,17 @@ public final class Rollup {
+             }
+             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
+             ClaimController.Late late = ClaimController.late(c, sheet);
++            Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
+-                            + ", p.held FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
++                            + " FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
+                 ps.setDate(1, java.sql.Date.valueOf(today));
+                 ps.setString(2, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     while (rs.next()) {
+                         long id = rs.getLong(1);
+                         String grade = rs.getString(3);
+-                        boolean held = rs.getBoolean(4);
++                        List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
+                         BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                         BigDecimal due = BigDecimal.ZERO.setScale(2);
+                         boolean fixed = false;
+diff --git a/src/main/resources/db/migration/V31__person_hold_interval.sql b/src/main/resources/db/migration/V31__person_hold_interval.sql
+new file mode 100644
+index 00000000..de7f160c
+--- /dev/null
++++ b/src/main/resources/db/migration/V31__person_hold_interval.sql
+@@ -0,0 +1,14 @@
++-- A person's holds: each from a date (inclusive) to an optional date (inclusive; null: open-ended).
++-- A person may have several over time. Their OPEN and PENDING claims dated within a hold, and not
++-- bound by a statement, count in no live total; their other claims count as usual.
++CREATE TABLE person_hold (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    from_date DATE   NOT NULL,
++    to_date   DATE,
++    CHECK (to_date IS NULL OR to_date >= from_date)
++);
++CREATE INDEX person_hold_person ON person_hold (person_id, id);
++-- A person held before keeps a hold covering every date.
++INSERT INTO person_hold (person_id, from_date) SELECT id, DATE '0001-01-01' FROM person WHERE held;
++ALTER TABLE person DROP COLUMN held;
