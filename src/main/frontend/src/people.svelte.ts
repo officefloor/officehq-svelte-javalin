@@ -271,7 +271,7 @@ export type PoolMember = {
 export type Pool = { name: string; members: PoolMember[]; crew?: boolean };
 
 /** A crew: its name, its lead (id and name) and its members (each a person of the sheet), in the order added. */
-export type Crew = { name: string; leadId: number; lead: string; members: { personId: number; name: string }[] };
+export type Crew = { name: string; leadId: number | null; lead: string; members: { personId: number; name: string }[] };
 
 /** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
 /** `withSelf`: the sheet's own live figures are already added in (a screen showing the sheet as of a
@@ -397,13 +397,14 @@ export function poolTotalCents(pool: Pool): number {
 
 /**
  * A crew as a pool under its name: the lead, then the members in the order added, at equal shares of
- * 100.00 split as patrons' shares are (each rounded half to even), the remainder on the lead.
+ * 100.00 split as patrons' shares are (each rounded half to even), the remainder on the lead (on the
+ * first member when the crew has no lead).
  */
 export function crewPool(crew: Crew): Pool {
-  const ids = [{ personId: crew.leadId, name: crew.lead }, ...crew.members];
-  const each = divHalfEven(10000, ids.length);
+  const ids = [...(crew.leadId === null ? [] : [{ personId: crew.leadId, name: crew.lead }]), ...crew.members];
+  const each = ids.length === 0 ? 0 : divHalfEven(10000, ids.length);
   const shares = ids.map(() => each);
-  shares[0] += 10000 - each * ids.length;
+  if (ids.length > 0) shares[0] += 10000 - each * ids.length;
   return {
     name: crew.name,
     crew: true,
@@ -877,7 +878,7 @@ export function excessCents(p: Person): number {
 
 /** A crew's due-total, in cents: its lead's and members' due-totals added up, n/a skipped. */
 export function crewDueCents(crew: Crew): number {
-  const ids = [crew.leadId, ...crew.members.map((m) => m.personId)];
+  const ids = [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)];
   return ids.reduce((sum, id) => {
     const p = people.list.find((x) => x.id === id);
     const d = p ? personDueCents(p) : null;

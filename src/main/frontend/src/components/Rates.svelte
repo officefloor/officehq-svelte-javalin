@@ -8,6 +8,10 @@
   const PCT = /^\d{1,7}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+  /** The months (yyyy-mm) of the sheet's today's calendar year, for the rate calendar. */
+  const calendarMonths = $derived(
+    Array.from({ length: 12 }, (_, i) => `${session.today.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`));
+
   let grade = $state<Grade>('A');
   let pct = $state('');
   let from = $state('');
@@ -132,6 +136,23 @@
       {g} <strong data-testid="rate-current-{g}">{fig(rateOn(g, session.today) ?? 'n/a')}</strong>{' '}
     {/each}
   </p>
+
+  <table data-testid="rate-calendar">
+    <caption>Rate on the first of each month of {session.today.slice(0, 4)}</caption>
+    <thead>
+      <tr><th>Grade</th>{#each calendarMonths as m (m)}<th>{m.slice(5)}</th>{/each}</tr>
+    </thead>
+    <tbody>
+      {#each grades as g (g)}
+        <tr>
+          <th>{g}</th>
+          {#each calendarMonths as m (m)}
+            <td data-testid="rate-month-{g}-{m}">{fig(rateOn(g, `${m}-01`) ?? 'n/a')}</td>
+          {/each}
+        </tr>
+      {/each}
+    </tbody>
+  </table>
 
   <form data-testid="rate-form" onsubmit={submit}>
     <label>

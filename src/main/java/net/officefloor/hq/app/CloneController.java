@@ -260,7 +260,8 @@ public final class CloneController {
                 while (rs.next()) {
                     ins.setString(1, to);
                     ins.setString(2, rs.getString(2));
-                    ins.setLong(3, people.get(rs.getLong(3)));
+                    Long lead = (Long) rs.getObject(3);
+                    ins.setObject(3, lead == null ? null : people.get(lead));
                     crews.put(rs.getLong(1), insert(ins));
                 }
             }

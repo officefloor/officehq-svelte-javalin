@@ -150,17 +150,6 @@ public final class CrewController {
         }
     }
 
-    /** Whether the person leads a crew of the sheet. */
-    static boolean leadsACrew(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM crew WHERE sheet_id = ? AND lead_id = ?")) {
-            ps.setString(1, sheet);
-            ps.setLong(2, personId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        }
-    }
-
     /**
      * A person merged into another: the crews the person leads are led by the other, and their
      * memberships go to the other, dropped where the other is in the crew or leads it already.
@@ -197,12 +186,12 @@ public final class CrewController {
     public static List<Crew> bySheet(Connection c, String sheet) throws SQLException {
         Map<Long, Crew> crews = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT r.id, r.name, r.lead_id, p.name FROM crew r JOIN person p ON p.id = r.lead_id "
+                "SELECT r.id, r.name, r.lead_id, p.name FROM crew r LEFT JOIN person p ON p.id = r.lead_id "
                         + "WHERE r.sheet_id = ? ORDER BY r.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    crews.put(rs.getLong(1), new Crew(rs.getString(2), rs.getLong(3), rs.getString(4), new ArrayList<>()));
+                    crews.put(rs.getLong(1), new Crew(rs.getString(2), (Long) rs.getObject(3), rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>()));
                 }
             }
         }
@@ -222,8 +211,8 @@ public final class CrewController {
         return new ArrayList<>(crews.values());
     }
 
-    /** A crew: its name, its lead (id and name) and its members. */
-    public record Crew(String name, long leadId, String lead, List<Member> members) {
+    /** A crew: its name, its lead (id and name; null and blank when it has none) and its members. */
+    public record Crew(String name, Long leadId, String lead, List<Member> members) {
     }
 
     /** A crew member: the person's id and name. */

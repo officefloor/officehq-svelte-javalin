@@ -100,9 +100,6 @@ public final class TransferController {
                         name = rs.getString(1);
                         terms = (Integer) rs.getObject(3);
                         contact = rs.getString(4);
-                        if (CrewController.leadsACrew(c, sheet, personId)) {
-                            throw new ConflictResponse("a crew's lead cannot be transferred");
-                        }
                     }
                 }
                 List<String> aliases = PersonController.aliasesBySheet(c, sheet).getOrDefault(personId, List.of());
@@ -273,6 +270,8 @@ public final class TransferController {
                         sheet, personId, personId);
                 execute(c, "DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                // The crews the person leads stay, without a lead.
+                execute(c, "UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
