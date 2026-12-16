@@ -6,6 +6,7 @@
   let text = $state('');
   let error = $state('');
   let added = $state<number | null>(null);
+  let updated = $state<number | null>(null);
   let saving = $state(false);
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -13,9 +14,10 @@
     if (saving) return; // a second submit before the first has answered
     error = '';
     added = null;
+    updated = null;
     saving = true;
     try {
-      added = await importPeople(sheet, text);
+      ({ added, updated } = await importPeople(sheet, text));
       text = '';
     } catch (e) {
       error = (e as Error).message;
@@ -32,5 +34,6 @@
   </label>
   <button type="submit" data-testid="import-submit" disabled={saving}>Import people</button>
   {#if added !== null}<span>Added <strong data-testid="import-added">{added}</strong></span>{/if}
+  {#if updated !== null}<span>Updated <strong data-testid="import-updated">{updated}</strong></span>{/if}
   {#if error}<p role="alert" data-testid="import-error">{error}</p>{/if}
 </form>

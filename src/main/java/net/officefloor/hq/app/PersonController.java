@@ -220,8 +220,9 @@ public final class PersonController {
      * {@code name,grade,terms,contact} (the last two may be absent or blank; blank lines skipped).
      * Every line is checked first with the person form's rules, and a name or contact repeated within
      * the paste is refused too; one failing line refuses the whole import, which then adds and writes
-     * nothing. Otherwise each person is added in order exactly as the form would add them, each
-     * followed by the figures it moved. Answers {@code {"added": n}}.
+     * nothing. A line whose name matches a person on the sheet (by name or alias) updates them as the
+     * form would; the others add a person as the form would; each in order, followed by the figures it
+     * moved. Answers {@code {"added": n, "updated": m}}.
      */
     public static void importPeople(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -230,9 +231,11 @@ public final class PersonController {
         String text = body == null || body.text() == null ? "" : body.text();
         synchronized (Rollup.lock(sheet)) {
             List<PersonRequest> lines = new ArrayList<>();
+            List<Long> matched = new ArrayList<>(); // per line: the person it updates, null when it adds
             try (Connection c = Database.dataSource().getConnection()) {
                 SheetController.today(c, sheet); // 404 when the sheet does not exist
                 Set<String> names = new java.util.HashSet<>();
+                Set<Long> updating = new java.util.HashSet<>();
                 Set<String> contacts = new java.util.HashSet<>();
                 Set<String> treeKeys = treeKeys(sheet, null);
                 String[] raw = text.split("\\r?\\n", -1);
@@ -247,20 +250,33 @@ public final class PersonController {
                         }
                         PersonRequest p = valid(new PersonRequest(parts[0], parts[1], null, "",
                                 parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : ""));
-                        if (!names.add(key(p.name()))) {
+                        Object[] found = findByNameOrAlias(c, sheet, p.name());
+                        Long personId = found == null ? null : (Long) found[0];
+                        if (!names.add(key(p.name())) || (personId != null && !updating.add(personId))) {
                             throw new BadRequestResponse("The name " + p.name() + " is given twice in the import.");
                         }
                         String contact = contactOf(p);
                         if (contact != null && !contacts.add(contact)) {
                             throw new BadRequestResponse("The contact " + contact + " is given twice in the import.");
                         }
-                        refuseTakenName(c, sheet, p.name());
-                        refuseTakenContact(c, sheet, contact, null);
-                        refuseIfAlias(c, sheet, p.name());
-                        if (treeKeys.contains(key(p.name()))) {
-                            throw new ConflictResponse(TREE_TAKEN);
+                        refuseTakenContact(c, sheet, contact, personId);
+                        if (personId == null) {
+                            refuseIfAlias(c, sheet, p.name());
+                            if (treeKeys.contains(key(p.name()))) {
+                                throw new ConflictResponse(TREE_TAKEN);
+                            }
+                        } else {
+                            // Updated as the form saves them: keeping their own name, which with their
+                            // aliases must not be used on another sheet of the tree.
+                            String stored = (String) found[1];
+                            if (treeKeys.contains(key(stored))
+                                    || aliasesOf(c, personId).stream().anyMatch(a -> treeKeys.contains(key(a)))) {
+                                throw new ConflictResponse(TREE_TAKEN);
+                            }
+                            p = new PersonRequest(stored, p.grade(), null, "", p.terms(), p.contact());
                         }
                         lines.add(p);
+                        matched.add(personId);
                     } catch (io.javalin.http.HttpResponseException e) {
                         throw new BadRequestResponse("Line " + (i + 1) + ": " + e.getMessage());
                     }
@@ -269,15 +285,73 @@ public final class PersonController {
             if (lines.isEmpty()) {
                 throw new BadRequestResponse("Paste at least one line of name,grade,terms,contact.");
             }
-            for (PersonRequest p : lines) {
+            int added = 0;
+            int updated = 0;
+            for (int i = 0; i < lines.size(); i++) {
+                PersonRequest p = lines.get(i);
+                Long personId = matched.get(i);
                 Rollup.Snapshot before = Rollup.snapshot(sheet);
                 try (Connection c = Database.dataSource().getConnection()) {
-                    insert(c, sheet, user, p);
+                    if (personId == null) {
+                        insert(c, sheet, user, p);
+                        added++;
+                    } else {
+                        importUpdate(c, sheet, user, personId, p);
+                        updated++;
+                    }
                 }
                 Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
             }
-            ctx.status(201).json(Map.of("added", lines.size()));
+            ctx.status(201).json(Map.of("added", added, "updated", updated));
         }
+    }
+
+    /**
+     * Updates the person from an import line as the form would save them: their grade recorded from
+     * the sheet's today (nothing when it is already the grade in force), their terms and contact set
+     * when the line gives them; writes PERSON_EDITED as the form does.
+     */
+    private static void importUpdate(Connection c, String sheet, String user, long personId, PersonRequest p)
+            throws SQLException {
+        String shownGrade;
+        Integer termsBefore;
+        String contactBefore;
+        Integer terms;
+        String contact;
+        c.setAutoCommit(false);
+        try {
+            LocalDate today = SheetController.today(c, sheet);
+            termsBefore = termsOf(c, sheet, personId);
+            contactBefore = contactOf(c, sheet, personId);
+            terms = termsOf(p) == null ? termsBefore : termsOf(p);
+            contact = contactOf(p) == null ? contactBefore : contactOf(p);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET terms = ?, contact = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                ps.setObject(1, terms, java.sql.Types.INTEGER);
+                ps.setString(2, contact);
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                executeUnique(ps);
+            }
+            if (!p.grade().equals(gradeOn(c, personId, today))) {
+                recordGrade(c, personId, p.grade(), today);
+            }
+            shownGrade = gradeOn(c, personId, today);
+            c.commit();
+        } catch (RuntimeException | SQLException e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.setAutoCommit(true);
+        }
+        List<String> fields = new ArrayList<>(List.of("name=" + p.name(), "grade=" + shownGrade));
+        if (!java.util.Objects.equals(terms, termsBefore)) {
+            fields.add("terms=" + terms);
+        }
+        if (!java.util.Objects.equals(contact, contactBefore)) {
+            fields.add("contact=" + contact);
+        }
+        Audit.change("PERSON_EDITED", sheet, user, fields.toArray(String[]::new));
     }
 
     public record ImportRequest(String text) {
