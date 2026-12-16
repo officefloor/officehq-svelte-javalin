@@ -1,0 +1,90 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 1597e6a8..1c372c7c 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -49,7 +49,7 @@ export type Claim = {
+   statedDue: string | null;
+   /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
+   /** Its due-by (yyyy-MM-dd), fixed when it was created: the terms-th business day after its
+-   *  date (skipping weekends and the sheet's holidays), for the first of the person's own terms, their grade's terms, the sheet's terms, as in force on that date. */
++   *  date (skipping weekends and the sheet's holidays), for the first of the person's own terms, their grade's terms, the sheet's terms, as in force on the day it was created (the sheet's today then). */
+   dueBy: string;
+   corrects: string | null;
+   /** Its external reference, unique on the sheet without regard to case; null when none. */
+@@ -198,7 +198,7 @@ export type Delegation = { user: string; by: string; from: string; to: string };
+  * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
+  * the least a claim's live due can be, `terms` the days a claim is due within, `gradeTerms` each
+  * grade's own terms (a grade left out uses `terms`; a claim's due-by is fixed when it is created,
+- * from the terms of its person's grade on its date), `gradeGrace` each grade's grace days (a grade
++ * from the terms in force on the day it is created, the sheet's today), `gradeGrace` each grade's grace days (a grade
+  * left out has none; a claim is overdue only once its due-by plus the grace of its person's grade on
+  * its date, as in force then, is past), `latePct` (two decimals) the percent of its figure an overdue claim's due
+  * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)
+diff --git a/src/main/java/db/migration/V59__claim_terms.java b/src/main/java/db/migration/V59__claim_terms.java
+index 353d61ec..4c3802f6 100644
+--- a/src/main/java/db/migration/V59__claim_terms.java
++++ b/src/main/java/db/migration/V59__claim_terms.java
+@@ -40,7 +40,7 @@ public class V59__claim_terms extends BaseJavaMigration {
+         try (PreparedStatement up = c.prepareStatement("UPDATE claim SET terms = ? WHERE id = ?")) {
+             for (Row r : rows) {
+                 Set<LocalDate> holidays = HolidayController.dates(c, r.sheet());
+-                int terms = SettingsController.termsFor(c, r.sheet(), r.personId(), r.date());
++                int terms = SettingsController.termsOn(c, r.sheet(), r.personId(), r.date());
+                 if (!HolidayController.businessDaysAfter(holidays, r.date(), terms).equals(r.dueBy())) {
+                     terms = 0;
+                     for (LocalDate d = r.date().plusDays(1); !d.isAfter(r.dueBy()); d = d.plusDays(1)) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c0240683..07d616c2 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2115,7 +2115,7 @@ public final class ClaimController {
+      * when never opened), and whether its person's last statement bound it (stated) with the due
+      * it was bound to (null when it had none), and for a correction (a negative amount) the
+      * number of the settled claim it corrects (null otherwise), and its due-by (yyyy-MM-dd), fixed
+-     * when it was created from the terms of its person's grade in force on its date, and its
++     * when it was created from the terms in force on the day it was created (the sheet's today then), and its
+      * status log, oldest first (see {@link #log}), and how many proofs it has, and for a claim split
+      * off another the original's number (null otherwise), and whether it was added while its period
+      * was soft-closed (a late entry), and the last day (yyyy-MM-dd) a reminder was written for it
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index ff639ebd..8ab8f9b5 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -853,10 +853,9 @@ public final class SettingsController {
+     }
+ 
+     /**
+-     * The due-by of a claim of a person dated {@code date}: the terms-th business day after the date
+-     * (see {@link HolidayController#businessDaysAfter}), for the person's own terms, or else the
+-     * terms of the person's grade in force on that date, or else the sheet's terms in force then
+-     * (when that grade has none of its own, or the person has no grade then).
++     * The due-by of a claim of a person dated {@code date} created now: the terms-th business day after
++     * the date (see {@link HolidayController#businessDaysAfter}), for the terms in force on the day the
++     * claim is created (the sheet's today, see {@link #termsFor}).
+      */
+     static java.time.LocalDate dueBy(Connection c, String sheet, long personId, java.time.LocalDate date)
+             throws SQLException {
+@@ -864,9 +863,22 @@ public final class SettingsController {
+                 termsFor(c, sheet, personId, date));
+     }
+ 
+-    /** The terms in days a claim of the person dated {@code date} gets (see {@link #dueBy}). */
++    /**
++     * The terms in days a claim of the person dated {@code date} created now gets (see {@link #dueBy}):
++     * those in force on the day it is created, the sheet's today, whatever its date.
++     */
+     public static int termsFor(Connection c, String sheet, long personId, java.time.LocalDate date)
+             throws SQLException {
++        return termsOn(c, sheet, personId, SheetController.today(c, sheet));
++    }
++
++    /**
++     * The terms in days in force on {@code date} for the person: the person's own terms then, or else
++     * the terms then of the grade they had that day, or else the sheet's terms then (when that grade
++     * has none of its own, or the person had no grade then).
++     */
++    public static int termsOn(Connection c, String sheet, long personId, java.time.LocalDate date)
++            throws SQLException {
+         Integer person = PersonController.ownTerms(c, sheet, personId, date);
+         if (person != null) {
+             return person;
