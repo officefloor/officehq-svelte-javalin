@@ -12,6 +12,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -92,6 +93,71 @@ public final class PeriodController {
             Audit.commit(c, Audit.line("PERIOD_ADDED", sheet, user,
                     "period", name, "from", from.toString(), "to", to.toString()));
             ctx.json(bySheet(c, sheet));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate with body {"from", "to"}: adds one period per calendar
+     * month from the from-date's month to the to-date's month (a blank from-date is the sheet's
+     * today), each named yyyy-mm and running from the first to the last day of its month. A month
+     * whose name is already a period, or whose days overlap one, is left out; the others are still
+     * made, each written as PERIOD_ADDED. Refused (400, writing nothing) when the to-date is before
+     * the from-date. Returns how many were made and all periods.
+     */
+    public static void generate(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        GenerateRequest req = ctx.bodyAsClass(GenerateRequest.class);
+        LocalDate to = SheetController.parseDate(req == null ? null : req.to());
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            LocalDate from = req.from() == null || req.from().isBlank() ? today : SheetController.parseDate(req.from());
+            if (to.isBefore(from)) {
+                c.rollback();
+                throw new BadRequestResponse("the to-date must be on or after the from-date");
+            }
+            // Lock the sheet's row so periods added meanwhile cannot overlap the generated ones.
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.executeQuery().close();
+            }
+            List<String> lines = new ArrayList<>();
+            YearMonth last = YearMonth.from(to);
+            for (YearMonth m = YearMonth.from(from); !m.isAfter(last); m = m.plusMonths(1)) {
+                String name = m.toString(); // yyyy-MM
+                LocalDate start = m.atDay(1);
+                LocalDate end = m.atEndOfMonth();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, name);
+                    ps.setDate(3, Date.valueOf(end));
+                    ps.setDate(4, Date.valueOf(start));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            continue;
+                        }
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, name);
+                    ps.setDate(3, Date.valueOf(start));
+                    ps.setDate(4, Date.valueOf(end));
+                    ps.executeUpdate();
+                }
+                lines.add(Audit.line("PERIOD_ADDED", sheet, user,
+                        "period", name, "from", start.toString(), "to", end.toString()));
+            }
+            synchronized (Audit.class) {
+                c.commit();
+                for (String line : lines) {
+                    Audit.record(line);
+                }
+            }
+            ctx.json(new Generated(lines.size(), bySheet(c, sheet)));
         }
     }
 
@@ -350,6 +416,14 @@ public final class PeriodController {
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
             Map<String, String> personTotals) {
+    }
+
+    /** Body of a period generate; {@code from} blank is the sheet's today. */
+    public record GenerateRequest(String from, String to) {
+    }
+
+    /** The answer to a generate: how many periods were made, and all periods. */
+    public record Generated(int made, List<Period> periods) {
     }
 
     /** Body of a period add; {@code from} blank is the sheet's today. */
