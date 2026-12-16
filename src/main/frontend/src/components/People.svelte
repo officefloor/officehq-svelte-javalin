@@ -6,6 +6,7 @@
   import { sheetDueCents, sheetOverdueCents } from '../totals';
   import Claims from './Claims.svelte';
   import QuickAdd from './QuickAdd.svelte';
+  import PasteClaims from './PasteClaims.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -262,6 +263,8 @@
   </form>
 
   <QuickAdd {sheet} />
+
+  <PasteClaims {sheet} />
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 

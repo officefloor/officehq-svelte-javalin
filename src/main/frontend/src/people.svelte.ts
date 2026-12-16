@@ -290,3 +290,12 @@ export async function quickAdd(sheet: string, name: string, amount: string): Pro
     people.list.push(saved);
   }
 }
+
+/** Paste: lines of name,amount,date,note each add a DRAFT claim for the named person, all or none
+ *  (the server checks every line first). Answers how many were added; the people are re-read. */
+export async function pasteClaims(sheet: string, text: string): Promise<number> {
+  if (!text.trim()) throw new Error('Paste at least one line of name,amount,date,note.');
+  const { added } = await postJson<{ added: number }>(`/api/sheets/${encodeURIComponent(sheet)}/claims/paste`, { text });
+  await loadPeople(sheet);
+  return added;
+}
