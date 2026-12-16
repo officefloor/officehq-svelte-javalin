@@ -8,6 +8,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -19,7 +21,8 @@ import java.util.Map;
  * percent (more than 0.00, at most 100.00, two decimals). A person is in a pool at most once and may
  * be in several pools. A member may instead be another pool of the sheet (see {@link #addMember}).
  * A pool is balanced when its members' shares total exactly 100.00, a retired
- * member's share counting as 0.00.
+ * member's share counting as 0.00. A membership may carry a from-date and a to-date (optional,
+ * inclusive); a member whose dates do not include the sheet's today is left out entirely.
  */
 public final class PoolController {
 
@@ -73,6 +76,11 @@ public final class PoolController {
             throw new BadRequestResponse("Choose the person or pool to add.");
         }
         BigDecimal share = share(body.share());
+        LocalDate from = date(body.from(), "Enter the membership's from-date as YYYY-MM-DD.");
+        LocalDate to = date(body.to(), "Enter the membership's to-date as YYYY-MM-DD.");
+        if (from != null && to != null && to.isBefore(from)) {
+            throw new BadRequestResponse("The to-date cannot be before the from-date.");
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet);
             String pool = name(c, "SELECT name FROM pool WHERE id = ? AND sheet_id = ?", poolId, sheet, "pool");
@@ -84,14 +92,16 @@ public final class PoolController {
                 checkNesting(c, sheet, poolId, pool, body.poolId(), member);
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, by_user)"
-                            + " VALUES (?, ?, ?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, by_user, from_date, to_date)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, poolId);
                 ps.setObject(3, body.personId());
                 ps.setObject(4, body.poolId());
                 ps.setBigDecimal(5, share);
                 ps.setString(6, by);
+                ps.setObject(7, from);
+                ps.setObject(8, to);
                 ps.executeUpdate();
             } catch (SQLException e) {
                 if ("23505".equals(e.getSQLState())) {
@@ -102,7 +112,9 @@ public final class PoolController {
                 throw e;
             }
             Audit.change("POOL_MEMBER_ADDED", sheet, by,
-                    "pool=" + pool + " name=" + member + " share=" + share.toPlainString());
+                    "pool=" + pool + " name=" + member + " share=" + share.toPlainString()
+                            + (from == null ? "" : " from=" + from)
+                            + (to == null ? "" : " to=" + to));
             ctx.json(list(c, sheet));
         }
     }
@@ -173,6 +185,19 @@ public final class PoolController {
         return share;
     }
 
+    /** An optional date (YYYY-MM-DD); null when blank. */
+    private static LocalDate date(String raw, String message) {
+        String text = raw == null ? "" : raw.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse(message);
+        }
+    }
+
     private static String name(Connection c, String sql, long id, String sheet, String what) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setLong(1, id);
@@ -198,7 +223,7 @@ public final class PoolController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share FROM pool_member m"
+                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share, m.from_date, m.to_date FROM pool_member m"
                         + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id"
                         + " WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
@@ -207,7 +232,8 @@ public final class PoolController {
                     Pool pool = pools.get(rs.getLong(1));
                     if (pool != null) {
                         pool.members().add(new Member(rs.getObject(2, Long.class), rs.getObject(3, Long.class),
-                                rs.getString(4), rs.getBigDecimal(5).setScale(2).toPlainString()));
+                                rs.getString(4), rs.getBigDecimal(5).setScale(2).toPlainString(),
+                                text(rs.getDate(6)), text(rs.getDate(7))));
                     }
                 }
             }
@@ -215,16 +241,21 @@ public final class PoolController {
         return new ArrayList<>(pools.values());
     }
 
+    private static String text(java.sql.Date date) {
+        return date == null ? null : date.toLocalDate().toString();
+    }
+
     public record PoolRequest(String name) {
     }
 
-    public record MemberRequest(Long personId, Long poolId, String share) {
+    public record MemberRequest(Long personId, Long poolId, String share, String from, String to) {
     }
 
     public record Pool(long id, String name, List<Member> members) {
     }
 
-    /** A member: a person ({@code personId}) or another pool ({@code poolId}), the other null. */
-    public record Member(Long personId, Long poolId, String name, String share) {
+    /** A member: a person ({@code personId}) or another pool ({@code poolId}), the other null; its
+     *  from- and to-date (inclusive) are null when not given. */
+    public record Member(Long personId, Long poolId, String name, String share, String from, String to) {
     }
 }

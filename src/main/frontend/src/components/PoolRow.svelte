@@ -10,6 +10,8 @@
     chosen === '' ? null : { kind: chosen.startsWith('pool:') ? 'pool' : 'person', id: Number(chosen.split(':')[1]) }
   );
   let share = $state('');
+  let from = $state('');
+  let to = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -22,8 +24,10 @@
     error = '';
     saving = true;
     try {
-      await addPoolMember(sheet, pool, choice, share);
+      await addPoolMember(sheet, pool, choice, share, from, to);
       share = '';
+      from = '';
+      to = '';
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -41,6 +45,9 @@
       <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{m.share}</span>
+        {#if m.from !== null || m.to !== null}
+          <span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>
+        {/if}
         <span data-testid="pool-cut">{cutOf?.get(memberKey(m)) ?? ''}</span>
       </li>
     {/each}
@@ -59,6 +66,8 @@
       </select>
     </label>
     <label>Share <input data-testid="pool-member-share" bind:value={share} oninput={() => (error = '')} /></label>
+    <label>From <input type="date" data-testid="pool-member-from" bind:value={from} oninput={() => (error = '')} /></label>
+    <label>To <input type="date" data-testid="pool-member-to" bind:value={to} oninput={() => (error = '')} /></label>
     <button type="submit" data-testid="pool-member-add" disabled={saving}>Add member</button>
     {#if error}<p role="alert" data-testid="pool-error">{error}</p>{/if}
   </form>

@@ -9,8 +9,24 @@ import { people, retired, covers } from './people.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
 
-/** A member: a person (personId) or another pool (poolId), the other null. */
-export type PoolMember = { personId: number | null; poolId: number | null; name: string; share: string };
+/** A member: a person (personId) or another pool (poolId), the other null; its from- and to-date
+ *  (inclusive, YYYY-MM-DD) are null when not given. */
+export type PoolMember = {
+  personId: number | null;
+  poolId: number | null;
+  name: string;
+  share: string;
+  from: string | null;
+  to: string | null;
+};
+
+/** Whether the membership's dates include the sheet's today; a member whose dates do not is left
+ *  out entirely: not in the total share, not in the balance, no cut. */
+export function inForce(m: PoolMember): boolean {
+  const today = session.today;
+  if (today === null) return true;
+  return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
+}
 
 /** What the member select chooses: a person or a pool, by id. */
 export type MemberChoice = { kind: 'person' | 'pool'; id: number };
@@ -46,21 +62,35 @@ export async function addPool(sheet: string, name: string): Promise<void> {
 }
 
 /** Add a person or another pool to a pool with a share percent (more than 0.00, at most 100.00,
- *  two decimals). A pool already a member of a pool, one that would contain itself, or one making
+ *  two decimals) and an optional from- and to-date (a to-date before the from-date is refused). A pool already a member of a pool, one that would contain itself, or one making
  *  a chain of pools more than three deep, is refused. */
-export async function addPoolMember(sheet: string, pool: Pool, choice: MemberChoice | null, share: string): Promise<void> {
+export async function addPoolMember(
+  sheet: string,
+  pool: Pool,
+  choice: MemberChoice | null,
+  share: string,
+  fromDate = '',
+  toDate = ''
+): Promise<void> {
   if (choice === null) throw new Error('Choose the person or pool to add.');
   const value = share.trim();
   if (!/^\d{1,3}(\.\d{1,2})?$/.test(value)) throw new Error('Enter the share as a percent with up to two decimals.');
   const cents = toCents(value);
   if (cents <= 0 || cents > 10000) throw new Error('The share must be more than 0.00 and at most 100.00.');
+  const from = fromDate.trim();
+  const to = toDate.trim();
+  const isDate = /^\d{4}-\d{2}-\d{2}$/;
+  if (from !== '' && !isDate.test(from)) throw new Error("Enter the membership's from-date as YYYY-MM-DD.");
+  if (to !== '' && !isDate.test(to)) throw new Error("Enter the membership's to-date as YYYY-MM-DD.");
+  if (from !== '' && to !== '' && to < from) throw new Error('The to-date cannot be before the from-date.');
+  const dates = { from, to };
   if (choice.kind === 'person') {
     if (pool.members.some((m) => m.personId === choice.id)) throw new Error('That person is already in the pool.');
-    pools.list = await postJson<Pool[]>(`${base(sheet)}/${pool.id}/members`, { personId: choice.id, share: value });
+    pools.list = await postJson<Pool[]>(`${base(sheet)}/${pool.id}/members`, { personId: choice.id, share: value, ...dates });
     return;
   }
   checkNesting(pool, choice.id);
-  pools.list = await postJson<Pool[]>(`${base(sheet)}/${pool.id}/members`, { poolId: choice.id, share: value });
+  pools.list = await postJson<Pool[]>(`${base(sheet)}/${pool.id}/members`, { poolId: choice.id, share: value, ...dates });
 }
 
 /** The pool that has pool `id` as a member, if any. */
@@ -108,9 +138,10 @@ function onHoldToday(m: PoolMember): boolean {
   return person !== undefined && person.holds.some((h) => covers(h, today));
 }
 
-/** The pool's total share, in cents: a retired member's share counts as 0.00. */
+/** The pool's total share, in cents: a retired member's share counts as 0.00, and a member whose
+ *  dates do not include the sheet's today is left out. */
 export function totalCents(pool: Pool): number {
-  return pool.members.reduce((sum, m) => sum + shareCents(m), 0);
+  return pool.members.filter(inForce).reduce((sum, m) => sum + shareCents(m), 0);
 }
 
 /** n / d rounded half to even (n at least 0, d more than 0). */
@@ -137,10 +168,12 @@ function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
   const pot = potCents(pool, depth);
   if (pot === null) return null;
   const out = new Map<string, bigint>();
-  // A member on hold today gets no cut; the others split the pot by their shares.
-  const withCut = pool.members.filter((m) => !onHoldToday(m));
+  // A member whose dates do not include today is left out (no cut at all); a member on hold today
+  // gets a cut of 0.00; the others split the pot by their shares.
+  const members = pool.members.filter(inForce);
+  const withCut = members.filter((m) => !onHoldToday(m));
   const divisor = BigInt(withCut.reduce((sum, m) => sum + shareCents(m), 0));
-  for (const m of pool.members) out.set(memberKey(m), 0n);
+  for (const m of members) out.set(memberKey(m), 0n);
   if (divisor === 0n) return out;
   let rest = pot;
   let largest: PoolMember | undefined;
