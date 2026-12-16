@@ -1,0 +1,64 @@
+{
+  "checkpoint": 209,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp209_score",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their score: their settled figures (the due of their SETTLED claims that\ncount) divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even\nto a whole number (shown with no decimals, a minus sign when negative).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their score: their settled figures (the due of their SETTLED claims that\ncount) divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even\nto a whole number (shown with no decimals, a minus sign when negative).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f938403a3e0906a463828294d50520edf22c044f",
+  "reset_sha": "",
+  "preagent_sha": "1d51a6b679aa19fda4ba5b543c629a6275d66838",
+  "prev_sha": "1d51a6b679aa19fda4ba5b543c629a6275d66838",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7903234000000002,
+    "input_tokens": 56,
+    "output_tokens": 9119,
+    "cache_read_tokens": 1122877,
+    "cache_creation_tokens": 47893,
+    "num_turns": 29,
+    "duration_ms": 376783,
+    "duration_api_ms": 117096,
+    "model": "claude-opus-5-5",
+    "session_id": "6ca1cb3c-013d-4b11-a580-5d0bc2274bfe",
+    "stop_reason": "success",
+    "result_text": "Each person row now shows a score, and all 4 tests in the spec pass on `bin/e2e`.\n\n**The score.** I added `personScore` in `src/main/frontend/src/people.svelte.ts`. It takes the person's settled total and divides it by 100, then subtracts 5 for each overdue claim that counts. It reuses the functions that already produce the settled total and overdue count shown on the row, so the score can't disagree with them. The sum is done in whole numbers, so halves round to even reliably (2.5 becomes 2, 3.5 becomes 4). The result is a whole number with a minus sign when negative, shown in a new `person-score` cell next to the overdue count in `PersonRow.svelte`.\n\n**A second change the spec needed.** Scenario 3 failed at first for a reason unrelated to the score. A user with the \"restricted\" role sees only their own row and their crews, so a person they quick-added vanished from their list straight away. The spec expects that person to stay visible until the sheet is reloaded, then disappear. I added a short list of people added on this screen (`people.addedHere`), which the restricted filter in `People.svelte` lets through. It is emptied whenever the sheet loads, and it covers both quick add and the normal add-person form. Totals are unaffected.\n\nThere are no server, database or audit changes. I didn't edit the spec or any protected file; a temporary debug spec I used to track down the failure has been deleted.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7903234000000002,
+        "num_turns": 29,
+        "duration_ms": 376783,
+        "duration_api_ms": 117096,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp209.agent.jsonl",
+  "agent_diff_file": "cp209.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
