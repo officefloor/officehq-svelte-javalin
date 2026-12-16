@@ -129,7 +129,7 @@ public final class ClaimController {
                 }
                 ctx.status(201).json(new Claim(claimId, personId,
                         v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
-                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null));
+                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null, List.of()));
             }
         }
     }
@@ -197,7 +197,7 @@ public final class ClaimController {
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
                             rs.getString(12), null, rs.getBoolean(13),
-                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null));
+                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId)));
                 }
             }
         }
@@ -655,7 +655,7 @@ public final class ClaimController {
                     ps.setLong(1, claimId);
                     try (ResultSet rs = ps.executeQuery()) {
                         rs.next();
-                        out = claimOf(rs, logOf(c, claimId));
+                        out = claimOf(rs, logOf(c, claimId), commentsOf(c, claimId));
                     }
                 }
                 person = nameOf(c, sheet, out.personId());
@@ -774,6 +774,70 @@ public final class ClaimController {
                 c.commit();
                 audit("REMIND", sheet, user, person,
                         new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number);
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /** The body of a comment: its text. */
+    public record CommentRequest(String text) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/comments — body {@code {"text": "..."}}: adds a comment to
+     * the claim, kept with the user who wrote it and the sheet's today. An empty (or blank) text is
+     * refused (400) and writes nothing. A comment moves no figure.
+     */
+    public static void addComment(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String user = Audit.user(ctx);
+        CommentRequest body = ctx.bodyAsClass(CommentRequest.class);
+        String text = body == null || body.text() == null ? "" : body.text().trim();
+        if (text.isEmpty()) {
+            throw new BadRequestResponse("Enter a comment.");
+        }
+        if (text.length() > 2000) {
+            throw new BadRequestResponse("A comment is at most 2000 characters.");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String number;
+                LocalDate claimDate;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT number, claim_date FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such claim");
+                        }
+                        number = rs.getString(1);
+                        claimDate = rs.getDate(2).toLocalDate();
+                    }
+                }
+                LocalDate today = SheetController.today(c, sheet);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, user);
+                    ps.setDate(4, Date.valueOf(today));
+                    ps.setString(5, text);
+                    ps.executeUpdate();
+                }
+                Claim out = claimById(c, claimId);
+                String person = nameOf(c, sheet, out.personId());
+                c.commit();
+                audit("COMMENT_ADDED", sheet, user, person,
+                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number,
+                        "text=" + text);
                 ctx.json(out);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -1528,13 +1592,24 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, List<String>> comments = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    comments.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(commentLine(rs, 2));
+                }
+            }
+        }
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Claim claim = claimOf(rs, logs.getOrDefault(rs.getLong(1), List.of()));
+                    Claim claim = claimOf(rs, logs.getOrDefault(rs.getLong(1), List.of()),
+                            comments.getOrDefault(rs.getLong(1), List.of()));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
@@ -1557,12 +1632,16 @@ public final class ClaimController {
             ps.setLong(1, claimId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return claimOf(rs, logOf(c, claimId));
+                return claimOf(rs, logOf(c, claimId), commentsOf(c, claimId));
             }
         }
     }
 
     private static Claim claimOf(ResultSet rs, List<String> log) throws SQLException {
+        return claimOf(rs, log, List.of());
+    }
+
+    private static Claim claimOf(ResultSet rs, List<String> log, List<String> comments) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2),
                 rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
@@ -1572,7 +1651,7 @@ public final class ClaimController {
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getBoolean(15),
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
-                tagList(rs.getString(22)), rs.getString(23));
+                tagList(rs.getString(22)), rs.getString(23), comments);
     }
 
     /**
@@ -1630,6 +1709,26 @@ public final class ClaimController {
             }
         }
         return out;
+    }
+
+    /** The claim's comments, oldest first, each {@code <user> on <date>: <text>}. */
+    static List<String> commentsOf(Connection c, long claimId) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT by_user, comment_date, text FROM claim_comment WHERE claim_id = ? ORDER BY id")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(commentLine(rs, 1));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** {@code <user> on <date>: <text>}, from the comment columns starting at {@code from}. */
+    private static String commentLine(ResultSet rs, int from) throws SQLException {
+        return rs.getString(from) + " on " + rs.getDate(from + 1).toLocalDate() + ": " + rs.getString(from + 2);
     }
 
     /** {@code <STATUS> by <user> on <date> due=<due>}, from the log columns starting at {@code from}. */
@@ -1829,6 +1928,6 @@ public final class ClaimController {
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
-            String voidReason) {
+            String voidReason, List<String> comments) {
     }
 }

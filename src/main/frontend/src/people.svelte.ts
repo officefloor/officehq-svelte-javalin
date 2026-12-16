@@ -27,6 +27,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The status log, oldest first: one line per status it has had, as
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and the due at that moment). */
   log: string[];
+  /** The claim's comments, oldest first, as `<user> on <date>: <text>` (the sheet's today when written). */
+  comments: string[];
   /** The date an OPEN claim was deferred until; null when never deferred. See `deferred`. */
   deferredUntil: string | null;
   /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
@@ -373,6 +375,15 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
  *  closed period. */
 export async function addClaimProof(sheet: string, claimId: number): Promise<void> {
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/proof`, {});
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Comment on a claim; an empty comment is refused. */
+export async function commentClaim(sheet: string, claimId: number, text: string): Promise<void> {
+  const t = text.trim();
+  if (!t) throw new Error('Enter a comment.');
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/comments`, { text: t });
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

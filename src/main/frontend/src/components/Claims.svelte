@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -117,6 +117,23 @@
     acting = c.id;
     try {
       await remindClaim(sheet, c.id);
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  // The comment typed on each claim.
+  let commentTexts = $state<Record<number, string>>({});
+
+  async function comment(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await commentClaim(sheet, c.id, commentTexts[c.id] ?? '');
+      delete commentTexts[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -323,6 +340,8 @@
       <button type="button" data-testid="claim-split" disabled={acting === c.id} onclick={() => split(c)}>Split</button>
       <button type="button" data-testid="claim-proof" disabled={acting === c.id} onclick={() => addProof(c)}>Add proof</button>
       <button type="button" data-testid="claim-remind" disabled={acting === c.id} onclick={() => remind(c)}>Remind</button>
+      <label>Comment <input data-testid="claim-comment-text" bind:value={commentTexts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-comment-add" disabled={acting === c.id} onclick={() => comment(c)}>Add comment</button>
       <label>Move to
         <select data-testid="claim-reassign-to" bind:value={reassignTo[c.id]} onchange={() => delete claimErrors[c.id]}>
           <option value={null}>—</option>
@@ -333,6 +352,9 @@
       {#if claimErrors[c.id]}<p role="alert" data-testid="claim-error">{claimErrors[c.id]}</p>{/if}
       <ol data-testid="claim-log" aria-label="Status log">
         {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+      </ol>
+      <ol data-testid="claim-comments" aria-label="Comments">
+        {#each c.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
       </ol>
     </li>
   {/each}
