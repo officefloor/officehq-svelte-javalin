@@ -55,6 +55,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.get("/api/sheets/{id}/duplicates", DuplicateController::list);
             config.routes.get("/api/sheets/{id}/snapshots/compare", SnapshotController::compare);
+            config.routes.get("/api/sheets/{id}/grade-due-totals", SheetController::gradeDueTotals);
             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);

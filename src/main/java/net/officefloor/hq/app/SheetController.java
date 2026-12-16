@@ -311,6 +311,32 @@ public final class SheetController {
     }
 
     /**
+     * GET /api/sheets/{id}/grade-due-totals: the sheet's summary due-total per grade, as its summary
+     * shows them (its people not retired on the grade in force on its today, n/a skipped); a sheet
+     * never loaded reports {@code exists: false} and no figures.
+     */
+    public static void gradeDueTotals(Context ctx) throws SQLException {
+        String id = ctx.pathParam("id").trim();
+        Session.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            boolean exists;
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+                ps.setString(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    exists = rs.next();
+                }
+            }
+            if (!exists) {
+                ctx.json(Map.of("exists", false, "gradeDueTotals", Map.of()));
+                return;
+            }
+            Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+            addBreakdown(c, id, Rollup.take(c, id), grades, new java.util.TreeMap<>());
+            ctx.json(Map.of("exists", true, "gradeDueTotals", plain(grades)));
+        }
+    }
+
+    /**
      * Adds a sheet's breakdown to the tree's: per grade (the one in force on the sheet's today) the
      * due-totals of its people not retired (n/a skipped), and per status the count of its claims,
      * retired people's included.

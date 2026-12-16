@@ -1311,3 +1311,11 @@ export function personNamed(name: string): Person | undefined {
   if (key === '') return undefined;
   return people.list.find((p) => nameKey(p.name) === key || p.aliases.some((a) => nameKey(a) === key));
 }
+
+/** A grade's summary due-total, in cents: the due-totals (n/a skipped) of the people not retired
+ *  whose grade on `date` (the sheet's today) is that grade. */
+export function gradeDueCents(g: Grade, date: string): number {
+  return people.list
+    .filter((p) => !retired(p) && gradeOn(p, date) === g)
+    .reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
+}

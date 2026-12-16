@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { active, classicDueCents, classicPeriodDueCents, gradeOn, money, people, periodDueCents, personDueCents, retired, reviewLateCount, STATUSES, statusCount, type Grade } from '../people.svelte';
+  import { active, classicDueCents, classicPeriodDueCents, gradeDueCents, gradeOn, money, people, periodDueCents, retired, reviewLateCount, STATUSES, statusCount, type Grade } from '../people.svelte';
 
   const grades: Grade[] = ['A', 'B', 'C'];
 
@@ -14,7 +14,7 @@
         grade: g,
         count: members.length,
         active: members.filter(active).length,
-        due: money(members.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0)),
+        due: money(gradeDueCents(g, session.today)),
       };
     }),
   );
