@@ -1,0 +1,129 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 7b0d0ec3..7be2d6a7 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -3,7 +3,7 @@
+   import { shows } from '../columns.svelte';
+   import { session } from '../session.svelte';
+   import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
+-  import { HttpError, postJson } from '../api/http';
++  import { HttpError, getJson, postJson } from '../api/http';
+   import { untrack } from 'svelte';
+ 
+   let { person, onEdit, onSaved }: {
+@@ -269,6 +269,23 @@
+   }
+ 
+   /** The new date typed to re-date each claim to, by claim id. */
++  // Each claim's timeline as last shown: the audit lines about it, newest first.
++  let timelines = $state<Record<number, string[]>>({});
++  let timelineErrors = $state<Record<number, string>>({});
++
++  async function showTimeline(c: Claim): Promise<void> {
++    timelines[c.id] = [];
++    delete timelineErrors[c.id];
++    try {
++      const res = await getJson<{ lines: string[] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/timeline`,
++      );
++      timelines[c.id] = res.lines;
++    } catch {
++      timelineErrors[c.id] = 'The claim\'s timeline could not be read.';
++    }
++  }
++
+   let redateDates = $state<Record<number, string>>({});
+ 
+   /** A steward re-dates an OPEN or PENDING claim to the date typed for it. */
+@@ -1307,6 +1324,13 @@
+       <td data-testid="claim-batch">{c.batch ?? ''}</td>
+       <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
+       <td data-testid="claim-reminded">{c.reminded ?? ''}</td>
++      <td>
++        <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
++        {#if timelineErrors[c.id]}<p data-testid="claim-timeline-error">{timelineErrors[c.id]}</p>{/if}
++        <ol class="claim-timeline">
++          {#each timelines[c.id] ?? [] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
++        </ol>
++      </td>
+       <td>
+         <ol class="claim-log">
+           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 1ddf51a0..95f4c642 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -52,6 +52,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::claimTimeline);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 2ef45b96..0a191b5d 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -105,6 +105,61 @@ public final class AuditController {
+         return lines;
+     }
+ 
++    /** A field's value on a line: it runs up to the next " key=" or the end of the line. */
++    private static String field(String line, String name) {
++        Matcher m = Pattern.compile("(?:^| )" + Pattern.quote(name) + "=(.*?)(?= [a-z][a-z0-9-]*=|$)").matcher(line);
++        return m.find() ? m.group(1) : null;
++    }
++
++    /**
++     * A claim's timeline: the sheet's lines about it, newest first, as the file holds them. A
++     * numbered claim's are those carrying its number; an unnumbered claim's are those naming its
++     * person, amount and date together (and carrying no number, which belongs to another claim).
++     */
++    public static void claimTimeline(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        Session.user(ctx);
++        long claimId;
++        try {
++            claimId = Long.parseLong(ctx.pathParam("claimId"));
++        } catch (NumberFormatException e) {
++            throw new io.javalin.http.NotFoundResponse("no such claim");
++        }
++        String number;
++        String amount;
++        String date;
++        String person;
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT cl.claim_number, cl.amount, cl.claim_date, p.name FROM claim cl "
++                                + "JOIN person p ON p.id = cl.person_id AND p.sheet_id = cl.sheet_id "
++                                + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new io.javalin.http.NotFoundResponse("no such claim");
++                }
++                number = rs.getString(1);
++                amount = rs.getBigDecimal(2).toPlainString();
++                date = rs.getDate(3).toLocalDate().toString();
++                person = rs.getString(4);
++            }
++        }
++        List<String> lines = new ArrayList<>();
++        for (String line : lines(Audit.read(), sheet, null)) {
++            String lineNumber = field(line, "number");
++            boolean ours = number != null
++                    ? number.equals(lineNumber)
++                    : lineNumber == null && person.equals(field(line, "person"))
++                            && amount.equals(field(line, "amount")) && date.equals(field(line, "date"));
++            if (ours) {
++                lines.add(line);
++            }
++        }
++        ctx.json(Map.of("lines", lines));
++    }
++
+     private static boolean about(String line, String key) {
+         Matcher m = PERSON_FIELD.matcher(line);
+         while (m.find()) {

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 162,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp162_claim-timeline",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bc3fc76077819240ed6e9712f353eba661a87fab",
+  "reset_sha": "",
+  "preagent_sha": "e935c1a749464427b6a38b27e09070e8c5406083",
+  "prev_sha": "e935c1a749464427b6a38b27e09070e8c5406083",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6543546000000001,
+    "input_tokens": 38,
+    "output_tokens": 6805,
+    "cache_read_tokens": 743073,
+    "cache_creation_tokens": 46186,
+    "num_turns": 20,
+    "duration_ms": 185004,
+    "duration_api_ms": 84335,
+    "model": "claude-opus-5-5",
+    "session_id": "8a39381f-941b-4aea-b9dc-e78ebf9dac11",
+    "stop_reason": "success",
+    "result_text": "I added the claim timeline, and all 4 tests in `bin/e2e` pass: the timeline test itself and the three scenarios covering existing behaviour.\n\n**What it does:** each claim row now has a **Timeline** button. Pressing it lists the sheet's audit lines about that claim, newest first, exactly as the file holds them.\n- **A claim with a number** shows the lines carrying `number=<its number>`.\n- **A claim with no number** shows the lines whose `person=`, `amount=` and `date=` all match its current person, amount and date. If two unnumbered claims have the same person, amount and date, each one's timeline shows the lines of both, as the request implies.\n\n**One rule I inferred from the test:** for a claim with no number, a line that also carries a `number=` is left out, because it belongs to a numbered claim. In the first test, a claim's `CLAIM_OPENED` line names the same person, amount and date as an unnumbered claim, but the test expects it only in the numbered claim's timeline.\n\n**Server:** a new read-only endpoint, `GET /api/sheets/{id}/claims/{claimId}/timeline`, added as `claimTimeline` in `AuditController.java` and registered in `Application.java`. It finds fields in a line the same way the existing audit viewer does, so a person's name can contain spaces. It changes nothing and writes no audit lines.\n\n**Front end:** in `PersonRow.svelte`, the button uses the `claim-timeline` id and each line uses `claim-timeline-line`. Pressing the button again empties the list and fetches it fresh, so an old list never stays on screen. If the fetch fails, a `claim-timeline-error` message appears; the test doesn't check that case.\n\nNo changes to the stored data or its schema were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6543546000000001,
+        "num_turns": 20,
+        "duration_ms": 185004,
+        "duration_api_ms": 84335,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp162.agent.jsonl",
+  "agent_diff_file": "cp162.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
