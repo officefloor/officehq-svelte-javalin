@@ -1,0 +1,206 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index c546e7fa..faecc12d 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+   import { people, rateOn, type Grade, type Rate } from '../people.svelte';
+-  import { postJson } from '../api/http';
++  import { getJson, postJson } from '../api/http';
+ 
+   const grades: Grade[] = ['A', 'B', 'C'];
+   const PCT = /^\d{1,7}(\.\d{1,2})?$/;
+@@ -46,6 +46,37 @@
+       saving = false;
+     }
+   }
++
++  let previewGrade = $state<Grade>('A');
++  let previewPct = $state('');
++  let previewError = $state('');
++  let previewResult = $state<{ count: number; diff: string } | null>(null);
++  let previewing = $state(false);
++
++  function previewChanged(): void {
++    previewError = '';
++    previewResult = null;
++  }
++
++  async function preview(): Promise<void> {
++    if (previewing) return;
++    previewError = '';
++    previewResult = null;
++    const text = previewPct.trim();
++    if (!PCT.test(text)) {
++      previewError = 'Type a percent of 0.00 or more, with up to two decimals.';
++      return;
++    }
++    previewing = true;
++    try {
++      previewResult = await getJson<{ count: number; diff: string }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/rates/preview?grade=${previewGrade}&pct=${encodeURIComponent(text)}`);
++    } catch {
++      previewError = 'The preview could not be made.';
++    } finally {
++      previewing = false;
++    }
++  }
+ </script>
+ 
+ <section data-testid="rates">
+@@ -92,4 +123,26 @@
+     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
+     {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}
+   </form>
++
++  <div data-testid="rate-preview-panel">
++    <h3>Preview a rate</h3>
++    <label>
++      Grade
++      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
++        {#each grades as g (g)}<option value={g}>{g}</option>{/each}
++      </select>
++    </label>
++    <label>
++      Rate (%)
++      <input data-testid="rate-preview-pct" bind:value={previewPct} oninput={previewChanged} />
++    </label>
++    <button type="button" data-testid="rate-preview" disabled={previewing} onclick={preview}>Preview</button>
++    {#if previewResult}
++      <p>
++        Claims whose due would change: <strong data-testid="rate-preview-count">{previewResult.count}</strong>,
++        difference <strong data-testid="rate-preview-diff">{previewResult.diff}</strong>
++      </p>
++    {/if}
++    {#if previewError}<p data-testid="rate-preview-error">{previewError}</p>{/if}
++  </div>
+ </section>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2d2fd549..1073ed4a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -45,6 +45,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
++            config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f7e885be..e973677c 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1163,7 +1163,19 @@ public final class ClaimController {
+      * or rate) plus its late charge. A correction has neither floor nor late charge.
+      */
+     private static BigDecimal liveDue(Connection c, String sheet, Claim claim) throws SQLException {
+-        BigDecimal charged = withLateCharge(c, sheet, claim, liveOrBoundDue(c, sheet, claim));
++        return liveDue(c, sheet, claim, null);
++    }
++
++    /**
++     * A claim's live due as it would show with {@code pct} as its grade's rate on its date (null: the
++     * rate in force). A bound claim keeps its bound figure.
++     */
++    static BigDecimal liveDueAtRate(Connection c, String sheet, Claim claim, BigDecimal pct) throws SQLException {
++        return liveDue(c, sheet, claim, pct);
++    }
++
++    private static BigDecimal liveDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
++        BigDecimal charged = withLateCharge(c, sheet, claim, liveOrBoundDue(c, sheet, claim, ratePct));
+         if (charged == null || claim.isCorrection()) {
+             return charged;
+         }
+@@ -1244,10 +1256,15 @@ public final class ClaimController {
+      * PENDING claim is not bound: it has its live due while pending.
+      */
+     private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim) throws SQLException {
++        return liveOrBoundDue(c, sheet, claim, null);
++    }
++
++    private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
+         if (claim.stated() && !claim.status().equals("PENDING")) {
+             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+         }
+-        BigDecimal pct = RateController.inForce(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
++        BigDecimal pct = ratePct != null ? ratePct
++                : RateController.inForce(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
+         return pct == null ? null : due(new BigDecimal(claim.amount()), pct, rounding(c, sheet, claim));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 8e317694..a0ecc94c 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -140,6 +140,69 @@ public final class RateController {
+         }
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/rates/preview?grade=&pct=: how many OPEN and PENDING claims of people on
++     * the grade (the grade in force on the claim's date) would show a different due if {@code pct}
++     * applied to the grade on every date, and the sum of the differences (new due minus current due;
++     * a due of n/a counts as 0.00). A claim bound by a statement does not change. Saves nothing.
++     */
++    public static void preview(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        Session.user(ctx);
++        String grade = ctx.queryParam("grade");
++        if (grade == null || !GRADES.contains(grade)) {
++            throw new BadRequestResponse("grade must be A, B or C");
++        }
++        String text = ctx.queryParam("pct") == null ? "" : ctx.queryParam("pct").trim();
++        if (!PCT.matcher(text).matches()) {
++            throw new BadRequestResponse("rate must be a percent 0.00 or more with up to two decimals");
++        }
++        BigDecimal pct = new BigDecimal(text).setScale(2);
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.today(c, sheet); // 404 when the sheet was never loaded
++            int count = 0;
++            BigDecimal diff = BigDecimal.ZERO.setScale(2);
++            for (List<ClaimController.Claim> claims : ClaimController.bySheet(c, sheet).values()) {
++                for (ClaimController.Claim claim : claims) {
++                    if (!ClaimController.isOpen(claim)) {
++                        continue;
++                    }
++                    LocalDate date = LocalDate.parse(claim.date());
++                    if (!grade.equals(gradeOn(c, sheet, claim.personId(), date))) {
++                        continue;
++                    }
++                    BigDecimal now = ClaimController.dueNow(c, sheet, claim);
++                    BigDecimal then = ClaimController.liveDueAtRate(c, sheet, claim, pct);
++                    if (now == null && then == null || now != null && then != null && now.compareTo(then) == 0) {
++                        continue;
++                    }
++                    count++;
++                    diff = diff.add(then == null ? BigDecimal.ZERO : then).subtract(now == null ? BigDecimal.ZERO : now);
++                }
++            }
++            ctx.json(new Preview(count, diff.setScale(2).toPlainString()));
++        }
++    }
++
++    /** A person's grade in force on {@code date} (the one whose from-date is the latest on or before it); null when none. */
++    static String gradeOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT g.grade FROM person_grade g WHERE g.sheet_id = ? AND g.person_id = ?"
++                        + " AND (g.from_date IS NULL OR g.from_date <= ?)"
++                        + " ORDER BY g.from_date DESC NULLS LAST LIMIT 1")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setDate(3, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    /** A rate preview: how many claims would change, and by how much in total. */
++    public record Preview(int count, String diff) {
++    }
++
+     /** A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end). */
+     public record Rate(String grade, String from, String pct, String to) {
+     }
