@@ -1,0 +1,64 @@
+{
+  "checkpoint": 99,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp99_person-contact",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4fa6edf8774f1d91d69f7e0b35441e028baae4b9",
+  "reset_sha": "",
+  "preagent_sha": "e756dbddf354e0694fed05baae46328b8217bc58",
+  "prev_sha": "e756dbddf354e0694fed05baae46328b8217bc58",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5776024,
+    "input_tokens": 30,
+    "output_tokens": 7701,
+    "cache_read_tokens": 507432,
+    "cache_creation_tokens": 40247,
+    "num_turns": 16,
+    "duration_ms": 176398,
+    "duration_api_ms": 75912,
+    "model": "claude-opus-5-5",
+    "session_id": "5dbe48fe-f1b6-468f-8f7b-b86b1d9d8856",
+    "stop_reason": "success",
+    "result_text": "People can now have a contact. All 4 tests in the acceptance spec pass under `bin/e2e`.\n\n**What it does:**\n- **Saving:** there's a new Contact field on the person form. The contact is stored with surrounding spaces removed and lower-cased, and shown on the person's row. A blank contact means none.\n- **Duplicates:** if another person on the sheet already has that contact, the save is refused. This applies to adding and editing. The form shows an error, and nothing is written to the store or the audit file.\n- **Audit:** `PERSON_ADDED` gets `contact=<contact>` at the end when one was given. `PERSON_EDITED` gets it at the end only when the contact changed, with `contact=` when it was cleared.\n\n**Where the changes are:**\n- **Database:** a new migration, `V61__person_contact.sql`, adds a `contact` column and a unique index on sheet and contact. Blank contacts are stored as null, so any number of people can have none.\n- **Server:** the work is in `PersonController`: tidying the contact, refusing a duplicate, saving it, recording the audit fields and returning it with the person. `QuickAddController` needed one small change to match; people added through quick add get no contact.\n- **Front end:** `people.svelte.ts` and `People.svelte` have the form field and the row display.\n\nOn an edit, the duplicate check runs before the check for someone else having saved the person since the editor opened. So if both are true, the error shown is the duplicate-contact one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5776024,
+        "num_turns": 16,
+        "duration_ms": 176398,
+        "duration_api_ms": 75912,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp99.agent.jsonl",
+  "agent_diff_file": "cp99.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
