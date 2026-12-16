@@ -1,0 +1,64 @@
+{
+  "checkpoint": 205,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp205_plan-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "10e6e77f8646fdf2bb47f11ac884ee90cd9e5f4d",
+  "reset_sha": "",
+  "preagent_sha": "00f46fcadbdb12efdea341587a590633f3061651",
+  "prev_sha": "00f46fcadbdb12efdea341587a590633f3061651",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5932704000000001,
+    "input_tokens": 26,
+    "output_tokens": 7701,
+    "cache_read_tokens": 473252,
+    "cache_creation_tokens": 43062,
+    "num_turns": 15,
+    "duration_ms": 194957,
+    "duration_api_ms": 77870,
+    "model": "claude-opus-5-5",
+    "session_id": "26fe64aa-f21e-472c-869a-56a25d0a46ce",
+    "stop_reason": "success",
+    "result_text": "A plan's amount can now be changed, and all 4 acceptance tests pass under `bin/e2e`.\n\n**How it works:**\n- **On screen:** each plan row has an amount entry (`plan-amount`) and a save button (`plan-amount-save`). It also lists the plan's changes, oldest first, as `<date> amount=<amount>` (`plan-change-line`). The date is the sheet's today when the change was made.\n- **Bad amounts:** an amount the claim form wouldn't take (such as `1.005`, or a negative one) is refused. The screen catches it first, and the server checks again in case the screen misses one. A refusal shows the plan row's `plan-error` and writes nothing to the store or the audit file.\n- **Saving:** a good amount replaces the plan's amount and adds a line to its change history. The audit file gets `PLAN_CHANGED name=<person> start=<plan start> amount=<new amount>`.\n- **Which claims get it:** the new amount goes into the plan's own amount, so claims generated after the change use it and claims already generated keep theirs. This also means an older plan date that is only generated after the change gets the new amount, because the request ties the amount to when a claim is generated, not to its plan date.\n\n**What changed:**\n- A new migration, `V108__plan_change.sql`, adds a table holding each plan's amount changes.\n- `PlanController.changeAmount` handles the new endpoint, `POST /api/sheets/{id}/plans/{planId}/amount`, which is registered in `Application`. The plans the server sends back now include their `changes`.\n- In the front end, `people.svelte.ts` has the new type and `PersonRow.svelte` has the entry, the save button and the change list.\n\nThe change lines show the amount exactly as stored, without the app's number formatting, so they match the audit-style text the test expects.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5932704000000001,
+        "num_turns": 15,
+        "duration_ms": 194957,
+        "duration_api_ms": 77870,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp205.agent.jsonl",
+  "agent_diff_file": "cp205.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
