@@ -57,6 +57,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", Rollup.tracked(PeriodController::create));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", Rollup.tracked(PeriodController::close));
+            config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", Rollup.tracked(PeriodController::reopen));
         }).start(port);
     }
 

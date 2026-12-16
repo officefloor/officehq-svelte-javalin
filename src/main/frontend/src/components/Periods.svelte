@@ -1,6 +1,6 @@
 <script lang="ts">
   import { money, people } from '../people.svelte';
-  import { addPeriod, closePeriod, periodDue, periods, type Period } from '../periods.svelte';
+  import { addPeriod, closePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -14,11 +14,19 @@
   let closing = $state<Record<number, boolean>>({});
 
   async function close(p: Period): Promise<void> {
+    await act(p, closePeriod);
+  }
+
+  async function reopen(p: Period): Promise<void> {
+    await act(p, reopenPeriod);
+  }
+
+  async function act(p: Period, action: (sheet: string, p: Period) => Promise<void>): Promise<void> {
     if (closing[p.id]) return;
     periodErrors[p.id] = '';
     closing[p.id] = true;
     try {
-      await closePeriod(sheet, p);
+      await action(sheet, p);
     } catch (e) {
       periodErrors[p.id] = (e as Error).message;
     } finally {
@@ -65,6 +73,7 @@
         <span>due <span data-testid="period-due-total">{money(periodDue(p, people.list))}</span></span>
         <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
         <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>Close</button>
+        <button type="button" data-testid="period-reopen" disabled={closing[p.id]} onclick={() => reopen(p)}>Reopen</button>
         {#if periodErrors[p.id]}<p role="alert" data-testid="period-error">{periodErrors[p.id]}</p>{/if}
       </li>
     {/each}
