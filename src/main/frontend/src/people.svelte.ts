@@ -158,8 +158,8 @@ export function periodOf(date: string): Period | undefined {
 
 /**
  * A person's due-total for a period, in cents: while it is closed, the figure fixed for them when
- * it was closed (0 for a person added later); otherwise the dues of their counted claims whose
- * date falls in it.
+ * it was closed (0 for a person added later); otherwise the dues (as shown now) of their claims
+ * whose date falls in it that counted at the end of its last day (`countsAsOf`).
  */
 export function personPeriodDueCents(p: Person, period: Period): number {
   if (period.closed) {
@@ -168,7 +168,7 @@ export function personPeriodDueCents(p: Person, period: Period): number {
   }
   let sum = 0;
   for (const c of p.claims) {
-    if (countsLive(c, p) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p) ?? 0;
+    if (countsAsOf(c, p, period.to) && period.from <= c.date && c.date <= period.to) sum += dueCents(c, p) ?? 0;
   }
   return sum;
 }
@@ -257,6 +257,26 @@ export function withinHold(c: Claim, p: Person): boolean {
  *  within one of their holds, unless a statement bound it, nor a deferred one. */
 export function countsLive(c: Claim, p: Person): boolean {
   return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !withinHold(c, p)));
+}
+
+/** A claim's status at the end of `end` (yyyy-MM-dd), by its status log (whose dates are the
+ *  sheet's today at each change); undefined when it had none yet (added after). */
+export function statusAsOf(c: Claim, end: string): ClaimStatus | undefined {
+  let status: ClaimStatus | undefined;
+  for (const line of c.log) {
+    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+    if (m && m[2] <= end) status = m[1] as ClaimStatus;
+  }
+  return status;
+}
+
+/** Whether a person's claim counts in a period ending on `end`: by its status then (`statusAsOf`),
+ *  left out when deferred or held as `countsLive` says. */
+export function countsAsOf(c: Claim, p: Person, end: string): boolean {
+  const status = statusAsOf(c, end);
+  if (status === undefined) return false;
+  const open = status === 'OPEN' || status === 'PENDING';
+  return status === 'SETTLED' || (open && !deferred(c) && (c.stated || !withinHold(c, p)));
 }
 
 /** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */

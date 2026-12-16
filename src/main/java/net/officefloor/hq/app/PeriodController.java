@@ -97,7 +97,7 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{name}/close: closes a period, fixing its due-total as it is now
-     * (the dues of the counted claims dated inside it). Refused (404/409, writing nothing) when
+     * (the dues of the claims dated inside it that counted at the end of its last day). Refused (404/409, writing nothing) when
      * there is no such period or it is already closed. Returns all periods.
      */
     public static void close(Context ctx) throws SQLException {
@@ -148,7 +148,7 @@ public final class PeriodController {
             Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
             for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
                 for (ClaimController.Claim claim : e.getValue()) {
-                    if (!PersonController.countsLive(claim, holds.getOrDefault(e.getKey(), List.of()))) {
+                    if (!PersonController.countsAsOf(claim, holds.getOrDefault(e.getKey(), List.of()), to)) {
                         continue;
                     }
                     LocalDate date = LocalDate.parse(claim.date());

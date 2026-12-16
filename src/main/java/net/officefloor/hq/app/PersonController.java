@@ -496,6 +496,33 @@ public final class PersonController {
                 || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
     }
 
+    /**
+     * Whether a person's claim counts in a period whose last day is {@code end}: by the status its
+     * log records it had at the end of that day (none: it was added after, and does not count), with
+     * the live rules for deferred and held claims as {@link #countsLive}.
+     */
+    static boolean countsAsOf(ClaimController.Claim claim, List<Hold> holds, LocalDate end) {
+        String status = statusAsOf(claim, end);
+        if (status == null) {
+            return false;
+        }
+        boolean open = status.equals("OPEN") || status.equals("PENDING");
+        return status.equals("SETTLED") || (open && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
+    }
+
+    /** A claim's status at the end of {@code end} by its log; null when it had none yet. */
+    static String statusAsOf(ClaimController.Claim claim, LocalDate end) {
+        String status = null;
+        for (String line : claim.log()) {
+            int on = line.indexOf(" on ");
+            LocalDate date = LocalDate.parse(line.substring(on + 4, on + 14));
+            if (!date.isAfter(end)) {
+                status = line.substring(0, line.indexOf(' '));
+            }
+        }
+        return status;
+    }
+
     /** Each person's holds on the sheet, by person id, in from-date order. */
     static Map<Long, List<Hold>> holdsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Hold>> out = new java.util.HashMap<>();
