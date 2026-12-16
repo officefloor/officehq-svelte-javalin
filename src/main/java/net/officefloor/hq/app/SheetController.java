@@ -74,6 +74,8 @@ public final class SheetController {
                 ps.executeQuery().close();
             }
             Rollup.Snapshot before = Rollup.take(c, id); // 404 when the sheet was never loaded
+            // A SNAPSHOT reports the day being left, so it carries for= when a delegation covered that day.
+            String delegator = SettingsController.delegator(c, id, user);
             // A change of today releases every open editor's lock.
             if (!today.equals(today(c, id))) {
                 ClaimController.releaseLocks(c, id);
@@ -89,7 +91,8 @@ public final class SheetController {
             java.util.List<String> entries = new java.util.ArrayList<>();
             if (!today.equals(before.today())) {
                 for (Rollup.Figures f : before.people().values()) {
-                    entries.add(Audit.line("SNAPSHOT", id, user, "name", f.name(), "due-total", f.dueTotal()));
+                    String line = Audit.line("SNAPSHOT", id, user, "name", f.name(), "due-total", f.dueTotal());
+                    entries.add(delegator == null ? line : line + " for=" + delegator);
                 }
             }
             entries.addAll(PeriodController.autoClose(c, id, user));
@@ -186,6 +189,8 @@ public final class SheetController {
             out.put("tags", ClaimController.tagsBySheet(c, id));
             out.put("voidReasons", VoidReasonController.bySheet(c, id));
             out.put("comments", CommentController.bySheet(c, id));
+            int lastBatch = ClaimController.lastBatch(c, id);
+            out.put("lastBatch", lastBatch == 0 ? null : lastBatch);
             return out;
         }
     }

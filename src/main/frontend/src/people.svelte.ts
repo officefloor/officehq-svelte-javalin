@@ -59,6 +59,8 @@ export type Claim = {
   proofs: number;
   /** For a claim split off another: the original's number; null otherwise. */
   splitFrom: string | null;
+  /** The number of the bulk settle batch that settled it (or sent it to PENDING); null when settled one at a time or never settled. */
+  batch: number | null;
   /** Whether it was added while its period was soft-closed. */
   lateEntry: boolean;
   /** The last day (yyyy-MM-dd, a sheet-today) a reminder was written for it; null when never reminded. */
@@ -174,6 +176,8 @@ export const people = $state({
   periods: [] as Period[],
   watched: [] as number[],
   editing: [] as number[],
+  /** The number of the sheet's last bulk settle batch; null when there has been none. */
+  lastBatch: null as number | null,
   settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, gradeProof: {}, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 

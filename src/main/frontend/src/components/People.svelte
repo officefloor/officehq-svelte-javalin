@@ -118,13 +118,14 @@
     settleError = '';
     bulkSettling = true;
     try {
-      const res = await postJson<{ settled: number; refused: number; claims: Claim[] }>(
+      const res = await postJson<{ settled: number; refused: number; claims: Claim[]; lastBatch?: number | null }>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/claims/bulk-settle`, { ids: selection.claims });
       for (const saved of res.claims) {
         const list = people.list.find((p) => p.id === saved.personId)?.claims;
         const i = list?.findIndex((x) => x.id === saved.id) ?? -1;
         if (list && i >= 0) list[i] = saved;
       }
+      if (res.lastBatch !== undefined) people.lastBatch = res.lastBatch;
       selection.claims = [];
       settleResult = { settled: res.settled, refused: res.refused };
     } catch {
@@ -433,6 +434,7 @@
     <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={bulkSettle}>
       Settle selected ({selection.claims.length})
     </button>
+    Last batch <strong data-testid="bulk-settle-batch">{people.lastBatch ?? ''}</strong>
     {#if settleResult}
       Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
       refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong>

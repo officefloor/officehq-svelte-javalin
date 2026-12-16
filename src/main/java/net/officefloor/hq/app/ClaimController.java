@@ -81,7 +81,7 @@ public final class ClaimController {
                         entries.add(Audit.line("LATE_ENTRY", sheet, user, fields));
                     }
                     Audit.commit(c, sheet, user, before, entries);
-                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0, null, late, null, ref, tags));
+                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0, null, late, null, ref, tags, null));
                 }
             }
         }
@@ -163,7 +163,7 @@ public final class ClaimController {
                     "date", date.toString())));
             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
                     settledDue, openedBy, stated, statedDue, corrects, dueBy, log(c, sheet, claimId), null, false, proofs, null,
-                    find(c, sheet, claimId).lateEntry(), find(c, sheet, claimId).reminded(), ref, tags));
+                    find(c, sheet, claimId).lateEntry(), find(c, sheet, claimId).reminded(), ref, tags, find(c, sheet, claimId).batch()));
         }
     }
 
@@ -366,8 +366,42 @@ public final class ClaimController {
     public static void bulkSettle(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
-        Bulk result = bulkChange(sheet, user, ctx.bodyAsClass(BulkRequest.class), "SETTLED", "CLAIM_SETTLED", "OPEN");
-        ctx.json(new BulkSettled(result.done().size(), result.refused(), result.done()));
+        BulkRequest req = ctx.bodyAsClass(BulkRequest.class);
+        synchronized (BATCHES) {
+            // A bulk settle that settles (or sends to PENDING) at least one claim is the sheet's next batch.
+            int batch = lastBatch(sheet) + 1;
+            Bulk result = bulkChange(sheet, user, req, batch, "SETTLED", "CLAIM_SETTLED", "OPEN");
+            if (!result.done().isEmpty()) {
+                try (Connection c = Database.dataSource().getConnection();
+                        PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_batch = ? WHERE id = ?")) {
+                    ps.setInt(1, batch);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+            }
+            int last = lastBatch(sheet);
+            ctx.json(new BulkSettled(result.done().size(), result.refused(), result.done(), last == 0 ? null : last));
+        }
+    }
+
+    /** Serialises the numbering of bulk settle batches. */
+    private static final Object BATCHES = new Object();
+
+    /** The number of the sheet's last bulk settle batch (0 when there has been none). */
+    private static int lastBatch(String sheet) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            return lastBatch(c, sheet);
+        }
+    }
+
+    /** The number of the sheet's last bulk settle batch (0 when there has been none). */
+    static int lastBatch(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT last_batch FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
     }
 
     /** The claims a bulk change went through for, and how many it refused. */
@@ -381,13 +415,19 @@ public final class ClaimController {
      */
     private static Bulk bulkChange(String sheet, String user, BulkRequest req, String to, String event,
             String... from) throws SQLException {
+        return bulkChange(sheet, user, req, null, to, event, from);
+    }
+
+    /** As {@link #bulkChange(String, String, BulkRequest, String, String, String...)}, marking each claim changed with {@code batch} when given. */
+    private static Bulk bulkChange(String sheet, String user, BulkRequest req, Integer batch, String to, String event,
+            String... from) throws SQLException {
         java.util.Set<Long> ids = new java.util.LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids());
         List<Long> ordered = inListOrder(sheet, ids);
         int refused = ids.size() - ordered.size(); // ids not on the sheet
         List<Claim> done = new ArrayList<>();
         for (long id : ordered) {
             try {
-                done.add(changeStatus(sheet, user, id, to, event, null, from));
+                done.add(changeStatusIn(sheet, user, id, to, event, null, batch, from));
             } catch (io.javalin.http.HttpResponseException e) {
                 refused++;
             }
@@ -422,7 +462,7 @@ public final class ClaimController {
     }
 
     /** The result of a bulk settle: how many were settled (or sent to PENDING) and refused, and those claims. */
-    public record BulkSettled(int settled, int refused, List<Claim> claims) {
+    public record BulkSettled(int settled, int refused, List<Claim> claims, Integer lastBatch) {
     }
 
     /**
@@ -431,6 +471,16 @@ public final class ClaimController {
      */
     private static Claim changeStatus(String sheet, String user, long claimId, String to, String event,
             String reason, String... from) throws SQLException {
+        return changeStatusIn(sheet, user, claimId, to, event, reason, null, from);
+    }
+
+    /**
+     * As {@link #changeStatus(String, String, long, String, String, String, String...)}; a bulk
+     * settle passes its {@code batch} number, which the claim then shows. A claim rejected back to
+     * OPEN loses its batch; any other change keeps it.
+     */
+    private static Claim changeStatusIn(String sheet, String user, long claimId, String to, String event,
+            String reason, Integer bulkBatch, String... from) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Claim claim = find(c, sheet, claimId);
@@ -517,6 +567,7 @@ public final class ClaimController {
                 }
             }
             Rollup.Snapshot before = Rollup.take(c, sheet);
+            Integer batch = bulkBatch != null ? bulkBatch : to.equals("OPEN") ? null : claim.batch();
             boolean opening = to.equals("OPEN") && claim.status().equals("DRAFT");
             String openedBy = opening ? user : claim.openedBy();
             // Opening takes the sheet's next number; every other change keeps it (never reused).
@@ -529,14 +580,15 @@ public final class ClaimController {
             BigDecimal settledDue = to.equals("SETTLED") ? dueNow(c, sheet, claim)
                     : reversing && claim.settledDue() != null ? new BigDecimal(claim.settledDue()) : null;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                    "UPDATE claim SET status = ?, claim_number = ?, settled_due = ?, opened_by = ?, batch = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setString(1, to);
                 ps.setObject(2, number);
                 ps.setBigDecimal(3, settledDue);
                 ps.setString(4, openedBy);
-                ps.setLong(5, claimId);
-                ps.setString(6, sheet);
-                ps.setString(7, claim.status());
+                ps.setObject(5, batch, java.sql.Types.INTEGER);
+                ps.setLong(6, claimId);
+                ps.setString(7, sheet);
+                ps.setString(8, claim.status());
                 if (ps.executeUpdate() == 0) {
                     c.rollback();
                     throw new ConflictResponse("the claim's status changed meanwhile");
@@ -594,7 +646,7 @@ public final class ClaimController {
             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                     money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), log,
                     claim.deferredUntil(), claim.deferred() && isOpenStatus(to), claim.proofs(), claim.splitFrom(),
-                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags());
+                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), batch);
         }
     }
 
@@ -706,7 +758,7 @@ public final class ClaimController {
             return new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
                     claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(),
-                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags());
+                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), claim.batch());
         }
     }
 
@@ -737,7 +789,7 @@ public final class ClaimController {
             BigDecimal old = dueNow(c, sheet, claim);
             // The figure it would have today as an open claim bound by no statement.
             Claim live = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
-                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log(), null, false, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags());
+                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log(), null, false, claim.proofs(), claim.splitFrom(), claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), null);
             BigDecimal fresh = liveDue(c, sheet, live);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
@@ -1336,7 +1388,7 @@ public final class ClaimController {
     /** One claim on the sheet; a 404 when there is no such claim. */
     private static Claim find(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags FROM claim WHERE id = ? AND sheet_id = ?")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, batch FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1348,7 +1400,7 @@ public final class ClaimController {
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                         rs.getDate(13).toLocalDate().toString(), log(c, sheet, claimId),
-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20));
+                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21));
             }
         }
     }
@@ -1359,7 +1411,7 @@ public final class ClaimController {
         Map<Long, List<String>> logs = logsBySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, batch FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1369,7 +1421,7 @@ public final class ClaimController {
                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                         rs.getDate(13).toLocalDate().toString(), logs.getOrDefault(rs.getLong(1), List.of()),
-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20));
+                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15), rs.getString(16), rs.getBoolean(17), deferredUntil(rs.getDate(18)), rs.getString(19), rs.getString(20), (Integer) rs.getObject(21));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
@@ -1658,7 +1710,7 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            boolean lateEntry, String reminded, String ref, String tags) {
+            boolean lateEntry, String reminded, String ref, String tags, Integer batch) {
 
         /** Whether this is a correction: a negative amount, due with no floor and no late charge. */
         public boolean isCorrection() {
