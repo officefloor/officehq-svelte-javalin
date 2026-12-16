@@ -169,6 +169,11 @@ export type VoidReason = { reason: string; count: number };
 /** A claim template: a name, an amount (two decimals) and a note. A claim made from it copies them. */
 export type Template = { name: string; amount: string; note: string };
 
+/** A pool member: a person of the sheet and their share percent (two decimals). */
+export type PoolMember = { personId: number; name: string; share: string };
+/** A pool: a unique name and its members, in the order added. */
+export type Pool = { name: string; members: PoolMember[] };
+
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
@@ -180,6 +185,8 @@ export const people = $state({
   voidReasons: [] as VoidReason[],
   /** The sheet's claim templates, in the order first saved. */
   templates: [] as Template[],
+  /** The sheet's pools, in the order added. */
+  pools: [] as Pool[],
   /** Each claim's comment lines by claim id, oldest first: `<user> on <date>: <text>`. */
   comments: {} as Record<number, string[]>,
   periods: [] as Period[],

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
-  import { people, selection, type Period, type Person, type Rate, type Settings, type Template, type VoidReason } from '../people.svelte';
+  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Template, type VoidReason } from '../people.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
+  import Pools from '../components/Pools.svelte';
   import Periods from '../components/Periods.svelte';
   import SheetSettings from '../components/SheetSettings.svelte';
   import Summary from '../components/Summary.svelte';
@@ -26,7 +27,7 @@
   let asOfError = $state('');
   let settingAsOf = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; comments: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; pools: Pool[]; comments: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -39,6 +40,7 @@
     people.tags = sheet.tags ?? [];
     people.voidReasons = sheet.voidReasons ?? [];
     people.templates = sheet.templates ?? [];
+    people.pools = sheet.pools ?? [];
     people.comments = sheet.comments ?? {};
     people.periods = sheet.periods;
     people.settings = sheet.settings;
@@ -199,7 +201,7 @@
       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<Header /><Rates /><Holidays /><VoidReasons /><Templates /><SheetSettings /><Periods /><People /><Summary /><AuditViewer />{/key}
+    {#key session.sheet}<Header /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><SheetSettings /><Periods /><People /><Summary /><AuditViewer />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}

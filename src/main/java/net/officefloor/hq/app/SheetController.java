@@ -189,6 +189,7 @@ public final class SheetController {
             out.put("tags", ClaimController.tagsBySheet(c, id));
             out.put("voidReasons", VoidReasonController.bySheet(c, id));
             out.put("templates", TemplateController.bySheet(c, id));
+            out.put("pools", PoolController.bySheet(c, id));
             out.put("comments", CommentController.bySheet(c, id));
             int lastBatch = ClaimController.lastBatch(c, id);
             out.put("lastBatch", lastBatch == 0 ? null : lastBatch);
