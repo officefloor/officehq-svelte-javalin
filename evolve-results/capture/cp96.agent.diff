@@ -1,0 +1,241 @@
+diff --git a/src/main/java/db/migration/V59__claim_terms.java b/src/main/java/db/migration/V59__claim_terms.java
+new file mode 100644
+index 00000000..9bdd42d2
+--- /dev/null
++++ b/src/main/java/db/migration/V59__claim_terms.java
+@@ -0,0 +1,65 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.time.DayOfWeek;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * A claim keeps the terms its due-by was fixed with, so that a holiday added later can work its
++ * due-by out again. For an existing claim they are recovered from its stored due-by: the business
++ * days from the day after its date to its due-by, skipping weekends and the holidays on its sheet.
++ */
++public class V59__claim_terms extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        try (Statement st = c.createStatement()) {
++            st.execute("ALTER TABLE claim ADD COLUMN terms INT");
++        }
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (Statement st = c.createStatement();
++                ResultSet rs = st.executeQuery("SELECT sheet_id, holiday_date FROM sheet_holiday")) {
++            while (rs.next()) {
++                holidays.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getDate(2).toLocalDate());
++            }
++        }
++        record Row(long id, String sheet, LocalDate date, LocalDate dueBy) {
++        }
++        List<Row> rows = new ArrayList<>();
++        try (Statement st = c.createStatement();
++                ResultSet rs = st.executeQuery("SELECT id, sheet_id, claim_date, due_by FROM claim")) {
++            while (rs.next()) {
++                rows.add(new Row(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()));
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET terms = ? WHERE id = ?")) {
++            for (Row r : rows) {
++                Set<LocalDate> h = holidays.getOrDefault(r.sheet(), Set.of());
++                int terms = 0;
++                for (LocalDate d = r.date().plusDays(1); !d.isAfter(r.dueBy()); d = d.plusDays(1)) {
++                    if (d.getDayOfWeek() != DayOfWeek.SATURDAY && d.getDayOfWeek() != DayOfWeek.SUNDAY && !h.contains(d)) {
++                        terms++;
++                    }
++                }
++                ps.setInt(1, terms);
++                ps.setLong(2, r.id());
++                ps.executeUpdate();
++            }
++        }
++        try (Statement st = c.createStatement()) {
++            st.execute("ALTER TABLE claim ALTER COLUMN terms SET NOT NULL");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c62f28cc..fd84de3b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -50,7 +50,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
+             config.routes.get("/api/sheets/{id}/holidays", AsOf.view(HolidayController::get));
+             config.routes.get("/api/sheets/{id}/tags", AsOf.view(ClaimController::tags));
+-            config.routes.post("/api/sheets/{id}/holidays", change(HolidayController::create));
++            config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
+             config.routes.get("/api/sheets/{id}/void-reasons", AsOf.view(VoidReasonController::get));
+             config.routes.post("/api/sheets/{id}/void-reasons", change(VoidReasonController::create));
+             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 154cd4dd..05766e8d 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -102,7 +102,7 @@ public final class ClaimController {
+             refuseIfRefUsed(c, sheet, v.ref(), null);
+             boolean lateEntry = PeriodController.softClosed(c, sheet, dueBy);
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, ref_key, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, ref_key, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, personId);
+@@ -115,6 +115,7 @@ public final class ClaimController {
+                 ps.setString(9, v.ref());
+                 ps.setString(10, refKey(v.ref()));
+                 ps.setString(11, v.tags());
++                ps.setInt(12, termsFor(c, sheet, personId, v.date()));
+                 ps.executeUpdate();
+                 recordTags(c, sheet, v.tags());
+                 long claimId;
+@@ -1001,7 +1002,7 @@ public final class ClaimController {
+                 long newId;
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number,"
+-                                + " opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)",
++                                + " opened_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
+                         Statement.RETURN_GENERATED_KEYS)) {
+                     ps.setString(1, sheet);
+                     ps.setLong(2, original.personId());
+@@ -1016,6 +1017,7 @@ public final class ClaimController {
+                     ps.setBoolean(10, original.lateEntry());
+                     // The piece carries the original's tags.
+                     ps.setString(11, tagText(original.tags()));
++                    ps.setInt(12, termsFor(c, sheet, original.personId(), claimDate));
+                     ps.executeUpdate();
+                     try (ResultSet keys = ps.getGeneratedKeys()) {
+                         keys.next();
+@@ -1486,10 +1488,14 @@ public final class ClaimController {
+      * grade in force on that date, the sheet's terms in force on that date.
+      */
+     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
++        return HolidayController.businessDaysAfter(c, sheet, claimDate, termsFor(c, sheet, personId, claimDate));
++    }
++
++    /** The terms a claim of the person on the date is fixed with: the person's own, else their grade's then. */
++    static int termsFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
+         Integer own = PersonController.termsOf(c, sheet, personId);
+-        int terms = own != null ? own
++        return own != null ? own
+                 : SettingsController.termsFor(c, sheet, PersonController.gradeOn(c, personId, claimDate), claimDate);
+-        return HolidayController.businessDaysAfter(c, sheet, claimDate, terms);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/HolidayController.java b/src/main/java/net/officefloor/hq/app/HolidayController.java
+index cc39e8dc..469e7cb7 100644
+--- a/src/main/java/net/officefloor/hq/app/HolidayController.java
++++ b/src/main/java/net/officefloor/hq/app/HolidayController.java
+@@ -14,8 +14,9 @@ import java.util.List;
+ 
+ /**
+  * The sheet's holidays. A claim's due-by, fixed at its creation, counts its terms in business days,
+- * skipping the weekends and the holidays on the sheet then ({@link #businessDaysAfter}); a holiday
+- * added later leaves existing due-by dates as they are.
++ * skipping the weekends and the holidays on the sheet then ({@link #businessDaysAfter}). A holiday
++ * added later re-fixes the due-by of every claim that is not SETTLED or VOID and whose due-by is on
++ * or after it ({@link #redate}).
+  */
+ public final class HolidayController {
+ 
+@@ -51,6 +52,7 @@ public final class HolidayController {
+                 }
+                 throw e;
+             }
++            redate(c, sheet, day);
+             Audit.change("HOLIDAY_ADDED", sheet, by, "date=" + day);
+             ctx.json(list(c, sheet));
+         }
+@@ -79,6 +81,35 @@ public final class HolidayController {
+         return out;
+     }
+ 
++    /**
++     * Works out again, over the sheet's holidays now, the due-by of every claim of the sheet that is
++     * not SETTLED or VOID and whose due-by is on or after the holiday: from the claim's date, with the
++     * terms it was fixed with.
++     */
++    private static void redate(Connection c, String sheet, LocalDate holiday) throws SQLException {
++        java.util.Set<LocalDate> holidays = new java.util.HashSet<>();
++        for (String d : list(c, sheet)) {
++            holidays.add(LocalDate.parse(d));
++        }
++        try (PreparedStatement sel = c.prepareStatement(
++                "SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID')"
++                        + " AND due_by >= ?");
++                PreparedStatement upd = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
++            sel.setString(1, sheet);
++            sel.setDate(2, Date.valueOf(holiday));
++            try (ResultSet rs = sel.executeQuery()) {
++                while (rs.next()) {
++                    LocalDate dueBy = businessDaysAfter(holidays, rs.getDate(2).toLocalDate(), rs.getInt(3));
++                    if (!dueBy.equals(rs.getDate(4).toLocalDate())) {
++                        upd.setDate(1, Date.valueOf(dueBy));
++                        upd.setLong(2, rs.getLong(1));
++                        upd.executeUpdate();
++                    }
++                }
++            }
++        }
++    }
++
+     /**
+      * The terms-th business day after the date: counting forward from the day after it, skipping every
+      * Saturday, Sunday and holiday on the sheet. With terms 0 it is the date itself.
+diff --git a/src/main/java/net/officefloor/hq/app/PasteController.java b/src/main/java/net/officefloor/hq/app/PasteController.java
+index 4d3735b2..8a75b827 100644
+--- a/src/main/java/net/officefloor/hq/app/PasteController.java
++++ b/src/main/java/net/officefloor/hq/app/PasteController.java
+@@ -125,7 +125,7 @@ public final class PasteController {
+     private static void insert(Connection c, String sheet, String user, Line l) throws SQLException {
+         ClaimController.Valid v = l.claim();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ref, ref_key, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setLong(2, l.personId());
+@@ -136,6 +136,7 @@ public final class PasteController {
+             ps.setBoolean(7, l.lateEntry());
+             ps.setString(8, v.ref());
+             ps.setString(9, ClaimController.refKey(v.ref()));
++            ps.setInt(10, ClaimController.termsFor(c, sheet, l.personId(), v.date()));
+             ps.executeUpdate();
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index dfbb5a62..315f2efa 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -83,7 +83,7 @@ public final class QuickAddController {
+                     PeriodController.refuseIfClosed(c, sheet, dueBy);
+                     lateEntry = PeriodController.softClosed(c, sheet, dueBy);
+                     try (PreparedStatement ps = c.prepareStatement(
+-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
++                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             Statement.RETURN_GENERATED_KEYS)) {
+                         ps.setString(1, sheet);
+                         ps.setLong(2, personId);
+@@ -92,6 +92,7 @@ public final class QuickAddController {
+                         ps.setString(5, v.note());
+                         ps.setDate(6, Date.valueOf(dueBy));
+                         ps.setBoolean(7, lateEntry);
++                        ps.setInt(8, ClaimController.termsFor(c, sheet, personId, v.date()));
+                         ps.executeUpdate();
+                         try (ResultSet keys = ps.getGeneratedKeys()) {
+                             keys.next();
