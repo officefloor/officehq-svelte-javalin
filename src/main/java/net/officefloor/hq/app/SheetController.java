@@ -50,6 +50,14 @@ public final class SheetController {
         String id = sheetId(ctx);
         String user = Session.user(ctx);
         LocalDate today = parseDate(ctx.bodyAsClass(TodayRequest.class).today());
+        // The sheet as it stands at the end of the date it moves on from, for statements as of a date.
+        LocalDate was;
+        try (Connection c = Database.dataSource().getConnection()) {
+            was = today(c, id); // 404 when the sheet was never loaded
+        }
+        if (!today.equals(was)) {
+            AsOf.take(id, was);
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             // Lock the sheet's row so the figures before and after are this change's own.

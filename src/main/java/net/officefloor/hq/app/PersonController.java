@@ -268,14 +268,22 @@ public final class PersonController {
     }
 
     /**
-     * POST /api/sheets/{id}/people/{personId}/statement: takes the person's statement. Records
-     * their due-total now, binds every claim of theirs that counts (OPEN or SETTLED) to the due it
-     * shows now and unbinds the rest. Returns the person as stored.
+     * POST /api/sheets/{id}/people/{personId}/statement with body {"asOf"} (blank: now): takes the
+     * person's statement. Records their due-total, binds every claim of theirs that counts (OPEN or
+     * SETTLED) to the due it shows and unbinds the rest. Taken as of a date on or before the sheet's
+     * today, it binds the claims that counted at the end of that date to their figures as they stood
+     * then (read from the sheet as it stood at the end of that date, see {@link AsOf}), records that
+     * day's due-total and that date as the statement date, and writes asof=&lt;date&gt; at the end
+     * of STATEMENT. Refused (409) for a date after the sheet's today, or one when the person was not
+     * yet on the sheet. Returns the person as stored.
      */
     public static void statement(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        StatementRequest req = ctx.body().isBlank() ? null : ctx.bodyAsClass(StatementRequest.class);
+        LocalDate asOf = req == null || req.asOf() == null || req.asOf().isBlank()
+                ? null : SheetController.parseDate(req.asOf());
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             LocalDate today = SheetController.today(c, sheet);
@@ -293,45 +301,44 @@ public final class PersonController {
                     name = rs.getString(1);
                 }
             }
+            if (asOf != null && asOf.isAfter(today)) {
+                c.rollback();
+                throw new ConflictResponse("a statement cannot be taken as of a date after the sheet's today");
+            }
+            Stating stating;
+            if (asOf == null) {
+                stating = stating(c, sheet, personId, false);
+            } else if (asOf.equals(today)) {
+                stating = stating(c, sheet, personId, true);
+            } else {
+                stating = AsOf.read(sheet, asOf, s -> stating(s, sheet, personId, true));
+            }
+            if (stating == null) {
+                c.rollback();
+                throw new ConflictResponse("the person was not on the sheet at the end of that date");
+            }
             Rollup.Snapshot before = Rollup.take(c, sheet);
-            // An OPEN claim dated within one of the person's holds counts in no live total, so a
-            // statement neither counts nor binds it (whatever an earlier statement bound).
-            List<Hold> holds = countingHoldsBySheet(c, sheet).getOrDefault(personId, List.of());
-            List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
-                    .getOrDefault(personId, List.of()).stream()
-                    .filter(x -> x.status().equals("SETTLED")
-                            || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, holds))).toList();
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ?")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 ps.executeUpdate();
             }
-            BigDecimal total = BigDecimal.ZERO.setScale(2);
-            boolean figured = false;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
-                for (ClaimController.Claim claim : counted) {
-                    // The total includes any late charge; the claim is bound to the figure under it.
-                    BigDecimal due = ClaimController.dueNow(c, sheet, claim);
-                    if (due != null) {
-                        total = total.add(due);
-                        figured = true;
-                    }
-                    ps.setBigDecimal(1, ClaimController.figureToBind(c, sheet, claim));
-                    ps.setLong(2, claim.id());
-                    ps.setString(3, sheet);
+                    "UPDATE claim SET stated = TRUE, stated_due = ? WHERE id = ? AND person_id = ? AND sheet_id = ?")) {
+                for (Bound bound : stating.bound()) {
+                    ps.setBigDecimal(1, bound.figure());
+                    ps.setLong(2, bound.claimId());
+                    ps.setLong(3, personId);
+                    ps.setString(4, sheet);
                     ps.executeUpdate();
                 }
             }
-            // n/a when the grade in force today has no rate today, unless a counted claim has a figure.
-            String dueTotal = RateController.inForce(c, sheet, personId, today) == null && !figured
-                    ? "n/a" : SettingsController.capped(total, SettingsController.cap(c, sheet)).toPlainString();
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ? "
                             + "WHERE id = ? AND sheet_id = ?")) {
-                ps.setString(1, dueTotal);
-                ps.setDate(2, java.sql.Date.valueOf(today));
+                ps.setString(1, stating.dueTotal());
+                ps.setDate(2, java.sql.Date.valueOf(asOf == null ? today : asOf));
                 ps.setLong(3, personId);
                 ps.setString(4, sheet);
                 ps.executeUpdate();
@@ -345,10 +352,70 @@ public final class PersonController {
                 ps.executeUpdate();
             }
             Person person = find(c, sheet, personId);
-            Audit.commit(c, sheet, user, before, Audit.line("STATEMENT", sheet, user,
-                    "name", name, "due-total", dueTotal, "claims", Integer.toString(counted.size())));
+            List<String> fields = new ArrayList<>(List.of(
+                    "name", name, "due-total", stating.dueTotal(), "claims", Integer.toString(stating.bound().size())));
+            if (asOf != null) {
+                fields.add("asof");
+                fields.add(asOf.toString());
+            }
+            Audit.commit(c, sheet, user, before, Audit.line("STATEMENT", sheet, user, fields.toArray(String[]::new)));
             ctx.json(person);
         }
+    }
+
+    /**
+     * What a statement of the person records, from the sheet {@code c} reads with its today: the
+     * claims it binds with their figures, and its due-total. A statement now counts every SETTLED
+     * claim and every OPEN or PENDING one neither deferred nor dated within a hold; one as of a date
+     * counts the claims that counted in the totals then ({@link #countsLive}). Null when the
+     * person is not on the sheet.
+     */
+    private static Stating stating(Connection c, String sheet, long personId, boolean asOf) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+            }
+        }
+        LocalDate today = SheetController.today(c, sheet);
+        // An OPEN claim dated within one of the person's holds counts in no live total, so a
+        // statement neither counts nor binds it (whatever an earlier statement bound).
+        List<Hold> holds = countingHoldsBySheet(c, sheet).getOrDefault(personId, List.of());
+        List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
+                .getOrDefault(personId, List.of()).stream()
+                .filter(x -> asOf ? countsLive(x, holds) : x.status().equals("SETTLED")
+                        || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, holds))).toList();
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        boolean figured = false;
+        List<Bound> bound = new ArrayList<>();
+        for (ClaimController.Claim claim : counted) {
+            // The total includes any late charge; the claim is bound to the figure under it.
+            BigDecimal due = ClaimController.dueNow(c, sheet, claim);
+            if (due != null) {
+                total = total.add(due);
+                figured = true;
+            }
+            bound.add(new Bound(claim.id(), ClaimController.figureToBind(c, sheet, claim)));
+        }
+        // n/a when the grade in force today has no rate today, unless a counted claim has a figure.
+        String dueTotal = RateController.inForce(c, sheet, personId, today) == null && !figured
+                ? "n/a" : SettingsController.capped(total, SettingsController.cap(c, sheet)).toPlainString();
+        return new Stating(bound, dueTotal);
+    }
+
+    /** What a statement records: the claims it binds, each with its figure, and its due-total. */
+    private record Stating(List<Bound> bound, String dueTotal) {
+    }
+
+    /** A claim a statement binds and the figure it binds it to (null: n/a). */
+    private record Bound(long claimId, BigDecimal figure) {
+    }
+
+    /** Body of a statement: the date it is taken as of (blank: now). */
+    public record StatementRequest(String asOf) {
     }
 
     /**

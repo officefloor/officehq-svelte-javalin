@@ -256,6 +256,8 @@
   /** The error of the last person action refused (a statement or its cancel). */
   let personError = $state('');
   let stating = $state(false);
+  /** The date the statement is taken as of (blank: now, the sheet's today). */
+  let statementAsOf = $state('');
 
   async function takeStatement(): Promise<void> {
     if (stating) return; // a second press before the first has answered
@@ -264,9 +266,13 @@
     stating = true;
     try {
       onSaved(await postJson<Person>(
-        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/statement`, {}));
-    } catch {
-      personError = 'The statement could not be taken.';
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/statement`,
+        { asOf: statementAsOf.trim() || null }));
+      statementAsOf = '';
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 409
+        ? 'A statement cannot be taken as of that date (after the sheet\'s today, or before the person was on the sheet).'
+        : 'The statement could not be taken.';
     } finally {
       stating = false;
     }
@@ -588,6 +594,12 @@
     </td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
     <td>
+      <input
+        data-testid="person-statement-asof"
+        placeholder={session.today}
+        bind:value={statementAsOf}
+        oninput={() => (personError = '')}
+      />
       <button type="button" data-testid="person-statement" disabled={stating} onclick={takeStatement}>Statement</button>
       <button type="button" data-testid="person-unstate" disabled={unstating} onclick={cancelStatement}>Cancel statement</button>
     </td>
