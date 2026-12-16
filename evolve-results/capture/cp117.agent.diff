@@ -1,0 +1,379 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 86504bbc..27718d63 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -548,7 +548,7 @@
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+     <table data-testid="people-list">
+-      <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th><th></th></tr></thead>
++      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+       {#each shown as p (p.id)}
+         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
+       {/each}
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 0175fe8e..07292d56 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -57,6 +57,7 @@
+   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     const reason = (rejectReasons[c.id] ?? '').trim();
+     if (action === 'reject' && reason === '') {
+@@ -120,6 +121,7 @@
+   async function defer(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     const until = (deferDates[c.id] ?? '').trim();
+     if (until === '') {
+@@ -149,6 +151,7 @@
+   async function remind(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     changing = c.id;
+     try {
+@@ -175,6 +178,7 @@
+   async function addComment(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     const text = (commentTexts[c.id] ?? '').trim();
+     if (text === '') {
+@@ -204,6 +208,7 @@
+   async function redate(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     const date = (redateDates[c.id] ?? '').trim();
+     if (date === '') {
+@@ -238,6 +243,7 @@
+   async function split(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     const amt = (splitAmounts[c.id] ?? '').trim();
+     if (!/^\d+(\.\d{1,2})?$/.test(amt)) {
+@@ -272,6 +278,7 @@
+   async function addProof(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     changing = c.id;
+     try {
+@@ -293,6 +300,7 @@
+   async function resettle(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     changing = c.id;
+     try {
+@@ -319,6 +327,7 @@
+   async function reassign(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     const to = reassignTo[c.id] ?? '';
+     if (to === '') {
+@@ -393,6 +402,26 @@
+     }
+   }
+ 
++  let moving = $state(false);
++
++  /** Swaps this person with the one above or below them in the list; the top cannot go up nor the bottom down. */
++  async function move(direction: 'up' | 'down'): Promise<void> {
++    if (moving) return; // a second press before the first has answered
++    patronError = '';
++    personError = '';
++    moving = true;
++    try {
++      people.list = await postJson<Person[]>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/move`, { direction });
++    } catch (e) {
++      personError = e instanceof HttpError && e.status === 409
++        ? direction === 'up' ? 'The top person cannot move up.' : 'The bottom person cannot move down.'
++        : 'The person could not be moved.';
++    } finally {
++      moving = false;
++    }
++  }
++
+   /** The alias typed to add to the person. */
+   let aliasInput = $state('');
+   let addingAlias = $state(false);
+@@ -591,6 +620,7 @@
+   async function addPatron(): Promise<void> {
+     if (addingPatron) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     if (patronChoice === '') {
+       patronError = 'Choose a person to add as a patron.';
+       return;
+@@ -715,6 +745,7 @@
+   async function saveInline(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+     patronError = '';
++    personError = '';
+     delete claimErrors[c.id];
+     if (c.status !== 'DRAFT') {
+       claimErrors[c.id] = c.status === 'OPEN' || c.status === 'PENDING'
+@@ -766,6 +797,7 @@
+   async function addFromTemplate(): Promise<void> {
+     if (saving) return;
+     patronError = '';
++    personError = '';
+     formError = '';
+     if (templateName === '') {
+       formError = 'Choose a template to add a claim from.';
+@@ -792,6 +824,7 @@
+     event.preventDefault();
+     if (saving) return; // a second submit before the first has answered
+     patronError = '';
++    personError = '';
+     formError = '';
+     if (!SIGNED_AMOUNT.test(amount.trim())) {
+       formError = 'Type an amount with up to two decimals (negative for a correction).';
+@@ -863,6 +896,10 @@
+       />
+     </td>
+     <td data-testid="person-name">{person.name}</td>
++    <td>
++      <button type="button" data-testid="person-move-up" disabled={moving} onclick={() => move('up')} aria-label="Move up">↑</button>
++      <button type="button" data-testid="person-move-down" disabled={moving} onclick={() => move('down')} aria-label="Move down">↓</button>
++    </td>
+     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
+     <td data-testid="person-terms">{person.terms ?? ''}</td>
+     <td data-testid="person-contact">{person.contact ?? ''}</td>
+@@ -957,7 +994,7 @@
+     </td>
+   </tr>
+   <tr>
+-    <td colspan="24">
++    <td colspan="25">
+       <form data-testid="claim-form" onsubmit={submit}>
+         <label>
+           Amount
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 44a34e93..3f03e856 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -66,6 +66,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", PersonController::unstate);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
++            config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
+             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index b3b8a696..94f7f79f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -488,7 +488,7 @@ public final class ClaimController {
+         List<Long> ordered = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? ORDER BY p.id, c.listed DESC, c.id DESC")) {
++                        "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id WHERE c.sheet_id = ? ORDER BY p.position, p.id, c.listed DESC, c.id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PasteClaimsController.java b/src/main/java/net/officefloor/hq/app/PasteClaimsController.java
+index fae828da..14f88e09 100644
+--- a/src/main/java/net/officefloor/hq/app/PasteClaimsController.java
++++ b/src/main/java/net/officefloor/hq/app/PasteClaimsController.java
+@@ -61,7 +61,7 @@ public final class PasteClaimsController {
+             Map<String, Long> ids = new LinkedHashMap<>();
+             Map<String, String> names = new LinkedHashMap<>();
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
++                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+                 ps.setString(1, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 73940942..3a776455 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -246,7 +246,7 @@ public final class PeriodController {
+             throws SQLException {
+         // Every person's figure for the period, fixed now; the period's total is their sum.
+         Map<Long, BigDecimal> figures = new LinkedHashMap<>();
+-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 50777ed0..7ff01221 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -229,9 +229,11 @@ public final class PersonController {
+         requireTreeFree(c, sheet, name);
+         long id;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO person (sheet_id, name) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
++                "INSERT INTO person (sheet_id, name, position) VALUES (?, ?, "
++                        + "(SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?))", Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setString(2, name);
++            ps.setString(3, sheet);
+             executeUnique(ps);
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+@@ -525,7 +527,76 @@ public final class PersonController {
+         }
+     }
+ 
+-    /** Everyone on a sheet, in the order they were added. */
++    /** Body of a move: "up" or "down". */
++    public record MoveRequest(String direction) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/move with body {"direction": "up"|"down"}: swaps the
++     * person with the one above or below them in the list; returns everyone in the new order.
++     * Refused (409) for the top row moving up or the bottom row moving down.
++     */
++    public static void move(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        MoveRequest req = ctx.bodyAsClass(MoveRequest.class);
++        String direction = req == null || req.direction() == null ? "" : req.direction().trim();
++        if (!direction.equals("up") && !direction.equals("down")) {
++            throw new BadRequestResponse("move up or down");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
++            List<long[]> order = new ArrayList<>(); // id, position
++            String name = null;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, position, name FROM person WHERE sheet_id = ? ORDER BY position, id FOR UPDATE")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        order.add(new long[] { rs.getLong(1), rs.getLong(2) });
++                        if (rs.getLong(1) == personId) {
++                            name = rs.getString(3);
++                        }
++                    }
++                }
++            }
++            int at = -1;
++            for (int i = 0; i < order.size(); i++) {
++                if (order.get(i)[0] == personId) {
++                    at = i;
++                }
++            }
++            if (at < 0) {
++                c.rollback();
++                throw new NotFoundResponse("no such person");
++            }
++            int other = direction.equals("up") ? at - 1 : at + 1;
++            if (other < 0 || other >= order.size()) {
++                c.rollback();
++                throw new ConflictResponse(direction.equals("up")
++                        ? "the top person cannot move up" : "the bottom person cannot move down");
++            }
++            // Renumber everyone 1..n in the new order, so ties never leave the order to chance.
++            java.util.Collections.swap(order, at, other);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET position = ? WHERE id = ? AND sheet_id = ?")) {
++                for (int i = 0; i < order.size(); i++) {
++                    ps.setLong(1, i + 1);
++                    ps.setLong(2, order.get(i)[0]);
++                    ps.setString(3, sheet);
++                    ps.addBatch();
++                }
++                ps.executeBatch();
++            }
++            Audit.commit(c, sheet, user, before, Audit.line("PERSON_MOVED", sheet, user,
++                    "name", name, "position", String.valueOf(other + 1)));
++            ctx.json(list(c, sheet));
++        }
++    }
++
++    /** Everyone on a sheet, in list order (their positions; new people go to the end). */
+     public static List<Person> list(Connection c, String sheet) throws SQLException {
+         List<Person> people = new ArrayList<>();
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+@@ -536,7 +607,7 @@ public final class PersonController {
+         Set<String> tree = treeKeys(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY id")) {
++                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index a1369061..b57f03a9 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -40,7 +40,7 @@ public final class QuickAddController {
+             Long personId = null;
+             String name = null;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
++                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+                 ps.setString(1, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     String key = PersonController.nameKey(typed);
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index a30557f5..434c6c36 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -44,7 +44,7 @@ public final class Rollup {
+         List<BigDecimal> overdues = new ArrayList<>();
+         BigDecimal cap = SettingsController.cap(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
++                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 0de74011..8fe5cb06 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -119,12 +119,14 @@ public final class TransferController {
+                 // The person on the other sheet.
+                 long newId;
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO person (sheet_id, name, terms, contact) VALUES (?, ?, ?, ?)",
++                        "INSERT INTO person (sheet_id, name, terms, contact, position) VALUES (?, ?, ?, ?, "
++                                + "(SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?))",
+                         Statement.RETURN_GENERATED_KEYS)) {
+                     ps.setString(1, to);
+                     ps.setString(2, name);
+                     ps.setObject(3, terms, java.sql.Types.INTEGER);
+                     ps.setString(4, contact);
++                    ps.setString(5, to);
+                     PersonController.executeUnique(ps);
+                     try (ResultSet keys = ps.getGeneratedKeys()) {
+                         keys.next();
+diff --git a/src/main/resources/db/migration/V69__person_position.sql b/src/main/resources/db/migration/V69__person_position.sql
+new file mode 100644
+index 00000000..ed2cd6ef
+--- /dev/null
++++ b/src/main/resources/db/migration/V69__person_position.sql
+@@ -0,0 +1,4 @@
++-- A person's place in the sheet's list: the list, rollups and list-order actions go by it, lowest first.
++ALTER TABLE person ADD COLUMN position BIGINT;
++UPDATE person SET position = id;
++ALTER TABLE person ALTER COLUMN position SET NOT NULL;
