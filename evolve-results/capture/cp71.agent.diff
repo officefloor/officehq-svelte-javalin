@@ -1,0 +1,220 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 0aa41838..605e5c8e 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -253,7 +253,7 @@
+     }
+   }
+ 
+-  /** The error of the last person action refused (a statement). */
++  /** The error of the last person action refused (a statement or its cancel). */
+   let personError = $state('');
+   let stating = $state(false);
+ 
+@@ -272,6 +272,28 @@
+     }
+   }
+ 
++  let unstating = $state(false);
++
++  /** Cancels the person's last statement (a steward only). */
++  async function cancelStatement(): Promise<void> {
++    if (unstating) return; // a second press before the first has answered
++    patronError = '';
++    personError = '';
++    unstating = true;
++    try {
++      onSaved(await postJson<Person>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/unstate`, {}));
++    } catch (e) {
++      personError = e instanceof HttpError && e.status === 403
++        ? 'Only a steward may cancel a statement.'
++        : e instanceof HttpError && e.status === 409
++        ? 'This person has no statement to cancel.'
++        : 'The statement could not be cancelled.';
++    } finally {
++      unstating = false;
++    }
++  }
++
+   let watching = $state(false);
+   const watched = $derived(people.watched.includes(person.id));
+ 
+@@ -567,6 +589,7 @@
+     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
+     <td>
+       <button type="button" data-testid="person-statement" disabled={stating} onclick={takeStatement}>Statement</button>
++      <button type="button" data-testid="person-unstate" disabled={unstating} onclick={cancelStatement}>Cancel statement</button>
+     </td>
+     <td>
+       <input
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c07bbf13..c28960b9 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -55,6 +55,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
++            config.routes.post("/api/sheets/{id}/people/{personId}/unstate", PersonController::unstate);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 2ba4a23e..208a2db7 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -303,9 +303,9 @@ public final class PeriodController {
+     }
+ 
+     /**
+-     * Closes, in order of their to-dates, every open period of the sheet whose to-date plus the
+-     * sheet's grace days is before its today (none while the grace days are off), as a close by hand
+-     * would. The caller holds the sheet's row lock. Returns the PERIOD_CLOSED line of each, with
++     * Closes, in order of their to-dates, every open period of the sheet (not a soft-closed one: its
++     * figures stay as fixed) whose to-date plus the sheet's grace days is before its today (none
++     * while the grace days are off), as a close by hand would. The caller holds the sheet's row lock. Returns the PERIOD_CLOSED line of each, with
+      * auto=yes at its end.
+      */
+     static List<String> autoClose(Connection c, String sheet, String user) throws SQLException {
+@@ -319,7 +319,7 @@ public final class PeriodController {
+         }
+         List<Due> due = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE ORDER BY to_date, id")) {
++                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE AND soft_closed = FALSE ORDER BY to_date, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 47f76bef..509ccc49 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -336,6 +336,14 @@ public final class PersonController {
+                 ps.setString(4, sheet);
+                 ps.executeUpdate();
+             }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO statement (sheet_id, person_id, seq, stated_total, statement_date) "
++                            + "SELECT sheet_id, id, statement_count, stated_total, statement_date FROM person "
++                            + "WHERE id = ? AND sheet_id = ?")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
+             Person person = find(c, sheet, personId);
+             Audit.commit(c, sheet, user, before, Audit.line("STATEMENT", sheet, user,
+                     "name", name, "due-total", dueTotal, "claims", Integer.toString(counted.size())));
+@@ -343,6 +351,91 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/unstate: a steward cancels the person's last
++     * statement. The claims it bound are live again (a figure an earlier statement bound is not
++     * restored), the statement count goes down by one and the person shows the statement before it
++     * (or none). Refused (403) for anyone but a steward, (409) when the person has no statement.
++     * Writes STATEMENT_CANCELLED with the cancelled statement's due-total.
++     */
++    public static void unstate(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            SheetController.today(c, sheet); // 404 when the sheet was never loaded
++            String name;
++            int count;
++            String cancelledTotal;
++            // Lock the person's row so a cancel and a statement of the same person run one after the other.
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT name, statement_count, stated_total FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        c.rollback();
++                        throw new NotFoundResponse("no such person");
++                    }
++                    name = rs.getString(1);
++                    count = rs.getInt(2);
++                    cancelledTotal = rs.getString(3);
++                }
++            }
++            if (!"steward".equals(SettingsController.role(c, sheet, user))) {
++                c.rollback();
++                throw new io.javalin.http.ForbiddenResponse("only a steward can cancel a statement");
++            }
++            if (count == 0) {
++                c.rollback();
++                throw new ConflictResponse("the person has no statement");
++            }
++            Rollup.Snapshot before = Rollup.take(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "DELETE FROM statement WHERE person_id = ? AND sheet_id = ? AND seq = ?")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                ps.setInt(3, count);
++                ps.executeUpdate();
++            }
++            String priorTotal = null;
++            java.sql.Date priorDate = null;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT stated_total, statement_date FROM statement WHERE person_id = ? AND sheet_id = ? AND seq = ?")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                ps.setInt(3, count - 1);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (rs.next()) {
++                        priorTotal = rs.getString(1);
++                        priorDate = rs.getDate(2);
++                    }
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND sheet_id = ?")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? "
++                            + "WHERE id = ? AND sheet_id = ?")) {
++                ps.setInt(1, count - 1);
++                ps.setString(2, priorTotal);
++                ps.setDate(3, priorDate);
++                ps.setLong(4, personId);
++                ps.setString(5, sheet);
++                ps.executeUpdate();
++            }
++            Person person = find(c, sheet, personId);
++            Audit.commit(c, sheet, user, before, Audit.line("STATEMENT_CANCELLED", sheet, user,
++                    "name", name, "due-total", cancelledTotal));
++            ctx.json(person);
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/retire with body {"date"}: retires the person from the
+      * date (the sheet's today when blank). They count as retired at once, whatever the date; no
+diff --git a/src/main/resources/db/migration/V48__statement_history.sql b/src/main/resources/db/migration/V48__statement_history.sql
+new file mode 100644
+index 00000000..e294dbe4
+--- /dev/null
++++ b/src/main/resources/db/migration/V48__statement_history.sql
+@@ -0,0 +1,15 @@
++-- Each statement taken of a person, in order (seq 1 is their first), with the due-total it recorded
++-- (as person.stated_total) and the sheet's today when it was taken. A steward may cancel a person's
++-- last statement: its row goes, and the person shows the one before it (or none). A person who had
++-- statements before this history began is given one row for their last.
++CREATE TABLE statement (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL,
++    person_id BIGINT NOT NULL,
++    seq INT NOT NULL,
++    stated_total VARCHAR(20),
++    statement_date DATE,
++    CONSTRAINT statement_person_seq UNIQUE (person_id, seq)
++);
++INSERT INTO statement (sheet_id, person_id, seq, stated_total, statement_date)
++    SELECT sheet_id, id, statement_count, stated_total, statement_date FROM person WHERE statement_count > 0;
