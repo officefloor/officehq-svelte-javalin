@@ -1,0 +1,64 @@
+{
+  "checkpoint": 173,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp173_opening-balances",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Opening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOpening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "685861120b9fe3880a9d277bf257680b4a0a9523",
+  "reset_sha": "",
+  "preagent_sha": "99beadb764285452b8211bb806cd8426ad13df99",
+  "prev_sha": "99beadb764285452b8211bb806cd8426ad13df99",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2022416000000005,
+    "input_tokens": 56,
+    "output_tokens": 15371,
+    "cache_read_tokens": 1564348,
+    "cache_creation_tokens": 72716,
+    "num_turns": 29,
+    "duration_ms": 289334,
+    "duration_api_ms": 163515,
+    "model": "claude-opus-5-5",
+    "session_id": "7d4f92f2-ba81-4bfd-be30-f8afdd1c1528",
+    "stop_reason": "success",
+    "result_text": "I added the opening balances paste, but `bin/e2e` is not fully green: 3 of the 4 tests pass and \"opening balances scenario 2\" fails. As far as I can tell, that failure comes from today's real date, not from this change.\n\n**The failure:** at `e2e/specs/acceptance.spec.ts:796` the test expects the second claim on Dot's sheet to be numbered `FY2026-3`, but it gets `FY2026-2`. Claim numbers share one sequence across a sheet and its parent, counted per fiscal year of the claim's due date. The test never sets the parent sheet's date, so it uses the real date, 2026-12-16. With 30-day terms, the parent's claim falls due in January 2027 and was numbered `FY2027-1` instead of `FY2026-1`. The child sheet's claims therefore start from 1, and everything after is one lower than the test expects. If the test is run with a real date early enough that the parent's claim falls due within 2026 (about 2 December or earlier), the numbers should come out as expected. I couldn't check that, because no tool to fake the clock is installed. The opening-balance parts of that test, its `OPENING_SET` line and Dot's carried figure, ran before the failure without error.\n\n**What I built:**\n- **Data:** a new table holds each pasted line per person and period (`V94__person_opening.sql`).\n- **Server:** a new endpoint takes the pasted lines (`OpeningController.java`).\n  - It finds each person by name or alias (case doesn't matter) and each period by name. The amount must have exactly two decimals and be 0.00 or more.\n  - All lines are checked before anything is stored. Any bad line refuses the whole paste, and nothing is stored or written to the audit file.\n  - Each accepted line writes `OPENING_SET name=<name> period=<period> amount=<amount>`, using the person's stored name. So `benny` is recorded as `Ben`.\n  - The response is how many lines went through, plus the periods.\n- **Carried figure:** while a period is open, its carried figure includes the pasted amounts. Closing or soft-closing a period builds them into the figure it freezes.\n- **Pasting into a closed period:** this is accepted and recorded, but the frozen figure doesn't change. The amount only counts if the period is reopened. That is what the first test expects.\n- **Merging and transferring people:** a merged person's openings move to the person they merge into, and a transferred person's openings are deleted.\n- **Screen:** a paste box in the Periods section shows how many lines went through, or an error when the paste is refused. The count clears on each new press, and the error clears when you type in the box.\n\nThe front-end type check (`svelte-check`) reports one error, a missing `DatedTerms` type in `people.svelte.ts`; that line wasn't touched by this change, and the build still succeeds.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2022416000000005,
+        "num_turns": 29,
+        "duration_ms": 289334,
+        "duration_api_ms": 163515,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp173.agent.jsonl",
+  "agent_diff_file": "cp173.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
