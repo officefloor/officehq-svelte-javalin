@@ -31,7 +31,9 @@ export type Person = { id: number; name: string; grade: Grade;
   /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
   retiredFrom: string | null;
   /** On hold: their OPEN claims count in no total; their SETTLED claims still count. */
-  held: boolean };
+  held: boolean;
+  /** The ids of the other people on the sheet named as this person's patrons. */
+  patrons: number[] };
 
 /** A person with a retirement date set counts as retired, whatever the date. */
 export function retired(p: Person): boolean {
@@ -92,6 +94,20 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
 export async function holdPerson(sheet: string, id: number, held: boolean): Promise<void> {
   const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Name another person on the sheet as the person's patron; the server refuses the person
+ *  themselves and a patron named already. */
+export async function addPatron(sheet: string, id: number, patronId: number | null): Promise<void> {
+  if (patronId === null) throw new Error('Choose a patron.');
+  if (patronId === id) throw new Error('A person cannot be their own patron.');
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId });
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** The person's patrons, as people on the sheet. */
+export function patronsOf(p: Person): Person[] {
+  return p.patrons.map((id) => people.list.find((x) => x.id === id)).filter((x): x is Person => x !== undefined);
 }
 
 const AMOUNT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;

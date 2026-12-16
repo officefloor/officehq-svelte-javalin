@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,7 +54,7 @@ public final class PersonController {
                         "name=" + body.name(), "grade=" + body.grade());
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false, List.of()));
                 }
             }
         }
@@ -304,6 +305,54 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/patrons — body {@code {"patronId": ...}} names another
+     * person on the sheet as the person's patron. Refused when it is the person themselves (400) or
+     * already one of their patrons (409).
+     */
+    public static void addPatron(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        PatronRequest body = ctx.bodyAsClass(PatronRequest.class);
+        if (body == null || body.patronId() == null) {
+            throw new BadRequestResponse("Choose a patron.");
+        }
+        long patronId = body.patronId();
+        if (patronId == personId) {
+            throw new BadRequestResponse("A person cannot be their own patron.");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            String name = nameOf(c, sheet, personId);
+            String patron = nameOf(c, sheet, patronId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)")) {
+                ps.setLong(1, personId);
+                ps.setLong(2, patronId);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                if ("23505".equals(e.getSQLState())) {
+                    throw new ConflictResponse(patron + " is already a patron of " + name + ".");
+                }
+                throw e;
+            }
+            Audit.change("PATRON_ADDED", sheet, Audit.user(ctx), "name=" + name, "patron=" + patron);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    private static String nameOf(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such person");
+                }
+                return rs.getString(1);
+            }
+        }
+    }
+
     /** Refuses a claim of the person dated after the date they are retired from. */
     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate day) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -328,11 +377,12 @@ public final class PersonController {
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
+        Map<Long, List<Long>> patrons = patronsBySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(person(rs, claims));
+                    out.add(person(rs, claims, patrons));
                 }
             }
         }
@@ -347,18 +397,36 @@ public final class PersonController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
-                return person(rs, ClaimController.claimsBySheet(c, sheet));
+                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet));
             }
         }
     }
 
-    private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims) throws SQLException {
+    /** Each person's patrons on the sheet, by person id: the patrons' ids in the order they were named. */
+    private static Map<Long, List<Long>> patronsBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Long>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pp.person_id, pp.patron_id FROM person_patron pp JOIN person p ON p.id = pp.person_id"
+                        + " WHERE p.sheet_id = ? ORDER BY pp.seq")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
+            Map<Long, List<Long>> patrons) throws SQLException {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
         Date retired = rs.getDate(8);
         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
                 rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9),
+                patrons.getOrDefault(id, List.of()));
     }
 
     public record PersonRequest(String name, String grade, Integer version) {
@@ -370,12 +438,17 @@ public final class PersonController {
     public record HoldRequest(Boolean held) {
     }
 
+    public record PatronRequest(Long patronId) {
+    }
+
     /**
      * {@code statedTotal} and {@code statementDate} are the last statement's; null before the first.
      * {@code retiredFrom} is the date the person is retired from; null while they are not retired.
      * {@code held}: on hold, their OPEN claims count in no total.
+     * {@code patrons}: the ids of the other people on the sheet the person has named as patrons.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
-            int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held) {
+            int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+            List<Long> patrons) {
     }
 }

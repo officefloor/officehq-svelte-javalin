@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, retired, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import Claims from './Claims.svelte';
@@ -33,6 +33,7 @@
   async function statement(p: Person): Promise<void> {
     if (stating === p.id) return; // the last statement of this person has not answered yet
     delete personErrors[p.id];
+    delete patronErrors[p.id];
     stating = p.id;
     try {
       await takeStatement(sheet, p.id);
@@ -52,6 +53,7 @@
   async function retire(p: Person): Promise<void> {
     if (retiring === p.id) return;
     delete personErrors[p.id];
+    delete patronErrors[p.id];
     retiring = p.id;
     try {
       await retirePerson(sheet, p.id, retireDates[p.id] ?? '');
@@ -68,6 +70,7 @@
   async function toggleHold(p: Person): Promise<void> {
     if (holding === p.id) return;
     delete personErrors[p.id];
+    delete patronErrors[p.id];
     holding = p.id;
     try {
       await holdPerson(sheet, p.id, !p.held);
@@ -75,6 +78,36 @@
       personErrors[p.id] = (e as Error).message;
     } finally {
       holding = null;
+    }
+  }
+
+  // The patron chosen on each row, and the add in flight.
+  let patronChoices = $state<Record<number, number | null>>({});
+  let patronErrors = $state<Record<number, string>>({});
+  let patronAdding = $state<number | null>(null);
+
+  // The person's patrons' names, sorted, comma and space separated.
+  function patronNames(p: Person): string {
+    return patronsOf(p).map((x) => x.name).sort((a, b) => a.localeCompare(b)).join(', ');
+  }
+
+  // The person's backing: their patrons' due-totals added up, skipping those with no rate.
+  function backing(p: Person): string {
+    return money(patronsOf(p).reduce((sum, x) => sum + (personDue(x, session.today) ?? 0), 0));
+  }
+
+  async function patron(p: Person): Promise<void> {
+    if (patronAdding === p.id) return;
+    delete patronErrors[p.id];
+    delete personErrors[p.id];
+    patronAdding = p.id;
+    try {
+      await addPatron(sheet, p.id, patronChoices[p.id] ?? null);
+      delete patronChoices[p.id];
+    } catch (e) {
+      patronErrors[p.id] = (e as Error).message;
+    } finally {
+      patronAdding = null;
     }
   }
 
@@ -87,6 +120,7 @@
 
   function openEditor(p: Person): void {
     delete personErrors[p.id];
+    delete patronErrors[p.id];
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
@@ -179,6 +213,18 @@
             oninput={() => delete personErrors[p.id]} />
         </label>
         <button type="button" data-testid="person-retire" disabled={retiring === p.id} onclick={() => retire(p)}>Retire</button>
+        <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
+        <span>backing <span data-testid="person-backing">{backing(p)}</span></span>
+        <label>
+          Patron
+          <select data-testid="person-patron-select" bind:value={patronChoices[p.id]}
+            onchange={() => delete patronErrors[p.id]}>
+            <option value={null}></option>
+            {#each people.list.filter((x) => x.id !== p.id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+          </select>
+        </label>
+        <button type="button" data-testid="person-patron-add" disabled={patronAdding === p.id} onclick={() => patron(p)}>Add patron</button>
+        {#if patronErrors[p.id]}<p role="alert" data-testid="person-patron-error">{patronErrors[p.id]}</p>{/if}
         {#if personErrors[p.id]}<p role="alert" data-testid="person-error">{personErrors[p.id]}</p>{/if}
         <Claims {sheet} person={p} />
       </li>
