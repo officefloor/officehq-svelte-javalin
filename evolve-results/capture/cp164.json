@@ -1,0 +1,76 @@
+{
+  "checkpoint": 164,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp164_correction-limit",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    30,
+    34,
+    35,
+    51,
+    144
+  ],
+  "replaced_tests": [
+    "cp144_numbering-per-fiscal-year.spec.ts::numbering per fiscal year scenario 2",
+    "cp30_corrections.spec.ts::corrections",
+    "cp34_bulk-open.spec.ts::bulk open scenario 1",
+    "cp35_numbering-per-period.spec.ts::numbering per period scenario 2",
+    "cp51_proofs.spec.ts::proofs scenario 1"
+  ],
+  "request": {
+    "spec": "A correction may not exceed what remains of the claim it corrects: the target's amount less the\namounts of the corrections already made against it (VOID or DELETED ones left out). A larger\ncorrection is refused with an error on the form.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA correction may not exceed what remains of the claim it corrects: the target's amount less the\namounts of the corrections already made against it (VOID or DELETED ones left out). A larger\ncorrection is refused with an error on the form.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8dc69a14099fbebce2298edef319fd26359699df",
+  "reset_sha": "",
+  "preagent_sha": "a6f84eeade006aa77a03e57fcbff7e3268a7b21d",
+  "prev_sha": "a6f84eeade006aa77a03e57fcbff7e3268a7b21d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5024846000000001,
+    "input_tokens": 32,
+    "output_tokens": 5324,
+    "cache_read_tokens": 549343,
+    "cache_creation_tokens": 35751,
+    "num_turns": 16,
+    "duration_ms": 214698,
+    "duration_api_ms": 68237,
+    "model": "claude-opus-5-5",
+    "session_id": "ab584f57-a714-4c84-84c6-309ff05ca33f",
+    "stop_reason": "success",
+    "result_text": "A correction can no longer be bigger than what's left of the claim it corrects. All 4 tests in `bin/e2e` pass.\n\nThe check is in `ClaimController.java`. Before a correction is saved, the server works out what remains of the target claim: its amount less the corrections already made against it, leaving out VOID and DELETED ones. If the new correction is larger than that, it is refused with a 409 and nothing is written to the store or the audit file. In the test's case, a claim of 50.00 with a -30.00 correction leaves 20.00, so -20.01 is refused and -20.00 goes through. Once that -20.00 is voided, its 20.00 counts as remaining again.\n\nThe check runs everywhere a correction can be created or changed:\n- **Adding a claim**, which also covers claims made from plans and templates.\n- **Editing a draft.** The correction being edited is left out of the \"already corrected\" total, so saving it unchanged isn't refused.\n- **Reassigning a claim** to another person.\n- **Restoring a deleted correction.** I added this one beyond the request: without it, deleting a correction, adding another, then restoring the first could take the total past the limit.\n\nOn screen, the refusal appears in the claim form's existing error element. That message is a single general one for every 409 refusal. I added \"exceeds what remains of the claim it corrects\" to its list of possible reasons. It doesn't say which reason applied or how much is left, even though the server's response includes the remaining amount. No change to the database was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5024846000000001,
+        "num_turns": 16,
+        "duration_ms": 214698,
+        "duration_api_ms": 68237,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp164.agent.jsonl",
+  "agent_diff_file": "cp164.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
