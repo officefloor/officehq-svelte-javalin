@@ -1,0 +1,113 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7f38aa3b..18e65b22 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
+  * sheet's claimed-total and due-total. A change wrapped by {@link #tracked(Handler)} is followed in
+  * the audit, after its own lines, by one {@code ROLLUP} line per person whose figures moved (people
+  * in the order they were added; a new person counts as moved), then one {@code TOTALS} line when
+- * the sheet's totals moved. A change that moves no figure adds no such line; a refused change
++ * the sheet's totals moved (overdue-totals included, so a new today can move them). A change that moves no figure adds no such line; a refused change
+  * adds none.
+  */
+ public final class Rollup {
+@@ -30,12 +30,13 @@ public final class Rollup {
+     private Rollup() {
+     }
+ 
+-    /** One person's figures: due is "n/a" when they have none. */
+-    record Figures(String name, BigDecimal claimed, String due) {
++    /** One person's figures: due is "n/a" when they have none; overdue is their counted overdue claims' dues. */
++    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue) {
+     }
+ 
+     /** The sheet's figures: per person (in the order they were added) and the totals. */
+-    record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal) {
++    record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal,
++            BigDecimal overdueTotal) {
+     }
+ 
+     /** Wraps a handler of a change to the sheet named by the {@code id} path parameter. */
+@@ -65,15 +66,19 @@ public final class Rollup {
+         for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+             Figures now = e.getValue();
+             Figures was = before.people().get(e.getKey());
+-            if (was == null || was.claimed().compareTo(now.claimed()) != 0 || !was.due().equals(now.due())) {
++            if (was == null || was.claimed().compareTo(now.claimed()) != 0 || !was.due().equals(now.due())
++                    || was.overdue().compareTo(now.overdue()) != 0) {
+                 Audit.change("ROLLUP", sheet, user, "person=" + now.name(),
+-                        "claimed=" + ClaimController.money(now.claimed()), "due-total=" + now.due());
++                        "claimed=" + ClaimController.money(now.claimed()), "due-total=" + now.due(),
++                        "overdue-total=" + ClaimController.money(now.overdue()));
+             }
+         }
+         if (before.claimedTotal().compareTo(after.claimedTotal()) != 0
+-                || before.dueTotal().compareTo(after.dueTotal()) != 0) {
++                || before.dueTotal().compareTo(after.dueTotal()) != 0
++                || before.overdueTotal().compareTo(after.overdueTotal()) != 0) {
+             Audit.change("TOTALS", sheet, user, "claimed-total=" + ClaimController.money(after.claimedTotal()),
+-                    "due-total=" + ClaimController.money(after.dueTotal()));
++                    "due-total=" + ClaimController.money(after.dueTotal()),
++                    "overdue-total=" + ClaimController.money(after.overdueTotal()));
+         }
+     }
+ 
+@@ -82,13 +87,14 @@ public final class Rollup {
+         Map<Long, Figures> people = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
++        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+         try (Connection c = Database.dataSource().getConnection()) {
+             LocalDate today;
+             try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+                 ps.setString(1, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     if (!rs.next()) {
+-                        return new Snapshot(people, claimedTotal, dueTotal);
++                        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal);
+                     }
+                     today = rs.getDate(1).toLocalDate();
+                 }
+@@ -109,6 +115,7 @@ public final class Rollup {
+                         List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
+                         BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+                         BigDecimal due = BigDecimal.ZERO.setScale(2);
++                        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                         boolean fixed = false;
+                         for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                             if (!ClaimController.counts(claim, held)) {
+@@ -129,6 +136,9 @@ public final class Rollup {
+                             figure = ClaimController.withLate(figure, late, claim);
+                             if (figure != null) {
+                                 due = due.add(figure);
++                                if (overdue(claim, today)) {
++                                    overdue = overdue.add(figure);
++                                }
+                             }
+                         }
+                         // As the screen shows it: n/a when the grade in force today has no rate
+@@ -136,8 +146,9 @@ public final class Rollup {
+                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
+                         due = SettingsController.capped(due, cap);
+                         people.put(id, new Figures(rs.getString(2), claimed,
+-                                none ? "n/a" : Objects.requireNonNull(ClaimController.money(due))));
++                                none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue));
+                         claimedTotal = claimedTotal.add(claimed);
++                        overdueTotal = overdueTotal.add(overdue);
+                         if (!none) {
+                             dueTotal = dueTotal.add(due);
+                         }
+@@ -145,6 +156,12 @@ public final class Rollup {
+                 }
+             }
+         }
+-        return new Snapshot(people, claimedTotal, dueTotal);
++        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal);
++    }
++
++    /** As the screen has it: OPEN or PENDING with its due-by before today. */
++    private static boolean overdue(ClaimController.Claim claim, LocalDate today) {
++        return ("OPEN".equals(claim.status()) || "PENDING".equals(claim.status()))
++                && claim.dueBy() != null && LocalDate.parse(claim.dueBy()).isBefore(today);
+     }
+ }
