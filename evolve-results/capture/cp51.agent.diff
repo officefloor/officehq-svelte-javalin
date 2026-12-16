@@ -1,0 +1,496 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 4344bdf1..e75bacb3 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -59,6 +59,8 @@
+           : 'Only a steward can approve or reject a pending claim.'
+         : e instanceof HttpError && e.status === 400
+         ? 'Type a reason for rejecting this claim.'
++        : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && c.proofs === 0
++        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the proof threshold with no proof, or it was changed by someone else).`
+         : e instanceof HttpError && e.status === 409
+         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
+         : 'The status could not be changed.';
+@@ -99,6 +101,27 @@
+     }
+   }
+ 
++  /** Raises a claim's proofs count by one. */
++  async function addProof(c: Claim): Promise<void> {
++    if (changing !== null) return; // a second press before the first has answered
++    patronError = '';
++    delete claimErrors[c.id];
++    changing = c.id;
++    try {
++      const saved = await postJson<Claim>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/proof`, {});
++      const list = people.list.find((p) => p.id === person.id)?.claims;
++      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
++      if (list && i >= 0) list[i] = saved;
++    } catch (e) {
++      claimErrors[c.id] = e instanceof HttpError && e.status === 409
++        ? `This claim cannot gain a proof now (it is ${c.status}, its period is closed, or it was changed by someone else).`
++        : 'The proof could not be added.';
++    } finally {
++      changing = null;
++    }
++  }
++
+   /** Re-settles a settled claim at the figure it would have today as an open, unbound claim. */
+   async function resettle(c: Claim): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+@@ -460,7 +483,8 @@
+       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
+       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
+       <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
+-      <td data-testid="claim-deferred-until">{deferred(c) ? c.deferredUntil : ''}</td>
++      <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
++      <td data-testid="claim-proofs">{c.proofs}</td>
+       <td>
+         <ol class="claim-log">
+           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+@@ -485,6 +509,7 @@
+           oninput={(e) => { deferDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+         />
+         <button type="button" data-testid="claim-defer" disabled={changing === c.id} onclick={() => defer(c)}>Defer</button>
++        <button type="button" data-testid="claim-proof" disabled={changing === c.id} onclick={() => addProof(c)}>Add proof</button>
+         <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
+         <select
+           data-testid="claim-reassign-to"
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index 1fbaf508..0fc64994 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -10,6 +10,10 @@
+   let floor = $state('');
+   let cap = $state('');
+   let capTouched = $state(false);
++  // The proof threshold (blank for none): a claim whose due is above the one in force on its date
++  // cannot be settled or approved while it has no proof.
++  let proofThreshold = $state('');
++  let proofTouched = $state(false);
+   // The settings typed into since the last save: only those are saved.
+   let limitTouched = $state(false);
+   let floorTouched = $state(false);
+@@ -27,11 +31,11 @@
+   let numberingTouched = $state(false);
+   // The date setting last focused since the last save, even without a keystroke (blanking an
+   // already blank field types nothing): with nothing typed into, that is the one saved.
+-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | null>(null);
++  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | null>(null);
+   // The from-date typed for each dated setting (blank: from the sheet's today).
+-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap';
++  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold';
+   let froms = $state<Record<DatedKey, string>>({
+-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '',
++    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '',
+   });
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+@@ -68,21 +72,23 @@
+     // The clerk limit is saved when typed into, or when it was the field last focused while no other
+     // setting was typed into (blanking an already blank field types nothing).
+     const limitChanged = limitTouched || (!floorTouched && !termsTouched && !lateTouched && !anyGradeTouched
+-      && !capTouched && !policyTouched && !numberingTouched && lastFocused === 'limit');
++      && !capTouched && !proofTouched && !policyTouched && !numberingTouched && lastFocused === 'limit');
+     const othersTouched = limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
+     // The cap is saved when typed into, or when it was the field last focused while no other
+     // setting was typed into (blanking an already blank field types nothing).
+-    const capChanged = capTouched || (!othersTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
++    const capChanged = capTouched || (!othersTouched && !proofTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
++    // The proof threshold likewise.
++    const proofChanged = proofTouched || (!othersTouched && !capChanged && !policyTouched && !numberingTouched && lastFocused === 'proof');
+     // The period numbering from date is saved likewise: when typed into, or when it differs from
+     // the one saved while no other setting was typed into.
+     const numberingChanged = numberingTouched
+-      || (!othersTouched && !capChanged && !policyTouched && lastFocused !== 'policy'
++      || (!othersTouched && !capChanged && !proofChanged && !policyTouched && lastFocused !== 'policy'
+         && (lastFocused === 'numbering' || numbering !== people.settings.periodNumberingFrom));
+     const policyChanged = policyTouched
+-      || (!othersTouched && !capChanged && !numberingTouched && lastFocused !== 'numbering'
++      || (!othersTouched && !capChanged && !proofChanged && !numberingTouched && lastFocused !== 'numbering'
+         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
+-    const both = !othersTouched && !capChanged && !policyChanged && !numberingChanged;
+-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
++    const both = !othersTouched && !capChanged && !proofChanged && !policyChanged && !numberingChanged;
++    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
+     if (limitChanged || both) {
+       if (limit !== '' && !LIMIT.test(limit)) {
+         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
+@@ -128,6 +134,14 @@
+       }
+       body.cap = most;
+     }
++    if (proofChanged) {
++      const most = proofThreshold.trim();
++      if (most !== '' && !LIMIT.test(most)) {
++        settingsError = 'Type the proof threshold as 0.00 or more, with up to two decimals, or leave it blank for none.';
++        return;
++      }
++      body.proofThreshold = most;
++    }
+     if (policyChanged) {
+       if (policy !== '' && !validDate(policy)) {
+         settingsError = 'Type the policy date as yyyy-MM-dd, or leave it blank for the sheet\'s today.';
+@@ -150,6 +164,7 @@
+     for (const g of GRADES) if (body.gradeTerms?.[g] !== undefined) saved.push(`terms-${g}`);
+     if (body.latePct !== undefined) saved.push('late-pct');
+     if (body.cap !== undefined) saved.push('cap');
++    if (body.proofThreshold !== undefined) saved.push('proof-threshold');
+     for (const key of saved) {
+       const from = froms[key].trim();
+       if (from === '') continue;
+@@ -168,6 +183,7 @@
+       gradeTouched = { A: false, B: false, C: false };
+       lateTouched = false;
+       capTouched = false;
++      proofTouched = false;
+       policyTouched = false;
+       numberingTouched = false;
+       lastFocused = null;
+@@ -186,6 +202,7 @@
+     else if (key === 'terms') termsTouched = true;
+     else if (key === 'late-pct') lateTouched = true;
+     else if (key === 'cap') capTouched = true;
++    else if (key === 'proof-threshold') proofTouched = true;
+     else gradeTouched[key.slice(6) as Grade] = true;
+   }
+ 
+@@ -288,6 +305,18 @@
+       <input data-testid="setting-cap-from" bind:value={froms['cap']}
+         oninput={() => fromTyped('cap')} />
+     </label>
++    <p>Proof threshold <strong data-testid="setting-proof-threshold-current">{people.settings.proofThreshold ?? ''}</strong></p>
++    <label>
++      Proof threshold (a claim due above it needs a proof to be settled; blank for none)
++      <input data-testid="setting-proof-threshold" bind:value={proofThreshold}
++        onfocus={() => (lastFocused = 'proof')}
++        oninput={() => { settingsError = ''; proofTouched = true; }} />
++    </label>
++    <label>
++      From (blank for the sheet's today)
++      <input data-testid="setting-proof-threshold-from" bind:value={froms['proof-threshold']}
++        oninput={() => fromTyped('proof-threshold')} />
++    </label>
+     <p>Policy date <strong data-testid="setting-policy-date-current">{people.settings.policyDate}</strong></p>
+     <label>
+       Policy date (claims dated before it round half up, on or after it half to even; blank for the sheet's today)
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 08304521..12ee7ded 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -48,6 +48,8 @@ export type Claim = {
+   corrects: string | null;
+   /** The date (yyyy-MM-dd) it was last deferred until; null when never deferred. See `deferred`. */
+   deferredUntil: string | null;
++  /** How many proofs it has; see the sheet's proof threshold. */
++  proofs: number;
+   /** Its status log, oldest first: one line per status it has had,
+    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
+   log: string[];
+@@ -123,13 +125,13 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
+  * 'cap', ...), in from-date order (a null value is none).
+  */
+ export type Dated = { from: string; value: string | null };
+-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
++export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+ 
+ export const people = $state({
+   list: [] as Person[],
+   rates: [] as Rate[],
+   periods: [] as Period[],
+-  settings: { history: {}, clerkLimit: null, cap: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
++  settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
+ });
+ 
+ /**
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 580f9eaf..bad6fa0e 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -62,6 +62,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d80e4581..cc57fde5 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -64,7 +64,7 @@ public final class ClaimController {
+                     writeLog(c, sheet, user, id);
+                     Audit.commit(c, sheet, user, before, Audit.line("CLAIM_ADDED", sheet, user,
+                             "person", person, "amount", amount.toPlainString(), "date", date.toString()));
+-                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false));
++                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0));
+                 }
+             }
+         }
+@@ -90,8 +90,9 @@ public final class ClaimController {
+             boolean stated;
+             String statedDue;
+             String dueBy;
++            int proofs;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due, claim_date, due_by FROM claim WHERE id = ? AND sheet_id = ?")) {
++                    "SELECT person_id, status, claim_number, settled_due, opened_by, stated, stated_due, claim_date, due_by, proofs FROM claim WHERE id = ? AND sheet_id = ?")) {
+                 ps.setLong(1, claimId);
+                 ps.setString(2, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+@@ -107,6 +108,7 @@ public final class ClaimController {
+                     statedDue = money(rs.getBigDecimal(7));
+                     refuseIfClosed(c, sheet, rs.getDate(8).toLocalDate());
+                     dueBy = rs.getDate(9).toLocalDate().toString();
++                    proofs = rs.getInt(10);
+                 }
+             }
+             // Only a DRAFT may be edited: an OPEN claim is changed by voiding it and adding a new one.
+@@ -132,7 +134,7 @@ public final class ClaimController {
+                     "person", personName(c, sheet, personId), "amount", amount.toPlainString(),
+                     "date", date.toString())));
+             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
+-                    settledDue, openedBy, stated, statedDue, corrects, dueBy, log(c, sheet, claimId), null, false));
++                    settledDue, openedBy, stated, statedDue, corrects, dueBy, log(c, sheet, claimId), null, false, proofs));
+         }
+     }
+ 
+@@ -298,6 +300,16 @@ public final class ClaimController {
+                 c.rollback();
+                 throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
+             }
++            // A claim whose due is above the proof threshold in force on its date is not settled or
++            // approved while it has no proof (a due of n/a is within any threshold).
++            if (to.equals("SETTLED") && claim.proofs() == 0) {
++                BigDecimal threshold = SettingsController.proofThreshold(c, sheet, LocalDate.parse(claim.date()));
++                BigDecimal due = dueNow(c, sheet, claim);
++                if (threshold != null && due != null && due.compareTo(threshold) > 0) {
++                    c.rollback();
++                    throw new ConflictResponse("a claim whose due is above the proof threshold needs a proof first");
++                }
++            }
+             // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
+             // n/a is within any limit); one above it goes to PENDING for a steward to approve.
+             if (to.equals("SETTLED") && claim.status().equals("OPEN") && !steward) {
+@@ -361,7 +373,7 @@ public final class ClaimController {
+             Audit.commit(c, sheet, user, before, Audit.line(event, sheet, user, fields));
+             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
+                     money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), log,
+-                    claim.deferredUntil(), claim.deferred() && isOpenStatus(to));
++                    claim.deferredUntil(), claim.deferred() && isOpenStatus(to), claim.proofs());
+         }
+     }
+ 
+@@ -427,7 +439,7 @@ public final class ClaimController {
+             Audit.commit(c, sheet, user, before, Audit.line("CLAIM_REASSIGNED", sheet, user, fields));
+             ctx.json(new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
+                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+-                    claim.log(), claim.deferredUntil(), claim.deferred()));
++                    claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs()));
+         }
+     }
+ 
+@@ -458,7 +470,7 @@ public final class ClaimController {
+             BigDecimal old = dueNow(c, sheet, claim);
+             // The figure it would have today as an open claim bound by no statement.
+             Claim live = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+-                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log(), null, false);
++                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log(), null, false, claim.proofs());
+             BigDecimal fresh = withLateCharge(c, sheet, live, liveOrBoundDue(c, sheet, live));
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+@@ -532,6 +544,46 @@ public final class ClaimController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/proof: raises a claim's proofs count by one and writes
++     * CLAIM_PROOF_ADDED ending proofs=&lt;count&gt;. Refused (409) for a SETTLED or VOID claim, or one
++     * dated inside a closed period.
++     */
++    public static void addProof(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Claim claim = find(c, sheet, claimId);
++            if (claim.status().equals("SETTLED") || claim.status().equals("VOID")) {
++                c.rollback();
++                throw new ConflictResponse("a " + claim.status() + " claim cannot gain a proof");
++            }
++            refuseIfClosed(c, sheet, LocalDate.parse(claim.date()));
++            Rollup.Snapshot before = Rollup.take(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ? AND proofs = ?")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                ps.setString(3, claim.status());
++                ps.setInt(4, claim.proofs());
++                if (ps.executeUpdate() == 0) {
++                    c.rollback();
++                    throw new ConflictResponse("the claim changed meanwhile");
++                }
++            }
++            String[] fields = withNumber(claim.number(),
++                    "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
++                    "date", claim.date());
++            fields = java.util.Arrays.copyOf(fields, fields.length + 2);
++            fields[fields.length - 2] = "proofs";
++            fields[fields.length - 1] = Integer.toString(claim.proofs() + 1);
++            Audit.commit(c, sheet, user, before, Audit.line("CLAIM_PROOF_ADDED", sheet, user, fields));
++            ctx.json(find(c, sheet, claimId));
++        }
++    }
++
+     /** Body of a deferral: the date the claim is deferred until. */
+     public record DeferRequest(String until) {
+     }
+@@ -754,7 +806,7 @@ public final class ClaimController {
+     /** One claim on the sheet; a 404 when there is no such claim. */
+     private static Claim find(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until FROM claim WHERE id = ? AND sheet_id = ?")) {
++                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -766,7 +818,7 @@ public final class ClaimController {
+                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                         rs.getDate(13).toLocalDate().toString(), log(c, sheet, claimId),
+-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)));
++                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), SheetController.today(c, sheet)), rs.getInt(15));
+             }
+         }
+     }
+@@ -777,7 +829,7 @@ public final class ClaimController {
+         Map<Long, List<String>> logs = logsBySheet(c, sheet);
+         LocalDate today = SheetController.today(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
++                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, deferred_until, proofs FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -787,7 +839,7 @@ public final class ClaimController {
+                         rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                         rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                         rs.getDate(13).toLocalDate().toString(), logs.getOrDefault(rs.getLong(1), List.of()),
+-                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today));
++                        deferredUntil(rs.getDate(14)), deferred(rs.getString(6), rs.getDate(14), today), rs.getInt(15));
+                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
+                 }
+             }
+@@ -947,11 +999,11 @@ public final class ClaimController {
+      * it was bound to (null when it had none), and for a correction (a negative amount) the
+      * number of the settled claim it corrects (null otherwise), and its due-by (yyyy-MM-dd), fixed
+      * when it was created from the terms of its person's grade in force on its date, and its
+-     * status log, oldest first (see {@link #log}).
++     * status log, oldest first (see {@link #log}), and how many proofs it has.
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+-            String dueBy, List<String> log, String deferredUntil, boolean deferred) {
++            String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs) {
+ 
+         /** Whether this is a correction: a negative amount, due with no floor and no late charge. */
+         public boolean isCorrection() {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index f8e7f374..8ffb0a50 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -37,7 +37,7 @@ public final class SettingsController {
+     private static final Set<String> ROLES = Set.of("clerk", "steward");
+     private static final List<String> GRADES = List.of("A", "B", "C");
+     /** The settings that are dated: each value holds from a from-date. */
+-    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap");
++    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap", "proof-threshold");
+ 
+     private SettingsController() {
+     }
+@@ -62,8 +62,9 @@ public final class SettingsController {
+         boolean setPolicy = req != null && req.policyDate() != null;
+         boolean setNumbering = req != null && req.periodNumberingFrom() != null;
+         boolean setCap = req != null && req.cap() != null;
++        boolean setProof = req != null && req.proofThreshold() != null;
+         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
+-        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms && !setCap) {
++        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms && !setCap && !setProof) {
+             throw new BadRequestResponse("no setting was given");
+         }
+         BigDecimal limit = null;
+@@ -86,6 +87,16 @@ public final class SettingsController {
+                 cap = new BigDecimal(text).setScale(2);
+             }
+         }
++        BigDecimal proofThreshold = null;
++        if (setProof) {
++            String text = req.proofThreshold().trim();
++            if (!text.isEmpty()) {
++                if (!LIMIT.matcher(text).matches()) {
++                    throw new BadRequestResponse("the proof threshold must be 0.00 or more with up to two decimals, or blank");
++                }
++                proofThreshold = new BigDecimal(text).setScale(2);
++            }
++        }
+         BigDecimal floor = null;
+         if (setFloor) {
+             String text = req.floor().trim();
+@@ -223,6 +234,11 @@ public final class SettingsController {
+                 before.add(Rollup.take(c, sheet));
+                 entries.add(record(c, sheet, user, "cap", cap == null ? null : cap.toPlainString(), froms, today));
+             }
++            if (setProof) {
++                before.add(Rollup.take(c, sheet));
++                entries.add(record(c, sheet, user, "proof-threshold",
++                        proofThreshold == null ? null : proofThreshold.toPlainString(), froms, today));
++            }
+             Audit.commitSteps(c, sheet, user, before, entries);
+             ctx.json(view(c, sheet));
+         }
+@@ -282,6 +298,8 @@ public final class SettingsController {
+         out.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
+         BigDecimal cap = cap(c, sheet);
+         out.put("cap", cap == null ? null : cap.toPlainString());
++        BigDecimal proof = proofThreshold(c, sheet, today);
++        out.put("proofThreshold", proof == null ? null : proof.toPlainString());
+         out.put("roles", roles);
+         out.put("history", history(c, sheet));
+         return out;
+@@ -353,6 +371,14 @@ public final class SettingsController {
+         return moneyOn(c, sheet, "clerk-limit", SheetController.today(c, sheet), null);
+     }
+ 
++    /**
++     * The sheet's proof threshold in force on {@code date}, or null when it has none: a claim dated
++     * then whose due is above it is not settled or approved while it has no proof.
++     */
++    static BigDecimal proofThreshold(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
++        return moneyOn(c, sheet, "proof-threshold", date, null);
++    }
++
+     /** The sheet's cap in force on its today: the most a person's due-total can be, or null when it has none. */
+     static BigDecimal cap(Connection c, String sheet) throws SQLException {
+         return moneyOn(c, sheet, "cap", SheetController.today(c, sheet), null);
+@@ -454,7 +480,7 @@ public final class SettingsController {
+ 
+     /** Body of a settings change. */
+     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+-            Map<String, String> gradeTerms, String cap, Map<String, String> from) {
++            Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold) {
+     }
+ 
+     /** Body of a role assignment. */
+diff --git a/src/main/resources/db/migration/V37__claim_proofs.sql b/src/main/resources/db/migration/V37__claim_proofs.sql
+new file mode 100644
+index 00000000..ec0580ec
+--- /dev/null
++++ b/src/main/resources/db/migration/V37__claim_proofs.sql
+@@ -0,0 +1,4 @@
++-- How many proofs a claim has: raised by one at a time (never on a SETTLED or VOID claim, nor one
++-- dated inside a closed period). A claim whose due is above the sheet's proof threshold in force on
++-- its date cannot be settled or approved while it has none.
++ALTER TABLE claim ADD COLUMN proofs INT NOT NULL DEFAULT 0;
