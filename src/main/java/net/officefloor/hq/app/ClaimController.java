@@ -940,10 +940,39 @@ public final class ClaimController {
      * or dated within one of its person's holds and not bound by a statement.
      */
     static boolean counts(Claim claim, List<PersonController.Hold> holds) {
-        if ("SETTLED".equals(claim.status())) {
+        return countsAs(claim, claim.status(), holds);
+    }
+
+    /**
+     * Whether the claim counts in a period ending on the day: by the status it had at the end of
+     * that day as its log records it (none: added after, so it does not count), with its figure as
+     * shown now, and left out when deferred or held as the live rules say.
+     */
+    static boolean countsAtEnd(Claim claim, LocalDate end, List<PersonController.Hold> holds) {
+        String status = statusAt(claim, end);
+        return status != null && countsAs(claim, status, holds);
+    }
+
+    private static final java.util.regex.Pattern LOG_LINE =
+            java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=\\S*$");
+
+    /** The claim's status at the end of the day by its log (the last line dated on or before it); null with none. */
+    static String statusAt(Claim claim, LocalDate day) {
+        String status = null;
+        for (String line : claim.log()) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(line);
+            if (m.matches() && !LocalDate.parse(m.group(2)).isAfter(day)) {
+                status = m.group(1);
+            }
+        }
+        return status;
+    }
+
+    private static boolean countsAs(Claim claim, String status, List<PersonController.Hold> holds) {
+        if ("SETTLED".equals(status)) {
             return true;
         }
-        if (!"OPEN".equals(claim.status()) && !"PENDING".equals(claim.status())) {
+        if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
             return false;
         }
         // A deferred claim counts in no total until the sheet's today reaches its date.

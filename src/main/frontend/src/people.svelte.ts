@@ -34,8 +34,33 @@ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'r
  *  OPEN or PENDING claim dated within one of its person's holds counts toward none, unless a
  *  statement binds it. */
 export function counts(c: Claim, p: Person): boolean {
-  return c.status === 'SETTLED'
-    || (live(c) && !deferred(c, session.today) && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
+  return countsAs(c, c.status, p);
+}
+
+/** Whether the claim counts in a period ending on the day: by the status it had at the end of that
+ *  day as its log records it (none: added after, so it does not count), left out when deferred or
+ *  held as the live rules say. */
+export function countsAtEnd(c: Claim, p: Person, end: string): boolean {
+  const status = statusAt(c, end);
+  return status !== null && countsAs(c, status, p);
+}
+
+const LOG_LINE = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
+
+/** The claim's status at the end of the day by its log (the last line dated on or before it); null with none. */
+export function statusAt(c: Claim, day: string): ClaimStatus | null {
+  let status: ClaimStatus | null = null;
+  for (const line of c.log) {
+    const m = LOG_LINE.exec(line);
+    if (m && m[2] <= day) status = m[1] as ClaimStatus;
+  }
+  return status;
+}
+
+function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
+  return status === 'SETTLED'
+    || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
+      && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
 }
 
 /** An OPEN claim deferred until a date the sheet's today has not reached: it counts in no total, is

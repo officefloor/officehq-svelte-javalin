@@ -1,7 +1,7 @@
 // The active sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive,
 // no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
 import { getJson, postJson } from './api/http';
-import { cents, counts, type Person } from './people.svelte';
+import { cents, countsAtEnd, type Person } from './people.svelte';
 import { claimDue } from './rates.svelte';
 
 export type Period = { id: number; name: string; from: string; to: string;
@@ -60,7 +60,8 @@ export function periodOf(date: string): Period | undefined {
 }
 
 /**
- * A person's due-total for a period, in cents: the due of their counted claims dated in it; when
+ * A person's due-total for a period, in cents: the due, as shown now, of their claims dated in it
+ * that counted at the end of its last day by their status logs; when
  * the period is closed, the figure fixed at closing (0 for a person added after it closed).
  */
 export function personPeriodDue(period: Period, person: Person): number {
@@ -70,7 +71,7 @@ export function personPeriodDue(period: Period, person: Person): number {
   }
   let sum = 0;
   for (const c of person.claims) {
-    if (counts(c, person) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, person) ?? 0;
+    if (countsAtEnd(c, person, period.to) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, person) ?? 0;
   }
   return sum;
 }

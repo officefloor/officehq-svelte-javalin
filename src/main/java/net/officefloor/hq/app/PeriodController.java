@@ -147,7 +147,8 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{periodId}/close — closes the period, fixing its due-total at
-     * that moment: the figures of its counted (open or settled) claims. Closing a closed period is
+     * that moment: the figures, as shown then, of its claims that counted (open or settled) at the end
+     * of its last day by their status logs. Closing a closed period is
      * refused (409).
      */
     public static void close(Context ctx) throws SQLException {
@@ -193,7 +194,7 @@ public final class PeriodController {
                         if (day.isBefore(from) || day.isAfter(to)) {
                             continue;
                         }
-                        if (!ClaimController.counts(claim, holds.getOrDefault(entry.getKey(), List.of()))) {
+                        if (!ClaimController.countsAtEnd(claim, to, holds.getOrDefault(entry.getKey(), List.of()))) {
                             continue;
                         }
                         BigDecimal figure = ClaimController.withLate(ClaimController.figureOf(c, sheet, claim), late, claim);
