@@ -1,0 +1,29 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 814a0f31..c1260f04 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -844,7 +844,8 @@ public final class PersonController {
+     /**
+      * What a statement of the person records, from the sheet {@code c} reads with its today: the
+      * claims it binds with their figures, and its due-total. A statement now counts every SETTLED
+-     * claim and every OPEN or PENDING one neither deferred nor dated within a hold; one as of a date
++     * claim and every OPEN or PENDING one neither deferred nor dated within a hold (a reached
++     * retirement holding no claim a statement bound); one as of a date
+      * counts the claims that counted in the totals then ({@link #countsLive}). Null when the
+      * person is not on the sheet.
+      */
+@@ -862,10 +863,13 @@ public final class PersonController {
+         // An OPEN claim dated within one of the person's holds counts in no live total, so a
+         // statement neither counts nor binds it (whatever an earlier statement bound).
+         List<Hold> holds = countingHoldsBySheet(c, sheet).getOrDefault(personId, List.of());
++        // A reached retirement leaves out no claim a statement bound (as in the live totals): a
++        // stated claim is left out only by one of the person's own holds.
++        List<Hold> ownHolds = holds.stream().filter(h -> h != RETIRED).toList();
+         List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
+                 .getOrDefault(personId, List.of()).stream()
+                 .filter(x -> asOf ? countsLive(x, holds) : x.status().equals("SETTLED")
+-                        || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, holds))).toList();
++                        || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, x.stated() ? ownHolds : holds))).toList();
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         boolean figured = false;
+         List<Bound> bound = new ArrayList<>();
