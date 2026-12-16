@@ -35,6 +35,10 @@
   // day plus that many days is before the sheet's today.
   let reviewSla = $state('');
   let reviewSlaTouched = $state(false);
+  // The maximum of open claims per person (a whole number, blank for none; not dated): a claim is
+  // not opened while its person already has that many OPEN or PENDING claims.
+  let maxOpen = $state('');
+  let maxOpenTouched = $state(false);
   // The default grade (one of the grades, blank for A; not dated): the grade the quick-add bar gives
   // a new person, and the grade of an import line with a blank grade.
   let defaultGrade = $state('');
@@ -102,7 +106,7 @@
   let entryTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'escalate' | 'scoreMid' | 'scoreHigh' | 'scoreLog' | 'reviewSla' | 'defaultGrade' | 'proofKinds' | 'parent' | 'fiscal' | 'gradeLimit' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'escalate' | 'scoreMid' | 'scoreHigh' | 'scoreLog' | 'reviewSla' | 'maxOpen' | 'defaultGrade' | 'proofKinds' | 'parent' | 'fiscal' | 'gradeLimit' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'note-threshold' | 'review-threshold' | 'rounding';
   let froms = $state<Record<DatedKey, string>>({
@@ -149,7 +153,7 @@
     settingsError = '';
     // A grade's clerk limit last focused is saved, even with no keystroke, while nothing was typed into.
     const nothingTyped = !limitTouched && !floorTouched && !roundingTouched && !termsTouched && !lateTouched && !capTouched
-      && !potTouched && !alertTouched && !escalateTouched && !scoreMidTouched && !scoreHighTouched && !scoreLogTouched && !reviewSlaTouched && !defaultGradeTouched && !proofKindsTouched
+      && !potTouched && !alertTouched && !escalateTouched && !scoreMidTouched && !scoreHighTouched && !scoreLogTouched && !reviewSlaTouched && !maxOpenTouched && !defaultGradeTouched && !proofKindsTouched
       && !parentTouched && !fiscalTouched && !proofTouched && !noteTouched && !reviewTouched && !policyTouched
       && !numberingTouched && !graceTouched && !entryTouched
       && !GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g] || proofGradeTouched[g] || limitGradeTouched[g])
@@ -183,6 +187,8 @@
     const scoreLogChanged = scoreLogTouched || lastFocused === 'scoreLog';
     // The review SLA likewise.
     const reviewSlaChanged = reviewSlaTouched || lastFocused === 'reviewSla';
+    // The maximum of open claims likewise.
+    const maxOpenChanged = maxOpenTouched || lastFocused === 'maxOpen';
     // The default grade likewise.
     const defaultGradeChanged = defaultGradeTouched || lastFocused === 'defaultGrade';
     // The proof kinds likewise.
@@ -193,7 +199,7 @@
     const parentChanged = parentTouched || lastFocused === 'parent';
     // The fiscal year start month likewise.
     const fiscalChanged = fiscalTouched || lastFocused === 'fiscal';
-    const othersTouched = reviewChanged || fiscalChanged || parentChanged || potChanged || alertChanged || escalateChanged || scoreMidChanged || scoreHighChanged || scoreLogChanged || reviewSlaChanged || defaultGradeChanged || proofKindsChanged || limitChanged || floorTouched || roundingTouched || termsTouched || lateTouched || anyGradeTouched;
+    const othersTouched = reviewChanged || fiscalChanged || parentChanged || potChanged || alertChanged || escalateChanged || scoreMidChanged || scoreHighChanged || scoreLogChanged || reviewSlaChanged || maxOpenChanged || defaultGradeChanged || proofKindsChanged || limitChanged || floorTouched || roundingTouched || termsTouched || lateTouched || anyGradeTouched;
     // The grace days are saved when typed into, or when they were the field last focused while no
     // other setting was typed into (blanking an already blank field types nothing).
     const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !noteTouched && !policyTouched
@@ -202,7 +208,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; reviewSla?: string; defaultGrade?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; gradeLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; reviewSla?: string; maxOpen?: string; defaultGrade?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; gradeLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -367,6 +373,14 @@
       }
       body.reviewSla = days;
     }
+    if (maxOpenChanged) {
+      const max = maxOpen.trim();
+      if (max !== '' && !/^\d{1,4}$/.test(max)) {
+        settingsError = 'Type the maximum of open claims as a whole number, 0 or more, or leave it blank for none.';
+        return;
+      }
+      body.maxOpen = max;
+    }
     if (defaultGradeChanged) {
       const grade = defaultGrade.trim();
       if (grade !== '' && !(GRADES as string[]).includes(grade)) {
@@ -492,6 +506,7 @@
       scoreHighTouched = false;
       scoreLogTouched = false;
       reviewSlaTouched = false;
+      maxOpenTouched = false;
       defaultGradeTouched = false;
       proofKindsTouched = false;
       parentTouched = false;
@@ -747,6 +762,13 @@
       <input data-testid="setting-review-sla" bind:value={reviewSla}
         onfocus={() => (lastFocused = 'reviewSla')}
         oninput={() => { settingsError = ''; reviewSlaTouched = true; }} />
+    </label>
+    <p>Maximum open claims <strong data-testid="setting-max-open-current">{people.settings.maxOpen}</strong></p>
+    <label>
+      Maximum open claims (per person, OPEN or PENDING; blank for none)
+      <input data-testid="setting-max-open" bind:value={maxOpen}
+        onfocus={() => (lastFocused = 'maxOpen')}
+        oninput={() => { settingsError = ''; maxOpenTouched = true; }} />
     </label>
     <p>Default grade <strong data-testid="setting-default-grade-current">{people.settings.defaultGrade}</strong></p>
     <label>

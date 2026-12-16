@@ -100,6 +100,7 @@ public final class SettingsController {
         boolean setScoreHigh = req != null && req.scoreHigh() != null;
         boolean setScoreLog = req != null && req.scoreLog() != null;
         boolean setReviewSla = req != null && req.reviewSla() != null;
+        boolean setMaxOpen = req != null && req.maxOpen() != null;
         boolean setProofKinds = req != null && req.proofKinds() != null;
         boolean setDefaultGrade = req != null && req.defaultGrade() != null;
         boolean setParent = req != null && req.parent() != null;
@@ -128,7 +129,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setGradeLimit && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setScoreMid && !setScoreHigh && !setScoreLog && !setReviewSla && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setGradeLimit && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setScoreMid && !setScoreHigh && !setScoreLog && !setReviewSla && !setMaxOpen && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -394,6 +395,17 @@ public final class SettingsController {
                 reviewSla = Integer.parseInt(text);
             }
         }
+        // The maximum of open claims per person: a whole number; blank (null) means none.
+        Integer maxOpen = null;
+        if (setMaxOpen) {
+            String text = req.maxOpen().trim();
+            if (!text.isEmpty()) {
+                if (!TERMS.matcher(text).matches()) {
+                    throw new BadRequestResponse("the maximum of open claims must be a whole number, 0 or more, or blank");
+                }
+                maxOpen = Integer.parseInt(text);
+            }
+        }
         // The default grade: one of the grades; blank (null) means A.
         String defaultGrade = null;
         if (setDefaultGrade) {
@@ -617,6 +629,20 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "review-sla", "value", reviewSla == null ? "" : reviewSla.toString()));
             }
+            if (setMaxOpen) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
+                    if (maxOpen == null) {
+                        ps.setNull(1, java.sql.Types.INTEGER);
+                    } else {
+                        ps.setInt(1, maxOpen);
+                    }
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "max-open", "value", maxOpen == null ? "" : maxOpen.toString()));
+            }
             if (setDefaultGrade) {
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
@@ -779,6 +805,8 @@ public final class SettingsController {
         out.put("scoreLog", scoreLog(c, sheet) ? "on" : "");
         Integer sla = reviewSla(c, sheet);
         out.put("reviewSla", sla == null ? "" : sla.toString());
+        Integer max = maxOpen(c, sheet);
+        out.put("maxOpen", max == null ? "" : max.toString());
         String storedGrade = storedDefaultGrade(c, sheet);
         out.put("defaultGrade", storedGrade == null ? "" : storedGrade);
         out.put("proofKinds", String.join(",", proofKinds(c, sheet)));
@@ -1205,6 +1233,20 @@ public final class SettingsController {
         return grade == null ? "A" : grade;
     }
 
+    /** The sheet's maximum of open claims per person: null when blank (none). */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT max_open FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int max = rs.getInt(1);
+                return rs.wasNull() ? null : max;
+            }
+        }
+    }
+
     /** The sheet's review SLA in days: null when blank (none). */
     static Integer reviewSla(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
@@ -1470,7 +1512,7 @@ public final class SettingsController {
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeProof, Map<String, String> gradeLimit, String pot, String parent, String fiscalStartMonth,
-            String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh, String scoreLog) {
+            String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */

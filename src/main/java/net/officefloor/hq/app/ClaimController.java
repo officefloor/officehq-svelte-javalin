@@ -683,6 +683,29 @@ public final class ClaimController {
     }
 
     /**
+     * The sheet's maximum of open claims per person: a claim is not opened while its person already
+     * has that many OPEN or PENDING claims (none when the setting is blank).
+     */
+    private static void refuseIfAtMaxOpen(Connection c, String sheet, long person) throws SQLException {
+        Integer max = SettingsController.maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, person);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getLong(1) >= max) {
+                    c.rollback();
+                    throw new ConflictResponse("the person already has " + max + " open claims, the sheet's maximum");
+                }
+            }
+        }
+    }
+
+    /**
      * Opens a DRAFT claim on the connection (auto-commit off) exactly as the open button does,
      * without committing: a refusal throws, and the caller rolls back.
      */
@@ -806,6 +829,7 @@ public final class ClaimController {
                     ps.executeQuery().close();
                 }
                 PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
+                refuseIfAtMaxOpen(c, sheet, claim.personId());
             }
             // A claim whose due is above the review threshold in force on its date goes to REVIEW
             // when opened, unnumbered, until a steward reviews it (a due of n/a is within any threshold).
