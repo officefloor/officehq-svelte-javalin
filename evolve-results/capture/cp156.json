@@ -1,0 +1,69 @@
+{
+  "checkpoint": 156,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp156_forward-only-rates",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    118
+  ],
+  "replaced_tests": [
+    "cp118_import-rates.spec.ts::import rates",
+    "cp118_import-rates.spec.ts::import rates scenario 3"
+  ],
+  "request": {
+    "spec": "A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to\nclaims added after it was saved (by any path), and claims already on the sheet keep using the rates\nthat applied to them. A rate with no from-date, or with a from-date before the sheet's today when it\nis saved, applies to every claim as before. The rates panel, the rate preview and the rate calendar\nshow the rate in force without regard to this.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate saved with a from-date on or after the sheet's today is forward-only: it applies only to\nclaims added after it was saved (by any path), and claims already on the sheet keep using the rates\nthat applied to them. A rate with no from-date, or with a from-date before the sheet's today when it\nis saved, applies to every claim as before. The rates panel, the rate preview and the rate calendar\nshow the rate in force without regard to this.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "649df83255b1e59c1206bdf2f8d9611090e324c9",
+  "reset_sha": "",
+  "preagent_sha": "930b47dbd4003bd09fd235461ed898dc14634868",
+  "prev_sha": "930b47dbd4003bd09fd235461ed898dc14634868",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.144766,
+    "input_tokens": 54,
+    "output_tokens": 15965,
+    "cache_read_tokens": 1445610,
+    "cache_creation_tokens": 67016,
+    "num_turns": 28,
+    "duration_ms": 317936,
+    "duration_api_ms": 173886,
+    "model": "claude-opus-5-5",
+    "session_id": "ee4839a1-9732-4135-8545-d59c0c14e87b",
+    "stop_reason": "success",
+    "result_text": "Forward-only rates are in, and all four tests in `bin/e2e` pass (the first one failed before the change).\n\n**How it works:**\n- **Stored data:** a new migration, `V85__rate_forward_only.sql`. Every claim now gets an increasing number when it is added (`claim.added_seq`, drawn from a sequence). Rates (and saved older rate versions) get a `forward_after` column. When a rate is saved with a from-date on or after the sheet's today, `forward_after` records the highest claim number at that moment. Otherwise it stays empty and the rate applies to every claim, as before.\n- **Server:** a claim's due (`ClaimController`, via the new `RateController.forClaim`) skips any forward-only rate saved after the claim was added. It falls back to the latest rate that does apply to it, and the same rule holds for rates on parent sheets. The rates panel, the preview's \"what if\" figure and the person-level \"no rate today\" checks still use the rate in force, with no filtering.\n- **Front end:** the screen works out dues itself in `people.svelte.ts`, so it needed the same rule. Claims now come with `added` and rates with `forwardAfter`. The due calculation passes the claim's number to `rateOn`, while the rates panel and calendar call it without one and see the plain rate in force.\n- **Every way a claim gets added** creates a new row, so it gets a new number automatically. That covers the form, paste, quick-add, split and transfer. Cloning a sheet keeps each claim's original number, so the cloned sheet's forward-only rates apply to the same claims they did on the source.\n\n**Two cases the request doesn't settle:**\n- **Re-saving a forward-only rate for the same grade and from-date** resets its cut-off to the new save. Claims added between the two saves then stop using it and fall back to the next rate that applies.\n- **A claim added while a rate is being saved at the same moment** might land on the wrong side of the cut-off. This only matters with two users acting at exactly the same time.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.144766,
+        "num_turns": 28,
+        "duration_ms": 317936,
+        "duration_api_ms": 173886,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp156.agent.jsonl",
+  "agent_diff_file": "cp156.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
