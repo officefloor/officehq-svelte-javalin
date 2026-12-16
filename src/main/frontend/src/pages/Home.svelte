@@ -20,6 +20,7 @@
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import Activity from '../components/Activity.svelte';
+  import Duplicates from '../components/Duplicates.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
 
   let name = $state('');
@@ -293,7 +294,7 @@
       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<Header /><Dashboard /><Consolidated /><Rates /><Holidays /><VoidReasons /><Notes /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><Activity /><TreeSearch />{/key}
+    {#key session.sheet}<Header /><Dashboard /><Consolidated /><Rates /><Holidays /><VoidReasons /><Notes /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><Activity /><Duplicates /><TreeSearch />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}
