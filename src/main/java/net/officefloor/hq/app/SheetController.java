@@ -288,6 +288,7 @@ public final class SheetController {
             out.put("templates", TemplateController.bySheet(c, id));
             out.put("plans", PlanController.bySheet(c, id));
             out.put("pools", PoolController.bySheet(c, id));
+            out.put("crews", CrewController.bySheet(c, id));
             out.put("comments", CommentController.bySheet(c, id));
             out.put("lines", LineController.bySheet(c, id));
             int lastBatch = ClaimController.lastBatch(c, id);

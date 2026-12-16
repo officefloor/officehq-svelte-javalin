@@ -2,7 +2,7 @@
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
   import { LOCALES, loadLocale, locale, saveLocale, type Locale } from '../locale.svelte';
-  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Plan, type Template, type VoidReason, type Descendants } from '../people.svelte';
+  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Crew, type Plan, type Template, type VoidReason, type Descendants } from '../people.svelte';
   import { loadColumns } from '../columns.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
@@ -10,6 +10,7 @@
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
   import Pools from '../components/Pools.svelte';
+  import Crews from '../components/Crews.svelte';
   import Periods from '../components/Periods.svelte';
   import SheetSettings from '../components/SheetSettings.svelte';
   import Summary from '../components/Summary.svelte';
@@ -61,7 +62,7 @@
     }
   }
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -76,6 +77,7 @@
     people.templates = sheet.templates ?? [];
     people.plans = sheet.plans ?? [];
     people.pools = sheet.pools ?? [];
+    people.crews = sheet.crews ?? [];
     people.comments = sheet.comments ?? {};
     people.lines = sheet.lines ?? {};
     people.periods = sheet.periods;
@@ -286,7 +288,7 @@
       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<Header /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
+    {#key session.sheet}<Header /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}

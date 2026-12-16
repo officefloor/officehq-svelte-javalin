@@ -100,6 +100,9 @@ public final class TransferController {
                         name = rs.getString(1);
                         terms = (Integer) rs.getObject(3);
                         contact = rs.getString(4);
+                        if (CrewController.leadsACrew(c, sheet, personId)) {
+                            throw new ConflictResponse("a crew's lead cannot be transferred");
+                        }
                     }
                 }
                 List<String> aliases = PersonController.aliasesBySheet(c, sheet).getOrDefault(personId, List.of());
@@ -265,6 +268,7 @@ public final class TransferController {
                 execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)",
                         sheet, personId, personId);
                 execute(c, "DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
@@ -286,7 +290,7 @@ public final class TransferController {
                 Audit.commitTwo(c, user,
                         sheet, before, Audit.line("PERSON_TRANSFERRED", sheet, user, "name", name, "to", to),
                         to, toBefore, toEntries);
-                ctx.json(new PersonController.Merged(PersonController.list(c, sheet), PoolController.bySheet(c, sheet)));
+                ctx.json(new PersonController.Merged(PersonController.list(c, sheet), PoolController.bySheet(c, sheet), CrewController.bySheet(c, sheet)));
             } catch (RuntimeException e) {
                 c.rollback();
                 throw e;

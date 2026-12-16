@@ -1334,6 +1334,9 @@ public final class PersonController {
                 execute(c, "DELETE FROM pool_member WHERE sheet_id = ? AND id = ?", sheet, memberId);
             }
 
+            // Crews: led by the other in the merged person's place; memberships moved to the other.
+            CrewController.merge(c, sheet, personId, intoId);
+
             // A closed period's recorded totals: the merged person's go to the other.
             try (PreparedStatement ps = c.prepareStatement(
                     "MERGE INTO period_person_total t USING (SELECT period_id, total, carried FROM period_person_total WHERE person_id = ?) m "
@@ -1373,7 +1376,7 @@ public final class PersonController {
 
             Audit.commit(c, sheet, user, before, Audit.line("PERSON_MERGED", sheet, user,
                     "from", from, "into", into));
-            ctx.json(new Merged(list(c, sheet), PoolController.bySheet(c, sheet)));
+            ctx.json(new Merged(list(c, sheet), PoolController.bySheet(c, sheet), CrewController.bySheet(c, sheet)));
         }
     }
 
@@ -1456,8 +1459,8 @@ public final class PersonController {
     public record MergeRequest(Long intoId) {
     }
 
-    /** The result of a merge: the sheet's people and pools as stored. */
-    public record Merged(List<Person> people, List<PoolController.Pool> pools) {
+    /** The result of a merge: the sheet's people, pools and crews as stored. */
+    public record Merged(List<Person> people, List<PoolController.Pool> pools, List<CrewController.Crew> crews) {
     }
 
     /** Body of an alias add: the alias. */

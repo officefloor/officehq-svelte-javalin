@@ -263,6 +263,9 @@ export type PoolMember = {
 /** A pool: a unique name and its members, in the order added. */
 export type Pool = { name: string; members: PoolMember[] };
 
+/** A crew: its name, its lead (id and name) and its members (each a person of the sheet), in the order added. */
+export type Crew = { name: string; leadId: number; lead: string; members: { personId: number; name: string }[] };
+
 /** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
 /** `withSelf`: the sheet's own live figures are already added in (a screen showing the sheet as of a
  *  date: the consolidated figures are not dated). */
@@ -283,6 +286,8 @@ export const people = $state({
   plans: [] as Plan[],
   /** The sheet's pools, in the order added. */
   pools: [] as Pool[],
+  /** The sheet's crews, in the order added. */
+  crews: [] as Crew[],
   /** Each claim's comment lines by claim id, oldest first: `<user> on <date>: <text>`. */
   comments: {} as Record<number, string[]>,
   /** Each claim's lines by claim id, oldest first: `<label> <qty> x <unit>`. */
@@ -833,6 +838,16 @@ export function excessCents(p: Person): number {
   const sum = figuresCents(p);
   const capped = personDueCents(p);
   return sum === null || capped === null ? 0 : sum - capped;
+}
+
+/** A crew's due-total, in cents: its lead's and members' due-totals added up, n/a skipped. */
+export function crewDueCents(crew: Crew): number {
+  const ids = [crew.leadId, ...crew.members.map((m) => m.personId)];
+  return ids.reduce((sum, id) => {
+    const p = people.list.find((x) => x.id === id);
+    const d = p ? personDueCents(p) : null;
+    return sum + (d ?? 0);
+  }, 0);
 }
 
 /** Cents shown with two decimals, or n/a when there is no value. */

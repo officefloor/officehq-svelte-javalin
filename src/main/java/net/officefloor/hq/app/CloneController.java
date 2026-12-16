@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * Cloning a sheet to another id, one never used. The clone gets the sheet's today, settings, roles,
  * rates, holidays, void reasons, templates and tags; its people (grades, terms, contacts, aliases,
- * holds, retirements, patrons); its pools; its periods, every one open; and its claims (status,
+ * holds, retirements, patrons); its pools; its crews; its periods, every one open; and its claims (status,
  * frozen settled figures, dates, notes, tags, logs, comments and lines). Each claim that had a number is
  * numbered afresh by the clone's own numbering, in the order the claims were opened (the sheet's
  * today when each was first opened, then the order they were added to the clone: people in list
@@ -242,6 +242,36 @@ public final class CloneController {
                     ins.setBigDecimal(5, rs.getBigDecimal(4));
                     ins.setDate(6, rs.getDate(5));
                     ins.setDate(7, rs.getDate(6));
+                    ins.executeUpdate();
+                }
+            }
+        }
+
+        // Crews, then their members.
+        Map<Long, Long> crews = new HashMap<>();
+        try (PreparedStatement sel = c.prepareStatement("SELECT id, name, lead_id FROM crew WHERE sheet_id = ? ORDER BY id");
+                PreparedStatement ins = c.prepareStatement("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)",
+                        Statement.RETURN_GENERATED_KEYS)) {
+            sel.setString(1, from);
+            try (ResultSet rs = sel.executeQuery()) {
+                while (rs.next()) {
+                    ins.setString(1, to);
+                    ins.setString(2, rs.getString(2));
+                    ins.setLong(3, people.get(rs.getLong(3)));
+                    crews.put(rs.getLong(1), insert(ins));
+                }
+            }
+        }
+        try (PreparedStatement sel = c.prepareStatement(
+                "SELECT crew_id, person_id FROM crew_member WHERE sheet_id = ? ORDER BY id");
+                PreparedStatement ins = c.prepareStatement(
+                        "INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)")) {
+            sel.setString(1, from);
+            try (ResultSet rs = sel.executeQuery()) {
+                while (rs.next()) {
+                    ins.setString(1, to);
+                    ins.setLong(2, crews.get(rs.getLong(1)));
+                    ins.setLong(3, people.get(rs.getLong(2)));
                     ins.executeUpdate();
                 }
             }

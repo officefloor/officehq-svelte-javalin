@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
   import { HttpError, getJson, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -549,13 +549,14 @@
     }
     merging = true;
     try {
-      const r = await postJson<{ people: Person[]; pools: Pool[] }>(
+      const r = await postJson<{ people: Person[]; pools: Pool[]; crews: Crew[] }>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/merge`, { intoId: Number(mergeInto) });
       const gone = person.id;
       people.watched = people.watched.filter((id) => id !== gone);
       selection.people = selection.people.filter((id) => id !== gone);
       selection.claims = [];
       people.pools = r.pools;
+      people.crews = r.crews;
       people.list = r.people;
     } catch (e) {
       personError = e instanceof HttpError && e.status === 403
@@ -584,7 +585,7 @@
     }
     transferring = true;
     try {
-      const r = await postJson<{ people: Person[]; pools: Pool[] }>(
+      const r = await postJson<{ people: Person[]; pools: Pool[]; crews: Crew[] }>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/transfer`, { toSheet: to });
       const gone = person.id;
       people.watched = people.watched.filter((id) => id !== gone);
@@ -592,6 +593,7 @@
       selection.claims = [];
       transferTo = '';
       people.pools = r.pools;
+      people.crews = r.crews;
       people.list = r.people;
     } catch (e) {
       personError = e instanceof HttpError && e.status === 403

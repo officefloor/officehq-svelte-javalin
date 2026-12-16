@@ -91,6 +91,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/plans/generate", PlanController::generate);
             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
             config.routes.post("/api/sheets/{id}/pools/{name}/members", PoolController::addMember);
+            config.routes.post("/api/sheets/{id}/crews", CrewController::add);
+            config.routes.post("/api/sheets/{id}/crews/{name}/members", CrewController::addMember);
             config.routes.post("/api/sheets/{id}/claims/paste", PasteClaimsController::paste);
             config.routes.post("/api/sheets/{id}/claims/bulk-open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/claims/bulk-settle", ClaimController::bulkSettle);
