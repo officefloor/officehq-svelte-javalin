@@ -144,15 +144,16 @@ public final class ClaimController {
             refuseIfRefUsed(c, sheet, ref, claimId);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?, locked_by = NULL WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?, locked_by = NULL, edited_by = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, amount);
                 ps.setDate(2, Date.valueOf(date));
                 ps.setString(3, note);
                 ps.setObject(4, corrects);
                 ps.setString(5, ref);
                 ps.setString(6, tags);
-                ps.setLong(7, claimId);
-                ps.setString(8, sheet);
+                ps.setString(7, user);
+                ps.setLong(8, claimId);
+                ps.setString(9, sheet);
                 ps.executeUpdate();
             }
             recordTags(c, sheet, tags);
@@ -448,6 +449,11 @@ public final class ClaimController {
             if (to.equals("SETTLED") && user.equals(claim.openedBy())) {
                 c.rollback();
                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
+            }
+            // Nor may the user who last edited it.
+            if (to.equals("SETTLED") && user.equals(editedBy(c, sheet, claimId))) {
+                c.rollback();
+                throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
             }
             boolean steward = SettingsController.role(c, sheet, user).equals("steward");
             // Only a steward voids a SETTLED claim, and only within days of its settlement.
@@ -1242,6 +1248,18 @@ public final class ClaimController {
         return withNumber(claim.number(),
                 "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
                 "date", claim.date());
+    }
+
+    /** The user who last saved an edit of a claim, or null when it was never edited. */
+    private static String editedBy(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
     }
 
     /** One claim on the sheet; a 404 when there is no such claim. */

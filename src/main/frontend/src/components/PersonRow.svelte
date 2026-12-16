@@ -45,6 +45,12 @@
   /** The void reason chosen from the sheet's list, by claim id. */
   let voidReasons = $state<Record<number, string>>({});
 
+  /** Whether a refusal is the four-eyes rule for the claim's last editor (the server's message says so). */
+  function lastEditedByMe(e: HttpError): boolean {
+    const title = (e.body as { title?: unknown } | undefined)?.title;
+    return typeof title === 'string' && title.includes('last edited');
+  }
+
   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
@@ -77,6 +83,8 @@
       claimErrors[c.id] = e instanceof HttpError && e.status === 403
         ? c.openedBy === session.user && (action === 'settle' || action === 'approve')
           ? `You opened this claim, so someone else must ${action === 'approve' ? 'approve' : 'settle'} it.`
+          : (action === 'settle' || action === 'approve') && lastEditedByMe(e)
+          ? `You last edited this claim, so someone else must ${action === 'approve' ? 'approve' : 'settle'} it.`
           : action === 'approve' || action === 'reject'
           ? 'Only a steward can approve or reject a pending claim.'
           : `Your role may not ${action} a claim on this sheet.`
