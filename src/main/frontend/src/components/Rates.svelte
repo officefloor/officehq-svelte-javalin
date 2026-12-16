@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { GRADES } from '../people.svelte';
-  import { rates, rateOn, setRate } from '../rates.svelte';
+  import { GRADES, money } from '../people.svelte';
+  import { rates, rateOn, setRate, previewRate } from '../rates.svelte';
   import { session } from '../session.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -11,6 +11,27 @@
   let to = $state('');
   let error = $state('');
   let saving = $state(false);
+
+  let previewGrade = $state<string>('A');
+  let previewPct = $state('');
+  let previewError = $state('');
+  let preview = $state<{ count: number; diff: string } | null>(null);
+
+  function previewChanged(): void {
+    previewError = '';
+    preview = null;
+  }
+
+  function runPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    previewChanged();
+    try {
+      const r = previewRate(previewGrade, previewPct);
+      preview = { count: r.count, diff: money(r.diffCents) };
+    } catch (e) {
+      previewError = (e as Error).message;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -50,6 +71,24 @@
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p role="alert" data-testid="rate-form-error">{error}</p>{/if}
+  </form>
+
+  <form data-testid="rate-preview-form" onsubmit={runPreview}>
+    <label>
+      Grade
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>Candidate rate % <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} oninput={previewChanged} /></label>
+    <button type="submit" data-testid="rate-preview">Preview</button>
+    {#if preview}
+      <p>
+        <span data-testid="rate-preview-count">{preview.count}</span> claims would change, by
+        <span data-testid="rate-preview-diff">{preview.diff}</span>
+      </p>
+    {/if}
+    {#if previewError}<p role="alert" data-testid="rate-preview-error">{previewError}</p>{/if}
   </form>
 
   <ul data-testid="rate-list">

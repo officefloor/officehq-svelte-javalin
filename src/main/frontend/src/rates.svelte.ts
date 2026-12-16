@@ -99,9 +99,11 @@ export function isCorrection(c: Claim): boolean {
  * grade its person has in force on the claim's date. A correction has no floor and no late
  * charge. Null with no figure.
  */
-export function claimDue(c: Claim, p: Person): number | null {
+export function claimDue(c: Claim, p: Person, candidate?: { grade: Grade; pct: string }): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)));
+  const grade = gradeOn(p, c.date);
+  const pct = candidate !== undefined && candidate.grade === grade ? candidate.pct : rateOn(grade, c.date);
+  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp(roundingDate(c, p)));
   if (figure === null) return null;
   if (isCorrection(c)) return figure;
   return Math.max(figure + lateCents(c, figure, session.today), cents(floorOn(c.date)));
@@ -274,4 +276,31 @@ export function settledCents(p: Person): number {
  */
 export function openCents(p: Person): number {
   return counted(p).filter(live).reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+}
+
+/**
+ * A preview of a candidate rate for a grade on every date: how many OPEN and PENDING claims of
+ * people on that grade (the grade in force on the claim's date) would show a different due, and
+ * the sum of the differences (new due minus current due), in cents. A claim bound by a statement
+ * does not change. Nothing is saved.
+ */
+export function previewRate(grade: string, pct: string): { count: number; diffCents: number } {
+  const p = pct.trim();
+  if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
+  if (!p) throw new Error('Enter a rate.');
+  if (!PCT.test(p)) throw new Error('Enter a rate of 0.00 or more, with up to two decimals.');
+  const candidate = { grade: grade as Grade, pct: p };
+  let count = 0;
+  let diffCents = 0;
+  for (const person of people.list) {
+    for (const c of person.claims) {
+      if (!live(c) || bound(c) || gradeOn(person, c.date) !== candidate.grade) continue;
+      const now = claimDue(c, person);
+      const next = claimDue(c, person, candidate);
+      if (now === next) continue; // a due of n/a shows as different from any figure
+      count++;
+      diffCents += (next ?? 0) - (now ?? 0);
+    }
+  }
+  return { count, diffCents };
 }
