@@ -1,0 +1,241 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 07ab6b92..9051efda 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -134,6 +134,40 @@
+     }
+   }
+ 
++  /** The person (an id, '' for none) the selected claims are moved to. */
++  let bulkReassignTo = $state('');
++  /** The counts of the last bulk move (null while none has run, or while one runs). */
++  let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
++  let reassignError = $state('');
++  let bulkReassigning = $state(false);
++
++  /** Moves every selected claim that can be moved to the chosen person, in list order. */
++  async function bulkReassign(): Promise<void> {
++    if (bulkReassigning) return; // a second press before the first has answered
++    reassignResult = null;
++    reassignError = '';
++    if (bulkReassignTo === '') {
++      reassignError = 'Choose the person to move the selected claims to.';
++      return;
++    }
++    bulkReassigning = true;
++    try {
++      const res = await postJson<{ reassigned: number; refused: number; claims: Claim[] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/bulk-reassign`,
++        { ids: selection.claims, personId: Number(bulkReassignTo) });
++      for (const saved of res.claims) {
++        for (const p of people.list) p.claims = p.claims.filter((x) => x.id !== saved.id);
++        people.list.find((p) => p.id === saved.personId)?.claims.unshift(saved);
++      }
++      selection.claims = [];
++      reassignResult = { reassigned: res.reassigned, refused: res.refused };
++    } catch {
++      reassignError = 'The selected claims could not be moved.';
++    } finally {
++      bulkReassigning = false;
++    }
++  }
++
+   /** The grade and from-date (blank: the sheet's today) the bulk grade gives the selected people. */
+   let bulkGradeValue = $state<Grade>('A');
+   let bulkGradeFrom = $state('');
+@@ -399,6 +433,24 @@
+     {#if settleError}<span data-testid="bulk-settle-error">{settleError}</span>{/if}
+   </div>
+ 
++  <div>
++    <label>
++      Move selected claims to
++      <select data-testid="bulk-reassign-to" bind:value={bulkReassignTo} onchange={() => (reassignError = '')}>
++        <option value="">Choose a person…</option>
++        {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
++      </select>
++    </label>
++    <button type="button" data-testid="bulk-reassign" disabled={bulkReassigning} onclick={bulkReassign}>
++      Move selected ({selection.claims.length})
++    </button>
++    {#if reassignResult}
++      Moved <strong data-testid="bulk-reassigned">{reassignResult.reassigned}</strong>,
++      refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong>
++    {/if}
++    {#if reassignError}<span data-testid="bulk-reassign-error">{reassignError}</span>{/if}
++  </div>
++
+   <div>
+     <label>
+       Grade selected people
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 9813a653..2d2fd549 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -69,6 +69,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/paste", PasteClaimsController::paste);
+             config.routes.post("/api/sheets/{id}/claims/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims/bulk-settle", ClaimController::bulkSettle);
++            config.routes.post("/api/sheets/{id}/claims/bulk-reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+diff --git a/src/main/java/net/officefloor/hq/app/ArchiveGuard.java b/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
+index 6fe47782..0d5a09f6 100644
+--- a/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
+@@ -19,7 +19,7 @@ public final class ArchiveGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned");
+ 
+     public static void check(Context ctx) throws SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfGuard.java b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+index 2a152bd6..c6f1a0c7 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfGuard.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+@@ -21,7 +21,7 @@ public final class AsOfGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned");
+ 
+     public static void check(Context ctx) {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c123b702..41996785 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -381,6 +381,21 @@ public final class ClaimController {
+     private static Bulk bulkChange(String sheet, String user, BulkRequest req, String to, String event,
+             String... from) throws SQLException {
+         java.util.Set<Long> ids = new java.util.LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids());
++        List<Long> ordered = inListOrder(sheet, ids);
++        int refused = ids.size() - ordered.size(); // ids not on the sheet
++        List<Claim> done = new ArrayList<>();
++        for (long id : ordered) {
++            try {
++                done.add(changeStatus(sheet, user, id, to, event, null, from));
++            } catch (io.javalin.http.HttpResponseException e) {
++                refused++;
++            }
++        }
++        return new Bulk(done, refused);
++    }
++
++    /** The given claim ids that are on the sheet, in list order (people as added, newest claim first). */
++    private static List<Long> inListOrder(String sheet, java.util.Collection<Long> ids) throws SQLException {
+         List<Long> ordered = new ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+@@ -394,16 +409,7 @@ public final class ClaimController {
+                 }
+             }
+         }
+-        int refused = ids.size() - ordered.size(); // ids not on the sheet
+-        List<Claim> done = new ArrayList<>();
+-        for (long id : ordered) {
+-            try {
+-                done.add(changeStatus(sheet, user, id, to, event, null, from));
+-            } catch (io.javalin.http.HttpResponseException e) {
+-                refused++;
+-            }
+-        }
+-        return new Bulk(done, refused);
++        return ordered;
+     }
+ 
+     /** Body of a bulk action: the ids of the selected claims. */
+@@ -606,7 +612,52 @@ public final class ClaimController {
+         if (req == null || req.personId() == null) {
+             throw new BadRequestResponse("choose the person to move the claim to");
+         }
+-        long toId = req.personId();
++        ctx.json(reassignOne(sheet, user, claimId, req.personId(), false));
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/bulk-reassign with body {"ids": [...], "personId"}: moves each
++     * selected claim in list order (people in the order they were added, each person's newest
++     * claim first) to the chosen person by the rules of moving one claim, each in its own change
++     * with its own CLAIM_REASSIGNED and rollup lines; one that cannot be moved is refused and left
++     * as it is. A selected claim already the chosen person's is moved to the top of their list.
++     * Returns the counts and the claims moved, in the order they were moved.
++     */
++    public static void bulkReassign(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        BulkReassignRequest req = ctx.bodyAsClass(BulkReassignRequest.class);
++        if (req == null || req.personId() == null) {
++            throw new BadRequestResponse("choose the person to move the claims to");
++        }
++        List<Long> ids = req.ids() == null ? List.of() : req.ids();
++        List<Long> ordered = inListOrder(sheet, ids);
++        int refused = new java.util.LinkedHashSet<>(ids).size() - ordered.size();
++        List<Claim> done = new ArrayList<>();
++        for (long id : ordered) {
++            try {
++                done.add(reassignOne(sheet, user, id, req.personId(), true));
++            } catch (io.javalin.http.HttpResponseException e) {
++                refused++;
++            }
++        }
++        ctx.json(new BulkReassigned(done.size(), refused, done));
++    }
++
++    /** Body of a bulk reassignment: the selected claims' ids and the person they move to. */
++    public record BulkReassignRequest(List<Long> ids, Long personId) {
++    }
++
++    /** The result of a bulk reassignment: how many were moved and refused, and the claims moved. */
++    public record BulkReassigned(int reassigned, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * Moves one claim to another person in its own change; {@code sameAllowed} lets a claim
++     * already the person's be moved to the top of their list rather than refused.
++     */
++    private static Claim reassignOne(String sheet, String user, long claimId, long toId, boolean sameAllowed)
++            throws SQLException {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             if (!SettingsController.allowed(c, sheet, user, "reassign")) {
+@@ -618,7 +669,7 @@ public final class ClaimController {
+                 c.rollback();
+                 throw new ConflictResponse("a " + claim.status() + " claim cannot be reassigned");
+             }
+-            if (claim.personId() == toId) {
++            if (claim.personId() == toId && !sameAllowed) {
+                 c.rollback();
+                 throw new ConflictResponse("the claim is already this person's");
+             }
+@@ -650,10 +701,10 @@ public final class ClaimController {
+             fields[fields.length - 2] = "to";
+             fields[fields.length - 1] = to;
+             Audit.commit(c, sheet, user, before, Audit.line("CLAIM_REASSIGNED", sheet, user, fields));
+-            ctx.json(new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
++            return new Claim(claim.id(), toId, claim.amount(), claim.date(), claim.note(), claim.status(),
+                     claim.number(), claim.settledDue(), claim.openedBy(), false, null, claim.corrects(), claim.dueBy(),
+                     claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(),
+-                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags()));
++                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags());
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+index cd94a925..c6fd6586 100644
+--- a/src/main/java/net/officefloor/hq/app/ViewerGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+@@ -19,7 +19,7 @@ public final class ViewerGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned");
+ 
+     public static void check(Context ctx) throws SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
