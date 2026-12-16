@@ -385,6 +385,7 @@ public final class SettingsController {
         BigDecimal proof = proofThreshold(c, sheet, today);
         out.put("proofThreshold", proof == null ? null : proof.toPlainString());
         out.put("roles", roles);
+        out.put("delegations", delegations(c, sheet));
         out.put("permissions", permissions(c, sheet));
         out.put("history", history(c, sheet));
         return out;
@@ -557,8 +558,91 @@ public final class SettingsController {
         return stored == null ? SheetController.today(c, sheet) : stored;
     }
 
-    /** A user name's role on the sheet: clerk unless they were made steward or viewer. */
+    /**
+     * A user name's role on the sheet in every rule: steward while a delegation of the steward role
+     * to them covers the sheet's today, otherwise their assigned role.
+     */
     static String role(Connection c, String sheet, String user) throws SQLException {
+        if (delegator(c, sheet, user) != null) {
+            return "steward";
+        }
+        return assignedRole(c, sheet, user);
+    }
+
+    /**
+     * The steward who delegated the steward role to a user by a delegation covering the sheet's
+     * today (the latest made, when several do), or null when none does.
+     */
+    static String delegator(Connection c, String sheet, String user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT d.delegator FROM sheet_delegation d JOIN sheet s ON s.id = d.sheet_id "
+                        + "WHERE d.sheet_id = ? AND d.user_name = ? AND s.today BETWEEN d.from_date AND d.to_date "
+                        + "ORDER BY d.id DESC LIMIT 1")) {
+            ps.setString(1, sheet);
+            ps.setString(2, user);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/delegations with body {"user", "from", "to"}: a steward (by their
+     * assigned role) delegates the steward role to a user from a from-date (blank: the sheet's
+     * today) to a to-date, inclusive. Refused (403) for anyone but a steward, (400) for a to-date
+     * before the from-date. Writes DELEGATED user= from= to=. Returns the settings.
+     */
+    public static void delegate(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        DelegateRequest req = ctx.bodyAsClass(DelegateRequest.class);
+        String name = req == null || req.user() == null ? "" : req.user().trim();
+        if (name.isEmpty()) {
+            throw new BadRequestResponse("a user name is required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            java.time.LocalDate today = SheetController.today(c, sheet);
+            if (!"steward".equals(assignedRole(c, sheet, user))) {
+                throw new io.javalin.http.ForbiddenResponse("only a steward can delegate the steward role");
+            }
+            java.time.LocalDate from = req.from() == null || req.from().isBlank() ? today : SheetController.parseDate(req.from());
+            java.time.LocalDate to = SheetController.parseDate(req.to());
+            if (to.isBefore(from)) {
+                throw new BadRequestResponse("the to-date cannot be before the from-date");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO sheet_delegation (sheet_id, user_name, delegator, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setString(3, user);
+                ps.setDate(4, java.sql.Date.valueOf(from));
+                ps.setDate(5, java.sql.Date.valueOf(to));
+                ps.executeUpdate();
+            }
+            Audit.commit(c, Audit.line("DELEGATED", sheet, user, "user", name, "from", from.toString(), "to", to.toString()));
+            ctx.json(view(c, sheet));
+        }
+    }
+
+    /** The sheet's delegations, in the order made. */
+    static List<Delegation> delegations(Connection c, String sheet) throws SQLException {
+        List<Delegation> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT user_name, delegator, from_date, to_date FROM sheet_delegation WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Delegation(rs.getString(1), rs.getString(2),
+                            rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** A user name's assigned role on the sheet: clerk unless they were made steward or viewer. */
+    static String assignedRole(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
             ps.setString(1, sheet);
@@ -638,6 +722,14 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays) {
+    }
+
+    /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */
+    public record Delegation(String user, String by, String from, String to) {
+    }
+
+    /** Body of a delegation. */
+    public record DelegateRequest(String user, String from, String to) {
     }
 
     /** Body of a role assignment. */

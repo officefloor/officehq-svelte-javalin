@@ -62,6 +62,13 @@
   let roleError = $state('');
   let savingRole = $state(false);
 
+  // Delegating the steward role: to a user, from a from-date (blank: the sheet's today) to a to-date.
+  let delegateUser = $state('');
+  let delegateFrom = $state('');
+  let delegateTo = $state('');
+  let delegateError = $state('');
+  let delegating = $state(false);
+
   const base = () => `/api/sheets/${encodeURIComponent(session.sheet)}`;
 
   /** Whether a text is a real yyyy-MM-dd date. */
@@ -273,6 +280,35 @@
       savingRole = false;
     }
   }
+
+  async function saveDelegation(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (delegating) return;
+    delegateError = '';
+    const user = delegateUser.trim();
+    const from = delegateFrom.trim();
+    const to = delegateTo.trim();
+    if (user === '') {
+      delegateError = 'Type a user name.';
+      return;
+    }
+    if ((from !== '' && !validDate(from)) || !validDate(to)) {
+      delegateError = 'Type the dates as yyyy-MM-dd.';
+      return;
+    }
+    if (from !== '' && to < from) {
+      delegateError = 'The to-date cannot be before the from-date.';
+      return;
+    }
+    delegating = true;
+    try {
+      people.settings = await postJson<Settings>(`${base()}/delegations`, { user, from, to });
+    } catch {
+      delegateError = 'The steward role could not be delegated: only a steward can delegate it.';
+    } finally {
+      delegating = false;
+    }
+  }
 </script>
 
 <section data-testid="settings">
@@ -422,5 +458,29 @@
     </label>
     <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>
     {#if roleError}<p data-testid="role-form-error">{roleError}</p>{/if}
+  </form>
+
+  <h3>Delegations</h3>
+  <p>While the sheet's today is inside a delegation, its user acts as a steward.</p>
+  <ul data-testid="delegations-list">
+    {#each people.settings.delegations as d, i (i)}
+      <li data-testid="delegate-line">{d.user} for {d.by}, {d.from} to {d.to}</li>
+    {/each}
+  </ul>
+  <form data-testid="delegate-form" onsubmit={saveDelegation}>
+    <label>
+      User
+      <input data-testid="delegate-user" bind:value={delegateUser} oninput={() => (delegateError = '')} />
+    </label>
+    <label>
+      From (blank: today)
+      <input data-testid="delegate-from" bind:value={delegateFrom} oninput={() => (delegateError = '')} />
+    </label>
+    <label>
+      To
+      <input data-testid="delegate-to" bind:value={delegateTo} oninput={() => (delegateError = '')} />
+    </label>
+    <button type="submit" data-testid="delegate-submit" disabled={delegating}>Delegate steward role</button>
+    {#if delegateError}<p data-testid="delegate-error">{delegateError}</p>{/if}
   </form>
 </section>

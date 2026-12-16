@@ -27,6 +27,7 @@ public final class Audit {
 
     /** Append one audit record. Tests assert the exact line(s) in the file. */
     public static synchronized void record(String entry) {
+        entry = onBehalf(entry);
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {
@@ -111,6 +112,30 @@ public final class Audit {
             sb.append(' ').append(fields[i]).append('=').append(fields[i + 1]);
         }
         return sb.toString();
+    }
+
+    /** The lines that only report figures: they never carry for=. */
+    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
+
+    /**
+     * A change's line made by a user acting as a steward by delegation (one covering the sheet's
+     * today as the store holds it now) ends with for=&lt;the steward who delegated&gt;; a line that
+     * only reports figures does not.
+     */
+    private static String onBehalf(String entry) {
+        String[] parts = entry.split(" ", 4);
+        if (parts.length < 3 || FIGURES.contains(parts[0])
+                || !parts[1].startsWith("sheet=") || !parts[2].startsWith("by=")) {
+            return entry;
+        }
+        String sheet = parts[1].substring("sheet=".length());
+        String user = parts[2].substring("by=".length());
+        try (java.sql.Connection c = Database.dataSource().getConnection()) {
+            String delegator = SettingsController.delegator(c, sheet, user);
+            return delegator == null ? entry : entry + " for=" + delegator;
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Remove the audit file. */
