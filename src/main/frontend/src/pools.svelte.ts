@@ -1,6 +1,6 @@
 // The active sheet's pools: each has a unique name and members, people of the sheet or other pools,
 // each with a share percent. A pool is balanced when its members' shares total exactly 100.00, a
-// retired member's share counting as 0.00. Each member of a balanced pool is shown a cut of the
+// retired member's share counting as given. Each member of a balanced pool is shown a cut of the
 // pool's pot: the sheet's pot for a pool that is a member of none, otherwise its cut in the pool
 // above. A pool is a member of at most one pool, never contains itself, and a chain of pools is at
 // most three deep.
@@ -123,11 +123,16 @@ function toCents(value: string): number {
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }
 
-/** The member's share in force, in hundredths of a percent: a retired member's counts as 0.00. */
+/** The member's share, in hundredths of a percent. */
 function shareCents(m: PoolMember): number {
-  if (m.personId === null) return toCents(m.share);
+  return toCents(m.share);
+}
+
+/** Whether the member is a retired person. */
+function isRetired(m: PoolMember): boolean {
+  if (m.personId === null) return false;
   const person = people.list.find((p) => p.id === m.personId);
-  return person && retired(person) ? 0 : toCents(m.share);
+  return person !== undefined && retired(person);
 }
 
 /** Whether the member is a person with a hold in force on the sheet's today. */
@@ -138,7 +143,7 @@ function onHoldToday(m: PoolMember): boolean {
   return person !== undefined && person.holds.some((h) => covers(h, today));
 }
 
-/** The pool's total share, in cents: a retired member's share counts as 0.00, and a member whose
+/** The pool's total share, in cents: a retired member's share counts as given, and a member whose
  *  dates do not include the sheet's today is left out. */
 export function totalCents(pool: Pool): number {
   return pool.members.filter(inForce).reduce((sum, m) => sum + shareCents(m), 0);
@@ -168,10 +173,12 @@ function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
   const pot = potCents(pool, depth);
   if (pot === null) return null;
   const out = new Map<string, bigint>();
-  // A member whose dates do not include today is left out (no cut at all); a member on hold today
-  // gets a cut of 0.00; the others split the pot by their shares.
+  // A member whose dates do not include today is left out (no cut at all); a retired member or one
+  // on hold today gets a cut of 0.00, their share spread over the others in proportion to theirs;
+  // the others split the pot by their shares. A pool whose every member is retired shows no cuts.
   const members = pool.members.filter(inForce);
-  const withCut = members.filter((m) => !onHoldToday(m));
+  if (members.length > 0 && members.every(isRetired)) return null;
+  const withCut = members.filter((m) => !onHoldToday(m) && !isRetired(m));
   const divisor = BigInt(withCut.reduce((sum, m) => sum + shareCents(m), 0));
   for (const m of members) out.set(memberKey(m), 0n);
   if (divisor === 0n) return out;
@@ -189,7 +196,7 @@ function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
 }
 
 /** Each member's cut of the pool's pot (two decimals), by member key ({@link memberKey}); null when
- *  the pool is not balanced or has no pot. A member's cut is the pot times their share divided by
+ *  the pool is not balanced, has no pot, or its every member is retired. A member's cut is the pot times their share divided by
  *  the shares of the members with a cut added up, rounded half to even to two decimals (a retired
  *  member's is 0.00, as is that of a person with a hold in force on the sheet's today); the pot less
  *  the cuts added up goes to the member with a cut with the largest share, the earliest added on a

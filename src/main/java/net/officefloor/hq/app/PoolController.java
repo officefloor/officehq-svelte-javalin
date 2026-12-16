@@ -21,7 +21,7 @@ import java.util.Map;
  * percent (more than 0.00, at most 100.00, two decimals). A person is in a pool at most once and may
  * be in several pools. A member may instead be another pool of the sheet (see {@link #addMember}).
  * A pool is balanced when its members' shares total exactly 100.00, a retired
- * member's share counting as 0.00. A membership may carry a from-date and a to-date (optional,
+ * member's share counting as given. A membership may carry a from-date and a to-date (optional,
  * inclusive); a member whose dates do not include the sheet's today is left out entirely.
  */
 public final class PoolController {
