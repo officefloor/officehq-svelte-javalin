@@ -1,0 +1,64 @@
+{
+  "checkpoint": 190,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp190_bulk-void",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ab69c82db1f4f8952623580e58cc1295fcc1cb1f",
+  "reset_sha": "",
+  "preagent_sha": "c83f824a526c981bec7e4c01ab9fe0ca94c79bad",
+  "prev_sha": "c83f824a526c981bec7e4c01ab9fe0ca94c79bad",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0883314,
+    "input_tokens": 56,
+    "output_tokens": 9657,
+    "cache_read_tokens": 1606837,
+    "cache_creation_tokens": 71700,
+    "num_turns": 29,
+    "duration_ms": 252323,
+    "duration_api_ms": 130066,
+    "model": "claude-opus-5-5",
+    "session_id": "3855d4e5-c461-426c-92d9-198c74f230b5",
+    "stop_reason": "success",
+    "result_text": "I added bulk void. The main `bulk void` test passes, along with scenarios 1 and 3. **Scenario 2 still fails**, and the cause is unrelated to this change.\n\n**What I changed**\n- **Server:** a new endpoint, `POST /api/sheets/{id}/claims/bulk-void` (in `ClaimController.bulkVoid`, registered in `Application`). It voids the selected claims in list order using the same code path as the row's void, so each claim gets the same permission and closed-period checks and writes its own `CLAIM_VOIDED`, `ROLLUP` and `TOTALS` lines. A claim that can't be voided is counted as refused and left unchanged.\n- **Reasons:** if the sheet has void reasons and none (or an unknown one) is chosen, every selected claim is refused and nothing is written.\n- **Guards:** I added `bulk-void` to the bulk lists in the viewer, archive and as-of guards (`ViewerGuard`, `ArchiveGuard`, `AsOfGuard`), so those modes answer it the same way as the other bulk actions.\n- **Front end (`People.svelte`):** beside the other bulk buttons there is now a `bulk-void-reason` select (shown only when the sheet has void reasons), a `bulk-void` button, the `bulk-voided` and `bulk-void-refused` counts, and a `bulk-void-error` message. The counts clear when the button is pressed again, the voided rows update in place, and the reason's void count goes up.\n\n**Why scenario 2 fails:** it never calls bulk void. It fails at `e2e/specs/acceptance.spec.ts:1072`, which expects Cam's claim to be numbered `FY2026-2` but gets `FY2026-1`.\n- The test never sets a \"today\" date on its parent sheet (`<sheet>-p`), so that sheet uses the real date, 2026-12-16.\n- A claim takes its fiscal year from its due-by date. Ben's claim on the parent falls due in 2027, so the audit log shows it numbered `FY2027-1`.\n- Parent and child sheets share one numbering sequence. With the parent's claim in FY2027 instead of FY2026, Cam's claim on the child becomes `FY2026-1` rather than `FY2026-2`.\n\nThe test seems to have been written when the real date put that due-by in 2026. I don't think this run would have passed without my change either, though I didn't run the suite on the unchanged code. I didn't try to work around it, since the spec and test setup are off-limits.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0883314,
+        "num_turns": 29,
+        "duration_ms": 252323,
+        "duration_api_ms": 130066,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp190.agent.jsonl",
+  "agent_diff_file": "cp190.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

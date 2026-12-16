@@ -1,0 +1,179 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 99ec67bc..d4a7fd09 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -210,6 +210,41 @@
+     }
+   }
+ 
++  /** The void reason (from the sheet's list, '' for none) the selected claims are voided with. */
++  let bulkVoidReason = $state('');
++  /** The counts of the last bulk void (null while none has run, or while one runs). */
++  let voidResult = $state<{ voided: number; refused: number } | null>(null);
++  let voidError = $state('');
++  let bulkVoiding = $state(false);
++
++  /** Voids every selected claim that can be voided, in list order, as the row's void would. */
++  async function bulkVoid(): Promise<void> {
++    if (bulkVoiding) return; // a second press before the first has answered
++    voidResult = null;
++    voidError = '';
++    bulkVoiding = true;
++    try {
++      const reason = people.voidReasons.length > 0 && bulkVoidReason !== '' ? bulkVoidReason : undefined;
++      const res = await postJson<{ voided: number; refused: number; claims: Claim[] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/bulk-void`, { ids: selection.claims, reason });
++      for (const saved of res.claims) {
++        const list = people.list.find((p) => p.id === saved.personId)?.claims;
++        const i = list?.findIndex((x) => x.id === saved.id) ?? -1;
++        if (list && i >= 0) list[i] = saved;
++      }
++      if (reason !== undefined && res.voided > 0) {
++        const r = people.voidReasons.find((x) => x.reason === reason);
++        if (r) r.count += res.voided;
++      }
++      selection.claims = [];
++      voidResult = { voided: res.voided, refused: res.refused };
++    } catch {
++      voidError = 'The selected claims could not be voided.';
++    } finally {
++      bulkVoiding = false;
++    }
++  }
++
+   /** The date the selected claims are re-dated to. */
+   let bulkRedateDate = $state('');
+   /** The counts of the last bulk re-date (null while none has run, or while one runs). */
+@@ -684,6 +719,26 @@
+     {#if reassignError}<span data-testid="bulk-reassign-error">{reassignError}</span>{/if}
+   </div>
+ 
++  <div>
++    {#if people.voidReasons.length > 0}
++      <label>
++        Void reason
++        <select data-testid="bulk-void-reason" bind:value={bulkVoidReason} onchange={() => (voidError = '')}>
++          <option value="">Choose a reason…</option>
++          {#each people.voidReasons as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
++        </select>
++      </label>
++    {/if}
++    <button type="button" data-testid="bulk-void" disabled={bulkVoiding} onclick={bulkVoid}>
++      Void selected ({selection.claims.length})
++    </button>
++    {#if voidResult}
++      Voided <strong data-testid="bulk-voided">{voidResult.voided}</strong>,
++      refused <strong data-testid="bulk-void-refused">{voidResult.refused}</strong>
++    {/if}
++    {#if voidError}<span data-testid="bulk-void-error">{voidError}</span>{/if}
++  </div>
++
+   <div>
+     <label>
+       Re-date selected claims to
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 91a09eb7..76f32d7a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -105,6 +105,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/bulk-settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims/bulk-reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/claims/bulk-redate", ClaimController::bulkRedate);
++            config.routes.post("/api/sheets/{id}/claims/bulk-void", ClaimController::bulkVoid);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+diff --git a/src/main/java/net/officefloor/hq/app/ArchiveGuard.java b/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
+index 951f5616..5a357204 100644
+--- a/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
+@@ -19,7 +19,7 @@ public final class ArchiveGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated", "bulk-void", "voided");
+ 
+     public static void check(Context ctx) throws SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfGuard.java b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+index 7395955c..5b944805 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfGuard.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+@@ -21,7 +21,7 @@ public final class AsOfGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated", "bulk-void", "voided");
+ 
+     public static void check(Context ctx) {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index df113560..e30e951e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -417,6 +417,50 @@ public final class ClaimController {
+         ctx.json(new BulkOpened(result.done().size(), result.refused(), result.done()));
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/bulk-void with body {"ids": [...], "reason": "..."}: voids each
++     * selected claim in list order exactly as the row's void does, each in its own change with its
++     * own audit lines; one that cannot be voided is refused and left as it is. While the sheet has
++     * void reasons a reason from its list is needed: without one (or with one not on the list)
++     * every selected claim is refused and nothing is written. Returns the counts and the claims voided.
++     */
++    public static void bulkVoid(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        BulkVoidRequest req = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkVoidRequest.class);
++        java.util.Set<Long> ids = new java.util.LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids());
++        String reason = req == null || req.reason() == null || req.reason().isBlank() ? null : req.reason().strip();
++        List<String> reasons;
++        try (Connection c = Database.dataSource().getConnection()) {
++            reasons = VoidReasonController.reasons(c, sheet);
++        }
++        if ((reason == null && !reasons.isEmpty()) || (reason != null && !reasons.contains(reason))) {
++            ctx.json(new BulkVoided(0, ids.size(), List.of()));
++            return;
++        }
++        List<Long> ordered = inListOrder(sheet, ids);
++        int refused = ids.size() - ordered.size(); // ids not on the sheet
++        List<Claim> done = new ArrayList<>();
++        for (long id : ordered) {
++            try {
++                done.add(changeStatus(sheet, user, id, "VOID", "CLAIM_VOIDED", reason,
++                        "DRAFT", "OPEN", "PENDING", "REVIEW", "SETTLED"));
++            } catch (io.javalin.http.HttpResponseException e) {
++                refused++;
++            }
++        }
++        ctx.json(new BulkVoided(done.size(), refused, done));
++    }
++
++    /** Body of a bulk void: the selected claims and the reason chosen from the sheet's list. */
++    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
++    public record BulkVoidRequest(List<Long> ids, String reason) {
++    }
++
++    /** The result of a bulk void: how many were voided and refused, and the claims voided. */
++    public record BulkVoided(int voided, int refused, List<Claim> claims) {
++    }
++
+     /**
+      * POST /api/sheets/{id}/claims/bulk-settle with body {"ids": [...]}: all or nothing. When any
+      * selected claim cannot be settled by the signed-in user (any refusal settling it alone would
+diff --git a/src/main/java/net/officefloor/hq/app/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+index 58c4f3f0..41230a00 100644
+--- a/src/main/java/net/officefloor/hq/app/ViewerGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+@@ -19,7 +19,7 @@ public final class ViewerGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated", "bulk-void", "voided");
+ 
+     public static void check(Context ctx) throws SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
