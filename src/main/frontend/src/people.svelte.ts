@@ -57,10 +57,11 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
   return status;
 }
 
+// A hold takes out only a claim still OPEN or PENDING now; one since settled or voided counts by its status then.
 function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
   return status === 'SETTLED'
     || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
-      && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
+      && (bound(c) || !live(c) || !p.holds.some((h) => covers(h, c.date))));
 }
 
 /** An OPEN claim deferred until a date the sheet's today has not reached: it counts in no total, is
@@ -300,7 +301,7 @@ export async function deferClaim(sheet: string, claimId: number, until: string):
 
 /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward's); it keeps its
  *  number and date, loses any figure a statement bound it to, and is listed as its new person's
- *  newest claim. The server refuses a settled or voided claim, and a user who is not a steward. */
+ *  newest claim. The server refuses a settled or voided claim, and a user whose role the permission matrix does not allow to reassign. */
 export async function reassignClaim(sheet: string, claimId: number, personId: number | null): Promise<void> {
   if (personId === null) throw new Error('Choose the person to move the claim to.');
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/reassign`, { personId });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, proofThresholdOn, type DatedKey } from '../settings.svelte';
+    clerkLimitOn, capOn, proofThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
 
@@ -30,6 +30,10 @@
   let capChanged = $state(false);
   let proofThreshold = $state(proofThresholdOn(session.today));
   let proofThresholdChanged = $state(false);
+  const noChanges = (): Record<PermissionAction, boolean> =>
+    ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+  let perms = $state<Record<PermissionAction, string>>({ ...settings.permissions });
+  let permsChanged = $state<Record<PermissionAction, boolean>>(noChanges());
   const noFroms = (): Record<DatedKey, string> =>
     ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' });
   let froms = $state<Record<DatedKey, string>>(noFroms());
@@ -51,6 +55,7 @@
         gradeTerms: Object.fromEntries(GRADES.map((g) => [g, gradeTermsChanged[g] ? gradeTerms[g] : undefined])),
         cap: capChanged ? cap : undefined,
         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
+        permissions: Object.fromEntries(PERMISSION_ACTIONS.map((a) => [a, permsChanged[a] ? perms[a] : undefined])),
         latePct: latePctChanged && latePct.trim() !== '' ? latePct : undefined,
       }, froms);
       latePctChanged = false;
@@ -62,6 +67,7 @@
       floorChanged = false;
       termsChanged = false;
       gradeTermsChanged = { A: false, B: false, C: false };
+      permsChanged = noChanges();
       froms = noFroms();
     } catch (e) {
       error = (e as Error).message;
@@ -161,6 +167,15 @@
       from
       <input data-testid="setting-proof-threshold-from" placeholder="blank: the sheet's today" bind:value={froms['proof-threshold']} oninput={() => (error = '')} />
     </label>
+    <fieldset>
+      <legend>Permissions (roles that may, comma separated; blank: the standing rule)</legend>
+      {#each PERMISSION_ACTIONS as a (a)}
+        <label>
+          {a}
+          <input data-testid="setting-perm-{a}" placeholder="blank: {DEFAULT_PERMISSIONS[a]}" bind:value={perms[a]} oninput={() => { error = ''; permsChanged[a] = true; }} onkeydown={() => { error = ''; permsChanged[a] = true; }} />
+        </label>
+      {/each}
+    </fieldset>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
@@ -178,6 +193,11 @@
   <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
 
   <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{proofThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a proof to be settled or approved)</p>
+
+  <h3>Permissions in force</h3>
+  {#each PERMISSION_ACTIONS as a (a)}
+    <p>{a}: <span data-testid="setting-perm-{a}-current">{settings.permissions[a]}</span>{settings.permissions[a] === '' ? ` (blank: ${DEFAULT_PERMISSIONS[a]})` : ''}</p>
+  {/each}
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole}>

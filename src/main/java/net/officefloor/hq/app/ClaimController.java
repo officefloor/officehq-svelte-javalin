@@ -328,6 +328,11 @@ public final class ClaimController {
                 PeriodController.refuseIfClosed(c, sheet, claimDate);
             }
         }
+        // The permission matrix decides which roles may open, settle or void.
+        if ((t == Transition.OPEN || t == Transition.SETTLE || t == Transition.VOID)
+                && !SettingsController.allowed(c, sheet, user, t.action)) {
+            throw new ConflictResponse("Your role may not " + t.action + " a claim on this sheet.");
+        }
         if (!t.from.contains(status)) {
             throw new ConflictResponse(t.refusal);
         }
@@ -626,7 +631,7 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/{claimId}/reassign — body {@code {"personId": n}}: a steward
+     * POST /api/sheets/{id}/claims/{claimId}/reassign — body {@code {"personId": n}}: a user whose role may reassign (the permission matrix; by default a steward)
      * moves a DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its number and
      * date, loses any figure a statement bound it to (live again until its new person's next
      * statement) and is listed as its new person's newest claim. A settled or voided claim, a
@@ -645,8 +650,8 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-                    throw new ConflictResponse("Only a steward can move a claim to another person.");
+                if (!SettingsController.allowed(c, sheet, user, "reassign")) {
+                    throw new ConflictResponse("Your role may not move a claim to another person on this sheet.");
                 }
                 long fromId;
                 String status;
@@ -979,7 +984,10 @@ public final class ClaimController {
         if (claim.deferred()) {
             return false;
         }
-        return bound(claim) || holds.stream().noneMatch(h -> h.covers(claim.date()));
+        // A hold takes out only a claim that is still OPEN or PENDING now; one since settled or
+        // voided counts as usual by its status then.
+        boolean liveNow = "OPEN".equals(claim.status()) || "PENDING".equals(claim.status());
+        return bound(claim) || !liveNow || holds.stream().noneMatch(h -> h.covers(claim.date()));
     }
 
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {

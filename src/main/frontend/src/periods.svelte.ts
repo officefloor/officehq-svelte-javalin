@@ -48,7 +48,7 @@ export async function closePeriod(sheet: string, period: Period): Promise<void> 
   periods.list = periods.list.map((p) => (p.id === closed.id ? closed : p));
 }
 
-/** Reopen a closed period, making its due-total live again; only a steward may. */
+/** Reopen a closed period, making its due-total live again; only a role the permission matrix allows may (by default, a steward). */
 export async function reopenPeriod(sheet: string, period: Period): Promise<void> {
   const opened = await postJson<Period>(`${base(sheet)}/${period.id}/reopen`, {});
   periods.list = periods.list.map((p) => (p.id === opened.id ? opened : p));

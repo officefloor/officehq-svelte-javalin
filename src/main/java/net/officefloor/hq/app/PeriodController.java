@@ -168,6 +168,9 @@ public final class PeriodController {
                         if (!rs.next()) {
                             throw new NotFoundResponse("No such period");
                         }
+                        if (!SettingsController.allowed(c, sheet, Audit.user(ctx), "close")) {
+                            throw new ForbiddenResponse("Your role may not close a period on this sheet.");
+                        }
                         if (rs.getBoolean(4)) {
                             throw new ConflictResponse("The period " + rs.getString(1) + " is already closed.");
                         }
@@ -261,8 +264,8 @@ public final class PeriodController {
                         name = rs.getString(1);
                         from = rs.getDate(2).toLocalDate();
                         to = rs.getDate(3).toLocalDate();
-                        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-                            throw new ForbiddenResponse("Only a steward can reopen a period.");
+                        if (!SettingsController.allowed(c, sheet, user, "reopen")) {
+                            throw new ForbiddenResponse("Your role may not reopen a period on this sheet.");
                         }
                         if (!rs.getBoolean(4)) {
                             throw new ConflictResponse("The period " + name + " is not closed.");

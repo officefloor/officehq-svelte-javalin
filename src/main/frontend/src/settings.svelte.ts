@@ -18,6 +18,17 @@ export type DatedKey = (typeof DATED_KEYS)[number];
 export type Dated = { from: string; value: string };
 
 export type Role = { user: string; role: string };
+
+// The permission matrix: for each action, the roles that may take it, as a comma separated list.
+// A blank entry keeps the standing rule. Not dated.
+export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
+/** The standing rule for each action, used while its entry is blank. */
+export const DEFAULT_PERMISSIONS: Record<PermissionAction, string> = {
+  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward',
+};
+const noPermissions = (): Record<PermissionAction, string> =>
+  ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
 export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[];
   /** The policy date set (YYYY-MM-DD); '' when blank, and the sheet's today is the policy date. */
   policyDate: string;
@@ -28,7 +39,9 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
   /** The cap (two decimals): a person's due-total is at most it; '' when blank (none). */
   cap: string;
   /** Every value recorded for the dated settings, by key, oldest from-date first. */
-  history: Partial<Record<DatedKey, Dated[]>> };
+  history: Partial<Record<DatedKey, Dated[]>>;
+  /** The roles set for each action (comma separated); '' when blank (the standing rule). */
+  permissions: Record<PermissionAction, string> };
 
 export const ROLES = ['clerk', 'steward'] as const;
 
@@ -38,7 +51,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {} });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions() });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -59,6 +72,7 @@ function apply(s: Settings): void {
   settings.gradeTerms = s.gradeTerms ?? {};
   settings.cap = s.cap ?? '';
   settings.history = s.history ?? {};
+  settings.permissions = { ...noPermissions(), ...(s.permissions ?? {}) };
 }
 
 /** The key's value in force on the date; '' when none is recorded on or before it, or it is blank. */
@@ -121,14 +135,14 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {} });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions() });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string },
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; permissions?: Partial<Record<PermissionAction, string>> },
   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; from?: Partial<Record<DatedKey, string>> } = {};
+  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; from?: Partial<Record<DatedKey, string>> } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -178,6 +192,19 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     const v = changed.proofThreshold.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the proof threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
     body.proofThreshold = v;
+  }
+  if (changed.permissions !== undefined) {
+    const out: Partial<Record<PermissionAction, string>> = {};
+    for (const action of PERMISSION_ACTIONS) {
+      const raw = changed.permissions[action];
+      if (raw === undefined) continue;
+      const v = raw.trim();
+      if (v && !v.split(',').every((r) => (ROLES as readonly string[]).includes(r.trim()))) {
+        throw new Error(`Enter the roles that may ${action} as a comma separated list of clerk and steward, or leave it blank for the standing rule.`);
+      }
+      out[action] = v;
+    }
+    if (Object.keys(out).length > 0) body.permissions = out;
   }
   // The from-date of each dated key saved (blank: the sheet's today).
   const sent: Record<DatedKey, boolean> = {
