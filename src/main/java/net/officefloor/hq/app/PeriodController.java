@@ -303,9 +303,9 @@ public final class PeriodController {
     }
 
     /**
-     * Closes, in order of their to-dates, every open period of the sheet whose to-date plus the
-     * sheet's grace days is before its today (none while the grace days are off), as a close by hand
-     * would. The caller holds the sheet's row lock. Returns the PERIOD_CLOSED line of each, with
+     * Closes, in order of their to-dates, every open period of the sheet (not a soft-closed one: its
+     * figures stay as fixed) whose to-date plus the sheet's grace days is before its today (none
+     * while the grace days are off), as a close by hand would. The caller holds the sheet's row lock. Returns the PERIOD_CLOSED line of each, with
      * auto=yes at its end.
      */
     static List<String> autoClose(Connection c, String sheet, String user) throws SQLException {
@@ -319,7 +319,7 @@ public final class PeriodController {
         }
         List<Due> due = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE ORDER BY to_date, id")) {
+                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE AND soft_closed = FALSE ORDER BY to_date, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

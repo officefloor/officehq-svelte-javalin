@@ -253,7 +253,7 @@
     }
   }
 
-  /** The error of the last person action refused (a statement). */
+  /** The error of the last person action refused (a statement or its cancel). */
   let personError = $state('');
   let stating = $state(false);
 
@@ -269,6 +269,28 @@
       personError = 'The statement could not be taken.';
     } finally {
       stating = false;
+    }
+  }
+
+  let unstating = $state(false);
+
+  /** Cancels the person's last statement (a steward only). */
+  async function cancelStatement(): Promise<void> {
+    if (unstating) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    unstating = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/unstate`, {}));
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward may cancel a statement.'
+        : e instanceof HttpError && e.status === 409
+        ? 'This person has no statement to cancel.'
+        : 'The statement could not be cancelled.';
+    } finally {
+      unstating = false;
     }
   }
 
@@ -567,6 +589,7 @@
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
     <td>
       <button type="button" data-testid="person-statement" disabled={stating} onclick={takeStatement}>Statement</button>
+      <button type="button" data-testid="person-unstate" disabled={unstating} onclick={cancelStatement}>Cancel statement</button>
     </td>
     <td>
       <input
