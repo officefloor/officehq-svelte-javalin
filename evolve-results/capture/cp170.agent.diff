@@ -1,0 +1,174 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 989d33c3..e44db74e 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -8,6 +8,10 @@
+   const PCT = /^\d{1,7}(\.\d{1,2})?$/;
+   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ 
++  /** The months (yyyy-mm) of the sheet's today's calendar year, for the rate calendar. */
++  const calendarMonths = $derived(
++    Array.from({ length: 12 }, (_, i) => `${session.today.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`));
++
+   let grade = $state<Grade>('A');
+   let pct = $state('');
+   let from = $state('');
+@@ -133,6 +137,23 @@
+     {/each}
+   </p>
+ 
++  <table data-testid="rate-calendar">
++    <caption>Rate on the first of each month of {session.today.slice(0, 4)}</caption>
++    <thead>
++      <tr><th>Grade</th>{#each calendarMonths as m (m)}<th>{m.slice(5)}</th>{/each}</tr>
++    </thead>
++    <tbody>
++      {#each grades as g (g)}
++        <tr>
++          <th>{g}</th>
++          {#each calendarMonths as m (m)}
++            <td data-testid="rate-month-{g}-{m}">{fig(rateOn(g, `${m}-01`) ?? 'n/a')}</td>
++          {/each}
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++
+   <form data-testid="rate-form" onsubmit={submit}>
+     <label>
+       Grade
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 0ab6d861..d3f178ae 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -271,7 +271,7 @@ export type PoolMember = {
+ export type Pool = { name: string; members: PoolMember[]; crew?: boolean };
+ 
+ /** A crew: its name, its lead (id and name) and its members (each a person of the sheet), in the order added. */
+-export type Crew = { name: string; leadId: number; lead: string; members: { personId: number; name: string }[] };
++export type Crew = { name: string; leadId: number | null; lead: string; members: { personId: number; name: string }[] };
+ 
+ /** Figures added up over a sheet's descendants: its people count, due-total and overdue-total. */
+ /** `withSelf`: the sheet's own live figures are already added in (a screen showing the sheet as of a
+@@ -397,13 +397,14 @@ export function poolTotalCents(pool: Pool): number {
+ 
+ /**
+  * A crew as a pool under its name: the lead, then the members in the order added, at equal shares of
+- * 100.00 split as patrons' shares are (each rounded half to even), the remainder on the lead.
++ * 100.00 split as patrons' shares are (each rounded half to even), the remainder on the lead (on the
++ * first member when the crew has no lead).
+  */
+ export function crewPool(crew: Crew): Pool {
+-  const ids = [{ personId: crew.leadId, name: crew.lead }, ...crew.members];
+-  const each = divHalfEven(10000, ids.length);
++  const ids = [...(crew.leadId === null ? [] : [{ personId: crew.leadId, name: crew.lead }]), ...crew.members];
++  const each = ids.length === 0 ? 0 : divHalfEven(10000, ids.length);
+   const shares = ids.map(() => each);
+-  shares[0] += 10000 - each * ids.length;
++  if (ids.length > 0) shares[0] += 10000 - each * ids.length;
+   return {
+     name: crew.name,
+     crew: true,
+@@ -877,7 +878,7 @@ export function excessCents(p: Person): number {
+ 
+ /** A crew's due-total, in cents: its lead's and members' due-totals added up, n/a skipped. */
+ export function crewDueCents(crew: Crew): number {
+-  const ids = [crew.leadId, ...crew.members.map((m) => m.personId)];
++  const ids = [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)];
+   return ids.reduce((sum, id) => {
+     const p = people.list.find((x) => x.id === id);
+     const d = p ? personDueCents(p) : null;
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 1c52668f..533fadd4 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -260,7 +260,8 @@ public final class CloneController {
+                 while (rs.next()) {
+                     ins.setString(1, to);
+                     ins.setString(2, rs.getString(2));
+-                    ins.setLong(3, people.get(rs.getLong(3)));
++                    Long lead = (Long) rs.getObject(3);
++                    ins.setObject(3, lead == null ? null : people.get(lead));
+                     crews.put(rs.getLong(1), insert(ins));
+                 }
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/CrewController.java b/src/main/java/net/officefloor/hq/app/CrewController.java
+index 80dcd29a..fa5bb8f1 100644
+--- a/src/main/java/net/officefloor/hq/app/CrewController.java
++++ b/src/main/java/net/officefloor/hq/app/CrewController.java
+@@ -150,17 +150,6 @@ public final class CrewController {
+         }
+     }
+ 
+-    /** Whether the person leads a crew of the sheet. */
+-    static boolean leadsACrew(Connection c, String sheet, long personId) throws SQLException {
+-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM crew WHERE sheet_id = ? AND lead_id = ?")) {
+-            ps.setString(1, sheet);
+-            ps.setLong(2, personId);
+-            try (ResultSet rs = ps.executeQuery()) {
+-                return rs.next();
+-            }
+-        }
+-    }
+-
+     /**
+      * A person merged into another: the crews the person leads are led by the other, and their
+      * memberships go to the other, dropped where the other is in the crew or leads it already.
+@@ -197,12 +186,12 @@ public final class CrewController {
+     public static List<Crew> bySheet(Connection c, String sheet) throws SQLException {
+         Map<Long, Crew> crews = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT r.id, r.name, r.lead_id, p.name FROM crew r JOIN person p ON p.id = r.lead_id "
++                "SELECT r.id, r.name, r.lead_id, p.name FROM crew r LEFT JOIN person p ON p.id = r.lead_id "
+                         + "WHERE r.sheet_id = ? ORDER BY r.id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    crews.put(rs.getLong(1), new Crew(rs.getString(2), rs.getLong(3), rs.getString(4), new ArrayList<>()));
++                    crews.put(rs.getLong(1), new Crew(rs.getString(2), (Long) rs.getObject(3), rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>()));
+                 }
+             }
+         }
+@@ -222,8 +211,8 @@ public final class CrewController {
+         return new ArrayList<>(crews.values());
+     }
+ 
+-    /** A crew: its name, its lead (id and name) and its members. */
+-    public record Crew(String name, long leadId, String lead, List<Member> members) {
++    /** A crew: its name, its lead (id and name; null and blank when it has none) and its members. */
++    public record Crew(String name, Long leadId, String lead, List<Member> members) {
+     }
+ 
+     /** A crew member: the person's id and name. */
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index bbfbcc2e..bd577fb8 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -100,9 +100,6 @@ public final class TransferController {
+                         name = rs.getString(1);
+                         terms = (Integer) rs.getObject(3);
+                         contact = rs.getString(4);
+-                        if (CrewController.leadsACrew(c, sheet, personId)) {
+-                            throw new ConflictResponse("a crew's lead cannot be transferred");
+-                        }
+                     }
+                 }
+                 List<String> aliases = PersonController.aliasesBySheet(c, sheet).getOrDefault(personId, List.of());
+@@ -273,6 +270,8 @@ public final class TransferController {
+                         sheet, personId, personId);
+                 execute(c, "DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
++                // The crews the person leads stay, without a lead.
++                execute(c, "UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                 execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+diff --git a/src/main/resources/db/migration/V92__crew_lead_optional.sql b/src/main/resources/db/migration/V92__crew_lead_optional.sql
+new file mode 100644
+index 00000000..e39ccf5f
+--- /dev/null
++++ b/src/main/resources/db/migration/V92__crew_lead_optional.sql
+@@ -0,0 +1,3 @@
++-- A crew may be left without a lead: transferring its lead to another sheet leaves the crew leadless
++-- (lead_id NULL), its members still in it.
++ALTER TABLE crew ALTER COLUMN lead_id SET NULL;
