@@ -145,7 +145,7 @@ function roundedHundredth(exact: bigint, halfUp: boolean): number {
 /**
  * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
 /** A date (YYYY-MM-DD) plus a number of days. */
-function addDays(date: string, days: number): string {
+export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
@@ -204,4 +204,16 @@ export function personExcess(p: Person, today: string | null): number {
   const sum = figuresDue(p, today);
   const cap = capCents();
   return sum === null || cap === null ? 0 : Math.max(sum - cap, 0);
+}
+
+/**
+ * A person's settled figure over their SETTLED claims dated within the 90 days up to and
+ * including the day, in cents: each claim at its frozen figure (a due of n/a adds nothing).
+ */
+export function recentSettledCents(p: Person, today: string | null): number {
+  if (today === null) return 0;
+  const from = addDays(today, -89);
+  return p.claims
+    .filter((c) => c.status === 'SETTLED' && from <= c.date && c.date <= today)
+    .reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
 }

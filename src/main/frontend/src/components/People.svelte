@@ -1,6 +1,6 @@
 <script lang="ts">
   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
-  import { personDue, personExcess, overdueClaims, overdueCents } from '../rates.svelte';
+  import { personDue, personExcess, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
@@ -181,9 +181,10 @@
     return patronsOf(p).map((x) => x.name).sort((a, b) => a.localeCompare(b)).join(', ');
   }
 
-  // The person's backing: their patrons' due-totals added up, skipping those with no rate.
+  // The person's backing: their patrons' settled figures over their SETTLED claims dated within
+  // the 90 days up to and including the sheet's today, 0.00 with none.
   function backing(p: Person): string {
-    return money(patronsOf(p).reduce((sum, x) => sum + (personDue(x, session.today) ?? 0), 0));
+    return money(patronsOf(p).reduce((sum, x) => sum + recentSettledCents(x, session.today), 0));
   }
 
   async function patron(p: Person): Promise<void> {
