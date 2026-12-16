@@ -17,12 +17,14 @@
   let todayInput = $state('');
   let sheetActionError = $state('');
   let savingToday = $state(false);
+  let archiving = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings; watched: number[] };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings; watched: number[]; archived: boolean };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
     session.today = sheet.today;
+    session.archived = sheet.archived;
     todayInput = sheet.today;
     people.list = sheet.people;
     people.rates = sheet.rates;
@@ -48,6 +50,21 @@
       sheetActionError = 'The date could not be set.';
     } finally {
       savingToday = false;
+    }
+  }
+
+  async function archiveSheet(): Promise<void> {
+    if (archiving) return; // a second press before the first has answered
+    sheetActionError = '';
+    archiving = true;
+    try {
+      show(await postJson<Sheet>(`/api/sheets/${encodeURIComponent(session.sheet)}/archive`, {}));
+    } catch {
+      sheetActionError = session.archived
+        ? 'The sheet is already archived.'
+        : 'The sheet could not be archived: only a steward can archive it, and nothing on an archived sheet may change.';
+    } finally {
+      archiving = false;
     }
   }
 
@@ -119,6 +136,10 @@
       </label>
       <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Set today</button>
     </form>
+    <p>
+      Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+      <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archiveSheet}>Archive sheet</button>
+    </p>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
     {#key session.sheet}<Header /><Rates /><SheetSettings /><Periods /><People /><Summary />{/key}
   {:else}

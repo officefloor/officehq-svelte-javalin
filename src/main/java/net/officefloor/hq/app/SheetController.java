@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.Date;
@@ -69,6 +70,49 @@ public final class SheetController {
         ctx.json(view(id, user));
     }
 
+    /**
+     * POST /api/sheets/{id}/archive: a steward archives the sheet (the archive guard has already
+     * refused an archived sheet). Refused (403) for anyone but a steward. Writes SHEET_ARCHIVED.
+     */
+    public static void archive(Context ctx) throws SQLException {
+        String id = sheetId(ctx);
+        String user = Session.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, id);
+                ps.executeQuery().close();
+            }
+            if (archived(c, id)) { // 404 when the sheet was never loaded
+                c.rollback();
+                throw new ForbiddenResponse("the sheet is already archived");
+            }
+            if (!"steward".equals(SettingsController.role(c, id, user))) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can archive the sheet");
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET archived = TRUE WHERE id = ?")) {
+                ps.setString(1, id);
+                ps.executeUpdate();
+            }
+            Audit.commit(c, Audit.line("SHEET_ARCHIVED", id, user));
+        }
+        ctx.json(view(id, user));
+    }
+
+    /** Whether the sheet is archived, as the store holds it now; 404 when it was never loaded. */
+    public static boolean archived(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such sheet");
+                }
+                return rs.getBoolean(1);
+            }
+        }
+    }
+
     /** The sheet's today as the store holds it now: the date every date decision uses. */
     public static LocalDate today(Connection c, String sheetId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
@@ -96,7 +140,7 @@ public final class SheetController {
 
     private static Map<String, Object> view(String id, String user) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
-            return Map.of("id", id, "today", today(c, id).toString(),
+            return Map.of("id", id, "today", today(c, id).toString(), "archived", archived(c, id),
                     "watched", WatchController.watchedBy(c, id, user),
                     "people", PersonController.list(c, id),
                     "rates", RateController.bySheet(c, id),

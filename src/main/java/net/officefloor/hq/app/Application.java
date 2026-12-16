@@ -35,10 +35,13 @@ public class Application {
 
             // A viewer changes nothing: checked before every POST under a sheet but its load.
             config.routes.before("/api/sheets/{id}/*", ViewerGuard::check);
+            // An archived sheet changes nothing: checked the same way.
+            config.routes.before("/api/sheets/{id}/*", ArchiveGuard::check);
 
             // REST endpoints.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+            config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
