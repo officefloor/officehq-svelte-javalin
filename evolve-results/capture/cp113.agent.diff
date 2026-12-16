@@ -1,0 +1,167 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c1ac44c4..d91869c3 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -273,6 +273,36 @@
+     }
+   }
+ 
++  let importText = $state('');
++  let importError = $state('');
++  /** How many people the last import added (null while none has run, or while one runs). */
++  let importAdded = $state<number | null>(null);
++  let importing = $state(false);
++
++  /** The import box: a person per line of name,grade,terms,contact; all or nothing. */
++  async function importPeople(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (importing) return; // a second submit before the first has answered
++    importError = '';
++    importAdded = null;
++    if (importText.trim() === '') {
++      importError = 'Paste at least one line of name,grade,terms,contact.';
++      return;
++    }
++    importing = true;
++    try {
++      const res = await postJson<{ added: number; people: Person[] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/people/import`, { text: importText });
++      people.list.push(...res.people);
++      importText = '';
++      importAdded = res.added;
++    } catch {
++      importError = 'The people could not be imported: every line needs a free name, a grade of A, B or C, terms as a whole number of days or blank, and a contact used by no one else, with no name or contact repeated.';
++    } finally {
++      importing = false;
++    }
++  }
++
+   function reset(): void {
+     name = '';
+     grade = 'A';
+@@ -434,6 +464,16 @@
+     {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
+   </form>
+ 
++  <form data-testid="import-box" onsubmit={importPeople}>
++    <label>
++      Import people (name,grade,terms,contact per line; terms and contact may be left out)
++      <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
++    </label>
++    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
++    {#if importAdded !== null}Added <strong data-testid="import-added">{importAdded}</strong>{/if}
++    {#if importError}<p data-testid="import-error">{importError}</p>{/if}
++  </form>
++
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
+ 
+   <div>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index a0dcaa0d..b16abf38 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -60,6 +60,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.post("/api/sheets/{id}/people/bulk-grade", PersonController::bulkGrade);
++            config.routes.post("/api/sheets/{id}/people/import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", PersonController::unstate);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 4c66d396..3f8b8f34 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -68,6 +68,92 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/import with body {"text"}: lines of name,grade,terms,contact (the
++     * last two may be absent or blank). Every line is checked first with the person form's rules, a
++     * name or contact repeated within the paste refused too; if any fails nothing is added and
++     * nothing is written. Otherwise each person is added in order, as the form adds them, and
++     * written as PERSON_ADDED. Returns {added, people}.
++     */
++    public static void importPeople(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        ImportRequest body = ctx.bodyAsClass(ImportRequest.class);
++        String text = body == null || body.text() == null ? "" : body.text();
++        List<PersonRequest> lines = new ArrayList<>();
++        int n = 0;
++        for (String raw : text.split("\\r?\\n")) {
++            n++;
++            if (raw.isBlank()) {
++                continue;
++            }
++            String[] parts = raw.split(",", -1);
++            if (parts.length < 2 || parts.length > 4) {
++                throw new BadRequestResponse("line " + n + ": give name,grade,terms,contact");
++            }
++            try {
++                lines.add(valid(new PersonRequest(parts[0], parts[1].strip(), null, null,
++                        parts.length > 2 ? parts[2] : null, parts.length > 3 ? parts[3] : null)));
++            } catch (BadRequestResponse e) {
++                throw new BadRequestResponse("line " + n + ": " + e.getMessage());
++            }
++        }
++        if (lines.isEmpty()) {
++            throw new BadRequestResponse("paste at least one line");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            List<Rollup.Snapshot> before = new ArrayList<>();
++            List<String> entries = new ArrayList<>();
++            List<Long> ids = new ArrayList<>();
++            Set<String> names = new java.util.HashSet<>();
++            Set<String> contacts = new java.util.HashSet<>();
++            Rollup.take(c, sheet); // 404 when the sheet was never loaded
++            try {
++                for (PersonRequest req : lines) {
++                    String contact = contact(req);
++                    if (!names.add(nameKey(req.name())) || (contact != null && !contacts.add(contact))) {
++                        throw new ConflictResponse("a name or contact is repeated in the paste");
++                    }
++                    before.add(Rollup.take(c, sheet));
++                    requireNameFree(c, sheet, req.name(), null);
++                    requireTreeFree(c, sheet, req.name());
++                    requireContactFree(c, sheet, contact, null);
++                    long id = insert(c, sheet, req.name(), req.grade());
++                    Integer terms = terms(req);
++                    if (terms != null) {
++                        setTerms(c, sheet, id, terms);
++                    }
++                    if (contact != null) {
++                        setContact(c, sheet, id, contact);
++                    }
++                    String line = Audit.line("PERSON_ADDED", sheet, user, "name", req.name(), "grade", req.grade());
++                    if (terms != null) {
++                        line = line + " terms=" + terms;
++                    }
++                    if (contact != null) {
++                        line = line + " contact=" + contact;
++                    }
++                    entries.add(line);
++                    ids.add(id);
++                }
++            } catch (RuntimeException e) {
++                c.rollback();
++                throw e;
++            }
++            List<Person> added = new ArrayList<>();
++            for (long id : ids) {
++                added.add(find(c, sheet, id));
++            }
++            Audit.commitSteps(c, sheet, user, before, entries);
++            ctx.json(Map.of("added", added.size(), "people", added));
++        }
++    }
++
++    /** Body of an import: the pasted lines. */
++    public record ImportRequest(String text) {
++    }
++
+     /**
+      * Adds a person with their first grade, from the beginning of time; returns their id. A 409
+      * when the name is taken.
