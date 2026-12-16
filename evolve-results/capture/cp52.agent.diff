@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 043a9ae4..5e0a6508 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -34,8 +34,33 @@ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'r
+  *  OPEN or PENDING claim dated within one of its person's holds counts toward none, unless a
+  *  statement binds it. */
+ export function counts(c: Claim, p: Person): boolean {
+-  return c.status === 'SETTLED'
+-    || (live(c) && !deferred(c, session.today) && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
++  return countsAs(c, c.status, p);
++}
++
++/** Whether the claim counts in a period ending on the day: by the status it had at the end of that
++ *  day as its log records it (none: added after, so it does not count), left out when deferred or
++ *  held as the live rules say. */
++export function countsAtEnd(c: Claim, p: Person, end: string): boolean {
++  const status = statusAt(c, end);
++  return status !== null && countsAs(c, status, p);
++}
++
++const LOG_LINE = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
++
++/** The claim's status at the end of the day by its log (the last line dated on or before it); null with none. */
++export function statusAt(c: Claim, day: string): ClaimStatus | null {
++  let status: ClaimStatus | null = null;
++  for (const line of c.log) {
++    const m = LOG_LINE.exec(line);
++    if (m && m[2] <= day) status = m[1] as ClaimStatus;
++  }
++  return status;
++}
++
++function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
++  return status === 'SETTLED'
++    || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
++      && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
+ }
+ 
+ /** An OPEN claim deferred until a date the sheet's today has not reached: it counts in no total, is
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index f8f772dd..36fd9b33 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -1,7 +1,7 @@
+ // The active sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive,
+ // no two overlapping. A claim belongs to the period whose dates contain its date, or to none.
+ import { getJson, postJson } from './api/http';
+-import { cents, counts, type Person } from './people.svelte';
++import { cents, countsAtEnd, type Person } from './people.svelte';
+ import { claimDue } from './rates.svelte';
+ 
+ export type Period = { id: number; name: string; from: string; to: string;
+@@ -60,7 +60,8 @@ export function periodOf(date: string): Period | undefined {
+ }
+ 
+ /**
+- * A person's due-total for a period, in cents: the due of their counted claims dated in it; when
++ * A person's due-total for a period, in cents: the due, as shown now, of their claims dated in it
++ * that counted at the end of its last day by their status logs; when
+  * the period is closed, the figure fixed at closing (0 for a person added after it closed).
+  */
+ export function personPeriodDue(period: Period, person: Person): number {
+@@ -70,7 +71,7 @@ export function personPeriodDue(period: Period, person: Person): number {
+   }
+   let sum = 0;
+   for (const c of person.claims) {
+-    if (counts(c, person) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, person) ?? 0;
++    if (countsAtEnd(c, person, period.to) && period.from <= c.date && c.date <= period.to) sum += claimDue(c, person) ?? 0;
+   }
+   return sum;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 88faf323..11867448 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -940,10 +940,39 @@ public final class ClaimController {
+      * or dated within one of its person's holds and not bound by a statement.
+      */
+     static boolean counts(Claim claim, List<PersonController.Hold> holds) {
+-        if ("SETTLED".equals(claim.status())) {
++        return countsAs(claim, claim.status(), holds);
++    }
++
++    /**
++     * Whether the claim counts in a period ending on the day: by the status it had at the end of
++     * that day as its log records it (none: added after, so it does not count), with its figure as
++     * shown now, and left out when deferred or held as the live rules say.
++     */
++    static boolean countsAtEnd(Claim claim, LocalDate end, List<PersonController.Hold> holds) {
++        String status = statusAt(claim, end);
++        return status != null && countsAs(claim, status, holds);
++    }
++
++    private static final java.util.regex.Pattern LOG_LINE =
++            java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=\\S*$");
++
++    /** The claim's status at the end of the day by its log (the last line dated on or before it); null with none. */
++    static String statusAt(Claim claim, LocalDate day) {
++        String status = null;
++        for (String line : claim.log()) {
++            java.util.regex.Matcher m = LOG_LINE.matcher(line);
++            if (m.matches() && !LocalDate.parse(m.group(2)).isAfter(day)) {
++                status = m.group(1);
++            }
++        }
++        return status;
++    }
++
++    private static boolean countsAs(Claim claim, String status, List<PersonController.Hold> holds) {
++        if ("SETTLED".equals(status)) {
+             return true;
+         }
+-        if (!"OPEN".equals(claim.status()) && !"PENDING".equals(claim.status())) {
++        if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+             return false;
+         }
+         // A deferred claim counts in no total until the sheet's today reaches its date.
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index aa65b4d9..3963c95f 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -147,7 +147,8 @@ public final class PeriodController {
+ 
+     /**
+      * POST /api/sheets/{id}/periods/{periodId}/close — closes the period, fixing its due-total at
+-     * that moment: the figures of its counted (open or settled) claims. Closing a closed period is
++     * that moment: the figures, as shown then, of its claims that counted (open or settled) at the end
++     * of its last day by their status logs. Closing a closed period is
+      * refused (409).
+      */
+     public static void close(Context ctx) throws SQLException {
+@@ -193,7 +194,7 @@ public final class PeriodController {
+                         if (day.isBefore(from) || day.isAfter(to)) {
+                             continue;
+                         }
+-                        if (!ClaimController.counts(claim, holds.getOrDefault(entry.getKey(), List.of()))) {
++                        if (!ClaimController.countsAtEnd(claim, to, holds.getOrDefault(entry.getKey(), List.of()))) {
+                             continue;
+                         }
+                         BigDecimal figure = ClaimController.withLate(ClaimController.figureOf(c, sheet, claim), late, claim);
