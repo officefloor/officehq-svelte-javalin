@@ -1,0 +1,49 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a5c031e3..9516c9b7 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -214,6 +214,28 @@
+   }
+ 
+   // The retirement date typed on each row (blank: the sheet's today).
++  // The grade chosen in each row's inline grade select (unset: the grade in force today).
++  let inlineGrades = $state<Record<number, string>>({});
++  let inlineSaving = $state<number | null>(null);
++
++  // Record the chosen grade from the sheet's today, exactly as the person form would.
++  async function saveInlineGrade(p: Person): Promise<void> {
++    if (inlineSaving === p.id) return; // the last save of this row has not answered yet
++    delete personErrors[p.id];
++    delete patronErrors[p.id];
++    inlineSaving = p.id;
++    try {
++      const chosen = inlineGrades[p.id] ?? gradeOn(p, session.today);
++      await updatePerson(sheet, p.id, p.version, p.name, chosen, '',
++        p.terms === null ? '' : String(p.terms), p.contact ?? '', (p.tags ?? []).join(', '));
++      delete inlineGrades[p.id];
++    } catch (e) {
++      personErrors[p.id] = (e as Error).message;
++    } finally {
++      inlineSaving = null;
++    }
++  }
++
+   let retireDates = $state<Record<number, string>>({});
+   let retiring = $state<number | null>(null);
+   // Retired people are left out of the list unless show retired is on; their claims still count.
+@@ -631,6 +653,15 @@
+         </label>
+         <button type="button" data-testid="person-alias-add" disabled={aliasAdding === p.id} onclick={() => alias(p)}>Add alias</button>
+         <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
++        <label>
++          Grade
++          <select data-testid="person-inline-grade" value={inlineGrades[p.id] ?? gradeOn(p, session.today)}
++            onchange={(e) => { inlineGrades[p.id] = e.currentTarget.value; delete personErrors[p.id]; }}>
++            {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++          </select>
++        </label>
++        <button type="button" data-testid="person-inline-grade-save" disabled={inlineSaving === p.id}
++          onclick={() => saveInlineGrade(p)}>Save grade</button>
+         <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
+         <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
+         <span>tags <span data-testid="person-tags">{(p.tags ?? []).join(', ')}</span></span>
