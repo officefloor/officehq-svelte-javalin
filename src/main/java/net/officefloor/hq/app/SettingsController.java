@@ -860,6 +860,7 @@ public final class SettingsController {
         out.put("permissions", permissions(c, sheet));
         out.put("history", history(c, sheet));
         out.put("policyVersions", policyVersions(c, sheet));
+        out.put("policyHistory", policyHistory(c, sheet));
         return out;
     }
 
@@ -881,12 +882,13 @@ public final class SettingsController {
         }
         if (POLICY.contains(key)) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) SELECT ?, "
-                            + "COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+                    "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting) SELECT ?, "
+                            + "COALESCE(MAX(version), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?")) {
                 ps.setString(1, sheet);
                 ps.setString(2, key);
                 ps.setDate(3, java.sql.Date.valueOf(from));
-                ps.setString(4, sheet);
+                ps.setString(4, value);
+                ps.setString(5, sheet);
                 ps.executeUpdate();
             }
         }
@@ -909,6 +911,30 @@ public final class SettingsController {
                 while (rs.next()) {
                     java.sql.Date d = rs.getDate(1);
                     out.add(d == null ? null : d.toLocalDate().toString());
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The sheet's policy versions in the order made (version 1 first), each as
+     * {"version", "key", "from": yyyy-MM-dd or null, "value": text or null}.
+     */
+    static List<Map<String, Object>> policyHistory(Connection c, String sheet) throws SQLException {
+        List<Map<String, Object>> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT version, setting_key, from_date, setting FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> v = new java.util.LinkedHashMap<>();
+                    v.put("version", rs.getInt(1));
+                    v.put("key", rs.getString(2));
+                    java.sql.Date d = rs.getDate(3);
+                    v.put("from", d == null ? null : d.toLocalDate().toString());
+                    v.put("value", rs.getString(4));
+                    out.add(v);
                 }
             }
         }
