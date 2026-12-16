@@ -1,0 +1,64 @@
+{
+  "checkpoint": 169,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp169_person-terms-dated",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ead55cd3955a4028a9982b11cda86202ae8a130f",
+  "reset_sha": "",
+  "preagent_sha": "435230fd7d0c28779882fdf09c9dadfaddd564ad",
+  "prev_sha": "435230fd7d0c28779882fdf09c9dadfaddd564ad",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1549899999999997,
+    "input_tokens": 46,
+    "output_tokens": 15876,
+    "cache_read_tokens": 1243470,
+    "cache_creation_tokens": 73574,
+    "num_turns": 23,
+    "duration_ms": 298439,
+    "duration_api_ms": 167249,
+    "model": "claude-opus-5-5",
+    "session_id": "12d70d30-d397-485c-a6c9-cd731d9c74c3",
+    "stop_reason": "success",
+    "result_text": "The person form now has a terms from-date, and all 4 acceptance tests pass on the first full `bin/e2e` run.\n\n**How it behaves**\n- **Saving terms with a from-date** records them from that date and keeps the ones already recorded. Saving again for the same from-date replaces that entry. A blank terms value with a from-date means \"no own terms from then on\", so the grade's or the sheet's terms apply.\n- **Saving terms with no from-date** works as before: it sets or clears the terms that apply from the beginning of time.\n- **A claim's due-by** uses the person's terms in force on the claim's date: the entry with the latest from-date on or before it, otherwise the beginning-of-time terms, otherwise the grade's or the sheet's terms.\n- **The row's `person-terms`** shows the terms in force on the sheet's today.\n\n**Changes**\n- **Database:** a new migration, `V91__person_terms_dated.sql`, adds a `person_terms` table holding one entry per person per from-date. The existing `person.terms` column stays as the beginning-of-time terms.\n- **Server (`PersonController`):** adding and editing a person accept `termsFrom`, and a bad date is refused up front with the form's error. The person data the server sends also includes the beginning-of-time terms and the dated entries. `SettingsController.termsFor` now looks up the terms in force on the claim's date.\n- **Front end:** the form gains a `person-form-terms-from` date input.\n- **Cloning, transferring and merging:** cloning and transferring a person copy their dated terms; merging and transferring away delete them.\n\n**Choices you may want to revisit**\n- **What the editor pre-fills:** it fills the terms box with the beginning-of-time terms and leaves the from-date blank. That way, saving an unrelated change (a name, say) doesn't rewrite any terms. The test needs this: it saves \"5\" with no from-date and expects the row to still show 3. The catch is that the editor can show a different number from the row.\n- **The `terms=` field in `PERSON_EDITED`/`PERSON_ADDED` audit lines** now records the terms in force on the sheet's today after the save, not the value typed. The test requires this too: saving 5 with no from-date logs `terms=3`. I made the import's `PERSON_EDITED` line work the same way to keep them consistent.\n- **Adding a person** also honours a from-date if one is given. The tests only add people with it blank.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1549899999999997,
+        "num_turns": 23,
+        "duration_ms": 298439,
+        "duration_api_ms": 167249,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp169.agent.jsonl",
+  "agent_diff_file": "cp169.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
