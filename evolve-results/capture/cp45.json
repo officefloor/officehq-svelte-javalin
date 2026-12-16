@@ -1,0 +1,64 @@
+{
+  "checkpoint": 45,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp45_bulk-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be settled together with one button, each in list order (people as added,\nnewest claim first within a person) by exactly the rules of settling one claim, by the signed-in\nuser: a claim that goes to PENDING counts as settled by the button, a claim that cannot be settled\nis left as it is. Show how many were settled and how many were refused. Each claim that went\nthrough writes its own lines as a single settle would.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be settled together with one button, each in list order (people as added,\nnewest claim first within a person) by exactly the rules of settling one claim, by the signed-in\nuser: a claim that goes to PENDING counts as settled by the button, a claim that cannot be settled\nis left as it is. Show how many were settled and how many were refused. Each claim that went\nthrough writes its own lines as a single settle would.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d96e3f79bd86bbd92c3078654cf64599f36b2bc4",
+  "reset_sha": "",
+  "preagent_sha": "690db060a04be45e0eb208824a62b1fe42619f43",
+  "prev_sha": "690db060a04be45e0eb208824a62b1fe42619f43",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4023658,
+    "input_tokens": 18,
+    "output_tokens": 4112,
+    "cache_read_tokens": 269389,
+    "cache_creation_tokens": 33272,
+    "num_turns": 10,
+    "duration_ms": 98598,
+    "duration_api_ms": 43411,
+    "model": "claude-opus-5-5",
+    "session_id": "048988a0-d7c4-4b8e-92ae-9324c0a8fb5c",
+    "stop_reason": "success",
+    "result_text": "I added a \"Settle selected\" button that settles all ticked claims in one go. It reuses the existing single-claim settle logic, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works:**\n- **Server:** a new endpoint, `POST /api/sheets/{id}/claims/settle`, is registered in `Application.java`. It works the same way as the existing \"open selected\" action. I moved that action's loop into a shared helper in `ClaimController.java`, and both actions now use it. The helper:\n  - sorts the ticked claims into list order (people as added, newest claim first);\n  - runs the normal single-claim settle on each one, as the signed-in user, each in its own transaction;\n  - counts it as settled if it goes through, including when it goes to PENDING instead of SETTLED;\n  - counts it as refused if the single-claim rules turn it down, or if it isn't on this sheet, and rolls it back so nothing is written for it.\n- **Audit file:** each claim that goes through writes exactly the lines a single settle would, followed by the totals it changed. Refused claims write nothing.\n- **Front end:** `bulkSettle` in `people.svelte.ts` sends the ticked claims, then reloads the sheet and unticks everything. `People.svelte` has the new `bulk-settle` button, shows `bulk-settled` and `bulk-settle-refused` after each press, and clears them while the next press runs.\n- **Error message:** the spec doesn't define an error id for this action, so I named it `bulk-settle-error`. It only appears if you press the button with nothing ticked, or if the request itself fails.\n\nNo database changes were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4023658,
+        "num_turns": 10,
+        "duration_ms": 98598,
+        "duration_api_ms": 43411,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp45.agent.jsonl",
+  "agent_diff_file": "cp45.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
