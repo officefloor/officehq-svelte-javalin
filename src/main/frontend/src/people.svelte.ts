@@ -21,7 +21,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The status log, oldest first: one line per status it has had, as
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and the due at that moment). */
   log: string[] };
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+/** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and an
  *  OPEN or PENDING claim dated within one of its person's holds counts toward none, unless a
@@ -229,7 +230,7 @@ export async function updateClaim(sheet: string, claimId: number, amount: string
 }
 
 
-/** Open, settle, approve, reject (with a reason) or void a claim; the server refuses a change its
+/** Open, settle, approve, reject (with a reason), void or re-settle a claim; the server refuses a change its
  *  status, or the user's role, does not allow. */
 export async function changeClaimStatus(sheet: string, claimId: number, action: ClaimAction, reason = ''): Promise<void> {
   const r = reason.trim();

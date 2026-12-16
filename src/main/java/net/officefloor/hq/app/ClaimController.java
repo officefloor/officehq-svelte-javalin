@@ -403,6 +403,86 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward re-settles a SETTLED claim: its due
+     * is fixed again at the figure it would have today as an OPEN claim bound by no statement (today's
+     * rates, grades, floor and late charge; a correction has no late charge). Its status log gains a
+     * SETTLED line. Anyone but a steward, a claim of any other status, or a claim in a closed period,
+     * is refused (409) and writes nothing.
+     */
+    public static void resettle(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String status;
+                String number;
+                LocalDate claimDate;
+                LocalDate dueBy;
+                BigDecimal old;
+                boolean correction;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT status, number, claim_date, due_by, due, amount FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such claim");
+                        }
+                        status = rs.getString(1);
+                        number = rs.getString(2);
+                        claimDate = rs.getDate(3).toLocalDate();
+                        dueBy = rs.getDate(4).toLocalDate();
+                        old = rs.getBigDecimal(5);
+                        correction = rs.getBigDecimal(6).signum() < 0;
+                    }
+                }
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("Only a steward can re-settle a claim.");
+                }
+                if (!"SETTLED".equals(status)) {
+                    throw new ConflictResponse("Only a settled claim can be re-settled.");
+                }
+                PeriodController.refuseIfClosed(c, sheet, claimDate);
+                // The old figure: the due its last settling fixed, else (no rate then) its live one now.
+                if (old == null) {
+                    old = currentDue(c, sheet, claimId);
+                }
+                BigDecimal live = currentDue(c, sheet, claimId);
+                BigDecimal due = correction ? live : withLate(live, late(c, sheet), "OPEN", claimDate, dueBy);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET due = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, due);
+                    ps.setLong(2, claimId);
+                    ps.executeUpdate();
+                }
+                logStatus(c, sheet, claimId, user);
+                Claim out;
+                String person;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ?")) {
+                    ps.setLong(1, claimId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        out = claimOf(rs, logOf(c, claimId));
+                    }
+                }
+                person = nameOf(c, sheet, out.personId());
+                c.commit();
+                audit("CLAIM_RESETTLED", sheet, user, person,
+                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number,
+                        "old=" + (old == null ? "n/a" : money(old)), "new=" + (due == null ? "n/a" : money(due)));
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     private static final List<String> MOVABLE = List.of("DRAFT", "OPEN", "PENDING");
 
     /** The body of a reassignment: the id of the person the claim moves to. */
