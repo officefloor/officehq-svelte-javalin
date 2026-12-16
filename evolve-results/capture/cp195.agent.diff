@@ -1,0 +1,43 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 7312a494..40f704ac 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -578,6 +578,30 @@
+     }
+   }
+ 
++  /** A CSV value, quoted when it holds a comma, a quote or a line break (quotes inside doubled). */
++  function csvValue(v: string): string {
++    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
++  }
++
++  /**
++   * Downloads the person's statement as CSV: one line per claim their last statement bound,
++   * oldest first, with the bound figure as the claim shows it.
++   */
++  function exportStatement(): void {
++    const lines = ['number,date,amount,figure,status'];
++    for (const c of [...person.claims].reverse()) {
++      if (!c.stated) continue;
++      lines.push([c.number ?? '', c.date, c.amount, moneyOrNa(dueCents(c, person)), c.status]
++        .map(csvValue).join(','));
++    }
++    const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `statement-${session.sheet}-${person.id}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 0);
++  }
++
+   let unstating = $state(false);
+ 
+   /** Cancels the person's last statement (a steward only). */
+@@ -1422,6 +1446,7 @@
+       />
+       <button type="button" data-testid="person-statement" disabled={stating} onclick={takeStatement}>Statement</button>
+       <button type="button" data-testid="person-unstate" disabled={unstating} onclick={cancelStatement}>Cancel statement</button>
++      <button type="button" data-testid="person-export-statement" onclick={exportStatement}>Export statement (CSV)</button>
+     </td>
+     <td>
+       <input
