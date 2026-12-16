@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { people, PERM_ACTIONS, type PermAction, type Settings } from '../people.svelte';
+  import { people, PERM_ACTIONS, policyVersion, type PermAction, type Settings } from '../people.svelte';
   import { postJson } from '../api/http';
 
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
@@ -616,6 +616,7 @@
 
 <section data-testid="settings">
   <h2>Settings</h2>
+  <p>Policy version <strong data-testid="policy-version">{policyVersion()}</strong></p>
   <form data-testid="settings-form" onsubmit={saveSettings}>
     <p>Clerk limit <strong data-testid="setting-clerk-limit-current">{fig(people.settings.clerkLimit ?? '')}</strong></p>
     <label>

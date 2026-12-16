@@ -230,7 +230,9 @@ export type Delegation = { user: string; by: string; from: string; to: string };
  * names given a role, by name. `cap` (two decimals; null for none) is the most a person's due-total
  * can be (see `personDueCents`). Those with a figure are as in force on the sheet's today; `history`
  * holds every dated value recorded, by key ('floor', 'late-pct', 'terms', 'terms-A', 'clerk-limit',
- * 'cap', ...), in from-date order (a null value is none).
+ * 'cap', ...), in from-date order (a null value is none). `policyVersions` holds the from-date of
+ * each policy version (a save of the rounding, floor, cap, terms, late percent or clerk limit) in
+ * the order made, version 1 first (null: none, it counts always).
  */
 export type Dated = { from: string; value: string | null };
 /**
@@ -241,7 +243,7 @@ export type Dated = { from: string; value: string | null };
  */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; scoreLog: string; reviewSla: string; pendingSla: string; maxOpen: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; scoreLog: string; reviewSla: string; pendingSla: string; maxOpen: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>>; policyVersions: (string | null)[] };
 
 /** A reason on the sheet's void list and how many VOID claims were voided with it. */
 export type VoidReason = { reason: string; count: number };
@@ -383,7 +385,7 @@ export const people = $state({
   lastBatch: null as number | null,
   /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
   descendants: { people: 0, dueTotal: '0.00', overdueTotal: '0.00' } as Descendants,
-  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', pendingSla: '', maxOpen: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', pendingSla: '', maxOpen: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {}, policyVersions: [] } as Settings,
 });
 
 /** The keys the people list can be sorted by on this screen. */
@@ -1072,13 +1074,14 @@ export function sharesShown(c: Claim): string {
 }
 
 /**
- * A person's due-total, in cents: the sum of their figures, at most the sheet's cap less their cut
+ * A person's due-total, in cents: the sum of their figures, at most the cap (in force on the date of
+ * their latest claim that counts) less their cut
  * total (the cap covers both; not below 0). Null (n/a) as `figuresCents`; a due-total of n/a is not
  * capped. Everything that adds up due-totals uses it.
  */
 export function personDueCents(p: Person): number | null {
   const sum = figuresCents(p);
-  const cap = settingOn('cap', session.today, null);
+  const cap = settingOn('cap', capDate(p), null);
   if (sum === null || cap == null) return sum;
   return Math.min(sum, Math.max(0, cents(cap) - personCutCents(p)));
 }
@@ -1104,6 +1107,22 @@ export function openTotalCents(p: Person): number {
     .filter((c) => isOpen(c) && countsLive(c, p))
     .reduce((sum, c) => sum + (ownDueCents(c, p) ?? 0), 0)
     + heldParts(p, isOpen).reduce((sum, d) => sum + d, 0);
+}
+
+/** The date a person's cap is taken on: that of their latest claim that counts, else the sheet's today. */
+function capDate(p: Person): string {
+  return p.claims.filter((c) => countsLive(c, p)).reduce<string | null>((d, c) => (d === null || c.date > d ? c.date : d), null)
+    ?? session.today;
+}
+
+/** The sheet's current policy version: the number of versions made (0 for none). */
+export function policyVersion(): number {
+  return people.settings.policyVersions.length;
+}
+
+/** The policy version in force on `date`: the number of versions whose from-date is on or before it (or that have none). */
+export function policyVersionOn(date: string): number {
+  return people.settings.policyVersions.filter((from) => from === null || from <= date).length;
 }
 
 /** A person's excess, in cents: how far the sum of their figures is above the cap less their cut total; 0 otherwise. */

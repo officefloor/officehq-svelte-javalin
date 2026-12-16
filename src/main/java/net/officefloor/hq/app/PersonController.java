@@ -1013,7 +1013,7 @@ public final class PersonController {
         }
         // n/a when the grade in force today has no rate today, unless a counted claim has a figure.
         String dueTotal = RateController.inForce(c, sheet, personId, today) == null && !figured
-                ? "n/a" : SettingsController.capped(total, SettingsController.cap(c, sheet),
+                ? "n/a" : SettingsController.capped(total, SettingsController.capFor(c, sheet, counted),
                         PoolController.personCutsNow(c, sheet).get(personId)).toPlainString();
         return new Stating(bound, dueTotal);
     }

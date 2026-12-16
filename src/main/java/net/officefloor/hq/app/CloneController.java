@@ -117,6 +117,8 @@ public final class CloneController {
                 + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, pending_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, ? FROM sheet WHERE id = ?", to, user, from, from);
         execute(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
+        execute(c, "INSERT INTO policy_version (sheet_id, version, setting_key, from_date) "
+                + "SELECT ?, version, setting_key, from_date FROM policy_version WHERE sheet_id = ?", to, from);
         execute(c, "INSERT INTO pot_value (sheet_id, set_on, pot) "
                 + "SELECT ?, set_on, pot FROM pot_value WHERE sheet_id = ? ORDER BY id", to, from);
         execute(c, "INSERT INTO sheet_permission (sheet_id, action, roles) "

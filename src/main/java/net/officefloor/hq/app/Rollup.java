@@ -54,7 +54,6 @@ public final class Rollup {
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dues = new ArrayList<>();
         List<BigDecimal> overdues = new ArrayList<>();
-        BigDecimal cap = SettingsController.cap(c, sheet);
         Map<Long, BigDecimal> cuts = PoolController.personCutsNow(c, sheet);
         Map<Long, Parts> partsById = new LinkedHashMap<>();
         Shared shared = shared(c, sheet, claims, holds);
@@ -76,6 +75,7 @@ public final class Rollup {
                     BigDecimal settled = shared.heldSettled().getOrDefault(id, BigDecimal.ZERO).setScale(2);
                     BigDecimal open = shared.heldOpen().getOrDefault(id, BigDecimal.ZERO).setScale(2);
                     List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
+                    List<ClaimController.Claim> counting = new ArrayList<>();
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         // A hold leaves a claim in every total; only a reached retirement leaves it out.
                         if (claim.corrects() == null // a correction is left out of claimed, not of due
@@ -85,6 +85,7 @@ public final class Rollup {
                         if (!PersonController.countsLive(claim, held)) {
                             continue;
                         }
+                        counting.add(claim);
                         BigDecimal d = ClaimController.dueNow(c, sheet, claim);
                         if (d != null) {
                             BigDecimal own = d.subtract(shared.given().getOrDefault(claim.id(), BigDecimal.ZERO));
@@ -104,6 +105,8 @@ public final class Rollup {
                     // n/a when the grade in force today has no rate today, unless a counted claim has
                     // a figure (fixed, or from a grade or rate in force on its own date).
                     boolean na = RateController.inForce(c, sheet, id, today) == null && !figured;
+                    // The cap in force on the date of the person's latest claim that counts.
+                    BigDecimal cap = SettingsController.capFor(c, sheet, counting);
                     due = SettingsController.capped(due, cap, cuts.get(id));
                     claimedTotal = claimedTotal.add(claimed);
                     overdues.add(overdue);

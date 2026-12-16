@@ -883,10 +883,10 @@ public final class ClaimController {
                 }
             }
             // A clerk settles only a claim whose due is at or below the clerk limit in force for it
-            // (its person's grade's on the sheet's today when one is set, else the sheet's; a due of
+            // (its person's grade's on the claim's date when one is set, else the sheet's; a due of
             // n/a is within any limit); one above it goes to PENDING for a steward to approve.
             if (to.equals("SETTLED") && claim.status().equals("OPEN") && !steward) {
-                BigDecimal limit = SettingsController.clerkLimitFor(c, sheet, claim.personId());
+                BigDecimal limit = SettingsController.clerkLimitFor(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
                 BigDecimal due = asOf != null ? asOf.due() : dueNow(c, sheet, claim);
                 if (limit != null && due != null && due.compareTo(limit) > 0) {
                     to = "PENDING";

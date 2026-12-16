@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, sharesShown, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personBand, personScore, personStatusCount, planNextDates, retired, reviewLate, pendingLate, selection, showTags, useTags, type Claim, type Share, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, sharesShown, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personBand, personScore, personStatusCount, planNextDates, policyVersionOn, retired, reviewLate, pendingLate, selection, showTags, useTags, type Claim, type Share, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
   import { HttpError, getJson, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -1827,6 +1827,7 @@
       <td data-testid="claim-note">{c.note}</td>
       <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>
       <td data-testid="claim-due">{fig(moneyOrNa(dueCents(c, person)))}</td>
+      <td data-testid="claim-policy" title="Policy version in force on the claim's date">{policyVersionOn(c.date)}</td>
       <td data-testid="claim-due-by">{dueBy(c)}</td>
       <td data-testid="claim-overdue">{fig(overdue(c) ? 'yes' : 'no')}</td>
       <td data-testid="claim-status">{c.status}</td>
