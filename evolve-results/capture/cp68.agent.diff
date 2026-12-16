@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 49c5f1d6..ab6ec917 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+-  import { personDue, personExcess, overdueClaims, overdueCents } from '../rates.svelte';
++  import { personDue, personExcess, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue } from '../periods.svelte';
+   import { sheetDueCents, sheetOverdueCents } from '../totals';
+@@ -181,9 +181,10 @@
+     return patronsOf(p).map((x) => x.name).sort((a, b) => a.localeCompare(b)).join(', ');
+   }
+ 
+-  // The person's backing: their patrons' due-totals added up, skipping those with no rate.
++  // The person's backing: their patrons' settled figures over their SETTLED claims dated within
++  // the 90 days up to and including the sheet's today, 0.00 with none.
+   function backing(p: Person): string {
+-    return money(patronsOf(p).reduce((sum, x) => sum + (personDue(x, session.today) ?? 0), 0));
++    return money(patronsOf(p).reduce((sum, x) => sum + recentSettledCents(x, session.today), 0));
+   }
+ 
+   async function patron(p: Person): Promise<void> {
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index aefde42a..6c9a8af4 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -145,7 +145,7 @@ function roundedHundredth(exact: bigint, halfUp: boolean): number {
+ /**
+  * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
+ /** A date (YYYY-MM-DD) plus a number of days. */
+-function addDays(date: string, days: number): string {
++export function addDays(date: string, days: number): string {
+   const d = new Date(`${date}T00:00:00Z`);
+   d.setUTCDate(d.getUTCDate() + days);
+   return d.toISOString().slice(0, 10);
+@@ -205,3 +205,15 @@ export function personExcess(p: Person, today: string | null): number {
+   const cap = capCents();
+   return sum === null || cap === null ? 0 : Math.max(sum - cap, 0);
+ }
++
++/**
++ * A person's settled figure over their SETTLED claims dated within the 90 days up to and
++ * including the day, in cents: each claim at its frozen figure (a due of n/a adds nothing).
++ */
++export function recentSettledCents(p: Person, today: string | null): number {
++  if (today === null) return 0;
++  const from = addDays(today, -89);
++  return p.claims
++    .filter((c) => c.status === 'SETTLED' && from <= c.date && c.date <= today)
++    .reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
++}
