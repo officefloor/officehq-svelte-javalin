@@ -106,7 +106,7 @@ public final class PersonController {
     }
 
     /** Runs the write, refusing it when the name is already in use on the sheet. */
-    private static int executeUnique(PreparedStatement ps) throws SQLException {
+    static int executeUnique(PreparedStatement ps) throws SQLException {
         try {
             return ps.executeUpdate();
         } catch (SQLException e) {
@@ -117,7 +117,7 @@ public final class PersonController {
         }
     }
 
-    private static PersonRequest valid(PersonRequest body) {
+    static PersonRequest valid(PersonRequest body) {
         String name = body == null || body.name() == null ? "" : body.name().trim();
         String grade = body == null || body.grade() == null ? "" : body.grade().trim();
         if (name.isEmpty()) {
@@ -232,7 +232,7 @@ public final class PersonController {
         return out;
     }
 
-    private static Person person(Connection c, String sheet, long personId) throws SQLException {
+    static Person person(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);

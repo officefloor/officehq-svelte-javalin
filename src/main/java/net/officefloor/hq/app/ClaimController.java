@@ -338,7 +338,7 @@ public final class ClaimController {
         return out;
     }
 
-    private static Valid valid(Connection c, String sheet, ClaimRequest body) throws SQLException {
+    static Valid valid(Connection c, String sheet, ClaimRequest body) throws SQLException {
         String amount = body == null || body.amount() == null ? "" : body.amount().trim();
         String date = body == null || body.date() == null ? "" : body.date().trim();
         String note = body == null || body.note() == null ? "" : body.note().trim();
@@ -363,7 +363,7 @@ public final class ClaimController {
 
     /** Records a claim change: amounts with two decimals, as the screen shows them; dates yyyy-mm-dd. */
     /** A claim that has a number carries it at the end of the line. */
-    private static void audit(String event, String sheet, String user, String person, Valid v, Integer number,
+    static void audit(String event, String sheet, String user, String person, Valid v, Integer number,
             String... extra) {
         List<String> fields = new ArrayList<>(List.of("person=" + person,
                 "amount=" + v.amount().setScale(2).toPlainString(), "date=" + v.date()));
@@ -374,7 +374,7 @@ public final class ClaimController {
         Audit.change(event, sheet, user, fields.toArray(String[]::new));
     }
 
-    private record Valid(BigDecimal amount, LocalDate date, String note) {
+    record Valid(BigDecimal amount, LocalDate date, String note) {
     }
 
     public record ClaimRequest(String amount, String date, String note) {

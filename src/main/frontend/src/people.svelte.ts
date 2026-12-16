@@ -111,3 +111,17 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }
+
+/** Quick-add: a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`
+ *  (added first with grade A when not on the sheet). The server answers the person as they are now. */
+export async function quickAdd(sheet: string, name: string, amount: string): Promise<void> {
+  const n = name.trim();
+  if (!n) throw new Error('Enter a name.');
+  const { amount: a } = checkedClaim(amount, '', '');
+  const saved = await postJson<Person>(`/api/sheets/${encodeURIComponent(sheet)}/quick-add`, { name: n, amount: a });
+  if (people.list.some((p) => p.id === saved.id)) {
+    people.list = people.list.map((p) => (p.id === saved.id ? saved : p));
+  } else {
+    people.list.push(saved);
+  }
+}

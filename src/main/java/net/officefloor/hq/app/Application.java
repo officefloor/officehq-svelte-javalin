@@ -44,6 +44,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::create));
             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
+            // Not Rollup.tracked: it takes the lock and records its figures itself.
+            config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::create);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);

@@ -3,6 +3,7 @@
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import Claims from './Claims.svelte';
+  import QuickAdd from './QuickAdd.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -108,6 +109,8 @@
     {/if}
     {#if error}<p role="alert" data-testid="person-form-error">{error}</p>{/if}
   </form>
+
+  <QuickAdd {sheet} />
 
   <ul data-testid="person-list">
     {#each people.list as p (p.id)}

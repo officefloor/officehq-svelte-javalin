@@ -42,7 +42,7 @@ public final class Rollup {
     public static Handler tracked(Handler handler) {
         return ctx -> {
             String sheet = ctx.pathParam("id").trim();
-            synchronized (LOCKS.computeIfAbsent(sheet, k -> new Object())) {
+            synchronized (lock(sheet)) {
                 Snapshot before = snapshot(sheet);
                 handler.handle(ctx);
                 Snapshot after = snapshot(sheet);
@@ -51,7 +51,16 @@ public final class Rollup {
         };
     }
 
-    private static void record(Context ctx, String sheet, Snapshot before, Snapshot after) {
+    /** The lock a tracked change of the sheet holds while it runs. */
+    static Object lock(String sheet) {
+        return LOCKS.computeIfAbsent(sheet, k -> new Object());
+    }
+
+    /**
+     * Records the figures that moved between {@code before} and {@code after}; a change that takes
+     * the lock and snapshots itself calls it so its rollup lines can fall between its own lines.
+     */
+    static void record(Context ctx, String sheet, Snapshot before, Snapshot after) {
         String user = Audit.user(ctx);
         for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
             Figures now = e.getValue();
