@@ -18,6 +18,16 @@
     }),
   );
 
+  // Per period (by from-date): its due-total and its change from the period before it; the
+  // earliest has no change.
+  const byPeriod = $derived(
+    [...people.periods]
+      .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
+      .map((p) => ({ period: p, due: periodDueCents(p) }))
+      .map((row, i, rows) => ({ ...row, change: i === 0 ? null : row.due - rows[i - 1].due })),
+  );
+  const changeOf = $derived(new Map(byPeriod.map((r) => [r.period.name, r.change])));
+
   // Per status: every claim on the sheet, retired people's included.
   const byStatus = $derived(
     STATUSES.map((s) => ({ status: s, count: statusCount(s) })),
@@ -40,12 +50,13 @@
     </tbody>
   </table>
   <table>
-    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
+    <thead><tr><th>Period</th><th>Due total</th><th>Change</th></tr></thead>
     <tbody>
       {#each people.periods as p (p.name)}
         <tr>
           <td>{p.name}</td>
           <td data-testid="summary-period-{p.name}-due-total">{money(periodDueCents(p))}</td>
+          <td data-testid="summary-period-{p.name}-change">{changeOf.get(p.name) == null ? '' : money(changeOf.get(p.name)!)}</td>
         </tr>
       {/each}
     </tbody>
