@@ -8,6 +8,7 @@
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Summary from '../components/Summary.svelte';
+  import AuditViewer from '../components/AuditViewer.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -143,6 +144,7 @@
       <Periods sheet={session.sheet} />
       <People sheet={session.sheet} />
       <Summary />
+      <AuditViewer sheet={session.sheet} />
     {/key}
   {/if}
 {/if}

@@ -99,6 +99,20 @@ public final class Audit {
         return raw == null ? "" : URLDecoder.decode(raw, StandardCharsets.UTF_8).trim();
     }
 
+    /** Every record the file holds now, in the order written (empty when there is no file). */
+    public static synchronized java.util.List<String> lines() {
+        try {
+            if (!Files.exists(FILE)) {
+                return java.util.List.of();
+            }
+            return Files.readAllLines(FILE, StandardCharsets.UTF_8).stream()
+                    .filter(l -> !l.isEmpty())
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {
