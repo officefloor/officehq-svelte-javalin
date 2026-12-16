@@ -562,6 +562,34 @@ public final class ClaimController {
             String reason, Integer bulkBatch, boolean checkOnly, String... from) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            StatusChange change = changeStatusOn(c, sheet, user, claimId, to, event, reason, bulkBatch, checkOnly, from);
+            if (change == null) {
+                return null;
+            }
+            Audit.commit(c, sheet, user, change.before(), change.entries());
+            return change.claim();
+        }
+    }
+
+    /**
+     * A status change made on a connection but not yet committed: the snapshot taken before it
+     * wrote, the audit records it writes (before its figures), and the claim as it now is.
+     */
+    record StatusChange(Rollup.Snapshot before, List<String> entries, Claim claim) {
+    }
+
+    /**
+     * Opens a DRAFT claim on the connection (auto-commit off) exactly as the open button does,
+     * without committing: a refusal throws, and the caller rolls back.
+     */
+    static StatusChange openOn(Connection c, String sheet, String user, long claimId) throws SQLException {
+        return changeStatusOn(c, sheet, user, claimId, "OPEN", "CLAIM_OPENED", null, null, false, "DRAFT");
+    }
+
+    /** The body of {@link #changeStatusIn}, on the caller's connection and left uncommitted. */
+    private static StatusChange changeStatusOn(Connection c, String sheet, String user, long claimId, String to,
+            String event, String reason, Integer bulkBatch, boolean checkOnly, String... from) throws SQLException {
+        {
             Claim claim = find(c, sheet, claimId);
             refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
             if (!List.of(from).contains(claim.status())) {
@@ -743,11 +771,10 @@ public final class ClaimController {
                 entries.addAll(WatchController.notifyLines(c, sheet, user, claim.personId(),
                         personName(c, sheet, claim.personId()), number));
             }
-            Audit.commit(c, sheet, user, before, entries);
-            return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
+            return new StatusChange(before, entries, new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
                     money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), log,
                     claim.deferredUntil(), claim.deferred() && isOpenStatus(to), claim.proofs(), claim.splitFrom(),
-                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), batch);
+                    claim.lateEntry(), claim.reminded(), claim.ref(), claim.tags(), batch));
         }
     }
 

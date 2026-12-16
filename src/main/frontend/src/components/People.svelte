@@ -350,11 +350,11 @@
 
   let pasteText = $state('');
   let pasteError = $state('');
-  /** How many claims the last paste added (null while none has run, or while one runs). */
+  /** How many lines the last paste put through (null while none has run, or while one runs). */
   let pasteAdded = $state<number | null>(null);
   let pasting = $state(false);
 
-  /** The paste box: a DRAFT claim per line of name,amount,date,note; all or nothing. */
+  /** The paste box: an OPEN claim per line of name,amount,date,note (a matching DRAFT updated and opened); all or nothing. */
   async function pasteClaims(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (pasting) return; // a second submit before the first has answered
@@ -372,7 +372,7 @@
       pasteText = '';
       pasteAdded = res.added;
     } catch {
-      pasteError = 'The claims could not be added: every line needs a name on the sheet and an amount, date and note the claim form accepts, and a reference (a note ending \" #ref\") used nowhere else on the sheet.';
+      pasteError = 'The claims could not be added: every line needs a name on the sheet and an amount, date and note the claim form accepts, and a reference (a note ending \" #ref\") used nowhere else on the sheet; each claim must be one you may open (a note where one is needed, within its period cap), and a line matching a claim of the same person, date and note must match a draft.';
     } finally {
       pasting = false;
     }
@@ -602,7 +602,7 @@
       <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
     </label>
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>
-    {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
+    {#if pasteAdded !== null}Went through <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
     {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
   </form>
 
