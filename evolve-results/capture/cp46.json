@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "148e68b44b3c745f0651a49f6d1b220151fa8c29",
+  "reset_sha": "",
+  "preagent_sha": "c7d8f0371e3381a12cbc472bb2cabf65ad9a5a34",
+  "prev_sha": "c7d8f0371e3381a12cbc472bb2cabf65ad9a5a34",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5663308,
+    "input_tokens": 24,
+    "output_tokens": 5723,
+    "cache_read_tokens": 424794,
+    "cache_creation_tokens": 45852,
+    "num_turns": 13,
+    "duration_ms": 134118,
+    "duration_api_ms": 60460,
+    "model": "claude-opus-5-5",
+    "session_id": "1dceda4f-260f-40c3-a6ec-68f23e8c547f",
+    "stop_reason": "success",
+    "result_text": "A steward can now re-settle a SETTLED claim, and `bin/e2e` passes all 4 acceptance tests.\n\n**Server** (`ClaimController.resettle`, new endpoint `POST /api/sheets/{id}/claims/{claimId}/resettle` registered in `Application`):\n- **Who and what is refused:** anyone who isn't a steward gets a 403. A claim that isn't SETTLED, or whose date falls in a closed period, gets a 409. A refused re-settle writes nothing to the store or the audit file.\n- **The new figure:** it is worked out by treating the claim as an open claim with no statement binding it. That means today's rate for its grade, the floor and the late charge as of the sheet's today. The claim's frozen `settled_due` is then replaced with it.\n- **Log and audit:** the claim's status log gains a SETTLED line showing the new figure. The audit file gets `CLAIM_RESETTLED`, naming the claim the same way the other claim lines do and ending `old=<previous> new=<new>`, followed by the usual ROLLUP/TOTALS lines.\n\n**Front end** (`PersonRow.svelte`): every claim row has a `claim-resettle` button. On success the row shows the updated claim. On refusal it shows the row's existing `claim-error` with a reason, and that error clears on the next action on that row.\n\nTwo choices to be aware of:\n- **Button on every row:** the button appears on all claim rows, not just SETTLED ones, because the test presses it on an OPEN claim and expects an error back.\n- **No rate:** if the claim's grade has no rate today, the figure is stored as none and both the screen and the audit line show `n/a`. The tests don't cover that case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5663308,
+        "num_turns": 13,
+        "duration_ms": 134118,
+        "duration_api_ms": 60460,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
