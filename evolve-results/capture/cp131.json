@@ -1,0 +1,64 @@
+{
+  "checkpoint": 131,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp131_plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b8d5250b926a3d924383cf7ce76a4b94dc097ee2",
+  "reset_sha": "",
+  "preagent_sha": "fd6110a3ad378bca113d20f07bbbfe3c8e02ce54",
+  "prev_sha": "fd6110a3ad378bca113d20f07bbbfe3c8e02ce54",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4426836,
+    "input_tokens": 52,
+    "output_tokens": 19651,
+    "cache_read_tokens": 1680598,
+    "cache_creation_tokens": 89167,
+    "num_turns": 27,
+    "duration_ms": 322416,
+    "duration_api_ms": 203032,
+    "model": "claude-opus-5-5",
+    "session_id": "7ceab625-8ab5-4c54-af1a-dac73d5f5690",
+    "stop_reason": "success",
+    "result_text": "Plans are in, and `bin/e2e` passes all 4 tests in the spec (\"plans\" and scenarios 1\u20133).\n\n**What it does**\n- **Adding a plan:** each person's row has a plan form (amount, start, every N days, end) and lists that person's plans, each showing how many claims it has made (`plan-generated`). A bad amount (the claim form's rules, so `1.005` and negatives are refused), an interval that isn't a whole number of at least 1, or an end before the start shows `plan-error` on the row and writes nothing. A blank start means the sheet's today. A plan that's accepted writes `PLAN_ADDED name=\u2026 amount=\u2026 start=\u2026 every=\u2026 end=\u2026`.\n- **Generate:** a button by the paste box (`plan-generate`). It goes through every plan on the sheet in the order they were added. For each plan date (the start, then every N days) up to the earlier of the end and the sheet's today, it makes a DRAFT claim with the plan's amount and an empty note, unless that plan already made one for that date. It shows the number made in `plan-generated-count`; that count is cleared while a press runs.\n- **Same rules as the claim form:** generate calls the claim form's own add code, which I split out of `ClaimController.add` so both share it. A date the form refuses (closed period, person retired, \u2026) is skipped, writes nothing, and is tried again on the next generate.\n- **Store:** a new migration, `V74__claim_plan.sql`, adds a plans table and a table of which plan dates have had their claim made. The made-dates table stops a date being made twice, even if two users press generate at the same moment. Plans are sent with the sheet when it loads, including when it is shown as of a past date.\n\n**Things you might not expect**\n- **Generating is not all-or-nothing.** Each claim is saved and audited (`CLAIM_ADDED`) on its own, so if one date is refused the others still go through.\n- **Deleted claims still count.** A plan's count includes claims it made that were later deleted, and those dates are not made again.\n- **Merge and transfer:** merging a person moves their plans to the person they're merged into. Transferring a person to another sheet drops their plans; they don't go with them.\n- **Clone:** cloning a sheet does not copy its plans. Say if you want that.\n\nThe main new code is in `PlanController.java`, plus small changes in `ClaimController`, `PersonController`, `SheetController`, `Application`, `people.svelte.ts`, `Home.svelte`, `People.svelte` and `PersonRow.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4426836,
+        "num_turns": 27,
+        "duration_ms": 322416,
+        "duration_api_ms": 203032,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp131.agent.jsonl",
+  "agent_diff_file": "cp131.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
