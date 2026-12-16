@@ -3,9 +3,7 @@
   import { periods, periodDue } from '../periods.svelte';
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
-
-  // Every claim status the summary counts.
-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+  import { STATUSES, statusCount } from '../totals';
 
   // Per grade: the people on it today (retired people excluded) and their due-totals added up,
   // skipping those with no rate — as the list and the sheet's due-total do.
@@ -21,7 +19,7 @@
 
   // Per status: the count of the sheet's claims with that status.
   let byStatus = $derived(
-    STATUSES.map((s) => ({ status: s, count: people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0) })),
+    STATUSES.map((s) => ({ status: s, count: statusCount(people.list, s) })),
   );
 </script>
 

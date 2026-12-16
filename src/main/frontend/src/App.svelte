@@ -2,6 +2,7 @@
   import type { Component } from 'svelte';
   import { router, navigate } from './router.svelte';
   import Home from './pages/Home.svelte';
+  import Header from './components/Header.svelte';
 
   // The route table: path -> page component.
   const routes: Record<string, Component> = {
@@ -17,6 +18,7 @@
 </script>
 
 <div data-testid="app-root">
+  <Header />
   <nav data-testid="app-nav">
     <a href="/" data-testid="nav-home" onclick={(e) => go(e, '/')}>Home</a>
   </nav>

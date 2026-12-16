@@ -2,6 +2,7 @@
   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, selection, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
+  import { sheetDueCents, sheetOverdueCents } from '../totals';
   import Claims from './Claims.svelte';
   import QuickAdd from './QuickAdd.svelte';
 
@@ -18,11 +19,11 @@
   let saving = $state(false);
   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
   // The sheet's due-total: everyone's due-total added up, skipping those with no rate.
-  let dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDue(p, session.today) ?? 0), 0)));
+  let dueTotal = $derived(money(sheetDueCents(people.list, session.today)));
 
   // The sheet's overdue count and overdue-total: everyone's counted overdue claims.
   let overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0));
-  let overdueTotal = $derived(money(people.list.reduce((sum, p) => sum + overdueCents(p, session.today), 0)));
+  let overdueTotal = $derived(money(sheetOverdueCents(people.list, session.today)));
 
   // Bulk open: the counts of the last press, cleared while the next one runs.
   let bulkResult = $state<{ opened: number; refused: number } | null>(null);
