@@ -1,0 +1,64 @@
+{
+  "checkpoint": 22,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp22_hold",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9bd1b6828d81f62e8063872d4300255b70e10861",
+  "reset_sha": "",
+  "preagent_sha": "02877802a9c83cff1ef934f23cf335f023900e0c",
+  "prev_sha": "02877802a9c83cff1ef934f23cf335f023900e0c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8307326,
+    "input_tokens": 28,
+    "output_tokens": 8368,
+    "cache_read_tokens": 653103,
+    "cache_creation_tokens": 66580,
+    "num_turns": 16,
+    "duration_ms": 202228,
+    "duration_api_ms": 93219,
+    "model": "claude-opus-5-5",
+    "session_id": "f010d16f-d747-42bd-8733-fc373b3db1ed",
+    "stop_reason": "success",
+    "result_text": "People can now be put on hold and taken off it again, and all 4 tests pass when run with `bin/e2e`.\n\n**What it does**\n- Each person's row shows `person-hold` (yes/no) and a Hold/Release button (`person-hold-toggle`).\n- While someone is held, their OPEN claims count toward nothing: their own claimed and due-total, the sheet's totals, or a period's total. Their SETTLED claims still count. Each claim still shows its own due.\n- Holding writes `PERSON_HELD name=<name>` to the audit file and releasing writes `PERSON_RELEASED name=<name>`. The usual ROLLUP/TOTALS lines follow when figures move.\n\n**How it's built**\n- **Stored data:** a new migration, `V17__person_held.sql`, adds a `held` column to `person`, defaulting to false.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/people/{personId}/hold`, takes `{\"held\": true|false}`. The rule for which claims count now lives in one shared helper, `ClaimController.counts(claim, held)`. The rollup, closing a period and taking a statement all use it.\n- **Front end:** the same rule is in `counts(c, p)` and `counted(p)` in `people.svelte.ts`. Person totals, sheet totals and period totals all go through it.\n\n**Two choices I made that the request didn't spell out**\n- **Statements:** a statement taken while someone is held leaves out their OPEN claims, which then stay live instead of being fixed at today's figure. I treated a statement's due-total as one of the totals a hold excludes; the tests didn't check this either way.\n- **Already in that state:** the hold request says which state you want rather than just flipping it. If the person is already in that state (say another user just changed it), the server refuses with an error in `person-error` and writes nothing.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8307326,
+        "num_turns": 16,
+        "duration_ms": 202228,
+        "duration_api_ms": 93219,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp22.agent.jsonl",
+  "agent_diff_file": "cp22.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
