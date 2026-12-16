@@ -112,6 +112,10 @@ public final class PeriodController {
                 ps.setString(1, sheet);
                 ps.executeQuery().close();
             }
+            if (!SettingsController.allowed(c, sheet, user, "close")) {
+                c.rollback();
+                throw new ForbiddenResponse("your role may not close a period");
+            }
             long id;
             String periodName;
             LocalDate from;
@@ -207,9 +211,9 @@ public final class PeriodController {
                 ps.setString(1, sheet);
                 ps.executeQuery().close();
             }
-            if (!SettingsController.role(c, sheet, user).equals("steward")) {
+            if (!SettingsController.allowed(c, sheet, user, "reopen")) {
                 c.rollback();
-                throw new ForbiddenResponse("only a steward can reopen a period");
+                throw new ForbiddenResponse("your role may not reopen a period");
             }
             long id;
             String periodName;

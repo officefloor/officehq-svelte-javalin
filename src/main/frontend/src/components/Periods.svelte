@@ -22,7 +22,9 @@
       people.periods = await postJson<Period[]>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/periods/${encodeURIComponent(p.name)}/close`, {});
     } catch (e) {
-      periodErrors[p.name] = e instanceof HttpError && e.status === 409
+      periodErrors[p.name] = e instanceof HttpError && e.status === 403
+        ? 'Your role may not close a period on this sheet.'
+        : e instanceof HttpError && e.status === 409
         ? 'This period is already closed.'
         : 'The period could not be closed.';
     } finally {
@@ -39,7 +41,7 @@
         `/api/sheets/${encodeURIComponent(session.sheet)}/periods/${encodeURIComponent(p.name)}/reopen`, {});
     } catch (e) {
       periodErrors[p.name] = e instanceof HttpError && e.status === 403
-        ? 'Only a steward can reopen a period.'
+        ? 'Your role may not reopen a period on this sheet.'
         : e instanceof HttpError && e.status === 409
         ? 'This period is not closed.'
         : 'The period could not be reopened.';

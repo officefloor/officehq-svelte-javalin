@@ -284,6 +284,14 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("a " + claim.status() + " claim cannot become " + to);
             }
+            // The permission matrix: who may open, settle or void a claim (approving stays with stewards).
+            String action = event.equals("CLAIM_OPENED") ? "open"
+                    : event.equals("CLAIM_SETTLED") ? "settle"
+                    : event.equals("CLAIM_VOIDED") ? "void" : null;
+            if (action != null && !SettingsController.allowed(c, sheet, user, action)) {
+                c.rollback();
+                throw new ForbiddenResponse("your role may not " + action + " a claim");
+            }
             // A deferred claim cannot be settled until the sheet's today reaches its date.
             if (to.equals("SETTLED") && claim.deferred()) {
                 c.rollback();
@@ -396,9 +404,9 @@ public final class ClaimController {
         long toId = req.personId();
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            if (!SettingsController.role(c, sheet, user).equals("steward")) {
+            if (!SettingsController.allowed(c, sheet, user, "reassign")) {
                 c.rollback();
-                throw new ForbiddenResponse("only a steward can reassign a claim");
+                throw new ForbiddenResponse("your role may not reassign a claim");
             }
             Claim claim = find(c, sheet, claimId);
             if (!List.of("DRAFT", "OPEN", "PENDING").contains(claim.status())) {

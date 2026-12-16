@@ -54,9 +54,11 @@
       if (action === 'reject') delete rejectReasons[c.id];
     } catch (e) {
       claimErrors[c.id] = e instanceof HttpError && e.status === 403
-        ? c.openedBy === session.user
+        ? c.openedBy === session.user && (action === 'settle' || action === 'approve')
           ? `You opened this claim, so someone else must ${action === 'approve' ? 'approve' : 'settle'} it.`
-          : 'Only a steward can approve or reject a pending claim.'
+          : action === 'approve' || action === 'reject'
+          ? 'Only a steward can approve or reject a pending claim.'
+          : `Your role may not ${action} a claim on this sheet.`
         : e instanceof HttpError && e.status === 400
         ? 'Type a reason for rejecting this claim.'
         : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && c.proofs === 0
@@ -168,7 +170,7 @@
       delete reassignTo[c.id];
     } catch (e) {
       claimErrors[c.id] = e instanceof HttpError && e.status === 403
-        ? 'Only a steward can move a claim to another person.'
+        ? 'Your role may not move a claim to another person on this sheet.'
         : e instanceof HttpError && e.status === 409
         ? `This claim cannot be moved now (it is ${c.status}, its period is closed, the person is retired by its date, or it was changed by someone else).`
         : 'The claim could not be moved.';

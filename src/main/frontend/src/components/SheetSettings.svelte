@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { people, type Grade, type Settings } from '../people.svelte';
+  import { people, PERM_ACTIONS, type Grade, type PermAction, type Settings } from '../people.svelte';
   import { postJson } from '../api/http';
 
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
@@ -37,6 +37,17 @@
   let froms = $state<Record<DatedKey, string>>({
     'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '',
   });
+  // The permission matrix as typed: each action's roles, comma separated; blank for the standing rule.
+  // An entry is saved when typed into, or when it was the field last focused while nothing else was
+  // typed into (blanking an already blank field types nothing).
+  const STANDING: Record<PermAction, string> = {
+    open: 'clerk and steward', settle: 'clerk and steward', void: 'clerk and steward',
+    reassign: 'steward', close: 'clerk and steward', reopen: 'steward',
+  };
+  const blankPerms = (): Record<PermAction, string> => ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
+  let perms = $state(blankPerms());
+  let permTouched = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+  let permFocused = $state<PermAction | null>(null);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -74,6 +85,19 @@
     const limitChanged = limitTouched || (!floorTouched && !termsTouched && !lateTouched && !anyGradeTouched
       && !capTouched && !proofTouched && !policyTouched && !numberingTouched && lastFocused === 'limit');
     const othersTouched = limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
+    for (const a of PERM_ACTIONS) {
+      if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
+        && !capTouched && !proofTouched && !policyTouched && !numberingTouched)) continue;
+      const roles = perms[a].split(',').map((r) => r.trim());
+      if (perms[a].trim() !== '' && roles.some((r) => !ROLES.includes(r))) {
+        settingsError = `Type the roles that may ${a} as a comma separated list of clerk and steward, or leave it blank for the standing rule.`;
+        return;
+      }
+      body.permissions = { ...body.permissions, [a]: perms[a].trim() === '' ? '' : roles.join(',') };
+    }
+    const permChanged = body.permissions !== undefined;
     // The cap is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
     const capChanged = capTouched || (!othersTouched && !proofTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
@@ -82,13 +106,12 @@
     // The period numbering from date is saved likewise: when typed into, or when it differs from
     // the one saved while no other setting was typed into.
     const numberingChanged = numberingTouched
-      || (!othersTouched && !capChanged && !proofChanged && !policyTouched && lastFocused !== 'policy'
+      || (!othersTouched && !permChanged && !capChanged && !proofChanged && !policyTouched && lastFocused !== 'policy'
         && (lastFocused === 'numbering' || numbering !== people.settings.periodNumberingFrom));
     const policyChanged = policyTouched
-      || (!othersTouched && !capChanged && !proofChanged && !numberingTouched && lastFocused !== 'numbering'
+      || (!othersTouched && !permChanged && !capChanged && !proofChanged && !numberingTouched && lastFocused !== 'numbering'
         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
-    const both = !othersTouched && !capChanged && !proofChanged && !policyChanged && !numberingChanged;
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
+    const both = !othersTouched && !capChanged && !proofChanged && !policyChanged && !numberingChanged && !permChanged;
     if (limitChanged || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -187,6 +210,8 @@
       policyTouched = false;
       numberingTouched = false;
       lastFocused = null;
+      permTouched = { open: false, settle: false, void: false, reassign: false, close: false, reopen: false };
+      permFocused = null;
     } catch {
       settingsError = 'The settings could not be saved.';
     } finally {
@@ -331,6 +356,17 @@
         onfocus={() => (lastFocused = 'numbering')}
         oninput={() => { settingsError = ''; numberingTouched = true; }} />
     </label>
+    <h3>Permissions</h3>
+    {#each PERM_ACTIONS as a (a)}
+      <p>May {a} <strong data-testid="setting-perm-{a}-current">{people.settings.permissions?.[a] ?? ''}</strong>
+        {#if !people.settings.permissions?.[a]}(standing rule: {STANDING[a]}){/if}</p>
+      <label>
+        Roles that may {a} (comma separated; blank for the standing rule)
+        <input data-testid="setting-perm-{a}" bind:value={perms[a]}
+          onfocus={() => { permFocused = a; lastFocused = null; }}
+          oninput={() => { settingsError = ''; permTouched[a] = true; }} />
+      </label>
+    {/each}
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
   </form>

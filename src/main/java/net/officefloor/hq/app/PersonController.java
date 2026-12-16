@@ -499,7 +499,8 @@ public final class PersonController {
     /**
      * Whether a person's claim counts in a period whose last day is {@code end}: by the status its
      * log records it had at the end of that day (none: it was added after, and does not count), with
-     * the live rules for deferred and held claims as {@link #countsLive}.
+     * the live rules for deferred and held claims as {@link #countsLive} (a hold leaves out only a
+     * claim that is open now: one voided since counts by its status then).
      */
     static boolean countsAsOf(ClaimController.Claim claim, List<Hold> holds, LocalDate end) {
         String status = statusAsOf(claim, end);
@@ -507,7 +508,9 @@ public final class PersonController {
             return false;
         }
         boolean open = status.equals("OPEN") || status.equals("PENDING");
-        return status.equals("SETTLED") || (open && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
+        // A hold leaves out only a claim that is open now (see the person_hold migration).
+        return status.equals("SETTLED") || (open && !claim.deferred()
+                && (claim.stated() || !ClaimController.isOpen(claim) || !withinHold(claim, holds)));
     }
 
     /** A claim's status at the end of {@code end} by its log; null when it had none yet. */

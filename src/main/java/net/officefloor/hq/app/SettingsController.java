@@ -39,6 +39,20 @@ public final class SettingsController {
     /** The settings that are dated: each value holds from a from-date. */
     private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap", "proof-threshold");
 
+    /** The actions of the permission matrix, in order, and the roles each may be taken by when its entry is blank. */
+    static final Map<String, List<String>> STANDING = permissionsStanding();
+
+    private static Map<String, List<String>> permissionsStanding() {
+        Map<String, List<String>> m = new java.util.LinkedHashMap<>();
+        m.put("open", List.of("clerk", "steward"));
+        m.put("settle", List.of("clerk", "steward"));
+        m.put("void", List.of("clerk", "steward"));
+        m.put("reassign", List.of("steward"));
+        m.put("close", List.of("clerk", "steward"));
+        m.put("reopen", List.of("steward"));
+        return java.util.Collections.unmodifiableMap(m);
+    }
+
     private SettingsController() {
     }
 
@@ -64,7 +78,24 @@ public final class SettingsController {
         boolean setCap = req != null && req.cap() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
-        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms && !setCap && !setProof) {
+        // Each permission entry given, in action order: the roles as a comma separated list ("" for blank).
+        Map<String, String> perms = new java.util.LinkedHashMap<>();
+        if (req != null && req.permissions() != null) {
+            for (String action : req.permissions().keySet()) {
+                if (!STANDING.containsKey(action)) {
+                    throw new BadRequestResponse("there is no permission for " + action);
+                }
+            }
+            for (String action : STANDING.keySet()) {
+                String text = req.permissions().get(action);
+                if (text == null) {
+                    continue;
+                }
+                perms.put(action, normalRoles(text));
+            }
+        }
+        boolean setPerms = !perms.isEmpty();
+        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms && !setCap && !setProof) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -239,6 +270,26 @@ public final class SettingsController {
                 entries.add(record(c, sheet, user, "proof-threshold",
                         proofThreshold == null ? null : proofThreshold.toPlainString(), froms, today));
             }
+            for (Map.Entry<String, String> e : perms.entrySet()) {
+                before.add(Rollup.take(c, sheet));
+                if (e.getValue().isEmpty()) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.executeUpdate();
+                    }
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, e.getKey());
+                        ps.setString(3, e.getValue());
+                        ps.executeUpdate();
+                    }
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user, "key", "perm-" + e.getKey(), "value", e.getValue()));
+            }
             Audit.commitSteps(c, sheet, user, before, entries);
             ctx.json(view(c, sheet));
         }
@@ -301,6 +352,7 @@ public final class SettingsController {
         BigDecimal proof = proofThreshold(c, sheet, today);
         out.put("proofThreshold", proof == null ? null : proof.toPlainString());
         out.put("roles", roles);
+        out.put("permissions", permissions(c, sheet));
         out.put("history", history(c, sheet));
         return out;
     }
@@ -470,6 +522,63 @@ public final class SettingsController {
         }
     }
 
+    /**
+     * A permission entry as typed, checked and tidied: each role trimmed, in the order typed, once
+     * each, joined by commas; "" for blank. Refused (400) when a role is not clerk or steward.
+     */
+    private static String normalRoles(String text) {
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (String part : trimmed.split(",", -1)) {
+            String role = part.trim();
+            if (!ROLES.contains(role)) {
+                throw new BadRequestResponse("each role of a permission must be clerk or steward");
+            }
+            out.add(role);
+        }
+        return String.join(",", out);
+    }
+
+    /** Each action's permission entry saved, by action: the roles as a comma separated list ("" when blank). */
+    static Map<String, String> permissions(Connection c, String sheet) throws SQLException {
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (String action : STANDING.keySet()) {
+            out.put(action, "");
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT action, roles FROM sheet_permission WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getString(1), rs.getString(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Whether a user may take an action of the permission matrix: their role is in its entry, or in
+     * the standing rule when the entry is blank.
+     */
+    static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+        List<String> roles = STANDING.get(action);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, action);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && !rs.getString(1).isEmpty()) {
+                    roles = List.of(rs.getString(1).split(","));
+                }
+            }
+        }
+        return roles.contains(role(c, sheet, user));
+    }
+
     /** A user name and its role. */
     public record Role(String user, String role) {
     }
@@ -480,7 +589,8 @@ public final class SettingsController {
 
     /** Body of a settings change. */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
-            Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold) {
+            Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
+            Map<String, String> permissions) {
     }
 
     /** Body of a role assignment. */

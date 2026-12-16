@@ -125,13 +125,20 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
  * 'cap', ...), in from-date order (a null value is none).
  */
 export type Dated = { from: string; value: string | null };
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+/**
+ * The actions of the permission matrix. `permissions` holds, for each, the roles that may take it
+ * as a comma separated list; '' keeps the standing rule (open, settle, void and close by clerk and
+ * steward; reassign and reopen by steward). Not dated.
+ */
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export type PermAction = (typeof PERM_ACTIONS)[number];
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[]; permissions: Partial<Record<PermAction, string>> };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [], permissions: {} } as Settings,
 });
 
 /**
@@ -276,7 +283,8 @@ export function countsAsOf(c: Claim, p: Person, end: string): boolean {
   const status = statusAsOf(c, end);
   if (status === undefined) return false;
   const open = status === 'OPEN' || status === 'PENDING';
-  return status === 'SETTLED' || (open && !deferred(c) && (c.stated || !withinHold(c, p)));
+  // A hold leaves out only a claim that is open now: one voided since counts by its status then.
+  return status === 'SETTLED' || (open && !deferred(c) && (c.stated || !isOpen(c) || !withinHold(c, p)));
 }
 
 /** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */
