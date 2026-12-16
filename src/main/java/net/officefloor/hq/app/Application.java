@@ -48,6 +48,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/load", AsOf.view(SheetController::load));
             config.routes.post("/api/sheets/{id}/archive", change(Archive::archive));
             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
+            config.routes.get("/api/sheets/{id}/holidays", AsOf.view(HolidayController::get));
+            config.routes.post("/api/sheets/{id}/holidays", change(HolidayController::create));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));
             // Not Rollup.tracked: it takes the lock and records each person's figures itself.
