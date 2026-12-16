@@ -38,6 +38,10 @@
   // The settings typed into since the last save: only those are saved.
   let limitTouched = $state(false);
   let floorTouched = $state(false);
+  // The rounding mode (half-up, half-even, or blank for none; dated): a claim with one in force on
+  // its date rounds every live figure by it instead of by the policy date.
+  let rounding = $state('');
+  let roundingTouched = $state(false);
   let terms = $state('');
   let termsTouched = $state(false);
   // Each grade's own terms as typed; blank clears them (the grade then uses the sheet's terms).
@@ -66,9 +70,9 @@
   // already blank field types nothing): with nothing typed into, that is the one saved.
   let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | 'entry' | 'pot' | 'alert' | 'parent' | 'fiscal' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'rounding';
   let froms = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', rounding: '',
   });
   // The permission matrix as typed: each action's roles, comma separated; blank for the standing rule.
   // An entry is saved when typed into, or when it was the field last focused while nothing else was
@@ -122,7 +126,7 @@
     const anyGradeTouched = GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g] || proofGradeTouched[g]);
     // The clerk limit is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
-    const limitChanged = limitTouched || (!floorTouched && !termsTouched && !lateTouched && !anyGradeTouched
+    const limitChanged = limitTouched || (!floorTouched && !roundingTouched && !termsTouched && !lateTouched && !anyGradeTouched
       && !capTouched && !proofTouched && !noteTouched && !policyTouched && !numberingTouched && !graceTouched && !entryTouched && lastFocused === 'limit');
     // The pot is saved when typed into, or when it was the field last focused.
     const potChanged = potTouched || lastFocused === 'pot';
@@ -132,7 +136,7 @@
     const parentChanged = parentTouched || lastFocused === 'parent';
     // The fiscal year start month likewise.
     const fiscalChanged = fiscalTouched || lastFocused === 'fiscal';
-    const othersTouched = fiscalChanged || parentChanged || potChanged || alertChanged || limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
+    const othersTouched = fiscalChanged || parentChanged || potChanged || alertChanged || limitChanged || floorTouched || roundingTouched || termsTouched || lateTouched || anyGradeTouched;
     // The grace days are saved when typed into, or when they were the field last focused while no
     // other setting was typed into (blanking an already blank field types nothing).
     const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !noteTouched && !policyTouched
@@ -141,7 +145,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -183,6 +187,14 @@
         return;
       }
       body.floor = least;
+    }
+    if (roundingTouched) {
+      const mode = rounding.trim();
+      if (mode !== '' && mode !== 'half-up' && mode !== 'half-even') {
+        settingsError = 'Type the rounding mode as half-up or half-even, or leave it blank for none.';
+        return;
+      }
+      body.rounding = mode;
     }
     if (termsTouched || (both && days !== '')) {
       if (!/^\d{1,4}$/.test(days)) {
@@ -310,6 +322,7 @@
     const saved: DatedKey[] = [];
     if (body.clerkLimit !== undefined) saved.push('clerk-limit');
     if (body.floor !== undefined) saved.push('floor');
+    if (body.rounding !== undefined) saved.push('rounding');
     if (body.terms !== undefined) saved.push('terms');
     for (const g of GRADES) if (body.gradeTerms?.[g] !== undefined) saved.push(`terms-${g}`);
     for (const g of GRADES) if (body.gradeGrace?.[g] !== undefined) saved.push(`grace-${g}`);
@@ -332,6 +345,7 @@
       people.settings = await postJson<Settings>(`${base()}/settings`, body);
       limitTouched = false;
       floorTouched = false;
+      roundingTouched = false;
       termsTouched = false;
       gradeTouched = { A: false, B: false, C: false };
       graceGradeTouched = { A: false, B: false, C: false };
@@ -363,6 +377,7 @@
     settingsError = '';
     if (key === 'clerk-limit') limitTouched = true;
     else if (key === 'floor') floorTouched = true;
+    else if (key === 'rounding') roundingTouched = true;
     else if (key === 'terms') termsTouched = true;
     else if (key === 'late-pct') lateTouched = true;
     else if (key === 'cap') capTouched = true;
@@ -452,6 +467,17 @@
       From (blank for the sheet's today)
       <input data-testid="setting-floor-from" bind:value={froms['floor']}
         oninput={() => fromTyped('floor')} />
+    </label>
+    <p>Rounding mode <strong data-testid="setting-rounding-current">{people.settings.rounding}</strong></p>
+    <label>
+      Rounding mode (half-up or half-even; blank for none: claims round by the policy date)
+      <input data-testid="setting-rounding" bind:value={rounding}
+        oninput={() => { settingsError = ''; roundingTouched = true; }} />
+    </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-rounding-from" bind:value={froms['rounding']}
+        oninput={() => fromTyped('rounding')} />
     </label>
     <p>Terms (days) <strong data-testid="setting-terms-current">{people.settings.terms}</strong></p>
     <label>

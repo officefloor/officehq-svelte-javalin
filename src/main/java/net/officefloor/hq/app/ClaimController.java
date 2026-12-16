@@ -1532,8 +1532,9 @@ public final class ClaimController {
     }
 
     /**
-     * How a claim's live figures round: half up when its date is before the sheet's policy date,
-     * half to even on or after it. A correction rounds by the date of the claim it corrects.
+     * How a claim's live figures round: by the sheet's rounding mode in force on its date when one
+     * is; with none, half up when its date is before the sheet's policy date, half to even on or
+     * after it. A correction rounds by the date of the claim it corrects.
      */
     private static java.math.RoundingMode rounding(Connection c, String sheet, Claim claim) throws SQLException {
         LocalDate date = LocalDate.parse(claim.date());
@@ -1548,6 +1549,13 @@ public final class ClaimController {
                     }
                 }
             }
+        }
+        String mode = SettingsController.rounding(c, sheet, date);
+        if ("half-up".equals(mode)) {
+            return java.math.RoundingMode.HALF_UP;
+        }
+        if ("half-even".equals(mode)) {
+            return java.math.RoundingMode.HALF_EVEN;
         }
         return date.isBefore(SettingsController.policyDate(c, sheet))
                 ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.HALF_EVEN;

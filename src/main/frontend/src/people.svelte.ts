@@ -172,7 +172,9 @@ export type Delegation = { user: string; by: string; from: string; to: string };
  * left out has none; a claim is overdue only once its due-by plus the grace of its person's grade on
  * its date, as in force then, is past), `latePct` (two decimals) the percent of its figure an overdue claim's due
  * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)
- * the date before which a claim rounds half up (on or after it, half to even), `periodNumberingFrom`
+ * the date before which a claim rounds half up (on or after it, half to even), `rounding` the
+ * rounding mode in force on the sheet's today ('half-up', 'half-even', or '' for none; dated: a claim
+ * with a mode in force on its date rounds by it instead of by the policy date), `periodNumberingFrom`
  * (yyyy-MM-dd, or '' for off) the date from which claims opened are numbered within their period, `entryDate`
  * (yyyy-MM-dd, or '' for off) the default date of a new claim in place of the sheet's today, and `roles` the
  * names given a role, by name. `cap` (two decimals; null for none) is the most a person's due-total
@@ -188,7 +190,7 @@ export type Dated = { from: string; value: string | null };
  */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; alertThreshold: string | null; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; noteThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; alertThreshold: string | null; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; noteThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
 
 /** A reason on the sheet's void list and how many VOID claims were voided with it. */
 export type VoidReason = { reason: string; count: number };
@@ -280,7 +282,7 @@ export const people = $state({
   lastBatch: null as number | null,
   /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
   descendants: { people: 0, dueTotal: '0.00', overdueTotal: '0.00' } as Descendants,
-  settings: { history: {}, clerkLimit: null, cap: null, pot: null, alertThreshold: null, parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, pot: null, alertThreshold: null, parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 
 /** The keys the people list can be sorted by on this screen. */
@@ -632,8 +634,9 @@ function applyRate(amountCents: number, pct: string, halfUp: boolean): number {
 }
 
 /**
- * Whether a claim's live figures round half up: its date (a correction's, the date of the claim it
- * corrects) is before the sheet's policy date (blank: the sheet's today); otherwise half to even.
+ * Whether a claim's live figures round half up: by the sheet's rounding mode in force on its date
+ * (a correction's, the date of the claim it corrects) when one is; with none, when that date is
+ * before the sheet's policy date (blank: the sheet's today); otherwise half to even.
  */
 function roundsHalfUp(c: Claim): boolean {
   let date = c.date;
@@ -646,6 +649,9 @@ function roundsHalfUp(c: Claim): boolean {
       }
     }
   }
+  const mode = settingOn('rounding', date, null);
+  if (mode === 'half-up') return true;
+  if (mode === 'half-even') return false;
   return date < (people.settings.policyDate || session.today);
 }
 

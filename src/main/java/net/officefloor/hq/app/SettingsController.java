@@ -19,6 +19,8 @@ import java.util.regex.Pattern;
  * (clerk, the default for any name, or steward), and its terms (whole days, 14 to start), and its late percent (two decimals, 0.00 to start: an overdue
  * claim's due gains it of its figure for every full 30 days overdue), and its policy date (blank to
  * start, then the sheet's today: a claim dated before it rounds half up, on or after it half to even),
+ * and its rounding mode (half-up or half-even, dated, blank for none: a claim with one in force on its
+ * date rounds every live figure by it in place of the policy date),
  * and its period numbering from date (blank, off, to start: while it is a date on or before the sheet's
  * today, a claim opened is numbered within its period), and terms per grade (a grade without its own
  * terms uses the sheet's), and grace days per grade (blank for none; a claim is overdue, and its late
@@ -47,7 +49,9 @@ public final class SettingsController {
     private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
     private static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that are dated: each value holds from a from-date. */
-    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "note-threshold");
+    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "note-threshold", "rounding");
+    /** The rounding modes a sheet may have: a claim with one in force on its date rounds by it. */
+    private static final Set<String> ROUNDINGS = Set.of("half-up", "half-even");
 
     /** The actions of the permission matrix, in order, and the roles each may be taken by when its entry is blank. */
     static final Map<String, List<String>> STANDING = permissionsStanding();
@@ -82,6 +86,7 @@ public final class SettingsController {
         boolean setLimit = req != null && req.clerkLimit() != null;
         boolean setFloor = req != null && req.floor() != null;
         boolean setTerms = req != null && req.terms() != null;
+        boolean setRounding = req != null && req.rounding() != null;
         boolean setLate = req != null && req.latePct() != null;
         boolean setPolicy = req != null && req.policyDate() != null;
         boolean setNumbering = req != null && req.periodNumberingFrom() != null;
@@ -114,7 +119,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot && !setAlert && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot && !setAlert && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -187,6 +192,14 @@ public final class SettingsController {
                 throw new BadRequestResponse("the floor must be 0.00 or more with up to two decimals");
             }
             floor = new BigDecimal(text).setScale(2);
+        }
+        String rounding = null;
+        if (setRounding) {
+            String text = req.rounding().trim();
+            if (!text.isEmpty() && !ROUNDINGS.contains(text)) {
+                throw new BadRequestResponse("the rounding mode must be half-up or half-even, or blank");
+            }
+            rounding = text.isEmpty() ? null : text;
         }
         Integer terms = null;
         if (setTerms) {
@@ -350,6 +363,10 @@ public final class SettingsController {
             if (setFloor) {
                 before.add(Rollup.take(c, sheet));
                 entries.add(record(c, sheet, user, "floor", floor.toPlainString(), froms, today));
+            }
+            if (setRounding) {
+                before.add(Rollup.take(c, sheet));
+                entries.add(record(c, sheet, user, "rounding", rounding, froms, today));
             }
             if (setTerms) {
                 before.add(Rollup.take(c, sheet));
@@ -549,6 +566,8 @@ public final class SettingsController {
         out.put("gradeTerms", gradeTerms(c, sheet, today));
         out.put("gradeGrace", gradeGrace(c, sheet, today));
         out.put("latePct", latePct(c, sheet, today).toPlainString());
+        String mode = rounding(c, sheet, today);
+        out.put("rounding", mode == null ? "" : mode);
         java.time.LocalDate policy = storedPolicyDate(c, sheet);
         out.put("policyDate", policy == null ? "" : policy.toString());
         java.time.LocalDate numbering = periodNumberingFrom(c, sheet);
@@ -699,6 +718,11 @@ public final class SettingsController {
     /** The sheet's floor in force on {@code date}: the least a claim's live due can be (1.00 to start). */
     static BigDecimal floor(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
         return moneyOn(c, sheet, "floor", date, new BigDecimal("1.00"));
+    }
+
+    /** The sheet's rounding mode in force on {@code date}: "half-up", "half-even", or null for none. */
+    static String rounding(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        return valueOn(c, sheet, "rounding", date);
     }
 
     /** The sheet's terms in days in force on {@code date} (14 to start). */
@@ -1065,7 +1089,7 @@ public final class SettingsController {
     }
 
     /** Body of a settings change. */
-    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+    public record SettingsRequest(String clerkLimit, String floor, String rounding, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth,
