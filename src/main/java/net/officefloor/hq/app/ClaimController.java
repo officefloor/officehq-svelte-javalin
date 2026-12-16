@@ -1716,21 +1716,66 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * Takes the next number of the sheet's tree (the root reached through the parents and every
+     * sheet below it): one more than the last number given on any sheet of the tree. Each sheet
+     * keeps the last number it gave; the tree's rows are locked first (in id order), so two claims
+     * opened at once on sheets of one tree never take the same number.
+     */
     private static int nextSheetNumber(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
-            ps.setString(1, sheet);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("No such sheet");
+        java.util.List<String> tree = new java.util.ArrayList<>(tree(c, sheet));
+        java.util.Collections.sort(tree);
+        int last = 0;
+        boolean found = false;
+        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+            for (String s : tree) {
+                ps.setString(1, s);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getInt(1));
+                        found |= s.equals(sheet);
+                    }
+                }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getInt(1);
+        if (!found) {
+            throw new NotFoundResponse("No such sheet");
+        }
+        int next = last + 1;
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
+            ps.setInt(1, next);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        return next;
+    }
+
+    /** The sheets of the sheet's tree: its root (the topmost parent) and every sheet below it. */
+    private static java.util.Set<String> tree(Connection c, String sheet) throws SQLException {
+        java.util.Set<String> up = new java.util.HashSet<>();
+        String root = sheet;
+        up.add(root);
+        for (String p = SettingsController.parent(c, root); p != null && up.add(p); p = SettingsController.parent(c, p)) {
+            root = p;
+        }
+        java.util.Set<String> tree = new java.util.LinkedHashSet<>();
+        tree.add(root);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(root);
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
+            while (!queue.isEmpty()) {
+                ps.setString(1, queue.poll());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (tree.add(rs.getString(1))) {
+                            queue.add(rs.getString(1));
+                        }
+                    }
+                }
             }
         }
+        tree.add(sheet);
+        return tree;
     }
 
     /** The sheet's claims grouped by person, each list newest first. */
