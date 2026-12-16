@@ -210,6 +210,41 @@
     }
   }
 
+  /** The void reason (from the sheet's list, '' for none) the selected claims are voided with. */
+  let bulkVoidReason = $state('');
+  /** The counts of the last bulk void (null while none has run, or while one runs). */
+  let voidResult = $state<{ voided: number; refused: number } | null>(null);
+  let voidError = $state('');
+  let bulkVoiding = $state(false);
+
+  /** Voids every selected claim that can be voided, in list order, as the row's void would. */
+  async function bulkVoid(): Promise<void> {
+    if (bulkVoiding) return; // a second press before the first has answered
+    voidResult = null;
+    voidError = '';
+    bulkVoiding = true;
+    try {
+      const reason = people.voidReasons.length > 0 && bulkVoidReason !== '' ? bulkVoidReason : undefined;
+      const res = await postJson<{ voided: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/bulk-void`, { ids: selection.claims, reason });
+      for (const saved of res.claims) {
+        const list = people.list.find((p) => p.id === saved.personId)?.claims;
+        const i = list?.findIndex((x) => x.id === saved.id) ?? -1;
+        if (list && i >= 0) list[i] = saved;
+      }
+      if (reason !== undefined && res.voided > 0) {
+        const r = people.voidReasons.find((x) => x.reason === reason);
+        if (r) r.count += res.voided;
+      }
+      selection.claims = [];
+      voidResult = { voided: res.voided, refused: res.refused };
+    } catch {
+      voidError = 'The selected claims could not be voided.';
+    } finally {
+      bulkVoiding = false;
+    }
+  }
+
   /** The date the selected claims are re-dated to. */
   let bulkRedateDate = $state('');
   /** The counts of the last bulk re-date (null while none has run, or while one runs). */
@@ -682,6 +717,26 @@
       refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong>
     {/if}
     {#if reassignError}<span data-testid="bulk-reassign-error">{reassignError}</span>{/if}
+  </div>
+
+  <div>
+    {#if people.voidReasons.length > 0}
+      <label>
+        Void reason
+        <select data-testid="bulk-void-reason" bind:value={bulkVoidReason} onchange={() => (voidError = '')}>
+          <option value="">Choose a reason…</option>
+          {#each people.voidReasons as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    <button type="button" data-testid="bulk-void" disabled={bulkVoiding} onclick={bulkVoid}>
+      Void selected ({selection.claims.length})
+    </button>
+    {#if voidResult}
+      Voided <strong data-testid="bulk-voided">{voidResult.voided}</strong>,
+      refused <strong data-testid="bulk-void-refused">{voidResult.refused}</strong>
+    {/if}
+    {#if voidError}<span data-testid="bulk-void-error">{voidError}</span>{/if}
   </div>
 
   <div>

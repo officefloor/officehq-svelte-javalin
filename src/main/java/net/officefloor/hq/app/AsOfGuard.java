@@ -21,7 +21,7 @@ public final class AsOfGuard {
     }
 
     /** The bulk endpoints, by last path segment, and the name of their done count. */
-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated");
+    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated", "bulk-void", "voided");
 
     public static void check(Context ctx) {
         if (!"POST".equalsIgnoreCase(ctx.method().name())) {

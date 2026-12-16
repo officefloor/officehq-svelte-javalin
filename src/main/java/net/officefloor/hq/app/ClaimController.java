@@ -418,6 +418,50 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/bulk-void with body {"ids": [...], "reason": "..."}: voids each
+     * selected claim in list order exactly as the row's void does, each in its own change with its
+     * own audit lines; one that cannot be voided is refused and left as it is. While the sheet has
+     * void reasons a reason from its list is needed: without one (or with one not on the list)
+     * every selected claim is refused and nothing is written. Returns the counts and the claims voided.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        BulkVoidRequest req = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkVoidRequest.class);
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids());
+        String reason = req == null || req.reason() == null || req.reason().isBlank() ? null : req.reason().strip();
+        List<String> reasons;
+        try (Connection c = Database.dataSource().getConnection()) {
+            reasons = VoidReasonController.reasons(c, sheet);
+        }
+        if ((reason == null && !reasons.isEmpty()) || (reason != null && !reasons.contains(reason))) {
+            ctx.json(new BulkVoided(0, ids.size(), List.of()));
+            return;
+        }
+        List<Long> ordered = inListOrder(sheet, ids);
+        int refused = ids.size() - ordered.size(); // ids not on the sheet
+        List<Claim> done = new ArrayList<>();
+        for (long id : ordered) {
+            try {
+                done.add(changeStatus(sheet, user, id, "VOID", "CLAIM_VOIDED", reason,
+                        "DRAFT", "OPEN", "PENDING", "REVIEW", "SETTLED"));
+            } catch (io.javalin.http.HttpResponseException e) {
+                refused++;
+            }
+        }
+        ctx.json(new BulkVoided(done.size(), refused, done));
+    }
+
+    /** Body of a bulk void: the selected claims and the reason chosen from the sheet's list. */
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public record BulkVoidRequest(List<Long> ids, String reason) {
+    }
+
+    /** The result of a bulk void: how many were voided and refused, and the claims voided. */
+    public record BulkVoided(int voided, int refused, List<Claim> claims) {
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/bulk-settle with body {"ids": [...]}: all or nothing. When any
      * selected claim cannot be settled by the signed-in user (any refusal settling it alone would
      * give; going to PENDING is not one), or is not on the sheet, none is settled, every one counts
