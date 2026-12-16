@@ -1,12 +1,21 @@
 <script lang="ts">
   import { overdueCount, people, statusCount } from '../people.svelte';
 
-  // A steward's dashboard over the sheet: its PENDING and REVIEW claims and its overdue claims that
-  // count. Anyone not a steward (as of the date shown, when one is) sees the cells empty.
+  // A steward's dashboard over the sheet and all its descendants: their PENDING and REVIEW claims
+  // and their overdue claims that count. The descendants' counts are sent by the server; on a screen
+  // showing the sheet as of a date they come with the sheet's own added in (withSelf), as the
+  // consolidated figures do. Anyone not a steward (as of the date shown, when one is) sees the
+  // cells empty.
   const steward = $derived(people.role === 'steward');
-  const pending = $derived(steward ? String(statusCount('PENDING')) : '');
-  const review = $derived(steward ? String(statusCount('REVIEW')) : '');
-  const overdue = $derived(steward ? String(overdueCount()) : '');
+  const own = $derived(!people.descendants.withSelf);
+  const tree = $derived(people.descendants.statusCounts ?? {});
+  const pending = $derived(
+    steward ? String((own ? statusCount('PENDING') : 0) + (tree['PENDING'] ?? 0)) : '',
+  );
+  const review = $derived(steward ? String((own ? statusCount('REVIEW') : 0) + (tree['REVIEW'] ?? 0)) : '');
+  const overdue = $derived(
+    steward ? String((own ? overdueCount() : 0) + (people.descendants.overdueCount ?? 0)) : '',
+  );
 </script>
 
 <section data-testid="dashboard">

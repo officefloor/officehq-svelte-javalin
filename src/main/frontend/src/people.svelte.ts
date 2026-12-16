@@ -331,6 +331,8 @@ export type Crew = { name: string; leadId: number | null; lead: string; addedOn?
 /** `gradeDueTotals`: per grade, the due-totals of the people on it (retired left out) added up;
  *  `statusCounts`: per status, the count of claims in it (absent ones are 0). */
 export type Descendants = { people: number; dueTotal: string; overdueTotal: string; gradeDueTotals?: Record<string, string>; statusCounts?: Record<string, number>; withSelf?: boolean;
+  /** How many claims are overdue and count live, over every sheet sent. */
+  overdueCount?: number;
   dues?: string[]; overdues?: string[]; names?: string[][] };
 
 export const people = $state({
