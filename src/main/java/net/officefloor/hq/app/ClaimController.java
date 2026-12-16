@@ -567,7 +567,7 @@ public final class ClaimController {
     /**
      * A claim's due as it shows now: the figure fixed when it was settled, otherwise the figure its
      * last statement bound it to, otherwise its amount times its grade's rate in force on its date,
-     * raised to the sheet's floor; null (n/a) when there is none.
+     * raised to the sheet's floor in force on its date; null (n/a) when there is none.
      */
     public static BigDecimal dueNow(Connection c, String sheet, Claim claim) throws SQLException {
         if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
@@ -588,7 +588,8 @@ public final class ClaimController {
     }
 
     /**
-     * {@code figure} plus the late charge of an overdue claim: the sheet's late percent of the figure
+     * {@code figure} plus the late charge of an overdue claim: the sheet's late percent in force on
+     * the claim's date of the figure
      * for every full 30 days past its due-by (fixed when it was created) on the sheet's today, rounded
      * to cents by the claim's rounding; the figure as it is when there is none (null stays null).
      */
@@ -604,7 +605,7 @@ public final class ClaimController {
         if (periods == 0) {
             return figure;
         }
-        BigDecimal pct = SettingsController.latePct(c, sheet);
+        BigDecimal pct = SettingsController.latePct(c, sheet, LocalDate.parse(claim.date()));
         BigDecimal charge = figure.multiply(pct).multiply(BigDecimal.valueOf(periods))
                 .divide(BigDecimal.valueOf(100)).setScale(2, rounding(c, sheet, claim));
         return figure.add(charge);
@@ -632,7 +633,7 @@ public final class ClaimController {
         if (claim.isCorrection()) {
             return live;
         }
-        BigDecimal floor = SettingsController.floor(c, sheet);
+        BigDecimal floor = SettingsController.floor(c, sheet, LocalDate.parse(claim.date()));
         return live.compareTo(floor) < 0 ? floor : live;
     }
 

@@ -28,6 +28,11 @@
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
   let lastFocused = $state<'policy' | 'numbering' | 'cap' | null>(null);
+  // The from-date typed for each dated setting (blank: from the sheet's today).
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap';
+  let froms = $state<Record<DatedKey, string>>({
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '',
+  });
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -73,7 +78,7 @@
       || (!othersTouched && !capChanged && !numberingTouched && lastFocused !== 'numbering'
         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
     const both = !othersTouched && !capChanged && !policyChanged && !numberingChanged;
-    const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
     if (limitTouched || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -133,6 +138,23 @@
       }
       body.periodNumberingFrom = numbering;
     }
+    // Each dated setting saved goes with its from-date, when one is typed.
+    const saved: DatedKey[] = [];
+    if (body.clerkLimit !== undefined) saved.push('clerk-limit');
+    if (body.floor !== undefined) saved.push('floor');
+    if (body.terms !== undefined) saved.push('terms');
+    for (const g of GRADES) if (body.gradeTerms?.[g] !== undefined) saved.push(`terms-${g}`);
+    if (body.latePct !== undefined) saved.push('late-pct');
+    if (body.cap !== undefined) saved.push('cap');
+    for (const key of saved) {
+      const from = froms[key].trim();
+      if (from === '') continue;
+      if (!validDate(from)) {
+        settingsError = `Type the from-date of the ${key} setting as yyyy-MM-dd, or leave it blank for the sheet's today.`;
+        return;
+      }
+      body.from = { ...body.from, [key]: from };
+    }
     savingSettings = true;
     try {
       people.settings = await postJson<Settings>(`${base()}/settings`, body);
@@ -150,6 +172,17 @@
     } finally {
       savingSettings = false;
     }
+  }
+
+  /** Typing a from-date counts as typing into its setting. */
+  function fromTyped(key: DatedKey): void {
+    settingsError = '';
+    if (key === 'clerk-limit') limitTouched = true;
+    else if (key === 'floor') floorTouched = true;
+    else if (key === 'terms') termsTouched = true;
+    else if (key === 'late-pct') lateTouched = true;
+    else if (key === 'cap') capTouched = true;
+    else gradeTouched[key.slice(6) as Grade] = true;
   }
 
   async function saveRole(event: SubmitEvent): Promise<void> {
@@ -186,17 +219,32 @@
       <input data-testid="setting-clerk-limit" bind:value={clerkLimit}
         oninput={() => { settingsError = ''; limitTouched = true; }} />
     </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-clerk-limit-from" bind:value={froms['clerk-limit']}
+        oninput={() => fromTyped('clerk-limit')} />
+    </label>
     <p>Floor <strong data-testid="setting-floor-current">{people.settings.floor}</strong></p>
     <label>
       Floor (the least a claim's live due can be)
       <input data-testid="setting-floor" bind:value={floor}
         oninput={() => { settingsError = ''; floorTouched = true; }} />
     </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-floor-from" bind:value={froms['floor']}
+        oninput={() => fromTyped('floor')} />
+    </label>
     <p>Terms (days) <strong data-testid="setting-terms-current">{people.settings.terms}</strong></p>
     <label>
       Terms (days a claim is due within)
       <input data-testid="setting-terms" bind:value={terms}
         oninput={() => { settingsError = ''; termsTouched = true; }} />
+    </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-terms-from" bind:value={froms['terms']}
+        oninput={() => fromTyped('terms')} />
     </label>
     {#each GRADES as g (g)}
       <p>Terms of grade {g} (days) <strong data-testid="setting-terms-{g}-current">{people.settings.gradeTerms[g] ?? ''}</strong>
@@ -206,6 +254,11 @@
         <input data-testid="setting-terms-{g}" bind:value={gradeTerms[g]}
           oninput={() => { settingsError = ''; gradeTouched[g] = true; }} />
       </label>
+      <label>
+        From (blank for the sheet's today)
+        <input data-testid="setting-terms-{g}-from" bind:value={froms[`terms-${g}`]}
+          oninput={() => fromTyped(`terms-${g}`)} />
+      </label>
     {/each}
     <p>Late percent <strong data-testid="setting-late-pct-current">{people.settings.latePct}</strong></p>
     <label>
@@ -213,12 +266,22 @@
       <input data-testid="setting-late-pct" bind:value={latePct}
         oninput={() => { settingsError = ''; lateTouched = true; }} />
     </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-late-pct-from" bind:value={froms['late-pct']}
+        oninput={() => fromTyped('late-pct')} />
+    </label>
     <p>Cap <strong data-testid="setting-cap-current">{people.settings.cap ?? ''}</strong></p>
     <label>
       Cap (the most a person's due-total can be; blank for no cap)
       <input data-testid="setting-cap" bind:value={cap}
         onfocus={() => (lastFocused = 'cap')}
         oninput={() => { settingsError = ''; capTouched = true; }} />
+    </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-cap-from" bind:value={froms['cap']}
+        oninput={() => fromTyped('cap')} />
     </label>
     <p>Policy date <strong data-testid="setting-policy-date-current">{people.settings.policyDate}</strong></p>
     <label>

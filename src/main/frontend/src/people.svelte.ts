@@ -116,15 +116,18 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
  * the date before which a claim rounds half up (on or after it, half to even), `periodNumberingFrom`
  * (yyyy-MM-dd, or '' for off) the date from which claims opened are numbered within their period, and `roles` the
  * names given a role, by name. `cap` (two decimals; null for none) is the most a person's due-total
- * can be (see `personDueCents`).
+ * can be (see `personDueCents`). Those with a figure are as in force on the sheet's today; `history`
+ * holds every dated value recorded, by key ('floor', 'late-pct', 'terms', 'terms-A', 'clerk-limit',
+ * 'cap', ...), in from-date order (a null value is none).
  */
-export type Settings = { clerkLimit: string | null; cap: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+export type Dated = { from: string; value: string | null };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { clerkLimit: null, cap: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
 });
 
 /**
@@ -285,6 +288,18 @@ function roundsHalfUp(c: Claim): boolean {
   return date < (people.settings.policyDate || session.today);
 }
 
+/**
+ * A dated setting's value in force on a date: the one recorded with the latest from-date on or
+ * before it; `start` (the sheet's starting value, or null for none) before every from-date.
+ */
+function settingOn(key: string, date: string, start: string | null): string | null {
+  let value = start;
+  for (const d of people.settings.history?.[key] ?? []) {
+    if (d.from <= date) value = d.value;
+  }
+  return value;
+}
+
 /** Whether a claim's due was fixed when it was settled. */
 function frozen(c: Claim): boolean {
   return c.status === 'SETTLED' && c.settledDue != null;
@@ -293,7 +308,7 @@ function frozen(c: Claim): boolean {
 /**
  * A claim's due, in cents: the figure fixed when it was settled, otherwise the figure its last
  * statement bound it to, otherwise its amount times the rate in force on the claim's date of the
- * person's grade in force on that date, raised to the sheet's floor; null when it has no figure (n/a).
+ * person's grade in force on that date, raised to the sheet's floor in force on that date; null when it has no figure (n/a).
  */
 export function dueCents(c: Claim, p: Person): number | null {
   if (frozen(c)) return cents(c.settledDue!);
@@ -309,7 +324,7 @@ function figureCents(c: Claim, grade: Grade | undefined): number | null {
   if (c.stated && c.status !== 'PENDING') return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date);
   if (pct !== undefined && isCorrection(c)) return applyRate(cents(c.amount), pct, roundsHalfUp(c)); // no floor
-  return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct, roundsHalfUp(c)), cents(people.settings.floor));
+  return pct === undefined ? null : Math.max(applyRate(cents(c.amount), pct, roundsHalfUp(c)), cents(settingOn('floor', c.date, '1.00') ?? '1.00'));
 }
 
 /** Whole days from one yyyy-MM-dd date to another. */
@@ -318,14 +333,15 @@ function daysBetween(from: string, to: string): number {
 }
 
 /**
- * An overdue claim's late charge on its figure, in cents: the sheet's late percent of the figure for
+ * An overdue claim's late charge on its figure, in cents: the sheet's late percent in force on the
+ * claim's date of the figure for
  * every full 30 days past its due-by, rounded like a due; 0 when it is not overdue. Never bound by
  * a statement: it follows the sheet's today until the claim is settled.
  */
 function lateCents(c: Claim, figure: number): number {
   if (!overdue(c) || isCorrection(c)) return 0;
   const periods = Math.floor(daysBetween(dueBy(c), session.today) / 30);
-  return periods === 0 ? 0 : applyRate(figure * periods, people.settings.latePct, roundsHalfUp(c));
+  return periods === 0 ? 0 : applyRate(figure * periods, settingOn('late-pct', c.date, '0.00') ?? '0.00', roundsHalfUp(c));
 }
 
 /**
@@ -347,7 +363,7 @@ function figuresCents(p: Person): number | null {
  */
 export function personDueCents(p: Person): number | null {
   const sum = figuresCents(p);
-  const cap = people.settings.cap;
+  const cap = settingOn('cap', session.today, null);
   return sum !== null && cap != null ? Math.min(sum, cents(cap)) : sum;
 }
 
