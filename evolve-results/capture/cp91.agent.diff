@@ -1,0 +1,303 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 557b5cbc..840c8ada 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
++  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+   import { claimDue, dueBy, overdue } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periodOf } from '../periods.svelte';
+@@ -124,6 +124,23 @@
+     }
+   }
+ 
++  // The comment typed on each claim.
++  let commentTexts = $state<Record<number, string>>({});
++
++  async function comment(c: Claim): Promise<void> {
++    if (acting === c.id) return;
++    delete claimErrors[c.id];
++    acting = c.id;
++    try {
++      await commentClaim(sheet, c.id, commentTexts[c.id] ?? '');
++      delete commentTexts[c.id];
++    } catch (e) {
++      claimErrors[c.id] = (e as Error).message;
++    } finally {
++      acting = null;
++    }
++  }
++
+   async function addProof(c: Claim): Promise<void> {
+     if (acting === c.id) return;
+     delete claimErrors[c.id];
+@@ -323,6 +340,8 @@
+       <button type="button" data-testid="claim-split" disabled={acting === c.id} onclick={() => split(c)}>Split</button>
+       <button type="button" data-testid="claim-proof" disabled={acting === c.id} onclick={() => addProof(c)}>Add proof</button>
+       <button type="button" data-testid="claim-remind" disabled={acting === c.id} onclick={() => remind(c)}>Remind</button>
++      <label>Comment <input data-testid="claim-comment-text" bind:value={commentTexts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
++      <button type="button" data-testid="claim-comment-add" disabled={acting === c.id} onclick={() => comment(c)}>Add comment</button>
+       <label>Move to
+         <select data-testid="claim-reassign-to" bind:value={reassignTo[c.id]} onchange={() => delete claimErrors[c.id]}>
+           <option value={null}>—</option>
+@@ -334,6 +353,9 @@
+       <ol data-testid="claim-log" aria-label="Status log">
+         {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+       </ol>
++      <ol data-testid="claim-comments" aria-label="Comments">
++        {#each c.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
++      </ol>
+     </li>
+   {/each}
+ </ul>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index c429c820..08aeb02e 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -27,6 +27,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
+   /** The status log, oldest first: one line per status it has had, as
+    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and the due at that moment). */
+   log: string[];
++  /** The claim's comments, oldest first, as `<user> on <date>: <text>` (the sheet's today when written). */
++  comments: string[];
+   /** The date an OPEN claim was deferred until; null when never deferred. See `deferred`. */
+   deferredUntil: string | null;
+   /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
+@@ -377,6 +379,15 @@ export async function addClaimProof(sheet: string, claimId: number): Promise<voi
+   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+ }
+ 
++/** Comment on a claim; an empty comment is refused. */
++export async function commentClaim(sheet: string, claimId: number, text: string): Promise<void> {
++  const t = text.trim();
++  if (!t) throw new Error('Enter a comment.');
++  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/comments`, { text: t });
++  const p = people.list.find((x) => x.id === saved.personId);
++  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
++}
++
+ /** Remind an OPEN or PENDING claim, once per sheet's today; the server refuses any other status and a
+  *  second reminder on the same day. */
+ export async function remindClaim(sheet: string, claimId: number): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 26620547..0aeee333 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -74,6 +74,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", change(Rollup.tracked(ClaimController::defer)));
+             // Not Rollup.tracked: a reminder moves no figure.
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", change(ClaimController::remind));
++            // Not Rollup.tracked: a comment moves no figure.
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/comments", change(ClaimController::addComment));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", change(ClaimController::addProof));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", change(Rollup.tracked(ClaimController::split)));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", change(Rollup.tracked(ClaimController::redate)));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index b74bd418..7ba8bdd8 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -129,7 +129,7 @@ public final class ClaimController {
+                 }
+                 ctx.status(201).json(new Claim(claimId, personId,
+                         v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
+-                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null));
++                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null, List.of()));
+             }
+         }
+     }
+@@ -197,7 +197,7 @@ public final class ClaimController {
+                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
+                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
+                             rs.getString(12), null, rs.getBoolean(13),
+-                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null));
++                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId)));
+                 }
+             }
+         }
+@@ -655,7 +655,7 @@ public final class ClaimController {
+                     ps.setLong(1, claimId);
+                     try (ResultSet rs = ps.executeQuery()) {
+                         rs.next();
+-                        out = claimOf(rs, logOf(c, claimId));
++                        out = claimOf(rs, logOf(c, claimId), commentsOf(c, claimId));
+                     }
+                 }
+                 person = nameOf(c, sheet, out.personId());
+@@ -784,6 +784,70 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** The body of a comment: its text. */
++    public record CommentRequest(String text) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/comments — body {@code {"text": "..."}}: adds a comment to
++     * the claim, kept with the user who wrote it and the sheet's today. An empty (or blank) text is
++     * refused (400) and writes nothing. A comment moves no figure.
++     */
++    public static void addComment(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        String user = Audit.user(ctx);
++        CommentRequest body = ctx.bodyAsClass(CommentRequest.class);
++        String text = body == null || body.text() == null ? "" : body.text().trim();
++        if (text.isEmpty()) {
++            throw new BadRequestResponse("Enter a comment.");
++        }
++        if (text.length() > 2000) {
++            throw new BadRequestResponse("A comment is at most 2000 characters.");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                String number;
++                LocalDate claimDate;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT number, claim_date FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, claimId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("No such claim");
++                        }
++                        number = rs.getString(1);
++                        claimDate = rs.getDate(2).toLocalDate();
++                    }
++                }
++                LocalDate today = SheetController.today(c, sheet);
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, claimId);
++                    ps.setString(3, user);
++                    ps.setDate(4, Date.valueOf(today));
++                    ps.setString(5, text);
++                    ps.executeUpdate();
++                }
++                Claim out = claimById(c, claimId);
++                String person = nameOf(c, sheet, out.personId());
++                c.commit();
++                audit("COMMENT_ADDED", sheet, user, person,
++                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number,
++                        "text=" + text);
++                ctx.json(out);
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++        }
++    }
++
+     /** The body of a deferral: the date the claim is deferred until (YYYY-MM-DD). */
+     public record DeferRequest(String until) {
+     }
+@@ -1528,13 +1592,24 @@ public final class ClaimController {
+                 }
+             }
+         }
++        Map<Long, List<String>> comments = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    comments.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(commentLine(rs, 2));
++                }
++            }
++        }
+         Map<Long, List<Claim>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    Claim claim = claimOf(rs, logs.getOrDefault(rs.getLong(1), List.of()));
++                    Claim claim = claimOf(rs, logs.getOrDefault(rs.getLong(1), List.of()),
++                            comments.getOrDefault(rs.getLong(1), List.of()));
+                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
+                 }
+             }
+@@ -1557,12 +1632,16 @@ public final class ClaimController {
+             ps.setLong(1, claimId);
+             try (ResultSet rs = ps.executeQuery()) {
+                 rs.next();
+-                return claimOf(rs, logOf(c, claimId));
++                return claimOf(rs, logOf(c, claimId), commentsOf(c, claimId));
+             }
+         }
+     }
+ 
+     private static Claim claimOf(ResultSet rs, List<String> log) throws SQLException {
++        return claimOf(rs, log, List.of());
++    }
++
++    private static Claim claimOf(ResultSet rs, List<String> log, List<String> comments) throws SQLException {
+         return new Claim(rs.getLong(1), rs.getLong(2),
+                 rs.getBigDecimal(3).setScale(2).toPlainString(),
+                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+@@ -1572,7 +1651,7 @@ public final class ClaimController {
+                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getBoolean(15),
+                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
+                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
+-                tagList(rs.getString(22)), rs.getString(23));
++                tagList(rs.getString(22)), rs.getString(23), comments);
+     }
+ 
+     /**
+@@ -1632,6 +1711,26 @@ public final class ClaimController {
+         return out;
+     }
+ 
++    /** The claim's comments, oldest first, each {@code <user> on <date>: <text>}. */
++    static List<String> commentsOf(Connection c, long claimId) throws SQLException {
++        List<String> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT by_user, comment_date, text FROM claim_comment WHERE claim_id = ? ORDER BY id")) {
++            ps.setLong(1, claimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(commentLine(rs, 1));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** {@code <user> on <date>: <text>}, from the comment columns starting at {@code from}. */
++    private static String commentLine(ResultSet rs, int from) throws SQLException {
++        return rs.getString(from) + " on " + rs.getDate(from + 1).toLocalDate() + ": " + rs.getString(from + 2);
++    }
++
+     /** {@code <STATUS> by <user> on <date> due=<due>}, from the log columns starting at {@code from}. */
+     private static String logLine(ResultSet rs, int from) throws SQLException {
+         return rs.getString(from) + " by " + rs.getString(from + 1) + " on "
+@@ -1829,6 +1928,6 @@ public final class ClaimController {
+             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
+             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
+-            String voidReason) {
++            String voidReason, List<String> comments) {
+     }
+ }
+diff --git a/src/main/resources/db/migration/V57__claim_comment.sql b/src/main/resources/db/migration/V57__claim_comment.sql
+new file mode 100644
+index 00000000..81318f34
+--- /dev/null
++++ b/src/main/resources/db/migration/V57__claim_comment.sql
+@@ -0,0 +1,11 @@
++-- A claim's comments: one line per comment, in the order they were written. Each keeps who wrote
++-- it, the sheet's today then, and its text (trimmed, never empty).
++CREATE TABLE claim_comment (
++    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id     VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    claim_id     BIGINT        NOT NULL REFERENCES claim (id),
++    by_user      VARCHAR(200)  NOT NULL,
++    comment_date DATE          NOT NULL,
++    text         VARCHAR(2000) NOT NULL
++);
++CREATE INDEX claim_comment_claim ON claim_comment (claim_id, id);

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 91,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp91_claim-comments",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim can be commented (a text entry and a button on the claim; an empty comment is refused\nwith an error on the claim). Each comment is kept with the user who wrote it and the sheet's today\nwhen it was written, shown on the claim in order as <user> on <date>: <text>, and written as\nCOMMENT_ADDED, naming the claim like every claim line and ending text=<text>. A viewer, an archived\nsheet and the as-of view refuse it like any change.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim can be commented (a text entry and a button on the claim; an empty comment is refused\nwith an error on the claim). Each comment is kept with the user who wrote it and the sheet's today\nwhen it was written, shown on the claim in order as <user> on <date>: <text>, and written as\nCOMMENT_ADDED, naming the claim like every claim line and ending text=<text>. A viewer, an archived\nsheet and the as-of view refuse it like any change.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1c20859ff9f86aeefc5f37272ee86fd0fe0cc2e0",
+  "reset_sha": "",
+  "preagent_sha": "f98a8f0721d867bcdcd426f9bd34b82be721ead4",
+  "prev_sha": "f98a8f0721d867bcdcd426f9bd34b82be721ead4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.69391,
+    "input_tokens": 28,
+    "output_tokens": 7904,
+    "cache_read_tokens": 531750,
+    "cache_creation_tokens": 53671,
+    "num_turns": 14,
+    "duration_ms": 160274,
+    "duration_api_ms": 79447,
+    "model": "claude-opus-5-5",
+    "session_id": "0d952069-168e-42e4-bb60-32da52bbc123",
+    "stop_reason": "success",
+    "result_text": "Claims can now take comments, and all 4 tests in `bin/e2e` pass.\n\nHow it works:\n- **On screen:** each claim row has a comment box (`claim-comment-text`) and an \"Add comment\" button (`claim-comment-add`). The claim's comments are listed oldest first, each as `<user> on <date>: <text>` (`claim-comments-line`). An empty or blank comment shows the usual `claim-error` on that claim, and the error clears on the next action or typing.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/claims/{claimId}/comments`, saves the text (trimmed) with the user and the sheet's today. It writes `COMMENT_ADDED \u2026 person=\u2026 amount=\u2026 date=\u2026 [number=\u2026] text=<text>` to the audit file. It goes through the same check as every other change, so a viewer, an archived sheet and the as-of view are all refused. Like reminders, it doesn't trigger a rollup, because a comment changes no figures.\n- **Stored data:** a new `claim_comment` table (migration `V57__claim_comment.sql`). It has a `sheet_id` column, so snapshots and the as-of view pick it up automatically. Each claim the server returns now includes its `comments` list.\n\nThree choices I made that the request didn't specify:\n- Settled, voided and closed-period claims can still be commented on.\n- A comment is allowed even while another user has the claim's editor open.\n- Comments are capped at 2,000 characters.\n\nThe main changes are in `ClaimController.java`, `Application.java`, `people.svelte.ts` and `components/Claims.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.69391,
+        "num_turns": 14,
+        "duration_ms": 160274,
+        "duration_api_ms": 79447,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp91.agent.jsonl",
+  "agent_diff_file": "cp91.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
