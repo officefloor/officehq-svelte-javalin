@@ -638,7 +638,7 @@ public final class PersonController {
                         rs.getString(8), aliasesBySheet(c, sheet).getOrDefault(personId, List.of()),
                         clashes(treeKeys(c, sheet), rs.getString(1), aliasesBySheet(c, sheet).getOrDefault(personId, List.of())),
                         rs.getString(9), retirementsBySheet(c, sheet).getOrDefault(personId, List.of()),
-                        rs.getString(10));
+                        rs.getString(10), snapshotsBySheet(c, sheet).getOrDefault(personId, List.of()));
             }
         }
     }
@@ -720,6 +720,7 @@ public final class PersonController {
         Map<Long, List<DatedGrade>> gradesOf = gradesBySheet(c, sheet);
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
         Map<Long, List<Retirement>> retirements = retirementsBySheet(c, sheet);
+        Map<Long, List<String>> snapshots = snapshotsBySheet(c, sheet);
         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
         Set<String> tree = treeKeys(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
@@ -736,7 +737,8 @@ public final class PersonController {
                             patrons.getOrDefault(id, List.of()), (Integer) rs.getObject(8),
                             rs.getString(9), aliases.getOrDefault(id, List.of()),
                             clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())),
-                            rs.getString(10), retirements.getOrDefault(id, List.of()), rs.getString(11)));
+                            rs.getString(10), retirements.getOrDefault(id, List.of()), rs.getString(11),
+                            snapshots.getOrDefault(id, List.of())));
                 }
             }
         }
@@ -1358,6 +1360,7 @@ public final class PersonController {
             execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+            execute(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, personId);
@@ -1654,6 +1657,25 @@ public final class PersonController {
     public record Retirement(String from, String to) {
     }
 
+    /**
+     * Each person's snapshot lines, oldest first, by person id: one per SNAPSHOT written for them,
+     * as "&lt;the day being left&gt; &lt;due-total&gt;".
+     */
+    static Map<Long, List<String>> snapshotsBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, left_date, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY person_id, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(date(rs.getDate(2)) + " " + rs.getString(3));
+                }
+            }
+        }
+        return out;
+    }
+
     /** Each person's past retirements, oldest first, by person id. */
     static Map<Long, List<Retirement>> retirementsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Retirement>> out = new java.util.HashMap<>();
@@ -1890,13 +1912,14 @@ public final class PersonController {
      * terms in days (null: none), {@code contact} their contact (null: none),
      * {@code aliases} their aliases, sorted as names are compared, and {@code origin} the sheet they
      * were transferred from (null when they were not transferred here), and {@code tags} their
-     * tags, sorted and joined by commas (null when none).
+     * tags, sorted and joined by commas (null when none). {@code snapshots} are their snapshot
+     * lines, oldest first: "&lt;the day being left&gt; &lt;due-total&gt;" per SNAPSHOT written for them.
      */
     public record Person(long id, String name, String grade, List<DatedGrade> grades, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
             List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin,
-            List<Retirement> retirements, String tags) {
+            List<Retirement> retirements, String tags, List<String> snapshots) {
 
         /** Whether the person has any hold. */
         @com.fasterxml.jackson.annotation.JsonProperty("held")

@@ -1115,6 +1115,13 @@
         {/each}
       </ul>
     </td>
+    <td>
+      <ul>
+        {#each person.snapshots as line, i (i)}
+          <li data-testid="person-snapshot-line">{line}</li>
+        {/each}
+      </ul>
+    </td>
     <td data-testid="person-active">{active(person) ? 'yes' : 'no'}</td>
     <td>
       <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>

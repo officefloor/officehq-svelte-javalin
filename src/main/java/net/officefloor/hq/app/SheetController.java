@@ -108,6 +108,17 @@ public final class SheetController {
             // the figures it moved.
             java.util.List<String> entries = new java.util.ArrayList<>();
             if (!today.equals(before.today())) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_snapshot (sheet_id, person_id, left_date, due_total) VALUES (?, ?, ?, ?)")) {
+                    for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
+                        ps.setString(1, id);
+                        ps.setLong(2, e.getKey());
+                        ps.setDate(3, Date.valueOf(before.today()));
+                        ps.setString(4, e.getValue().dueTotal());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
                 for (Rollup.Figures f : before.people().values()) {
                     String line = Audit.line("SNAPSHOT", id, user, "name", f.name(), "due-total", f.dueTotal());
                     entries.add(delegator == null ? line : line + " for=" + delegator);
