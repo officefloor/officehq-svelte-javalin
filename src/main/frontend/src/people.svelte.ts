@@ -8,7 +8,7 @@ import { loadPeriods } from './periods.svelte';
 export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
-  /** Given when opened: the sheet-wide number (1, 2, ...), or within its period (P1-1, X-1). */
+  /** Given when opened: the tree-wide number within the fiscal year of its due-by (FY2026-1, ...; older claims keep 1, 2, ...), or within its period (P1-1, X-1). */
   number: string | null;
   /** The due fixed when the claim was settled; null while it is live (not settled, or settled with no rate). */
   due: string | null;

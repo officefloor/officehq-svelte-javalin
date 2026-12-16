@@ -1743,6 +1743,15 @@ public final class ClaimController {
             return figure;
         }
         LocalDate date = LocalDate.parse(claim.date());
+        // A SETTLED claim whose settling froze no figure (n/a then) is shown as the screen has it:
+        // its figure now with the floor in force on its date.
+        if ("SETTLED".equals(claim.status()) && claim.due() == null) {
+            if (figure == null) {
+                return null;
+            }
+            BigDecimal floor = late.floorOn(date);
+            return figure.compareTo(floor) < 0 ? floor : figure;
+        }
         return withLate(figure, late, claim.status(), date, late.overdueFrom(claim.personId(), date, LocalDate.parse(claim.dueBy())));
     }
 
@@ -1752,14 +1761,15 @@ public final class ClaimController {
 
     /**
      * Takes the claim's number: within its period while period numbering is in force (see
-     * {@link #nextPeriodNumber}), else the sheet's next number. The sheet's row stays locked until the transaction ends,
+     * {@link #nextPeriodNumber}), else the tree's next number in the fiscal year of its due-by
+     * (see {@link #nextSheetNumber}). The sheet's row stays locked until the transaction ends,
      * so claims opened at the same moment get consecutive numbers; a rollback gives the number back.
      */
     static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         if (periodNumbering(c, sheet)) {
             return nextPeriodNumber(c, sheet, dueBy);
         }
-        return String.valueOf(nextSheetNumber(c, sheet));
+        return nextSheetNumber(c, sheet, dueBy);
     }
 
     /** Whether period numbering is in force: its from-date is set and the sheet's today has reached it. */
@@ -1819,36 +1829,56 @@ public final class ClaimController {
 
     /**
      * Takes the next number of the sheet's tree (the root reached through the parents and every
-     * sheet below it): one more than the last number given on any sheet of the tree. Each sheet
-     * keeps the last number it gave; the tree's rows are locked first (in id order), so two claims
-     * opened at once on sheets of one tree never take the same number.
+     * sheet below it) within the fiscal year the claim's due-by falls in (by the sheet's fiscal year
+     * start month): {@code FY<yyyy>-<n>}, one more than the last number given in that fiscal year on
+     * any sheet of the tree, from 1 in each fiscal year. Each sheet keeps the last number it gave in
+     * each fiscal year; the tree's rows are locked first (in id order), so two claims opened at once
+     * on sheets of one tree never take the same number.
      */
-    private static int nextSheetNumber(Connection c, String sheet) throws SQLException {
+    private static String nextSheetNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         java.util.List<String> tree = new java.util.ArrayList<>(tree(c, sheet));
         java.util.Collections.sort(tree);
-        int last = 0;
         boolean found = false;
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
             for (String s : tree) {
                 ps.setString(1, s);
                 try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        last = Math.max(last, rs.getInt(1));
-                        found |= s.equals(sheet);
-                    }
+                    found |= rs.next() && s.equals(sheet);
                 }
             }
         }
         if (!found) {
             throw new NotFoundResponse("No such sheet");
         }
+        String fy = fiscalYear(SettingsController.fiscalStartMonth(c, sheet), dueBy);
+        int last = 0;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT last_number FROM claim_fy_seq WHERE sheet_id = ? AND fiscal_year = ?")) {
+            for (String s : tree) {
+                ps.setString(1, s);
+                ps.setString(2, fy);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getInt(1));
+                    }
+                }
+            }
+        }
         int next = last + 1;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setInt(1, next);
-            ps.setString(2, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO claim_fy_seq (sheet_id, fiscal_year, last_number) KEY (sheet_id, fiscal_year) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, fy);
+            ps.setInt(3, next);
             ps.executeUpdate();
         }
-        return next;
+        return fy + "-" + next;
+    }
+
+    /** The name of the fiscal year the day falls in: FY and the calendar year its first day falls in. */
+    static String fiscalYear(int startMonth, LocalDate day) {
+        int year = day.getMonthValue() >= startMonth ? day.getYear() : day.getYear() - 1;
+        return "FY" + year;
     }
 
     /** The sheets of the sheet's tree: its root (the topmost parent) and every sheet below it. */
