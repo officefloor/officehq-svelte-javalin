@@ -20,15 +20,15 @@ import java.util.Map;
  * sheet, and a name or alias used on another sheet of the other sheet's tree are refused (409).
  * When the person's name or an alias is (as names are compared) a name or alias of a person already
  * on the other sheet, the arriving person is merged into them there exactly as a merge does (claims
- * listed after theirs, aliases joined, statement-bound figures lost; their contact is dropped, so it
+ * listed after theirs keeping their statement-bound figures, aliases joined, statement counts added; their contact is dropped, so it
  * is not checked); names matching more than one person there, or a retired one, are refused (409). The person arrives on the other sheet (made empty
  * when it was never used) with every grade they were given, their terms, contact and aliases, and
  * their claims with status, dates, notes, tags, frozen figures, logs and comments. Each claim that
  * had a number takes the other sheet's next number, in the order the claims were opened (the
  * sheet's today when each was opened, then the order they were added); a correction or split names
- * the new number of the claim it names. Statement-bound figures are lost and the statement count
- * starts at 0; references, settle batches and editor locks are not carried. The person leaves this
- * sheet entirely: patron links (either way), pool memberships, watches, holds, statements and closed
+ * the new number of the claim it names. Statement-bound figures are kept, as are the person's
+ * statements; references, settle batches and editor locks are not carried. The person leaves this
+ * sheet entirely: patron links (either way), pool memberships, watches, holds and closed
  * periods' figures are dropped. Each sheet records {@code PERSON_TRANSFERRED} (the other sheet then
  * {@code PERSON_MERGED} when merged) followed by its rollup lines. The person shows the sheet they came from as their origin.
  */
@@ -117,7 +117,7 @@ public final class TransferController {
                 // Claims and what they carry.
                 renumber(c, target, personId);
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET sheet_id = ?, stated = FALSE, stated_due = NULL, ref = NULL, ref_key = NULL,"
+                        "UPDATE claim SET sheet_id = ?, ref = NULL, ref_key = NULL,"
                                 + " batch = NULL, locked_by = NULL WHERE person_id = ?")) {
                     ps.setString(1, target);
                     ps.setLong(2, personId);
@@ -155,24 +155,26 @@ public final class TransferController {
                     ps.setLong(2, personId);
                     ps.executeUpdate();
                 }
-                for (String table : List.of("pool_member", "person_watch", "person_hold", "person_retirement", "person_statement",
+                for (String table : List.of("pool_member", "person_watch", "person_hold", "person_retirement",
                         "period_person_total")) {
                     try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
                         ps.setLong(1, personId);
                         ps.executeUpdate();
                     }
                 }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET sheet_id = ?, origin_sheet = ?, statement_count = 0, stated_total = NULL,"
-                                + " statement_date = NULL, version = version + 1 WHERE id = ?")) {
-                    ps.setString(1, target);
-                    ps.setString(2, sheet);
-                    ps.setLong(3, personId);
-                    ps.executeUpdate();
-                }
                 String mergedInto = null;
                 if (intoId != null) {
-                    mergedInto = PersonController.mergeRows(c, target, personId, intoId)[1];
+                    // Merged straight from this sheet: their row never lands on the other sheet,
+                    // where their name is the other person's.
+                    mergedInto = PersonController.mergeRows(c, sheet, target, personId, intoId)[1];
+                } else {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1 WHERE id = ?")) {
+                        ps.setString(1, target);
+                        ps.setString(2, sheet);
+                        ps.setLong(3, personId);
+                        ps.executeUpdate();
+                    }
                 }
                 c.commit();
                 return new Moved(name, mergedInto);
@@ -254,8 +256,11 @@ public final class TransferController {
                 }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET number = NULL WHERE person_id = ?")) {
-            ps.setLong(1, personId);
+        // The claims go to the other sheet before they are numbered there, so a number the other
+        // sheet gives cannot clash with one this sheet holds.
+        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET number = NULL, sheet_id = ? WHERE person_id = ?")) {
+            ps.setString(1, target);
+            ps.setLong(2, personId);
             ps.executeUpdate();
         }
         Map<String, String> renamed = new HashMap<>();

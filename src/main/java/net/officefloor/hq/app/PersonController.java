@@ -1271,11 +1271,12 @@ public final class PersonController {
      * into another on the sheet. Only a steward may merge (403); merging a person into themselves,
      * or when either is retired, is refused (409). The merged person's claims move to the other,
      * numbers and dates kept, listed after the other's claims in the order they were listed, each
-     * unbound from any statement; their name and aliases become the other's aliases; their patrons
+     * keeping any figure a statement bound it to; the other's statement count becomes their own plus
+     * the merged person's, their last statement staying theirs (or, having none, the merged person's); their name and aliases become the other's aliases; their patrons
      * are added to the other's (not the other themselves, no repeats); anyone naming them as patron
      * names the other instead (no repeats); their pool memberships move to the other (shares added
      * when the other is already a member) and their closed periods' totals are added to the other's.
-     * Their statements, holds, grades, watchers and contact are dropped, and they leave the sheet.
+     * Their holds, grades, watchers and contact are dropped, and they leave the sheet.
      */
     public static void merge(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -1314,7 +1315,16 @@ public final class PersonController {
      * Returns the merged person's name and the other's.
      */
     static String[] mergeRows(Connection c, String sheet, long personId, long intoId) throws SQLException {
-        String from = lockedName(c, sheet, personId);
+        return mergeRows(c, sheet, sheet, personId, intoId);
+    }
+
+    /**
+     * As {@link #mergeRows(Connection, String, long, long)}, the person (on {@code fromSheet}) merged
+     * into the other on {@code sheet}: a transfer merges the arriving person this way.
+     */
+    static String[] mergeRows(Connection c, String fromSheet, String sheet, long personId, long intoId)
+            throws SQLException {
+        String from = lockedName(c, fromSheet, personId);
         String into = lockedName(c, sheet, intoId);
         if (personId == intoId) {
             throw new ConflictResponse("A person cannot be merged into themselves.");
@@ -1322,7 +1332,8 @@ public final class PersonController {
         if (isRetired(c, personId) || isRetired(c, intoId)) {
             throw new ConflictResponse("A retired person cannot be merged, nor merged into.");
         }
-        // Claims: listed after the other's, in the order they were listed, unbound.
+        // Claims: listed after the other's, in the order they were listed, keeping any figure a
+        // statement bound them to.
         List<Long> claimIds = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id FROM claim WHERE person_id = ? ORDER BY listed, id")) {
@@ -1334,7 +1345,7 @@ public final class PersonController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                "UPDATE claim SET person_id = ?,"
                         + " listed = NEXT VALUE FOR claim_listed_seq WHERE id = ?")) {
             for (long claimId : claimIds) {
                 ps.setLong(1, intoId);
@@ -1446,6 +1457,7 @@ public final class PersonController {
             ps.setLong(2, personId);
             ps.executeUpdate();
         }
+        mergeStatements(c, personId, intoId);
         // Dropped with the person.
         for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade")) {
             try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
@@ -1455,7 +1467,7 @@ public final class PersonController {
         }
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
-            ps.setString(2, sheet);
+            ps.setString(2, fromSheet);
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
@@ -1464,6 +1476,71 @@ public final class PersonController {
             ps.executeUpdate();
         }
         return new String[] {from, into};
+    }
+
+    /**
+     * The merged person's statements join the other's: the other's count becomes their own plus the
+     * merged person's, the merged person's statements taking the earlier places in the history so the
+     * other's last statement stays theirs (or, having none, becomes the merged person's).
+     */
+    private static void mergeStatements(Connection c, long personId, long intoId) throws SQLException {
+        int moved;
+        String movedTotal;
+        Date movedDate;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT statement_count, stated_total, statement_date FROM person WHERE id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return;
+                }
+                moved = rs.getInt(1);
+                movedTotal = rs.getString(2);
+                movedDate = rs.getDate(3);
+            }
+        }
+        if (moved == 0) {
+            return;
+        }
+        // Shift the other's history up (highest first, so no key clashes), then take the merged
+        // person's statements into the places freed.
+        List<Integer> seqs = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT seq FROM person_statement WHERE person_id = ? ORDER BY seq DESC")) {
+            ps.setLong(1, intoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    seqs.add(rs.getInt(1));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person_statement SET seq = ? WHERE person_id = ? AND seq = ?")) {
+            for (int seq : seqs) {
+                ps.setInt(1, seq + moved);
+                ps.setLong(2, intoId);
+                ps.setInt(3, seq);
+                ps.executeUpdate();
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person_statement SET person_id = ? WHERE person_id = ? AND seq <= ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.setInt(3, moved);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET statement_count = statement_count + ?,"
+                        + " stated_total = CASE WHEN statement_count = 0 THEN ? ELSE stated_total END,"
+                        + " statement_date = CASE WHEN statement_count = 0 THEN ? ELSE statement_date END"
+                        + " WHERE id = ?")) {
+            ps.setInt(1, moved);
+            ps.setString(2, movedTotal);
+            ps.setDate(3, movedDate);
+            ps.setLong(4, intoId);
+            ps.executeUpdate();
+        }
     }
 
     /** Names the patron as the person's, unless already named. */
