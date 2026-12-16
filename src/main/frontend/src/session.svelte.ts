@@ -1,6 +1,6 @@
 // Who is signed in and which sheet is active, shared by every component.
 import { postJson, setActingUser } from './api/http';
-import { people, loadPeople } from './people.svelte';
+import { people, loadPeople, releaseClaimLocks } from './people.svelte';
 import { rates, loadRates } from './rates.svelte';
 import { periods, loadPeriods } from './periods.svelte';
 import { loadSettings, clearSettings } from './settings.svelte';
@@ -50,6 +50,7 @@ export async function setToday(date: string): Promise<void> {
   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { date: value });
   // A new today may have auto closed periods past their grace days.
   await loadPeriods(session.sheet);
+  if (res.today !== session.today) releaseClaimLocks();
   session.today = res.today;
 }
 

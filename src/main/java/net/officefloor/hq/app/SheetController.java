@@ -49,12 +49,17 @@ public final class SheetController {
             c.setAutoCommit(false);
             java.util.List<PeriodController.Period> closed;
             try {
+                LocalDate was = today(c, id);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                     ps.setDate(1, Date.valueOf(date));
                     ps.setString(2, id);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("No such sheet");
                     }
+                }
+                // A new today gives up every claim editor's lock.
+                if (!date.equals(was)) {
+                    ClaimController.releaseLocks(c, id);
                 }
                 // Auto close: the open periods past their grace days, closed as a close by hand would.
                 closed = PeriodController.autoClose(c, id, date);

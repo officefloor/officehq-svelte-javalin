@@ -66,6 +66,9 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", change(Rollup.tracked(ClaimController::split)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", change(Rollup.tracked(ClaimController::redate)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", change(Rollup.tracked(ClaimController::reassign)));
+            // Not Rollup.tracked: a claim's lock moves no figure and writes no audit line.
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/edit", change(ClaimController::lock));
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/cancel", ClaimController::unlock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", change(Rollup.tracked(ClaimController::changeStatus)));
             // Not Rollup.tracked: it takes the lock and records its figures itself.
             config.routes.post("/api/sheets/{id}/quick-add", change(QuickAddController::create));

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -124,14 +124,8 @@
     error = '';
   }
 
-  function openEditor(c: Claim): void {
-    delete claimErrors[c.id];
-    // Only a draft can be edited: to change an open claim, void it and add a new one.
-    if (c.status !== 'DRAFT') {
-      if (editingId === c.id) reset();
-      claimErrors[c.id] = 'Only a draft claim can be edited; void an open claim and add a new one instead.';
-      return;
-    }
+  /** Fill the editor with the claim's values: from now on the form saves to it. */
+  function fill(c: Claim): void {
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -139,6 +133,56 @@
     corrects = c.corrects === null ? '' : String(c.corrects);
     error = '';
   }
+
+  // The edit button locks the claim for everyone else (the server refuses a claim that cannot be
+  // edited, or that another user is editing, and then takes no lock). Opening another claim's
+  // editor gives up the lock on the one open before.
+  async function openEditor(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    // Only a draft can be edited: to change an open claim, void it and add a new one.
+    if (c.status !== 'DRAFT') {
+      if (editingId === c.id) reset();
+      claimErrors[c.id] = 'Only a draft claim can be edited; void an open claim and add a new one instead.';
+      return;
+    }
+    acting = c.id;
+    try {
+      const locked = await lockClaim(sheet, c.id);
+      const before = editingId;
+      fill(locked);
+      if (before !== null && before !== c.id) unlockClaim(sheet, before).catch(() => undefined);
+    } catch (e) {
+      if (editingId === c.id) reset();
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  /** The cancel button: close the editor without saving and give up the claim's lock. */
+  function cancel(): void {
+    const id = editingId;
+    reset();
+    if (id !== null) {
+      delete claimErrors[id];
+      unlockClaim(sheet, id).catch(() => undefined);
+    }
+  }
+
+  // The editor follows the claim's lock: a claim this user still holds the lock on (the sheet
+  // re-loaded with its editor open) opens in the editor again, and an editor whose lock is gone
+  // (the sheet's today changed) closes.
+  $effect(() => {
+    if (saving || acting !== null) return;
+    if (editingId === null) {
+      const mine = person.claims.find((c) => c.status === 'DRAFT' && c.lockedBy !== null && c.lockedBy === session.user);
+      if (mine) fill(mine);
+    } else {
+      const open = person.claims.find((c) => c.id === editingId);
+      if (!open || open.lockedBy !== session.user) reset();
+    }
+  });
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -191,9 +235,9 @@
       <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
       <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
       <span>proofs <span data-testid="claim-proofs">{c.proofs ?? 0}</span></span>
-      <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
+      <button type="button" data-testid="claim-edit" disabled={acting === c.id} onclick={() => openEditor(c)}>Edit</button>
       {#if editingId === c.id}
-        <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
+        <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
       {/if}
       <button type="button" data-testid="claim-open" disabled={acting === c.id} onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={acting === c.id} onclick={() => act(c, 'settle')}>Settle</button>

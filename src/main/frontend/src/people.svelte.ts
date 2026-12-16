@@ -28,7 +28,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  on its date cannot be settled or approved while it has none. */
   proofs: number;
   /** A claim split off another: the number of the claim it was split from; null otherwise. */
-  splitFrom: string | null };
+  splitFrom: string | null;
+  /** The user whose open editor locks the claim for everyone else; null when no one is editing it. */
+  lockedBy: string | null };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
 
@@ -299,6 +301,27 @@ export async function updateClaim(sheet: string, claimId: number, amount: string
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }
 
+/** Open the claim's editor: the server locks the claim for everyone else, and refuses a claim that
+ *  cannot be edited or that another user is editing. */
+export async function lockClaim(sheet: string, claimId: number): Promise<Claim> {
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/edit`, {});
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+  return saved;
+}
+
+/** Close the claim's editor without saving, giving up its lock. */
+export async function unlockClaim(sheet: string, claimId: number): Promise<void> {
+  for (const p of people.list) for (const c of p.claims) if (c.id === claimId) c.lockedBy = null;
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/cancel`, {});
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** The sheet's today changed: every claim editor's lock is given up. */
+export function releaseClaimLocks(): void {
+  for (const p of people.list) for (const c of p.claims) c.lockedBy = null;
+}
 
 /** Open, settle, approve, reject (with a reason), void or re-settle a claim; the server refuses a change its
  *  status, or the user's role, does not allow. */
