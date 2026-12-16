@@ -25,6 +25,53 @@
     }, 0),
   );
 
+  /** Whether a member is retired (has a retirement date). */
+  function isRetired(personId: number): boolean {
+    const p = people.list.find((x) => x.id === personId);
+    return p !== undefined && retired(p);
+  }
+
+  /** A whole number of hundredths divided by 10000, rounded half to even. */
+  function divHalfEven(n: bigint): bigint {
+    const q = n / 10000n;
+    const r = n % 10000n;
+    if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) return q + 1n;
+    return q;
+  }
+
+  /**
+   * Each member's cut of the sheet's pot, in cents, by person id: the pot times their share over 100,
+   * rounded half to even, a retired member's 0; the remainder goes to the member with the largest
+   * share, the earliest added on a tie. Null when the pool is unbalanced or there is no pot.
+   */
+  const cuts = $derived.by((): Map<number, bigint> | null => {
+    const potText = people.settings.pot;
+    if (potText == null || potText === '' || totalCents !== 10000) return null;
+    const potCents = BigInt(cents(potText));
+    const out = new Map<number, bigint>();
+    let sum = 0n;
+    let top: { personId: number; share: number } | null = null;
+    for (const m of pool.members) {
+      if (isRetired(m.personId)) {
+        out.set(m.personId, 0n);
+        continue;
+      }
+      const s = cents(m.share);
+      const cut = divHalfEven(potCents * BigInt(s));
+      out.set(m.personId, cut);
+      sum += cut;
+      if (top === null || s > top.share) top = { personId: m.personId, share: s };
+    }
+    if (top !== null) out.set(top.personId, (out.get(top.personId) ?? 0n) + potCents - sum);
+    return out;
+  });
+
+  function money(c: bigint): string {
+    const neg = c < 0n;
+    const a = neg ? -c : c;
+    return `${neg ? '-' : ''}${a / 100n}.${(a % 100n).toString().padStart(2, '0')}`;
+  }
+
   async function add(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second press before the first has answered
@@ -66,6 +113,7 @@
         <li data-testid="pool-member-{pool.name}-{m.personId}">
           <span data-testid="pool-member-name">{m.name}</span>
           <span data-testid="pool-share">{m.share}</span>
+          <span data-testid="pool-cut">{cuts?.has(m.personId) ? money(cuts.get(m.personId)!) : ''}</span>
         </li>
       {/each}
     </ul>
