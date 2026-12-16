@@ -17,8 +17,9 @@ import java.util.regex.Pattern;
 
 /**
  * A claim's shares: other people on the sheet each holding a percent of its due. A holder's
- * due-total, settled-total and open-total count their part (the claim's due times their share
- * divided by 100, rounded half to even); the claim's own person's count the due less the parts.
+ * due-total, settled-total and open-total count their part (the claim's amount times their share
+ * divided by 100, times the rate of their own grade on the claim's date divided by 100, rounded as
+ * the claim rounds; a settled claim's parts stay frozen); the claim's own person's count the due less the parts.
  */
 public final class ShareController {
 
@@ -109,6 +110,27 @@ public final class ShareController {
     /** A holder's part of a due: the due times the share divided by 100, rounded half to even. */
     public static BigDecimal part(BigDecimal due, String share) {
         return due.multiply(new BigDecimal(share)).divide(HUNDRED.setScale(0), 2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * A holder's part of a claim whose due is {@code due}: a settled (or void) claim's parts stay
+     * frozen, its fixed due times the share divided by 100; otherwise the claim's amount times the
+     * share divided by 100, times the rate of the holder's own grade in force on the claim's date
+     * divided by 100, rounded as the claim rounds. Null when the holder's grade has no rate then
+     * (the part counts as 0.00).
+     */
+    static BigDecimal part(Connection c, String sheet, ClaimController.Claim claim, BigDecimal due, Share s)
+            throws SQLException {
+        if ((claim.status().equals("SETTLED") || claim.status().equals("VOID")) && claim.settledDue() != null) {
+            return part(due, s.share());
+        }
+        BigDecimal rate = RateController.forClaim(c, sheet, s.personId(), java.time.LocalDate.parse(claim.date()),
+                claim.added());
+        if (rate == null) {
+            return null;
+        }
+        return new BigDecimal(claim.amount()).multiply(new BigDecimal(s.share())).multiply(rate)
+                .movePointLeft(4).setScale(2, ClaimController.rounding(c, sheet, claim));
     }
 
     /** One claim's shares, in the order they were given. */

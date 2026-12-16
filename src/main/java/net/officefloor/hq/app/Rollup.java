@@ -134,7 +134,11 @@ public final class Rollup {
                     continue;
                 }
                 for (ShareController.Share s : of) {
-                    BigDecimal part = ShareController.part(d, s.share());
+                    BigDecimal part = ShareController.part(c, sheet, claim, d, s);
+                    if (part == null) {
+                        // The holder's grade has no rate: a part of 0.00, which gives them no figure.
+                        continue;
+                    }
                     given.merge(claim.id(), part, BigDecimal::add);
                     held.merge(s.personId(), part, BigDecimal::add);
                 }

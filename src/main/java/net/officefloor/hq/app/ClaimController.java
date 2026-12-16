@@ -2094,7 +2094,7 @@ public final class ClaimController {
      * is; with none, half up when its date is before the sheet's policy date, half to even on or
      * after it. A correction rounds by the date of the claim it corrects.
      */
-    private static java.math.RoundingMode rounding(Connection c, String sheet, Claim claim) throws SQLException {
+    static java.math.RoundingMode rounding(Connection c, String sheet, Claim claim) throws SQLException {
         LocalDate date = LocalDate.parse(claim.date());
         if (claim.corrects() != null) {
             try (PreparedStatement ps = c.prepareStatement(

@@ -1008,9 +1008,27 @@ function figuresCents(p: Person): number | null {
   return dues.reduce<number>((sum, d) => sum + (d ?? 0), 0) + parts.reduce((sum, d) => sum + d, 0);
 }
 
-/** A holder's part of a due, in cents: the due times their share divided by 100, rounded half to even. */
-function partCents(due: number, share: string): number {
-  return applyRate(due, share, false);
+/**
+ * A holder's part of a claim (whose due is `due` cents), in cents: a settled claim's parts stay
+ * frozen, its fixed due times the share divided by 100, rounded half to even; otherwise the claim's
+ * amount times the share divided by 100, times the rate of the holder's own grade in force on the
+ * claim's date divided by 100, rounded as the claim rounds. Null when the holder's grade has no rate
+ * then (a part of 0.00 that gives the holder no figure).
+ */
+function partCents(c: Claim, due: number, s: Share): number | null {
+  if (frozen(c)) return applyRate(due, s.share, false);
+  const holder = people.list.find((x) => x.id === s.personId);
+  const pct = holder === undefined ? undefined : rateOn(gradeOn(holder, c.date), c.date, c.added);
+  if (pct === undefined) return null;
+  // amount (cents) × share (hundredths) × rate (hundredths) / 10^8, in exact integers.
+  const product = BigInt(cents(c.amount)) * BigInt(cents(s.share)) * BigInt(cents(pct));
+  const unit = 100000000n;
+  const negative = product < 0n;
+  const abs = negative ? -product : product;
+  let whole = abs / unit;
+  const rest = abs - whole * unit;
+  if (rest * 2n > unit || (rest * 2n === unit && (roundsHalfUp(c) || whole % 2n !== 0n))) whole += 1n;
+  return Number(negative ? -whole : whole);
 }
 
 /** The parts of a claim its holders hold, in cents, added up (0 when it has no figure or no holders). */
@@ -1019,7 +1037,7 @@ export function sharedOutCents(c: Claim, p: Person): number {
   if (!shares || shares.length === 0) return 0;
   const due = dueCents(c, p);
   if (due === null) return 0;
-  return shares.reduce((sum, s) => sum + partCents(due, s.share), 0);
+  return shares.reduce((sum, s) => sum + (partCents(c, due, s) ?? 0), 0);
 }
 
 /** A claim's due as its own person counts it, in cents: its due less its holders' parts; null for n/a. */
@@ -1037,7 +1055,8 @@ function heldParts(p: Person, which: (c: Claim) => boolean): number[] {
       const share = people.shares[c.id]?.find((s) => s.personId === p.id);
       if (!share || !countsLive(c, q) || !which(c)) continue;
       const due = dueCents(c, q);
-      if (due !== null) out.push(partCents(due, share.share));
+      const part = due === null ? null : partCents(c, due, share);
+      if (part !== null) out.push(part);
     }
   }
   return out;
