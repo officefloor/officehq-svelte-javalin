@@ -632,6 +632,35 @@
     }
   }
 
+  let undoingTransfer = $state(false);
+
+  /** Undoes the transfer that brought this person here (a steward, on the day they arrived): they go back. */
+  async function undoTransfer(): Promise<void> {
+    if (undoingTransfer) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    undoingTransfer = true;
+    try {
+      const r = await postJson<{ people: Person[]; pools: Pool[]; crews: Crew[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/transfer-undo`, {});
+      const gone = person.id;
+      people.watched = people.watched.filter((id) => id !== gone);
+      selection.people = selection.people.filter((id) => id !== gone);
+      selection.claims = [];
+      people.pools = r.pools;
+      people.crews = r.crews;
+      people.list = r.people;
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward may undo a transfer.'
+        : e instanceof HttpError && e.status === 409
+        ? 'This transfer cannot be undone: only for a person who arrived by transfer, on the day they arrived, and as a transfer back is allowed.'
+        : 'The transfer could not be undone.';
+    } finally {
+      undoingTransfer = false;
+    }
+  }
+
   /** Whether the claim's row shows it deferred: deferred now, or voided while its deferral still ran
    *  (a void keeps the deferral it had; a settled claim was never deferred past the sheet's today). */
   function deferralShown(c: Claim): boolean {
@@ -1251,6 +1280,7 @@
         oninput={() => (personError = '')}
       />
       <button type="button" data-testid="person-transfer" disabled={transferring} onclick={transfer}>Transfer</button>
+      <button type="button" data-testid="person-transfer-undo" disabled={undoingTransfer} onclick={undoTransfer}>Undo transfer</button>
     </td>
     <td><button type="button" data-testid="person-edit-{person.id}" onclick={() => onEdit(person)}>Edit</button></td>
     <td>

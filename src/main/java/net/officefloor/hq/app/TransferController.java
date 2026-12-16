@@ -72,236 +72,308 @@ public final class TransferController {
             c.setAutoCommit(false);
             try {
                 Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
-                if (!"steward".equals(SettingsController.role(c, sheet, user))) {
-                    throw new ForbiddenResponse("only a steward can transfer people");
-                }
-                if (to.equals(sheet)) {
-                    throw new ConflictResponse("a person cannot be transferred to their own sheet");
-                }
-                // An id never used starts an empty sheet, as loading it would.
-                SheetController.start(c, to, user);
-                if (SheetController.archived(c, to)) {
-                    throw new ConflictResponse("the other sheet is archived");
-                }
-                String name;
-                Integer terms;
-                String contact;
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, retired_from, terms, contact FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
-                    ps.setLong(1, personId);
-                    ps.setString(2, sheet);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new NotFoundResponse("no such person");
-                        }
-                        if (rs.getDate(2) != null) {
-                            throw new ConflictResponse("a retired person cannot be transferred");
-                        }
-                        name = rs.getString(1);
-                        terms = (Integer) rs.getObject(3);
-                        contact = rs.getString(4);
-                    }
-                }
-                List<String> aliases = PersonController.aliasesBySheet(c, sheet).getOrDefault(personId, List.of());
-                List<PersonController.DatedGrade> grades =
-                        PersonController.gradesBySheet(c, sheet).getOrDefault(personId, List.of());
-                List<PersonController.DatedTerms> datedTerms = PersonController.datedTerms(c, sheet, personId);
-
-                // A person on the other sheet with the same name or alias takes the arriving person in,
-                // as a merge does; a name or alias another sheet of the other sheet's tree uses refuses
-                // the transfer (this sheet aside: they leave it).
-                List<String> names = new ArrayList<>();
-                names.add(name);
-                names.addAll(aliases);
-                Set<String> tree = PersonController.treeKeys(c, to, sheet);
-                for (String n : names) {
-                    if (tree.contains(PersonController.nameKey(n))) {
-                        throw new ConflictResponse("that name is already in use on a sheet of that tree");
-                    }
-                }
-                Long intoId = matching(c, to, names);
-                String into = null;
-                if (intoId == null) {
-                    PersonController.requireContactFree(c, to, contact, null);
-                } else {
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "SELECT name, retired_from FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
-                        ps.setLong(1, intoId);
-                        ps.setString(2, to);
-                        try (ResultSet rs = ps.executeQuery()) {
-                            rs.next();
-                            if (rs.getDate(2) != null) {
-                                throw new ConflictResponse("a retired person cannot be merged");
-                            }
-                            into = rs.getString(1);
-                        }
-                    }
-                }
-
-                Rollup.Snapshot toBefore = Rollup.take(c, to);
-                List<Carried> claims = claims(c, sheet, personId);
-
-                // The person on the other sheet: the one merged into, or a new one.
-                long newId;
-                if (intoId != null) {
-                    newId = intoId;
-                    // Name and aliases: aliases of the one merged into; grades, terms and contact dropped.
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
-                        for (String alias : names) {
-                            ps.setString(1, to);
-                            ps.setLong(2, newId);
-                            ps.setString(3, alias);
-                            ps.executeUpdate();
-                        }
-                    }
-                } else {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, terms, contact, origin_sheet, position) VALUES (?, ?, ?, ?, ?, "
-                                + "(SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?))",
-                        Statement.RETURN_GENERATED_KEYS)) {
-                    ps.setString(1, to);
-                    ps.setString(2, name);
-                    ps.setObject(3, terms, java.sql.Types.INTEGER);
-                    ps.setString(4, contact);
-                    ps.setString(5, sheet);
-                    ps.setString(6, to);
-                    PersonController.executeUnique(ps);
-                    try (ResultSet keys = ps.getGeneratedKeys()) {
-                        keys.next();
-                        newId = keys.getLong(1);
-                    }
-                }
-                for (PersonController.DatedGrade g : grades) {
-                    PersonController.recordGrade(c, to, newId, g.grade(),
-                            g.from() == null ? null : LocalDate.parse(g.from()));
-                }
-                for (PersonController.DatedTerms t : datedTerms) {
-                    PersonController.recordDatedTerms(c, to, newId, t.terms(), LocalDate.parse(t.from()));
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
-                    for (String alias : aliases) {
-                        ps.setString(1, to);
-                        ps.setLong(2, newId);
-                        ps.setString(3, alias);
-                        ps.executeUpdate();
-                    }
-                }
-                }
-
-                // Numbers: the other sheet's next, in the order the claims were opened.
-                List<Carried> numbered = new ArrayList<>();
-                for (Carried cl : claims) {
-                    if (cl.number() != null) {
-                        numbered.add(cl);
-                    }
-                }
-                numbered.sort(Comparator.comparing(Carried::openedOn).thenComparingLong(Carried::id));
-                Map<String, String> renumbered = new HashMap<>();
-                Map<Long, String> numberOf = new HashMap<>();
-                for (Carried cl : numbered) {
-                    String n = ClaimController.nextNumber(c, to, cl.date().toLocalDate());
-                    renumbered.put(cl.number(), n);
-                    numberOf.put(cl.id(), n);
-                }
-
-                // Claims, in their list order, so they keep it; then their logs.
-                try (PreparedStatement ins = c.prepareStatement(
-                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, "
-                                + "opened_by, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, tags, "
-                                + "void_reason, edited_by, terms, stated, stated_due, waived) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        Statement.RETURN_GENERATED_KEYS);
-                        PreparedStatement log = c.prepareStatement(
-                                "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) "
-                                        + "SELECT ?, ?, status, by_user, log_date, due FROM claim_log "
-                                        + "WHERE sheet_id = ? AND claim_id = ? ORDER BY id")) {
-                    for (Carried cl : claims) {
-                        ins.setString(1, to);
-                        ins.setLong(2, newId);
-                        ins.setBigDecimal(3, cl.amount());
-                        ins.setDate(4, cl.date());
-                        ins.setString(5, cl.note());
-                        ins.setString(6, cl.status());
-                        ins.setString(7, numberOf.get(cl.id()));
-                        ins.setBigDecimal(8, cl.settledDue());
-                        ins.setString(9, cl.openedBy());
-                        ins.setString(10, cl.corrects() == null ? null : renumbered.get(cl.corrects()));
-                        ins.setDate(11, cl.dueBy());
-                        ins.setDate(12, cl.deferredUntil());
-                        ins.setInt(13, cl.proofs());
-                        ins.setString(14, cl.splitFrom() == null ? null : renumbered.get(cl.splitFrom()));
-                        ins.setBoolean(15, cl.lateEntry());
-                        ins.setDate(16, cl.remindedOn());
-                        ins.setString(17, cl.tags());
-                        ins.setString(18, cl.voidReason());
-                        ins.setString(19, cl.editedBy());
-                        ins.setObject(20, cl.terms(), java.sql.Types.INTEGER);
-                        ins.setBoolean(21, cl.stated());
-                        ins.setBigDecimal(22, cl.statedDue());
-                        ins.setBoolean(23, cl.waived());
-                        ins.executeUpdate();
-                        long newClaim;
-                        try (ResultSet keys = ins.getGeneratedKeys()) {
-                            keys.next();
-                            newClaim = keys.getLong(1);
-                        }
-                        log.setString(1, to);
-                        log.setLong(2, newClaim);
-                        log.setString(3, sheet);
-                        log.setLong(4, cl.id());
-                        log.executeUpdate();
-                        ClaimController.recordTags(c, to, cl.tags());
-                    }
-                }
-
-                // Statements: counted and kept by the person on the other sheet.
-                PersonController.takeStatements(c, sheet, personId, to, newId);
-
-                // The person leaves this sheet entirely.
-                execute(c, "DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN "
-                        + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
-                execute(c, "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN "
-                        + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
-                execute(c, "DELETE FROM claim_line WHERE sheet_id = ? AND claim_id IN "
-                        + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
-                execute(c, "DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)",
-                        sheet, personId, personId);
-                execute(c, "DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                // The crews the person leads stay, without a lead.
-                execute(c, "UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM person_opening WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
-                try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE person_id = ?")) {
-                    ps.setLong(1, personId);
-                    ps.executeUpdate();
-                }
-                execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, personId);
-
-                List<String> toEntries = new ArrayList<>();
-                toEntries.add(Audit.line("PERSON_TRANSFERRED", to, user, "name", name, "from", sheet));
-                if (into != null) {
-                    toEntries.add(Audit.line("PERSON_MERGED", to, user, "from", name, "into", into));
-                }
+                Moved m = move(c, sheet, user, personId, to);
                 Audit.commitTwo(c, user,
-                        sheet, before, Audit.line("PERSON_TRANSFERRED", sheet, user, "name", name, "to", to),
-                        to, toBefore, toEntries);
+                        sheet, before, Audit.line("PERSON_TRANSFERRED", sheet, user, "name", m.name(), "to", to),
+                        to, m.toBefore(), m.toEntries());
                 ctx.json(new PersonController.Merged(PersonController.list(c, sheet), PoolController.bySheet(c, sheet), CrewController.bySheet(c, sheet)));
             } catch (RuntimeException e) {
                 c.rollback();
                 throw e;
             }
         }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/transfer-undo: on the sheet a transfer brought the
+     * person to, a steward undoes it on the same sheet-today they arrived. The person is transferred
+     * back to the sheet they came from by exactly the transfer's rules and lines, and this sheet then
+     * writes PERSON_TRANSFER_UNDONE name=&lt;name&gt; to=&lt;sheet id&gt;. Refused (403) for anyone
+     * but a steward, (409) for a person who did not arrive here by transfer or on a later day, and as
+     * the transfer refuses; 404 when the person does not exist. Returns this sheet's people and pools.
+     */
+    public static void undo(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
+                if (!"steward".equals(SettingsController.role(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward can undo a transfer");
+                }
+                String origin;
+                Date arrived;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT origin_sheet, arrived_on FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such person");
+                        }
+                        origin = rs.getString(1);
+                        arrived = rs.getDate(2);
+                    }
+                }
+                if (origin == null || arrived == null) {
+                    throw new ConflictResponse("this person did not arrive by transfer");
+                }
+                if (!arrived.toLocalDate().equals(SheetController.today(c, sheet))) {
+                    throw new ConflictResponse("a transfer can only be undone on the day the person arrived");
+                }
+                Moved m = move(c, sheet, user, personId, origin);
+                Rollup.Snapshot after = Rollup.take(c, sheet);
+                Rollup.Snapshot toAfter = Rollup.take(c, origin);
+                List<String> lines = new ArrayList<>();
+                lines.add(Audit.line("PERSON_TRANSFERRED", sheet, user, "name", m.name(), "to", origin));
+                lines.addAll(Rollup.lines(sheet, user, before, after));
+                lines.addAll(m.toEntries());
+                lines.addAll(Rollup.lines(origin, user, m.toBefore(), toAfter));
+                lines.add(Audit.line("PERSON_TRANSFER_UNDONE", sheet, user, "name", m.name(), "to", origin));
+                lines.addAll(Rollup.lines(sheet, user, before, after));
+                Audit.commit(c, lines);
+                ctx.json(new PersonController.Merged(PersonController.list(c, sheet), PoolController.bySheet(c, sheet), CrewController.bySheet(c, sheet)));
+            } catch (RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** What a move wrote: the person's name, the other sheet's figures before it, and its lines there. */
+    private record Moved(String name, Rollup.Snapshot toBefore, List<String> toEntries) {
+    }
+
+    /**
+     * Moves the person to the other sheet by the transfer's rules, writing nothing to the audit file;
+     * the caller commits and writes the lines.
+     */
+    private static Moved move(Connection c, String sheet, String user, long personId, String to) throws SQLException {
+        if (!"steward".equals(SettingsController.role(c, sheet, user))) {
+            throw new ForbiddenResponse("only a steward can transfer people");
+        }
+        if (to.equals(sheet)) {
+            throw new ConflictResponse("a person cannot be transferred to their own sheet");
+        }
+        // An id never used starts an empty sheet, as loading it would.
+        SheetController.start(c, to, user);
+        if (SheetController.archived(c, to)) {
+            throw new ConflictResponse("the other sheet is archived");
+        }
+        String name;
+        Integer terms;
+        String contact;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name, retired_from, terms, contact FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such person");
+                }
+                if (rs.getDate(2) != null) {
+                    throw new ConflictResponse("a retired person cannot be transferred");
+                }
+                name = rs.getString(1);
+                terms = (Integer) rs.getObject(3);
+                contact = rs.getString(4);
+            }
+        }
+        List<String> aliases = PersonController.aliasesBySheet(c, sheet).getOrDefault(personId, List.of());
+        List<PersonController.DatedGrade> grades =
+                PersonController.gradesBySheet(c, sheet).getOrDefault(personId, List.of());
+        List<PersonController.DatedTerms> datedTerms = PersonController.datedTerms(c, sheet, personId);
+
+        // A person on the other sheet with the same name or alias takes the arriving person in,
+        // as a merge does; a name or alias another sheet of the other sheet's tree uses refuses
+        // the transfer (this sheet aside: they leave it).
+        List<String> names = new ArrayList<>();
+        names.add(name);
+        names.addAll(aliases);
+        Set<String> tree = PersonController.treeKeys(c, to, sheet);
+        for (String n : names) {
+            if (tree.contains(PersonController.nameKey(n))) {
+                throw new ConflictResponse("that name is already in use on a sheet of that tree");
+            }
+        }
+        Long intoId = matching(c, to, names);
+        String into = null;
+        if (intoId == null) {
+            PersonController.requireContactFree(c, to, contact, null);
+        } else {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, retired_from FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, intoId);
+                ps.setString(2, to);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    if (rs.getDate(2) != null) {
+                        throw new ConflictResponse("a retired person cannot be merged");
+                    }
+                    into = rs.getString(1);
+                }
+            }
+        }
+
+        Rollup.Snapshot toBefore = Rollup.take(c, to);
+        List<Carried> claims = claims(c, sheet, personId);
+
+        // The person on the other sheet: the one merged into, or a new one.
+        long newId;
+        if (intoId != null) {
+            newId = intoId;
+            // Name and aliases: aliases of the one merged into; grades, terms and contact dropped.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                for (String alias : names) {
+                    ps.setString(1, to);
+                    ps.setLong(2, newId);
+                    ps.setString(3, alias);
+                    ps.executeUpdate();
+                }
+            }
+        } else {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person (sheet_id, name, terms, contact, origin_sheet, arrived_on, position) VALUES (?, ?, ?, ?, ?, ?, "
+                        + "(SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?))",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, to);
+            ps.setString(2, name);
+            ps.setObject(3, terms, java.sql.Types.INTEGER);
+            ps.setString(4, contact);
+            ps.setString(5, sheet);
+            ps.setDate(6, Date.valueOf(SheetController.today(c, to)));
+            ps.setString(7, to);
+            PersonController.executeUnique(ps);
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                newId = keys.getLong(1);
+            }
+        }
+        for (PersonController.DatedGrade g : grades) {
+            PersonController.recordGrade(c, to, newId, g.grade(),
+                    g.from() == null ? null : LocalDate.parse(g.from()));
+        }
+        for (PersonController.DatedTerms t : datedTerms) {
+            PersonController.recordDatedTerms(c, to, newId, t.terms(), LocalDate.parse(t.from()));
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+            for (String alias : aliases) {
+                ps.setString(1, to);
+                ps.setLong(2, newId);
+                ps.setString(3, alias);
+                ps.executeUpdate();
+            }
+        }
+        }
+
+        // Numbers: the other sheet's next, in the order the claims were opened.
+        List<Carried> numbered = new ArrayList<>();
+        for (Carried cl : claims) {
+            if (cl.number() != null) {
+                numbered.add(cl);
+            }
+        }
+        numbered.sort(Comparator.comparing(Carried::openedOn).thenComparingLong(Carried::id));
+        Map<String, String> renumbered = new HashMap<>();
+        Map<Long, String> numberOf = new HashMap<>();
+        for (Carried cl : numbered) {
+            String n = ClaimController.nextNumber(c, to, cl.date().toLocalDate());
+            renumbered.put(cl.number(), n);
+            numberOf.put(cl.id(), n);
+        }
+
+        // Claims, in their list order, so they keep it; then their logs.
+        try (PreparedStatement ins = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, "
+                        + "opened_by, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, tags, "
+                        + "void_reason, edited_by, terms, stated, stated_due, waived) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS);
+                PreparedStatement log = c.prepareStatement(
+                        "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) "
+                                + "SELECT ?, ?, status, by_user, log_date, due FROM claim_log "
+                                + "WHERE sheet_id = ? AND claim_id = ? ORDER BY id")) {
+            for (Carried cl : claims) {
+                ins.setString(1, to);
+                ins.setLong(2, newId);
+                ins.setBigDecimal(3, cl.amount());
+                ins.setDate(4, cl.date());
+                ins.setString(5, cl.note());
+                ins.setString(6, cl.status());
+                ins.setString(7, numberOf.get(cl.id()));
+                ins.setBigDecimal(8, cl.settledDue());
+                ins.setString(9, cl.openedBy());
+                ins.setString(10, cl.corrects() == null ? null : renumbered.get(cl.corrects()));
+                ins.setDate(11, cl.dueBy());
+                ins.setDate(12, cl.deferredUntil());
+                ins.setInt(13, cl.proofs());
+                ins.setString(14, cl.splitFrom() == null ? null : renumbered.get(cl.splitFrom()));
+                ins.setBoolean(15, cl.lateEntry());
+                ins.setDate(16, cl.remindedOn());
+                ins.setString(17, cl.tags());
+                ins.setString(18, cl.voidReason());
+                ins.setString(19, cl.editedBy());
+                ins.setObject(20, cl.terms(), java.sql.Types.INTEGER);
+                ins.setBoolean(21, cl.stated());
+                ins.setBigDecimal(22, cl.statedDue());
+                ins.setBoolean(23, cl.waived());
+                ins.executeUpdate();
+                long newClaim;
+                try (ResultSet keys = ins.getGeneratedKeys()) {
+                    keys.next();
+                    newClaim = keys.getLong(1);
+                }
+                log.setString(1, to);
+                log.setLong(2, newClaim);
+                log.setString(3, sheet);
+                log.setLong(4, cl.id());
+                log.executeUpdate();
+                ClaimController.recordTags(c, to, cl.tags());
+            }
+        }
+
+        // Statements: counted and kept by the person on the other sheet.
+        PersonController.takeStatements(c, sheet, personId, to, newId);
+
+        // The person leaves this sheet entirely.
+        execute(c, "DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN "
+                + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
+        execute(c, "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN "
+                + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
+        execute(c, "DELETE FROM claim_line WHERE sheet_id = ? AND claim_id IN "
+                + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)", sheet, sheet, personId);
+        execute(c, "DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)",
+                sheet, personId, personId);
+        execute(c, "DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        // The crews the person leads stay, without a lead.
+        execute(c, "UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM person_opening WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE person_id = ?")) {
+            ps.setLong(1, personId);
+            ps.executeUpdate();
+        }
+        execute(c, "DELETE FROM person WHERE sheet_id = ? AND id = ?", sheet, personId);
+
+        List<String> toEntries = new ArrayList<>();
+        toEntries.add(Audit.line("PERSON_TRANSFERRED", to, user, "name", name, "from", sheet));
+        if (into != null) {
+            toEntries.add(Audit.line("PERSON_MERGED", to, user, "from", name, "into", into));
+        }
+        return new Moved(name, toBefore, toEntries);
     }
 
     /**

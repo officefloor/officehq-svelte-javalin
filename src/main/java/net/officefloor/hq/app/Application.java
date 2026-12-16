@@ -83,6 +83,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", PersonController::addAlias);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", PersonController::merge);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", TransferController::transfer);
+            config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", TransferController::undo);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::watch);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", TemplateController::addClaim);
