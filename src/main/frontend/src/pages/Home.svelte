@@ -1,11 +1,26 @@
 <script lang="ts">
-  import { session, signIn, loadSheet } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday } from '../session.svelte';
 
   let name = $state('');
   let signinError = $state('');
   let sheetInput = $state('');
   let sheetError = $state('');
   let loading = $state(false);
+  let todayInput = $state('');
+  let savingToday = $state(false);
+
+  async function submitToday(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    sheetError = '';
+    savingToday = true;
+    try {
+      await setToday(todayInput);
+    } catch (e) {
+      sheetError = (e as Error).message;
+    } finally {
+      savingToday = false;
+    }
+  }
 
   function submitSignIn(event: SubmitEvent): void {
     event.preventDefault();
@@ -50,5 +65,13 @@
     <p data-testid="home-empty">No sheet loaded.</p>
   {:else}
     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+    <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
+    <form data-testid="sheet-today-form" onsubmit={submitToday}>
+      <label>
+        Set today
+        <input data-testid="sheet-today-input" placeholder="YYYY-MM-DD" bind:value={todayInput} oninput={() => (sheetError = '')} />
+      </label>
+      <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Save</button>
+    </form>
   {/if}
 {/if}

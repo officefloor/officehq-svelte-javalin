@@ -2,12 +2,21 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 
-/** Sheets: loading an id that was never used starts an empty sheet. */
+/**
+ * Sheets: loading an id that was never used starts an empty sheet. Each sheet has its own
+ * "today" ({@link #today(Connection, String)}); every date decision and default date in the app
+ * uses it, never the real clock.
+ */
 public final class SheetController {
 
     private SheetController() {
@@ -15,15 +24,60 @@ public final class SheetController {
 
     /** POST /api/sheets/{id}/load — opens the sheet, creating it empty when new. */
     public static void load(Context ctx) throws SQLException {
+        String id = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("MERGE INTO sheet (id) KEY (id) VALUES (?)")) {
+                ps.setString(1, id);
+                ps.executeUpdate();
+            }
+            ctx.json(Map.of("id", id, "today", today(c, id).toString()));
+        }
+    }
+
+    /** POST /api/sheets/{id}/today — body {@code {"date": "YYYY-MM-DD"}} sets the sheet's today. */
+    public static void setToday(Context ctx) throws SQLException {
+        String id = sheetId(ctx);
+        TodayRequest body = ctx.bodyAsClass(TodayRequest.class);
+        String raw = body == null || body.date() == null ? "" : body.date().trim();
+        LocalDate date;
+        try {
+            date = LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("Enter today as a date (YYYY-MM-DD).");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setString(2, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+            }
+            ctx.json(Map.of("id", id, "today", today(c, id).toString()));
+        }
+    }
+
+    /** The sheet's today: the date every date decision and default date on the sheet uses. */
+    public static LocalDate today(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such sheet");
+                }
+                return rs.getDate(1).toLocalDate();
+            }
+        }
+    }
+
+    private static String sheetId(Context ctx) {
         String id = ctx.pathParam("id").trim();
         if (id.isEmpty()) {
             throw new BadRequestResponse("A sheet id is required");
         }
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement("MERGE INTO sheet (id) KEY (id) VALUES (?)")) {
-            ps.setString(1, id);
-            ps.executeUpdate();
-        }
-        ctx.json(Map.of("id", id));
+        return id;
+    }
+
+    public record TodayRequest(String date) {
     }
 }

@@ -1,7 +1,13 @@
 // Who is signed in and which sheet is active, shared by every component.
 import { postJson } from './api/http';
 
-export const session = $state<{ user: string | null; sheet: string | null }>({ user: null, sheet: null });
+export const session = $state<{ user: string | null; sheet: string | null; today: string | null }>({
+  user: null,
+  sheet: null,
+  today: null,
+});
+
+type SheetResponse = { id: string; today: string };
 
 /** Sign in by name; there is no password. */
 export function signIn(name: string): void {
@@ -9,12 +15,23 @@ export function signIn(name: string): void {
   if (!user) throw new Error('Enter a name to sign in.');
   session.user = user;
   session.sheet = null;
+  session.today = null;
 }
 
 /** Load a sheet by id; an id never used before starts an empty sheet. */
 export async function loadSheet(id: string): Promise<void> {
   const sheet = id.trim();
   if (!sheet) throw new Error('Enter a sheet id.');
-  const res = await postJson<{ id: string }>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
+  const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
   session.sheet = res.id;
+  session.today = res.today;
+}
+
+/** Change the active sheet's today: the date every date decision and default date uses. */
+export async function setToday(date: string): Promise<void> {
+  if (session.sheet === null) throw new Error('Load a sheet first.');
+  const value = date.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Enter today as a date (YYYY-MM-DD).');
+  const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { date: value });
+  session.today = res.today;
 }
