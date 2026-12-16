@@ -1,6 +1,6 @@
 <script lang="ts">
   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
-  import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
+  import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
@@ -24,6 +24,8 @@
   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
   // The sheet's due-total: everyone's due-total added up, skipping those with no rate.
   let dueTotal = $derived(money(sheetDueCents(people.list, session.today)));
+  let settledTotal = $derived(money(people.list.reduce((sum, p) => sum + settledCents(p), 0)));
+  let openTotal = $derived(money(people.list.reduce((sum, p) => sum + openCents(p), 0)));
 
   // The sheet's overdue count and overdue-total: everyone's counted overdue claims.
   let overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0));
@@ -398,6 +400,8 @@
         <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
+        <span>settled <span data-testid="person-settled-total">{money(settledCents(p))}</span></span>
+        <span>open <span data-testid="person-open-total">{money(openCents(p))}</span></span>
         {#each periods.list as pd (pd.id)}
           <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDue(pd, p))}</span></span>
         {/each}
@@ -466,6 +470,8 @@
   </ul>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+  <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong></p>
+  <p>Open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>
     totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
 </section>

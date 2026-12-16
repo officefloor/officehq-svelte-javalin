@@ -234,3 +234,20 @@ export function recentSettledCents(p: Person, today: string | null): number {
     .filter((c) => c.status === 'SETTLED' && from <= c.date && c.date <= today)
     .reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
 }
+
+/**
+ * A person's settled-total, in cents: the dues (frozen figures, corrections included) of their
+ * SETTLED claims that count. A due of n/a adds nothing.
+ */
+export function settledCents(p: Person): number {
+  return counted(p).filter((c) => c.status === 'SETTLED').reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+}
+
+/**
+ * A person's open-total, in cents: the dues of their OPEN and PENDING claims that count (held,
+ * deferred and retired-and-excluded claims left out, as from the due-total). With the
+ * settled-total it adds up to the due-total before the cap.
+ */
+export function openCents(p: Person): number {
+  return counted(p).filter(live).reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+}
