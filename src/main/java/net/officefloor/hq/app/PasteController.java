@@ -26,7 +26,7 @@ public final class PasteController {
     }
 
     /** One checked line: the person it is for and its claim. */
-    private record Line(long personId, String person, ClaimController.Valid claim) {
+    private record Line(long personId, String person, ClaimController.Valid claim, boolean lateEntry) {
     }
 
     /** POST /api/sheets/{id}/claims/paste — body {@code {"text": ...}}; answers {@code {"added": n}}. */
@@ -66,6 +66,9 @@ public final class PasteController {
         }
         for (Line l : lines) {
             ClaimController.audit("CLAIM_ADDED", sheet, user, l.person(), l.claim(), null);
+            if (l.lateEntry()) {
+                ClaimController.audit("LATE_ENTRY", sheet, user, l.person(), l.claim(), null);
+            }
         }
         ctx.status(201).json(Map.of("added", lines.size()));
     }
@@ -99,13 +102,13 @@ public final class PasteController {
             }
         }
         PersonController.refuseIfRetired(c, sheet, personId, v.date());
-        return new Line(personId, person, v);
+        return new Line(personId, person, v, PeriodController.softClosed(c, sheet, v.date()));
     }
 
     private static void insert(Connection c, String sheet, String user, Line l) throws SQLException {
         ClaimController.Valid v = l.claim();
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, l.personId());
@@ -113,6 +116,7 @@ public final class PasteController {
             ps.setDate(4, Date.valueOf(v.date()));
             ps.setString(5, v.note());
             ps.setDate(6, Date.valueOf(ClaimController.dueByFor(c, sheet, l.personId(), v.date())));
+            ps.setBoolean(7, l.lateEntry());
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

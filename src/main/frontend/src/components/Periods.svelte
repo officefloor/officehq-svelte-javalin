@@ -1,6 +1,6 @@
 <script lang="ts">
   import { money, people } from '../people.svelte';
-  import { addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -15,6 +15,10 @@
 
   async function close(p: Period): Promise<void> {
     await act(p, closePeriod);
+  }
+
+  async function softClose(p: Period): Promise<void> {
+    await act(p, softClosePeriod);
   }
 
   async function reopen(p: Period): Promise<void> {
@@ -105,8 +109,9 @@
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
         <span>due <span data-testid="period-due-total">{money(periodDue(p, people.list))}</span></span>
-        <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
+        <span>closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span></span>
         <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>Close</button>
+        <button type="button" data-testid="period-soft-close" disabled={closing[p.id]} onclick={() => softClose(p)}>Soft close</button>
         <button type="button" data-testid="period-reopen" disabled={closing[p.id]} onclick={() => reopen(p)}>Reopen</button>
         {#if periodErrors[p.id]}<p role="alert" data-testid="period-error">{periodErrors[p.id]}</p>{/if}
       </li>

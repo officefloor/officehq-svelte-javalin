@@ -97,8 +97,9 @@ public final class ClaimController {
             }
             PersonController.refuseIfRetired(c, sheet, personId, v.date());
             refuseIfBadCorrection(c, sheet, personId, v);
+            boolean lateEntry = PeriodController.softClosed(c, sheet, v.date());
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 LocalDate dueBy = dueByFor(c, sheet, personId, v.date());
                 ps.setString(1, sheet);
@@ -108,6 +109,7 @@ public final class ClaimController {
                 ps.setString(5, v.note());
                 ps.setString(6, v.corrects());
                 ps.setDate(7, Date.valueOf(dueBy));
+                ps.setBoolean(8, lateEntry);
                 ps.executeUpdate();
                 long claimId;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -116,9 +118,12 @@ public final class ClaimController {
                 }
                 logStatus(c, sheet, claimId, Audit.user(ctx));
                 audit("CLAIM_ADDED", sheet, Audit.user(ctx), person, v, null);
+                if (lateEntry) {
+                    audit("LATE_ENTRY", sheet, Audit.user(ctx), person, v, null);
+                }
                 ctx.status(201).json(new Claim(claimId, personId,
                         v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
-                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null));
+                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry));
             }
         }
     }
@@ -170,7 +175,7 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by, c.stated, c.stated_due, c.due_by, c.deferred_until, c.proofs, c.split_from FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by, c.stated, c.stated_due, c.due_by, c.deferred_until, c.proofs, c.split_from, c.late_entry FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
                 ps.setLong(1, claimId);
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
@@ -181,7 +186,7 @@ public final class ClaimController {
                             money(rs.getBigDecimal(5)), rs.getString(6), rs.getBoolean(7), money(rs.getBigDecimal(8)),
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
-                            rs.getString(12), null));
+                            rs.getString(12), null, rs.getBoolean(13)));
                 }
             }
         }
@@ -1356,7 +1361,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -1377,7 +1382,7 @@ public final class ClaimController {
                 rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getBoolean(15),
-                rs.getInt(16), rs.getString(17), rs.getString(18));
+                rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19));
     }
 
     /**
@@ -1519,6 +1524,6 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy) {
+            String lockedBy, boolean lateEntry) {
     }
 }

@@ -5,8 +5,10 @@ import { cents, countsAtEnd, type Person } from './people.svelte';
 import { claimDue } from './rates.svelte';
 
 export type Period = { id: number; name: string; from: string; to: string;
-  /** Closed: its due-total is fixed (closedTotal) and its claims can no longer change. */
+  /** Closed: its due-total is fixed (closedTotal) and, unless soft, its claims can no longer change. */
   closed: boolean; closedTotal: string | null;
+  /** Soft-closed (with closed): figures fixed, but its claims can still be added and changed. */
+  soft: boolean;
   /** When closed: each person's due-total for it, fixed at closing, by person id. */
   personTotals: Record<string, string> };
 
@@ -61,6 +63,12 @@ export async function generatePeriods(sheet: string, from: string, to: string): 
 /** Close a period, fixing its due-total; the server refuses a period already closed. */
 export async function closePeriod(sheet: string, period: Period): Promise<void> {
   const closed = await postJson<Period>(`${base(sheet)}/${period.id}/close`, {});
+  periods.list = periods.list.map((p) => (p.id === closed.id ? closed : p));
+}
+
+/** Soft-close a period, fixing its figures while its claims stay changeable; the server refuses a period already closed or soft-closed. */
+export async function softClosePeriod(sheet: string, period: Period): Promise<void> {
+  const closed = await postJson<Period>(`${base(sheet)}/${period.id}/soft-close`, {});
   periods.list = periods.list.map((p) => (p.id === closed.id ? closed : p));
 }
 

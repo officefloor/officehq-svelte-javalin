@@ -29,6 +29,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   proofs: number;
   /** A claim split off another: the number of the claim it was split from; null otherwise. */
   splitFrom: string | null;
+  /** Added while its period was soft-closed. */
+  lateEntry: boolean;
   /** The user whose open editor locks the claim for everyone else; null when no one is editing it. */
   lockedBy: string | null };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */

@@ -81,6 +81,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods", change(Rollup.tracked(PeriodController::create)));
             config.routes.post("/api/sheets/{id}/periods/generate", change(Rollup.tracked(PeriodController::generate)));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", change(Rollup.tracked(PeriodController::close)));
+            config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", change(Rollup.tracked(PeriodController::softClose)));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", change(Rollup.tracked(PeriodController::reopen)));
         }).start(port);
     }

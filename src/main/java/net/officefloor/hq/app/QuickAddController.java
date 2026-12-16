@@ -40,6 +40,7 @@ public final class QuickAddController {
             ClaimController.Valid v;
             String personName;
             boolean added;
+            boolean lateEntry;
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
@@ -77,8 +78,9 @@ public final class QuickAddController {
                     }
                     personName = found;
                     PersonController.refuseIfRetired(c, sheet, personId, v.date());
+                    lateEntry = PeriodController.softClosed(c, sheet, v.date());
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setLong(2, personId);
@@ -86,6 +88,7 @@ public final class QuickAddController {
                         ps.setDate(4, Date.valueOf(v.date()));
                         ps.setString(5, v.note());
                         ps.setDate(6, Date.valueOf(ClaimController.dueByFor(c, sheet, personId, v.date())));
+                        ps.setBoolean(7, lateEntry);
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
@@ -109,6 +112,9 @@ public final class QuickAddController {
                 before = afterPerson;
             }
             ClaimController.audit("CLAIM_ADDED", sheet, user, personName, v, null);
+            if (lateEntry) {
+                ClaimController.audit("LATE_ENTRY", sheet, user, personName, v, null);
+            }
             Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
             ctx.status(201).json(out);
         }
