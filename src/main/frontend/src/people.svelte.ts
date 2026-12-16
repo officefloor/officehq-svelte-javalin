@@ -2,7 +2,14 @@
 import { getJson, postJson } from './api/http';
 
 export type Grade = 'A' | 'B' | 'C';
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
+}
 export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
 
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -58,9 +65,9 @@ export function money(total: number): string {
   return `${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
 }
 
-/** The sum of a person's claims' amounts, in cents. */
+/** The sum of a person's counted (OPEN and SETTLED) claims' amounts, in cents. */
 export function claimedCents(p: Person): number {
-  return p.claims.reduce((sum, c) => sum + cents(c.amount), 0);
+  return p.claims.filter(counts).reduce((sum, c) => sum + cents(c.amount), 0);
 }
 
 export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string): Promise<void> {
@@ -74,6 +81,14 @@ export async function updateClaim(sheet: string, claimId: number, amount: string
     `/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}`,
     checkedClaim(amount, date, note),
   );
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+
+/** Open, settle or void a claim; the server refuses a change its status does not allow. */
+export async function changeClaimStatus(sheet: string, claimId: number, action: ClaimAction): Promise<void> {
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/${action}`, {});
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, money, type Claim, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, changeClaimStatus, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue } from '../rates.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
@@ -10,6 +10,21 @@
   let note = $state('');
   let error = $state('');
   let saving = $state(false);
+  // A refused action on a claim, shown on that claim's row until its next action is taken.
+  let claimErrors = $state<Record<number, string>>({});
+  let acting = $state<number | null>(null);
+
+  async function act(c: Claim, action: ClaimAction): Promise<void> {
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await changeClaimStatus(sheet, c.id, action);
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
 
   function reset(): void {
     editingId = null;
@@ -20,6 +35,7 @@
   }
 
   function openEditor(c: Claim): void {
+    delete claimErrors[c.id];
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -60,11 +76,16 @@
       <span data-testid="claim-amount">{c.amount}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note">{c.note}</span>
+      <span data-testid="claim-status">{c.status}</span>
       <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
       {#if editingId === c.id}
         <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
       {/if}
+      <button type="button" data-testid="claim-open" disabled={acting === c.id} onclick={() => act(c, 'open')}>Open</button>
+      <button type="button" data-testid="claim-settle" disabled={acting === c.id} onclick={() => act(c, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
+      {#if claimErrors[c.id]}<p role="alert" data-testid="claim-error">{claimErrors[c.id]}</p>{/if}
     </li>
   {/each}
 </ul>
