@@ -106,6 +106,8 @@ export type Person = {
   retirements: Retirement[];
   /** One per SNAPSHOT written for them, oldest first: "<the day being left> <due-total>". */
   snapshots: string[];
+  /** One per statement still standing, oldest first by date: "<statement date> <due-total>". */
+  statements: string[];
   holds: Hold[];
   held: boolean;
   claims: Claim[];

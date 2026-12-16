@@ -638,7 +638,8 @@ public final class PersonController {
                         rs.getString(8), aliasesBySheet(c, sheet).getOrDefault(personId, List.of()),
                         clashes(treeKeys(c, sheet), rs.getString(1), aliasesBySheet(c, sheet).getOrDefault(personId, List.of())),
                         rs.getString(9), retirementsBySheet(c, sheet).getOrDefault(personId, List.of()),
-                        rs.getString(10), snapshotsBySheet(c, sheet).getOrDefault(personId, List.of()));
+                        rs.getString(10), snapshotsBySheet(c, sheet).getOrDefault(personId, List.of()),
+                        statementsBySheet(c, sheet).getOrDefault(personId, List.of()));
             }
         }
     }
@@ -721,6 +722,7 @@ public final class PersonController {
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
         Map<Long, List<Retirement>> retirements = retirementsBySheet(c, sheet);
         Map<Long, List<String>> snapshots = snapshotsBySheet(c, sheet);
+        Map<Long, List<String>> statements = statementsBySheet(c, sheet);
         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
         Set<String> tree = treeKeys(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
@@ -738,7 +740,7 @@ public final class PersonController {
                             rs.getString(9), aliases.getOrDefault(id, List.of()),
                             clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())),
                             rs.getString(10), retirements.getOrDefault(id, List.of()), rs.getString(11),
-                            snapshots.getOrDefault(id, List.of())));
+                            snapshots.getOrDefault(id, List.of()), statements.getOrDefault(id, List.of())));
                 }
             }
         }
@@ -1680,6 +1682,28 @@ public final class PersonController {
         return out;
     }
 
+    /**
+     * Each person's statement lines, by person id: one per statement still standing (a cancelled
+     * one is gone), oldest first by statement date (ties in the order of their history), as
+     * "&lt;statement date&gt; &lt;due-total&gt;". Statements a merge or transfer brought over are among them.
+     */
+    static Map<Long, List<String>> statementsBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, statement_date, stated_total FROM statement WHERE sheet_id = ? "
+                        + "ORDER BY person_id, statement_date, seq")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String total = rs.getString(3);
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(date(rs.getDate(2)) + " " + (total == null ? "n/a" : total));
+                }
+            }
+        }
+        return out;
+    }
+
     /** Each person's past retirements, oldest first, by person id. */
     static Map<Long, List<Retirement>> retirementsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Retirement>> out = new java.util.HashMap<>();
@@ -1917,13 +1941,14 @@ public final class PersonController {
      * {@code aliases} their aliases, sorted as names are compared, and {@code origin} the sheet they
      * were transferred from (null when they were not transferred here), and {@code tags} their
      * tags, sorted and joined by commas (null when none). {@code snapshots} are their snapshot
-     * lines, oldest first: "&lt;the day being left&gt; &lt;due-total&gt;" per SNAPSHOT written for them.
+     * lines, oldest first: "&lt;the day being left&gt; &lt;due-total&gt;" per SNAPSHOT written for them;
+     * {@code statements} their statement lines, oldest first: "&lt;statement date&gt; &lt;due-total&gt;".
      */
     public record Person(long id, String name, String grade, List<DatedGrade> grades, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
             List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin,
-            List<Retirement> retirements, String tags, List<String> snapshots) {
+            List<Retirement> retirements, String tags, List<String> snapshots, List<String> statements) {
 
         /** Whether the person has any hold. */
         @com.fasterxml.jackson.annotation.JsonProperty("held")

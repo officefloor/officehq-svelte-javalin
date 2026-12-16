@@ -1146,6 +1146,13 @@
         {/each}
       </ul>
     </td>
+    <td>
+      <ul>
+        {#each person.statements as line, i (i)}
+          <li data-testid="person-statement-line-line">{line}</li>
+        {/each}
+      </ul>
+    </td>
     <td data-testid="person-active">{active(person) ? 'yes' : 'no'}</td>
     <td>
       {#if shows('hold')}
