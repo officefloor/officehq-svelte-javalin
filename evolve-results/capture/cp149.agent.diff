@@ -1,0 +1,268 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index f6567c02..1e9075de 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -8,6 +8,7 @@
+   let name = $state('');
+   let from = $state('');
+   let to = $state('');
++  let cap = $state('');
+   let formError = $state('');
+   let saving = $state(false);
+   /** The error of the last close or reopen refused, by period name. */
+@@ -129,6 +130,7 @@
+     const n = name.trim();
+     const f = from.trim();
+     const t = to.trim();
++    const k = cap.trim();
+     if (n === '' || /\s/.test(n)) {
+       formError = 'Type a name for the period, as one word.';
+       return;
+@@ -141,18 +143,23 @@
+       formError = 'Type the to-date as yyyy-mm-dd.';
+       return;
+     }
++    if (k !== '' && (!/^\d+$/.test(k) || Number(k) < 1)) {
++      formError = 'Type the cap as a whole number of at least 1, or leave it blank for none.';
++      return;
++    }
+     saving = true;
+     try {
+       people.periods = await postJson<Period[]>(
+-        `/api/sheets/${encodeURIComponent(session.sheet)}/periods`, { name: n, from: f, to: t });
++        `/api/sheets/${encodeURIComponent(session.sheet)}/periods`, { name: n, from: f, to: t, cap: k });
+       name = '';
+       from = '';
+       to = '';
++      cap = '';
+     } catch (e) {
+       formError = e instanceof HttpError && e.status === 409
+         ? 'That name is taken, or the dates overlap another period.'
+         : e instanceof HttpError && e.status === 400
+-        ? 'The from-date must be on or before the to-date.'
++        ? 'The from-date must be on or before the to-date, and the cap a whole number of at least 1.'
+         : 'The period could not be added.';
+     } finally {
+       saving = false;
+@@ -163,7 +170,7 @@
+ <section data-testid="periods">
+   <h2>Periods</h2>
+   <table data-testid="periods-list">
+-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Closed</th><th></th></tr></thead>
++    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Cap</th><th>Closed</th><th></th></tr></thead>
+     <tbody>
+       {#each people.periods as p (p.name)}
+         <tr data-testid="period-row-{p.name}">
+@@ -172,6 +179,7 @@
+           <td data-testid="period-to">{p.to}</td>
+           <td data-testid="period-fy">{fiscalYear(p.from)}</td>
+           <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
++          <td data-testid="period-cap">{p.cap ?? ''}</td>
+           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
+           <td>
+             {#if !p.closed}
+@@ -199,6 +207,10 @@
+       To (yyyy-mm-dd)
+       <input data-testid="period-form-to" bind:value={to} oninput={() => (formError = '')} />
+     </label>
++    <label>
++      Open claims per person (blank for no cap)
++      <input data-testid="period-form-cap" inputmode="numeric" bind:value={cap} oninput={() => (formError = '')} />
++    </label>
+     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
+     {#if formError}<p data-testid="period-form-error">{formError}</p>{/if}
+   </form>
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index ea11e6b4..2f2823ed 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -105,7 +105,9 @@
+         : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && c.proofs === 0
+         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the proof threshold with no proof, or it was changed by someone else).`
+         : e instanceof HttpError && e.status === 409 && action === 'open' && c.note.trim() === ''
+-        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the note threshold with no note, or it was changed by someone else).`
++        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the note threshold with no note, its person already has as many open claims as its period's cap, or it was changed by someone else).`
++        : e instanceof HttpError && e.status === 409 && action === 'open'
++        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its person already has as many open claims as its period's cap, or it was changed by someone else).`
+         : e instanceof HttpError && e.status === 409
+         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
+         : 'The status could not be changed.';
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index fc59b559..b42a448f 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -155,6 +155,8 @@ export type Period = {
+   /** Whether it is soft-closed: its due-total and people's figures are fixed as for a close, but
+    *  claims dated inside it can still be added, edited and have their status changed. */
+   softClosed: boolean;
++  /** The most OPEN or PENDING claims a person may have in it (claims whose due-by falls in it); null for no cap. */
++  cap: number | null;
+ };
+ 
+ /** A user name's role on the sheet; any name without one is a clerk. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index cb62a9a1..06e457ea 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -653,6 +653,16 @@ public final class ClaimController {
+                     event = "CLAIM_PENDING";
+                 }
+             }
++            // A period's cap: a claim is not opened while its person already has that many OPEN or
++            // PENDING claims in the period its due-by falls in. Lock the person's row so two opens
++            // cannot both pass the count.
++            if (to.equals("OPEN") && claim.status().equals("DRAFT")) {
++                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE id = ? FOR UPDATE")) {
++                    ps.setLong(1, claim.personId());
++                    ps.executeQuery().close();
++                }
++                PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
++            }
+             if (checkOnly) {
+                 c.rollback();
+                 return null;
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index bbc5911d..b6a16b07 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -137,9 +137,9 @@ public final class CloneController {
+         // Periods, every one open.
+         Map<Long, Long> periods = new HashMap<>();
+         try (PreparedStatement sel = c.prepareStatement(
+-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY id");
++                "SELECT id, name, from_date, to_date, claim_cap FROM period WHERE sheet_id = ? ORDER BY id");
+                 PreparedStatement ins = c.prepareStatement(
+-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
++                        "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)",
+                         Statement.RETURN_GENERATED_KEYS)) {
+             sel.setString(1, from);
+             try (ResultSet rs = sel.executeQuery()) {
+@@ -148,6 +148,7 @@ public final class CloneController {
+                     ins.setString(2, rs.getString(2));
+                     ins.setDate(3, rs.getDate(3));
+                     ins.setDate(4, rs.getDate(4));
++                    ins.setObject(5, rs.getObject(5), java.sql.Types.INTEGER);
+                     periods.put(rs.getLong(1), insert(ins));
+                 }
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 0a5b585f..9dd56517 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -46,6 +46,7 @@ public final class PeriodController {
+             throw new BadRequestResponse("a period's name is one word of up to 200 characters");
+         }
+         LocalDate to = SheetController.parseDate(req.to());
++        Integer cap = parseCap(req.cap());
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+@@ -83,15 +84,18 @@ public final class PeriodController {
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
++                    "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, name);
+                 ps.setDate(3, Date.valueOf(from));
+                 ps.setDate(4, Date.valueOf(to));
++                ps.setObject(5, cap, java.sql.Types.INTEGER);
+                 ps.executeUpdate();
+             }
+-            Audit.commit(c, Audit.line("PERIOD_ADDED", sheet, user,
+-                    "period", name, "from", from.toString(), "to", to.toString()));
++            String[] fields = cap == null
++                    ? new String[] {"period", name, "from", from.toString(), "to", to.toString()}
++                    : new String[] {"period", name, "from", from.toString(), "to", to.toString(), "cap", cap.toString()};
++            Audit.commit(c, Audit.line("PERIOD_ADDED", sheet, user, fields));
+             ctx.json(bySheet(c, sheet));
+         }
+     }
+@@ -454,17 +458,57 @@ public final class PeriodController {
+     }
+ 
+     /** The sheet's periods, by from-date. */
++    /**
++     * A period's cap on open claims per person: null when blank; refused (400) unless a whole
++     * number of at least 1.
++     */
++    private static Integer parseCap(String text) {
++        String t = text == null ? "" : text.strip();
++        if (t.isEmpty()) {
++            return null;
++        }
++        if (!t.matches("[0-9]{1,6}") || Integer.parseInt(t) < 1) {
++            throw new BadRequestResponse("a period's cap is a whole number of at least 1, or blank for none");
++        }
++        return Integer.parseInt(t);
++    }
++
++    /**
++     * Refuses (409) opening a claim of {@code person} whose due-by is {@code dueBy} when the period
++     * containing it has a cap and the person already has that many OPEN or PENDING claims whose
++     * due-by is inside it.
++     */
++    public static void refuseIfCapped(Connection c, String sheet, long person, LocalDate dueBy) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT p.name, p.claim_cap, (SELECT COUNT(*) FROM claim k WHERE k.sheet_id = p.sheet_id AND k.person_id = ? "
++                        + "AND k.status IN ('OPEN', 'PENDING') AND k.due_by BETWEEN p.from_date AND p.to_date) "
++                        + "FROM period p WHERE p.sheet_id = ? AND p.from_date <= ? AND p.to_date >= ? AND p.claim_cap IS NOT NULL")) {
++            ps.setLong(1, person);
++            ps.setString(2, sheet);
++            ps.setDate(3, Date.valueOf(dueBy));
++            ps.setDate(4, Date.valueOf(dueBy));
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next() && rs.getLong(3) >= rs.getInt(2)) {
++                    c.rollback();
++                    throw new ConflictResponse("the person already has " + rs.getInt(2)
++                            + " open claims in period " + rs.getString(1));
++                }
++            }
++        }
++    }
++
+     public static List<Period> bySheet(Connection c, String sheet) throws SQLException {
+         List<Period> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? ORDER BY from_date")) {
++                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     long id = rs.getLong(1);
+                     out.add(new Period(rs.getString(2), rs.getDate(3).toLocalDate().toString(),
+                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
+-                            ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id), rs.getBoolean(7)));
++                            ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id), rs.getBoolean(7),
++                            (Integer) rs.getObject(8)));
+                 }
+             }
+         }
+@@ -493,7 +537,7 @@ public final class PeriodController {
+      * and whether it is soft-closed (its figures fixed as for a close, its claims still changeable).
+      */
+     public record Period(String name, String from, String to, boolean closed, String closedTotal,
+-            Map<String, String> personTotals, boolean softClosed) {
++            Map<String, String> personTotals, boolean softClosed, Integer cap) {
+     }
+ 
+     /** Body of a fiscal year generate: the calendar year its first day falls in. */
+@@ -509,6 +553,6 @@ public final class PeriodController {
+     }
+ 
+     /** Body of a period add; {@code from} blank is the sheet's today. */
+-    public record PeriodRequest(String name, String from, String to) {
++    public record PeriodRequest(String name, String from, String to, String cap) {
+     }
+ }
+diff --git a/src/main/resources/db/migration/V82__period_claim_cap.sql b/src/main/resources/db/migration/V82__period_claim_cap.sql
+new file mode 100644
+index 00000000..6a2dfe3e
+--- /dev/null
++++ b/src/main/resources/db/migration/V82__period_claim_cap.sql
+@@ -0,0 +1,4 @@
++-- A period's cap on open claims per person (a whole number of at least 1; NULL: none). Opening a
++-- claim whose due-by is inside the period is refused while its person already has that many OPEN
++-- or PENDING claims there.
++ALTER TABLE period ADD COLUMN claim_cap INT;
