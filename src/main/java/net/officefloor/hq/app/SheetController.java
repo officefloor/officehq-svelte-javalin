@@ -108,14 +108,24 @@ public final class SheetController {
     /**
      * The figures of the sheet's descendants (the sheets naming it as their parent, theirs, and so
      * on; the sheet itself left out), each sheet's figures as that sheet shows them, added up: the
-     * number of people, the due-total and the overdue-total. The screen adds the sheet's own.
+     * number of people, the due-total and the overdue-total. The screen adds the sheet's own. The
+     * family's figures are those of now, even as of a date; as of a date they include the sheet's
+     * own figures as they are now too (the screen's own, as of the date, are then left out).
      */
     static Map<String, Object> descendants(String id) throws SQLException {
+        boolean asOf = Database.isAsOf();
+        return Database.now(() -> familyFigures(id, asOf));
+    }
+
+    private static Map<String, Object> familyFigures(String id, boolean withOwn) throws SQLException {
         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
         seen.add(id);
         java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
         queue.add(id);
         java.util.List<String> found = new java.util.ArrayList<>();
+        if (withOwn) {
+            found.add(id);
+        }
         // The family as it is now, even as of a date (as the parent itself is shown).
         try (Connection p = Database.primary().getConnection();
                 PreparedStatement ps = p.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {

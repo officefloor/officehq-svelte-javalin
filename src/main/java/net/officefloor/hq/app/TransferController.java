@@ -183,6 +183,12 @@ public final class TransferController {
                 throw new ConflictResponse("The name " + n + " is already in use on the other sheet.");
             }
         }
+        java.util.Set<String> treeKeys = PersonController.treeKeys(target, personId);
+        for (String n : names) {
+            if (treeKeys.contains(PersonController.key(n))) {
+                throw new ConflictResponse("The name " + n + " is already in use on a sheet of the other sheet's tree.");
+            }
+        }
         if (contact != null) {
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE sheet_id = ? AND contact = ?")) {
                 ps.setString(1, target);

@@ -152,6 +152,8 @@ export type Person = { id: number; name: string;
   watchers: string[];
   /** The other names the person is found by (by the quick-add bar and the paste box), sorted as names are compared. */
   aliases: string[];
+  /** Whether the name or an alias is used on another sheet of the sheet's tree (its ancestors and descendants). */
+  clashing: boolean;
   /** The person's own terms in days, used in place of their grade's and the sheet's when a claim's
    *  due-by is fixed; null when they have none. */
   terms: number | null;

@@ -55,6 +55,7 @@ public final class PersonController {
                 ps.setString(5, contactOf(body));
                 refuseTakenContact(c, sheet, contactOf(body), null);
                 refuseIfAlias(c, sheet, body.name());
+                refuseIfUsedInTree(sheet, body.name());
                 executeUnique(ps);
                 List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + body.grade()));
                 if (termsOf(body) != null) {
@@ -104,6 +105,13 @@ public final class PersonController {
                 contactBefore = contactOf(c, sheet, personId);
                 refuseTakenContact(c, sheet, contact, personId);
                 refuseIfAlias(c, sheet, body.name());
+                // The person must not clash once saved: neither the name nor any alias of theirs is
+                // used on another sheet of the tree.
+                Set<String> treeKeys = treeKeys(sheet, null);
+                if (treeKeys.contains(key(body.name()))
+                        || aliasesOf(c, personId).stream().anyMatch(a -> treeKeys.contains(key(a)))) {
+                    throw new ConflictResponse(TREE_TAKEN);
+                }
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
@@ -845,6 +853,7 @@ public final class PersonController {
                 }
             }
             refuseIfAlias(c, sheet, alias);
+            refuseIfUsedInTree(sheet, alias);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
                 ps.setString(1, sheet);
@@ -1093,6 +1102,96 @@ public final class PersonController {
     public record MergeRequest(Long intoId) {
     }
 
+    private static final String TREE_TAKEN = "That name is already in use on a sheet of this sheet's tree.";
+
+    /**
+     * The other sheets of the sheet's tree, as they are now: its ancestors (its parent, the parent's
+     * parent and so on) and its descendants (the sheets naming it as parent, theirs and so on).
+     */
+    static Set<String> treeOf(String sheet) throws SQLException {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        try (Connection p = Database.primary().getConnection()) {
+            for (String at = SettingsController.parent(p, sheet); at != null && !at.equals(sheet) && out.add(at);
+                    at = SettingsController.parent(p, at)) {
+                // walks up
+            }
+            Set<String> seen = new java.util.HashSet<>(out);
+            seen.add(sheet);
+            java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(List.of(sheet));
+            try (PreparedStatement ps = p.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
+                while (!queue.isEmpty()) {
+                    ps.setString(1, queue.poll());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            String child = rs.getString(1);
+                            if (seen.add(child)) {
+                                out.add(child);
+                                queue.add(child);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The names and aliases (trimmed, lower-cased) used on the other sheets of the sheet's tree, as
+     * they are now, leaving out those of {@code exceptPerson} (null: no one).
+     */
+    static Set<String> treeKeys(String sheet, Long exceptPerson) throws SQLException {
+        Set<String> out = new java.util.HashSet<>();
+        Set<String> tree = treeOf(sheet);
+        if (tree.isEmpty()) {
+            return out;
+        }
+        long except = exceptPerson == null ? -1 : exceptPerson;
+        try (Connection p = Database.primary().getConnection();
+                PreparedStatement ps = p.prepareStatement(
+                        "SELECT name_key FROM person WHERE sheet_id = ? AND id <> ?"
+                                + " UNION ALL SELECT alias_key FROM person_alias WHERE sheet_id = ? AND person_id <> ?")) {
+            for (String other : tree) {
+                ps.setString(1, other);
+                ps.setLong(2, except);
+                ps.setString(3, other);
+                ps.setLong(4, except);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(rs.getString(1));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The key a name or alias is compared by: trimmed, without regard to case. */
+    static String key(String name) {
+        return name.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Refuses (409) a name or alias already used, as a name or alias, on another sheet of the sheet's tree. */
+    static void refuseIfUsedInTree(String sheet, String name) throws SQLException {
+        if (treeKeys(sheet, null).contains(key(name))) {
+            throw new ConflictResponse(TREE_TAKEN);
+        }
+    }
+
+    /** The person's aliases, in the order they were given. */
+    private static List<String> aliasesOf(Connection c, long personId) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT alias FROM person_alias WHERE person_id = ? ORDER BY id")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        return out;
+    }
+
     /** Refuses a name (trimmed) that equals, without regard to case, an alias on the sheet. */
     static void refuseIfAlias(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -1225,11 +1324,12 @@ public final class PersonController {
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
         Map<Long, List<String>> watchers = watchersBySheet(c, sheet);
         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
+        Set<String> treeKeys = treeKeys(sheet, null);
         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases));
+                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases, treeKeys));
                 }
             }
         }
@@ -1244,7 +1344,7 @@ public final class PersonController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
-                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet));
+                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet), treeKeys(sheet, null));
             }
         }
     }
@@ -1267,7 +1367,8 @@ public final class PersonController {
 
     private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
             Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades, Map<Long, List<Hold>> holds,
-            Map<Long, List<String>> watchers, Map<Long, List<String>> aliases) throws SQLException {
+            Map<Long, List<String>> watchers, Map<Long, List<String>> aliases, Set<String> treeKeys)
+            throws SQLException {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
         Date retired = rs.getDate(8);
@@ -1278,7 +1379,9 @@ public final class PersonController {
                 retired == null ? null : retired.toLocalDate().toString(), !holds.getOrDefault(id, List.of()).isEmpty(),
                 holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()), grades.getOrDefault(id, List.of()),
                 watchers.getOrDefault(id, List.of()), terms, rs.getString(10),
-                aliases.getOrDefault(id, List.of()));
+                aliases.getOrDefault(id, List.of()),
+                treeKeys.contains(key(rs.getString(2)))
+                        || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))));
     }
 
     public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms,
@@ -1319,11 +1422,13 @@ public final class PersonController {
      * when a claim's due-by is fixed; null when they have none.
      * {@code contact}: the person's contact, trimmed and lower-cased, unique on the sheet; null when none.
      * {@code aliases}: the other names the person is found by, sorted as names are compared.
+     * {@code clashing}: whether their name or an alias is used, as a name or alias, on another sheet
+     * of the sheet's tree (its ancestors and descendants, as they are now).
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
-            Integer terms, String contact, List<String> aliases) {
+            Integer terms, String contact, List<String> aliases, boolean clashing) {
     }
 
     public record AliasRequest(String alias) {

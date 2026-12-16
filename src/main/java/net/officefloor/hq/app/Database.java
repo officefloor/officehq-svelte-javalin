@@ -46,6 +46,29 @@ public final class Database {
         return DATA_SOURCE;
     }
 
+    /** Work answering a value, run with {@link #now}. */
+    interface Read<T> {
+        T get() throws SQLException;
+    }
+
+    /** Whether this thread's connections read a copy of a sheet as of a date ({@link #within}). */
+    static boolean isAsOf() {
+        return SCHEMA.get() != null;
+    }
+
+    /** Runs {@code work} with every connection this thread obtains reading the app's own schema, as it is now. */
+    static <T> T now(Read<T> work) throws SQLException {
+        String was = SCHEMA.get();
+        SCHEMA.remove();
+        try {
+            return work.get();
+        } finally {
+            if (was != null) {
+                SCHEMA.set(was);
+            }
+        }
+    }
+
     /** Runs {@code work} with every connection this thread obtains reading {@code schema} (AsOf). */
     static void within(String schema, Work work) throws Exception {
         String was = SCHEMA.get();

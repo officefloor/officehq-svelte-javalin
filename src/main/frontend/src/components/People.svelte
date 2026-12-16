@@ -509,6 +509,7 @@
           onchange={(e) => togglePersonSelected(p.id, e.currentTarget.checked)} />
         <span data-testid="person-name">{p.name}</span>
         <span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>
+        <span>clashing <span data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</span></span>
         <label>
           Alias
           <input data-testid="person-alias-input" bind:value={aliasInputs[p.id]}
