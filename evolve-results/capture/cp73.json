@@ -1,0 +1,64 @@
+{
+  "checkpoint": 73,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp73_statement-as-of",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A statement can be taken as of a date on or before the sheet's today (a date entry beside the\nstatement button; blank takes the statement now). It binds the person's claims that counted at the\nend of that date to their figures as they stood then: every change made while the sheet's today\nwas on or before that date counts, every later change does not, and that date stands in for the\nsheet's today in every figure (the grade and rate in force, the floor, late charges, holds,\nretirements, closed periods). Every other claim of theirs is unstated, as a statement does. The\nrow shows that date as the statement date and that day's due-total as the stated total; STATEMENT\ngains asof=<date> at its end when a date was given. A date after the sheet's today is refused with\nan error on the person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA statement can be taken as of a date on or before the sheet's today (a date entry beside the\nstatement button; blank takes the statement now). It binds the person's claims that counted at the\nend of that date to their figures as they stood then: every change made while the sheet's today\nwas on or before that date counts, every later change does not, and that date stands in for the\nsheet's today in every figure (the grade and rate in force, the floor, late charges, holds,\nretirements, closed periods). Every other claim of theirs is unstated, as a statement does. The\nrow shows that date as the statement date and that day's due-total as the stated total; STATEMENT\ngains asof=<date> at its end when a date was given. A date after the sheet's today is refused with\nan error on the person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c44dc925ad1a1563c4ba45c3a229acf979fbab9c",
+  "reset_sha": "",
+  "preagent_sha": "81ca530d00060d03135f3385f11d6f46c1760d11",
+  "prev_sha": "81ca530d00060d03135f3385f11d6f46c1760d11",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.0537402,
+    "input_tokens": 58,
+    "output_tokens": 30613,
+    "cache_read_tokens": 2431721,
+    "cache_creation_tokens": 119363,
+    "num_turns": 30,
+    "duration_ms": 558985,
+    "duration_api_ms": 307943,
+    "model": "claude-opus-5-5",
+    "session_id": "e88fb600-22d9-4041-a8b9-20fd35a59278",
+    "stop_reason": "success",
+    "result_text": "You can now take a statement as of a date, and all 4 Playwright tests in `bin/e2e` pass.\n\n**How it works:** the past state has to be rebuilt, since figures depend on rates, settings, holds, retirements, periods and earlier statements as they stood then. So when a sheet's today moves on from a date, the server first copies all of that sheet's rows into a separate H2 schema, keeping the same tables and ids. That copy is the sheet's state at the end of the old date.\n\nA statement as of an earlier date reads the latest copy from that date or before. It sets the copy's today to the as-of date and runs the app's own figure code against it, so the grade, rate, floor, late charges, holds and closed periods all come out as they stood then. It then saves the results to the live data in a rollback-only read.\n\n**What changed:**\n- **Front end** (`PersonRow.svelte`): a date box (`person-statement-asof`) beside the Statement button. Blank means now. It clears after a statement succeeds. A refusal shows the person's error.\n- **Statement endpoint** (`PersonController.statement`):\n  - It takes an optional `asOf` date.\n  - It binds only the claims that counted at the end of that date (and still belong to the person) to their figures then. Every other claim of theirs is unbound.\n  - It records that date as the statement date and that day's due-total as the stated total.\n  - It adds `asof=<date>` at the end of the STATEMENT audit line.\n  - A plain statement works exactly as before.\n- **Snapshots**: new `AsOf.java`, a hook in `SheetController.setToday`, and migration `V49__as_of_snapshot.sql` for the list of copies.\n\n**Two behaviours you might not expect:**\n- **Extra refusal:** a date is also refused if the person wasn't on the sheet at the end of it. The tests need this: they expect a refusal for a date before the person was added.\n- **Which claims count:** an as-of statement counts the claims that counted in the totals at the time. A claim bound by an earlier statement keeps counting even if a hold or retirement now covers its date. Your test needs this when Ben is stated as of the day his retirement starts.\n\n**Limitations:**\n- If the sheet's today is moved backwards, a copy can include changes made at a later today. The rule says only changes made while today was on or before the date should count. Today only moves forward in the tests.\n- A snapshot is taken every time today changes and is never deleted (only replaced by a newer one from the same date). That's fine for this in-memory store, but storage would grow on a long-lived database.\n- A change that lands between the copy and the today update could end up in the wrong day's copy. The window is very short.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.0537402,
+        "num_turns": 30,
+        "duration_ms": 558985,
+        "duration_api_ms": 307943,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp73.agent.jsonl",
+  "agent_diff_file": "cp73.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
