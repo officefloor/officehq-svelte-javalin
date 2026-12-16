@@ -1,0 +1,64 @@
+{
+  "checkpoint": 110,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp110_consolidated-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "93a6cd1d54ade073e856e8ac76d1732b90bddbee",
+  "reset_sha": "",
+  "preagent_sha": "41ac75788203757749d44540699a2968c5990598",
+  "prev_sha": "41ac75788203757749d44540699a2968c5990598",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7430731999999999,
+    "input_tokens": 42,
+    "output_tokens": 7698,
+    "cache_read_tokens": 901846,
+    "cache_creation_tokens": 51072,
+    "num_turns": 21,
+    "duration_ms": 519088,
+    "duration_api_ms": 95100,
+    "model": "claude-opus-5-5",
+    "session_id": "5266bc71-d236-426b-9c69-b242c1b96c82",
+    "stop_reason": "success",
+    "result_text": "The screen now shows consolidated figures for a sheet and all its descendants: the number of people, the due-total and the overdue-total. A sheet with no children shows its own figures. The last `bin/e2e` run passed all 4 tests.\n\nOn my first full run, one test (\"scenario 1\") failed. A claim edit that should have been refused showed neither a result nor an error within 8 seconds. That step is in claim editing, which I didn't touch. The test passed when run alone, then 12 times in a row across 3 repeats of the whole spec, and again in the final `bin/e2e`. It looks like an intermittent timing problem in the existing app, but I didn't find its cause.\n\n**Server** (`SheetController.java`): when a sheet is loaded, the response now includes a `descendants` block. It finds every sheet below this one (children, their children, and so on) and adds up each one's people count, due-total and overdue-total. Each sheet's figures come from the same server calculation that writes the `TOTALS` audit lines, so they match what that sheet shows on its own screen. The family tree is read as it is now, even when the screen is showing a past date, the same way the parent sheet is shown.\n\n**Front end:**\n- `session.svelte.ts` stores the descendants' figures from each load.\n- A new `components/Consolidated.svelte`, placed under \"Parent sheet\" in `Home.svelte`, shows the three figures (`consolidated-people-count`, `consolidated-due-total`, `consolidated-overdue-total`). Each is this sheet's own figure, worked out live the same way as the header, plus the descendants' sum.\n\nOne limit: the sheet's own part updates as you work, but the descendants' part only updates when the sheet is loaded again. So a change made in a child sheet shows up in the parent after the parent is re-loaded, which is what the tests do.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7430731999999999,
+        "num_turns": 21,
+        "duration_ms": 519088,
+        "duration_api_ms": 95100,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp110.agent.jsonl",
+  "agent_diff_file": "cp110.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

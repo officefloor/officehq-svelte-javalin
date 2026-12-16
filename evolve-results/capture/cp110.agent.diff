@@ -1,0 +1,144 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+new file mode 100644
+index 00000000..0bcae0b6
+--- /dev/null
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -0,0 +1,18 @@
++<script lang="ts">
++  import { people, money, cents } from '../people.svelte';
++  import { session } from '../session.svelte';
++  import { sheetDueCents, sheetOverdueCents } from '../totals';
++
++  // The sheet and all its descendants: this sheet's own figures as the header shows them, plus
++  // its descendants' (each as that sheet shows it), added up. With no children, its own figures.
++  let peopleCount = $derived(people.list.length + session.descendants.people);
++  let dueTotal = $derived(money(sheetDueCents(people.list, session.today) + cents(session.descendants.dueTotal)));
++  let overdueTotal = $derived(money(sheetOverdueCents(people.list, session.today) + cents(session.descendants.overdueTotal)));
++</script>
++
++<section data-testid="consolidated">
++  <h2>Consolidated (this sheet and its descendants)</h2>
++  <span>People <strong data-testid="consolidated-people-count">{peopleCount}</strong></span>
++  <span>Due <strong data-testid="consolidated-due-total">{dueTotal}</strong></span>
++  <span>Overdue <strong data-testid="consolidated-overdue-total">{overdueTotal}</strong></span>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index e96bf373..afd45c36 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -10,6 +10,7 @@
+   import Templates from '../components/Templates.svelte';
+   import Pools from '../components/Pools.svelte';
+   import Summary from '../components/Summary.svelte';
++  import Consolidated from '../components/Consolidated.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+ 
+   let name = $state('');
+@@ -120,6 +121,7 @@
+       <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
+     </p>
+     <p>Parent sheet <strong data-testid="sheet-parent">{session.parent}</strong></p>
++    <Consolidated />
+     <form data-testid="sheet-today-form" onsubmit={submitToday}>
+       <label>
+         Set today
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 5115a50b..403262db 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -14,16 +14,24 @@ import { loadTags, clearTags } from './tags.svelte';
+ // `today` is the date every figure is worked out at: the sheet's today, or the as-of date while one
+ // is set (`asOf`, this screen's own: the sheet is shown as it stood at the end of that date).
+ // `parent` is the sheet's parent sheet id ('' when none).
+-export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null; parent: string }>({
++export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null; parent: string; descendants: Descendants }>({
+   user: null,
+   sheet: null,
+   today: null,
+   archived: false,
+   asOf: null,
+   parent: '',
++  descendants: noDescendants(),
+ });
+ 
+-type SheetResponse = { id: string; today: string; archived: boolean; parent: string };
++type SheetResponse = { id: string; today: string; archived: boolean; parent: string; descendants?: Descendants };
++
++/** The figures of the sheet's descendants (the sheet itself left out), each sheet's as it shows them, added up. */
++export type Descendants = { people: number; dueTotal: string; overdueTotal: string };
++
++function noDescendants(): Descendants {
++  return { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
++}
+ 
+ /** Sign in by name; there is no password. */
+ export function signIn(name: string): void {
+@@ -36,6 +44,7 @@ export function signIn(name: string): void {
+   session.archived = false;
+   session.asOf = null;
+   session.parent = '';
++  session.descendants = noDescendants();
+   setAsOfDate(null);
+   people.list = [];
+   rates.list = [];
+@@ -60,6 +69,7 @@ export async function loadSheet(id: string): Promise<void> {
+   session.today = res.today;
+   session.archived = res.archived;
+   session.parent = res.parent ?? '';
++  session.descendants = res.descendants ?? noDescendants();
+ }
+ 
+ /** Change the active sheet's today: the date every date decision and default date uses. */
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index bd4907eb..afd300ab 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -102,7 +102,47 @@ public final class SheetController {
+             parent = SettingsController.parent(p, id);
+         }
+         return Map.of("id", id, "today", today(c, id).toString(), "archived", Archive.is(c, id),
+-                "parent", parent == null ? "" : parent);
++                "parent", parent == null ? "" : parent, "descendants", descendants(id));
++    }
++
++    /**
++     * The figures of the sheet's descendants (the sheets naming it as their parent, theirs, and so
++     * on; the sheet itself left out), each sheet's figures as that sheet shows them, added up: the
++     * number of people, the due-total and the overdue-total. The screen adds the sheet's own.
++     */
++    static Map<String, Object> descendants(String id) throws SQLException {
++        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
++        seen.add(id);
++        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
++        queue.add(id);
++        java.util.List<String> found = new java.util.ArrayList<>();
++        // The family as it is now, even as of a date (as the parent itself is shown).
++        try (Connection p = Database.primary().getConnection();
++                PreparedStatement ps = p.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {
++            while (!queue.isEmpty()) {
++                ps.setString(1, queue.poll());
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        String child = rs.getString(1);
++                        if (seen.add(child)) {
++                            found.add(child);
++                            queue.add(child);
++                        }
++                    }
++                }
++            }
++        }
++        int people = 0;
++        java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
++        java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
++        for (String child : found) {
++            Rollup.Snapshot s = Rollup.snapshot(child);
++            people += s.people().size();
++            due = due.add(s.dueTotal());
++            overdue = overdue.add(s.overdueTotal());
++        }
++        return Map.of("people", people, "dueTotal", ClaimController.money(due),
++                "overdueTotal", ClaimController.money(overdue));
+     }
+ 
+     /** The sheet's today: the date every date decision and default date on the sheet uses. */
