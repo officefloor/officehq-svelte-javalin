@@ -1,0 +1,183 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 73eb1a9a..7907b48c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -201,6 +201,43 @@
+     }
+   }
+ 
++  /** The date the selected claims are re-dated to. */
++  let bulkRedateDate = $state('');
++  /** The counts of the last bulk re-date (null while none has run, or while one runs). */
++  let redateResult = $state<{ redated: number; refused: number } | null>(null);
++  let redateError = $state('');
++  let bulkRedating = $state(false);
++
++  /** Re-dates every selected claim that can be re-dated to the typed date, in list order, as the row's re-date would. */
++  async function bulkRedate(): Promise<void> {
++    if (bulkRedating) return; // a second press before the first has answered
++    redateResult = null;
++    redateError = '';
++    const date = bulkRedateDate.trim();
++    if (date === '') {
++      redateError = 'Type the date to re-date the selected claims to.';
++      return;
++    }
++    bulkRedating = true;
++    try {
++      const res = await postJson<{ redated: number; refused: number; claims: Claim[] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/bulk-redate`, { ids: selection.claims, date });
++      for (const saved of res.claims) {
++        const list = people.list.find((p) => p.id === saved.personId)?.claims;
++        const i = list?.findIndex((x) => x.id === saved.id) ?? -1;
++        if (list && i >= 0) list[i] = saved;
++      }
++      selection.claims = [];
++      redateResult = { redated: res.redated, refused: res.refused };
++    } catch (e) {
++      redateError = e instanceof HttpError && e.status === 400
++        ? 'Type the date as yyyy-MM-dd.'
++        : 'The selected claims could not be re-dated.';
++    } finally {
++      bulkRedating = false;
++    }
++  }
++
+   /** The grade and from-date (blank: the sheet's today) the bulk grade gives the selected people. */
+   let bulkGradeValue = $state<Grade>('A');
+   let bulkGradeFrom = $state('');
+@@ -629,6 +666,21 @@
+     {#if reassignError}<span data-testid="bulk-reassign-error">{reassignError}</span>{/if}
+   </div>
+ 
++  <div>
++    <label>
++      Re-date selected claims to
++      <input type="date" data-testid="bulk-redate-date" bind:value={bulkRedateDate} oninput={() => (redateError = '')} />
++    </label>
++    <button type="button" data-testid="bulk-redate" disabled={bulkRedating} onclick={bulkRedate}>
++      Re-date selected ({selection.claims.length})
++    </button>
++    {#if redateResult}
++      Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
++      refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong>
++    {/if}
++    {#if redateError}<span data-testid="bulk-redate-error">{redateError}</span>{/if}
++  </div>
++
+   <div>
+     <label>
+       Grade selected people
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index a938c4e4..775c751d 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -89,6 +89,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/claims/bulk-settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/claims/bulk-reassign", ClaimController::bulkReassign);
++            config.routes.post("/api/sheets/{id}/claims/bulk-redate", ClaimController::bulkRedate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+diff --git a/src/main/java/net/officefloor/hq/app/ArchiveGuard.java b/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
+index f3360877..951f5616 100644
+--- a/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ArchiveGuard.java
+@@ -19,7 +19,7 @@ public final class ArchiveGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated");
+ 
+     public static void check(Context ctx) throws SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfGuard.java b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+index 972f9cd1..7395955c 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOfGuard.java
++++ b/src/main/java/net/officefloor/hq/app/AsOfGuard.java
+@@ -21,7 +21,7 @@ public final class AsOfGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated");
+ 
+     public static void check(Context ctx) {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index a20573bc..cb62a9a1 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -937,6 +937,48 @@ public final class ClaimController {
+         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+         RedateRequest req = ctx.bodyAsClass(RedateRequest.class);
+         LocalDate date = SheetController.parseDate(req == null ? null : req.date());
++        ctx.json(redateOne(sheet, user, claimId, date));
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/bulk-redate with body {"ids": [...], "date"}: re-dates each
++     * selected claim in list order (people in the order they were added, each person's newest
++     * claim first) by the rules of re-dating one claim, each in its own change with its own
++     * CLAIM_REDATED line; one that cannot be re-dated is refused and left as it is. Refused (400)
++     * for a blank or bad date. Returns the counts and the claims re-dated, in the order re-dated.
++     */
++    public static void bulkRedate(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        BulkRedateRequest req = ctx.bodyAsClass(BulkRedateRequest.class);
++        if (req == null || req.date() == null || req.date().isBlank()) {
++            throw new BadRequestResponse("choose the date to re-date the claims to");
++        }
++        LocalDate date = SheetController.parseDate(req.date());
++        List<Long> ids = req.ids() == null ? List.of() : req.ids();
++        List<Long> ordered = inListOrder(sheet, ids);
++        int refused = new java.util.LinkedHashSet<>(ids).size() - ordered.size();
++        List<Claim> done = new ArrayList<>();
++        for (long id : ordered) {
++            try {
++                done.add(redateOne(sheet, user, id, date));
++            } catch (io.javalin.http.HttpResponseException e) {
++                refused++;
++            }
++        }
++        ctx.json(new BulkRedated(done.size(), refused, done));
++    }
++
++    /** Body of a bulk re-date: the selected claims' ids and their new date. */
++    public record BulkRedateRequest(List<Long> ids, String date) {
++    }
++
++    /** The result of a bulk re-date: how many were re-dated and refused, and the claims re-dated. */
++    public record BulkRedated(int redated, int refused, List<Claim> claims) {
++    }
++
++    /** Re-dates one claim in its own change, by the rules of the row's re-date. */
++    private static Claim redateOne(String sheet, String user, long claimId, LocalDate date) throws SQLException {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             if (!SettingsController.role(c, sheet, user).equals("steward")) {
+@@ -975,7 +1017,7 @@ public final class ClaimController {
+             fields[fields.length - 2] = "new";
+             fields[fields.length - 1] = date.toString();
+             Audit.commit(c, sheet, user, before, Audit.line("CLAIM_REDATED", sheet, user, fields));
+-            ctx.json(find(c, sheet, claimId));
++            return find(c, sheet, claimId);
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+index ae78c62e..ae25bc0a 100644
+--- a/src/main/java/net/officefloor/hq/app/ViewerGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+@@ -19,7 +19,7 @@ public final class ViewerGuard {
+     }
+ 
+     /** The bulk endpoints, by last path segment, and the name of their done count. */
+-    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired");
++    private static final Map<String, String> BULK = Map.of("bulk-open", "opened", "bulk-settle", "settled", "bulk-reassign", "reassigned", "bulk-retire", "retired", "bulk-redate", "redated");
+ 
+     public static void check(Context ctx) throws SQLException {
+         if (!"POST".equalsIgnoreCase(ctx.method().name())) {
