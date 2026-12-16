@@ -220,7 +220,7 @@ public final class ClaimController {
     /**
      * The claim's due at the rate in force for its person's grade on the claim's date (the rate with
      * the latest from-date on or before it; an undated rate applies from the beginning of time):
-     * amount × rate ÷ 100, rounded half up to the cent; null when no rate applies.
+     * amount × rate ÷ 100, rounded half to even to the cent; null when no rate applies.
      */
     private static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -237,7 +237,7 @@ public final class ClaimController {
                 if (pct == null) {
                     return null;
                 }
-                return rs.getBigDecimal(1).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
+                return rs.getBigDecimal(1).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
             }
         }
     }

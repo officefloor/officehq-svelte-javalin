@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, cents, claimedCents, type Claim, type Grade, type Person } from './people.svelte';
+import { GRADES, cents, counts, type Claim, type Grade, type Person } from './people.svelte';
 
 /** A rate; `from` is null for a rate that applies from the beginning of time. */
 export type Rate = { grade: Grade; pct: string; from: string | null };
@@ -49,12 +49,15 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
   return best?.pct;
 }
 
-/** An amount (in cents) times a rate, divided by 100, rounded half up, in cents; null with no rate. */
+/** An amount (in cents) times a rate, divided by 100, rounded half to even, in cents; null with no rate. */
 function dueCents(amountCents: number, pct: string | undefined): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent; amounts are never negative.
   const exact = BigInt(amountCents) * BigInt(cents(pct));
-  return Number((exact + 5000n) / 10000n);
+  const whole = exact / 10000n;
+  const rest = exact % 10000n;
+  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
+  return Number(up ? whole + 1n : whole);
 }
 
 /** A claim's due, in cents: the figure fixed when it was settled, else live at the rate its person's grade has on the claim's date; null with neither. */
@@ -62,7 +65,13 @@ export function claimDue(c: Claim, grade: Grade): number | null {
   return c.due !== null ? cents(c.due) : dueCents(cents(c.amount), rateOn(grade, c.date));
 }
 
-/** A person's due-total: their claimed times their grade's rate in force on the sheet's today, in cents; null with no rate. */
+/**
+ * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
+ * 0 with none. Null (n/a) when their grade has no rate on the sheet's today, unless a counted
+ * settled claim keeps a frozen figure: then it is the sum of the figures there are.
+ */
 export function personDue(p: Person, today: string | null): number | null {
-  return dueCents(claimedCents(p), rateOn(p.grade, today));
+  const counted = p.claims.filter(counts);
+  if (rateOn(p.grade, today) === undefined && !counted.some((c) => c.due !== null)) return null;
+  return counted.reduce((sum, c) => sum + (claimDue(c, p.grade) ?? 0), 0);
 }
