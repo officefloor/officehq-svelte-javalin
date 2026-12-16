@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fb0543e6e5e0acf9f0ce66f5577f6a68ae8e4af1",
+  "reset_sha": "",
+  "preagent_sha": "4c2e25ed0170c49c9f83e25eb4f051eed888297b",
+  "prev_sha": "4c2e25ed0170c49c9f83e25eb4f051eed888297b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.47676100000000005,
+    "input_tokens": 26,
+    "output_tokens": 5685,
+    "cache_read_tokens": 406665,
+    "cache_creation_tokens": 35203,
+    "num_turns": 13,
+    "duration_ms": 188156,
+    "duration_api_ms": 67604,
+    "model": "claude-opus-5-5",
+    "session_id": "54da4503-8955-4b37-93e7-50efd9a4b276",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a grade select and a \"Save grade\" button. Saving records the chosen grade from the sheet's today, the same way the person form does. `bin/e2e` passes all 4 tests in the spec.\n\n- **Server:** I added a new endpoint, `POST /api/sheets/{id}/people/{personId}/grade`. It shares its grade-recording code with the existing bulk grade, which I pulled into a small `regrade` helper in `PersonController.java`.\n  - It writes the PERSON_EDITED line, then the ROLLUP and TOTALS lines for any figures that moved.\n  - It bumps the person's version, so an editor someone opened on that person earlier is refused when they save.\n  - It refuses (400) any grade other than A, B or C, and viewers are already blocked from it.\n  - Choosing the grade already in force records nothing new.\n- **Front end (`PersonRow.svelte`):**\n  - The select (`person-inline-grade`) starts on the grade in force today and offers only A, B and C, so a grade like D can't be picked at all.\n  - A refused save shows the row's existing `person-error`. Changing the select or saving again clears that error.\n- **Table header:** I added a \"Set grade\" column after \"Grade\" in `People.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.47676100000000005,
+        "num_turns": 13,
+        "duration_ms": 188156,
+        "duration_api_ms": 67604,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,160 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2d3ad7bd..73eb1a9a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -678,7 +678,7 @@
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+     <table data-testid="people-list">
+-      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
++      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Set grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+       {#each shown as p (p.id)}
+         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
+       {/each}
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index a204ffda..eca79a90 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -612,6 +612,30 @@
+     }
+   }
+ 
++  let inlineGrade = $state('A');
++  let grading = $state(false);
++
++  // the select follows the grade in force on the sheet's today until one is chosen
++  $effect.pre(() => {
++    inlineGrade = gradeOn(person, session.today) ?? 'A';
++  });
++
++  /** Records the chosen grade from the sheet's today, as the person form's save would. */
++  async function saveInlineGrade(): Promise<void> {
++    if (grading) return; // a second press before the first has answered
++    patronError = '';
++    personError = '';
++    grading = true;
++    try {
++      onSaved(await postJson<Person>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/grade`, { grade: inlineGrade }));
++    } catch {
++      personError = 'The grade could not be saved.';
++    } finally {
++      grading = false;
++    }
++  }
++
+   let retireDate = $state('');
+   let retiring = $state(false);
+ 
+@@ -1034,6 +1058,14 @@
+       <button type="button" data-testid="person-move-down" disabled={moving} onclick={() => move('down')} aria-label="Move down">↓</button>
+     </td>
+     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
++    <td>
++      <select data-testid="person-inline-grade" bind:value={inlineGrade} onchange={() => (personError = '')}>
++        <option value="A">A</option>
++        <option value="B">B</option>
++        <option value="C">C</option>
++      </select>
++      <button type="button" data-testid="person-inline-grade-save" disabled={grading} onclick={saveInlineGrade}>Save grade</button>
++    </td>
+     <td data-testid="person-terms">{person.terms ?? ''}</td>
+     <td data-testid="person-contact">{person.contact ?? ''}</td>
+     <td data-testid="person-tags">{showTags(person)}</td>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 35156479..d1e4bc58 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -67,6 +67,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", PersonController::unstate);
++            config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::inlineGrade);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 53897d46..f5955b30 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -493,17 +493,7 @@ public final class PersonController {
+             List<Person> saved = new ArrayList<>();
+             for (Person current : selected) {
+                 befores.add(Rollup.take(c, sheet));
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {
+-                    ps.setLong(1, current.version() + 1);
+-                    ps.setLong(2, current.id());
+-                    ps.setString(3, sheet);
+-                    ps.executeUpdate();
+-                }
+-                if (!(blankFrom && req.grade().equals(current.grade()))) {
+-                    recordGrade(c, sheet, current.id(), req.grade(), from);
+-                }
+-                Person after = find(c, sheet, current.id());
++                Person after = regrade(c, sheet, current, req.grade(), blankFrom, from);
+                 saved.add(after);
+                 lines.add(Audit.line("PERSON_EDITED", sheet, user, "name", after.name(), "grade", after.grade()));
+             }
+@@ -512,6 +502,61 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * Gives a person the grade from the from-date as the person form's save would: their version
++     * moves on (an editor opened on them before is refused), and a grade left as it is in force
++     * with a blank from-date records nothing. Returns the person as stored.
++     */
++    private static Person regrade(Connection c, String sheet, Person current, String grade,
++            boolean blankFrom, LocalDate from) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, current.version() + 1);
++            ps.setLong(2, current.id());
++            ps.setString(3, sheet);
++            ps.executeUpdate();
++        }
++        if (!(blankFrom && grade.equals(current.grade()))) {
++            recordGrade(c, sheet, current.id(), grade, from);
++        }
++        return find(c, sheet, current.id());
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/grade with body {"grade"}: the row's inline grade.
++     * Records the grade from the sheet's today exactly as the person form would, keeping the
++     * person's name, terms and contact, with the PERSON_EDITED line followed by the ROLLUP and
++     * TOTALS lines for the figures it moved. Refused (400) for a grade other than A, B or C, (404)
++     * when the person is not on the sheet. Returns the person as stored.
++     */
++    public static void inlineGrade(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        InlineGradeRequest req = ctx.bodyAsClass(InlineGradeRequest.class);
++        if (req == null || req.grade() == null || !GRADES.contains(req.grade())) {
++            throw new BadRequestResponse("grade must be A, B or C");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            Person current = find(c, sheet, personId);
++            if (current == null) {
++                c.rollback();
++                throw new NotFoundResponse("no such person");
++            }
++            LocalDate today = SheetController.today(c, sheet);
++            Rollup.Snapshot before = Rollup.take(c, sheet);
++            Person saved = regrade(c, sheet, current, req.grade(), true, today);
++            String line = Audit.line("PERSON_EDITED", sheet, user, "name", saved.name(), "grade", saved.grade());
++            Audit.commit(c, sheet, user, before, line);
++            ctx.json(saved);
++        }
++    }
++
++    /** Body of a row's inline grade: the grade chosen. */
++    public record InlineGradeRequest(String grade) {
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/bulk-retire with body {"ids", "date"}: retires each selected
+      * person, in list order, from the date (blank: the sheet's today) as the row's retire does, a
