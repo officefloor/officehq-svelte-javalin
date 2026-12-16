@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * and its rounding mode (half-up or half-even, dated, blank for none: a claim with one in force on its
  * date rounds every live figure by it in place of the policy date),
  * and its period numbering from date (blank, off, to start: while it is a date on or before the sheet's
- * today, a claim opened is numbered within its period), and terms per grade (a grade without its own
+ * today, a claim settled is numbered within its period), and terms per grade (a grade without its own
  * terms uses the sheet's), and grace days per grade (blank for none; a claim is overdue, and its late
  * charge's 30-day boundaries counted, from its due-by plus the grace of its person's grade on its
  * date). A claim's due-by is fixed when it is created: its date plus the terms of

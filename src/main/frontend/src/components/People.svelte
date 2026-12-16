@@ -143,7 +143,7 @@
   let bulkError = $state('');
   let bulkOpening = $state(false);
 
-  /** Opens every selected claim that can be opened, numbered in list order; the rest are refused. */
+  /** Opens every selected claim that can be opened, in list order; the rest are refused. */
   async function bulkOpen(): Promise<void> {
     if (bulkOpening) return; // a second press before the first has answered
     bulkResult = null;

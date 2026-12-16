@@ -827,8 +827,10 @@ public final class ClaimController {
             boolean opening = to.equals("OPEN") && (claim.status().equals("DRAFT") || reviewed);
             // Who opened it: the user who pressed open (a reviewed claim keeps its opener).
             String openedBy = to.equals("REVIEW") || (opening && !reviewed) ? user : claim.openedBy();
-            // Opening takes the sheet's next number; every other change keeps it (never reused).
-            String number = opening ? null : claim.number(); // OPEN's is assigned below
+            // A claim is numbered when it is settled (or approved): it then takes the next number in
+            // its sequence by its due-by; every other change keeps what it has (never reused).
+            String number = claim.number();
+            boolean numbering = to.equals("SETTLED") && number == null;
             // Settling fixes the claim's due at its grade's rate in force on the claim's date; none
             // when no rate applies.
             // A claim bound by a statement is settled at its bound figure.
@@ -862,7 +864,7 @@ public final class ClaimController {
                     ps.executeUpdate();
                 }
             }
-            if (opening) {
+            if (numbering) {
                 number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET claim_number = ? WHERE id = ? AND sheet_id = ?")) {
@@ -923,8 +925,8 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/reassign with body {"personId"}: a steward moves a
-     * DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its date but takes the next number
-     * in its sequence (a draft has none),
+     * DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its date; one already numbered takes the next number
+     * in its sequence (a claim is otherwise numbered only when settled),
      * loses any statement binding (live again until its new person's next statement) and is listed
      * as the new person's newest claim. Refused (403) for a non-steward; refused (409) for a
      * settled or voided claim, the same person, a due-by inside a closed period, a date after the new
@@ -1458,12 +1460,12 @@ public final class ClaimController {
      * POST /api/sheets/{id}/claims/{claimId}/split with body {"amount"}: splits an amount (more than
      * 0.00 and less than the claim's amount) off an OPEN claim. The claim keeps the rest and loses
      * any statement binding; a new OPEN claim with the split-off amount, the same date and note, the
-     * next number, opened by the user, with its due-by fixed now from the terms in force on the date
+     * no number (it is numbered when settled), opened by the user, with its due-by fixed now from the terms in force on the date
      * and naming the original's number as split-from, is listed as its person's newest claim.
      * Refused (400) for a bad amount; (409) for an amount not between 0.00 and the claim's, a claim
      * not OPEN or deferred, or one whose due-by is inside a closed period; (403) for a user whose role may not
      * open a claim. Writes CLAIM_SPLIT (the original with its remaining amount, ending
-     * into=&lt;new number&gt;), then CLAIM_OPENED for the new claim, then the rollup lines.
+     * into= with nothing, as the new claim has no number), then CLAIM_OPENED for the new claim, then the rollup lines.
      */
     public static void split(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -1514,7 +1516,8 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim changed meanwhile");
                 }
             }
-            String number = nextNumber(c, sheet, dueBy);
+            // The claim split off is OPEN, so it has no number until it is settled.
+            String number = null;
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, opened_by, due_by, split_from, late_entry, tags, terms) "
@@ -1546,7 +1549,7 @@ public final class ClaimController {
                     "person", person, "amount", rest.toPlainString(), "date", claim.date());
             fields = java.util.Arrays.copyOf(fields, fields.length + 2);
             fields[fields.length - 2] = "into";
-            fields[fields.length - 1] = number;
+            fields[fields.length - 1] = "";
             return new SplitChange(before, List.of(
                     Audit.line("CLAIM_SPLIT", sheet, user, fields),
                     Audit.line("CLAIM_OPENED", sheet, user, withNumber(number,

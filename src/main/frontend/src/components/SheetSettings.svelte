@@ -775,7 +775,7 @@
     </label>
     <p>Period numbering from <strong data-testid="setting-period-numbering-from-current">{people.settings.periodNumberingFrom}</strong></p>
     <label>
-      Period numbering from (claims opened on or after it are numbered within their period; blank for off)
+      Period numbering from (claims settled on or after it are numbered within their period; blank for off)
       <input data-testid="setting-period-numbering-from" bind:value={numberingFrom}
         onfocus={() => (lastFocused = 'numbering')}
         oninput={() => { settingsError = ''; numberingTouched = true; }} />
