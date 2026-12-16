@@ -438,6 +438,7 @@
   <tr>
     <td data-testid="person-name">{person.name}</td>
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
+    <td data-testid="person-terms">{person.terms ?? ''}</td>
     <td data-testid="person-claimed">{claimed}</td>
     <td data-testid="person-due-total">{dueTotal}</td>
     <td data-testid="person-periods">

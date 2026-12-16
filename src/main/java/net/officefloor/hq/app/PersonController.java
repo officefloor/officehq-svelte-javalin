@@ -27,6 +27,7 @@ import java.util.Set;
 public final class PersonController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
+    private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,4}");
 
     private PersonController() {
     }
@@ -44,9 +45,16 @@ public final class PersonController {
             Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
             requireNameFree(c, sheet, req.name(), null);
             long id = insert(c, sheet, req.name(), req.grade());
+            Integer terms = terms(req);
+            if (terms != null) {
+                setTerms(c, sheet, id, terms);
+            }
             Person person = find(c, sheet, id);
-            Audit.commit(c, sheet, user, before, Audit.line("PERSON_ADDED", sheet, user,
-                    "name", req.name(), "grade", req.grade()));
+            String line = Audit.line("PERSON_ADDED", sheet, user, "name", req.name(), "grade", req.grade());
+            if (terms != null) {
+                line = line + " terms=" + terms;
+            }
+            Audit.commit(c, sheet, user, before, line);
             ctx.json(person);
         }
     }
@@ -69,6 +77,32 @@ public final class PersonController {
         }
         recordGrade(c, sheet, id, grade, null);
         return id;
+    }
+
+    /** The person's own terms the form gave: null when blank (none). */
+    private static Integer terms(PersonRequest req) {
+        return req.terms() == null || req.terms().isBlank() ? null : Integer.valueOf(req.terms().trim());
+    }
+
+    /** Sets (null: clears) a person's own terms. */
+    private static void setTerms(Connection c, String sheet, long personId, Integer terms) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE person SET terms = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setObject(1, terms, java.sql.Types.INTEGER);
+            ps.setLong(2, personId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** A person's own terms in days, or null when they have none. */
+    static Integer ownTerms(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? (Integer) rs.getObject(1) : null;
+            }
+        }
     }
 
     /**
@@ -172,9 +206,17 @@ public final class PersonController {
             if (!(blankFrom && req.grade().equals(current.grade()))) {
                 recordGrade(c, sheet, personId, req.grade(), from);
             }
+            Integer terms = terms(req);
+            boolean termsChanged = !java.util.Objects.equals(terms, current.terms());
+            if (termsChanged) {
+                setTerms(c, sheet, personId, terms);
+            }
             Person saved = find(c, sheet, personId);
-            Audit.commit(c, sheet, user, before, Audit.line("PERSON_EDITED", sheet, user,
-                    "name", req.name(), "grade", saved.grade()));
+            String line = Audit.line("PERSON_EDITED", sheet, user, "name", req.name(), "grade", saved.grade());
+            if (termsChanged) {
+                line = line + " terms=" + (terms == null ? "" : terms.toString());
+            }
+            Audit.commit(c, sheet, user, before, line);
             ctx.json(saved);
         }
     }
@@ -183,7 +225,7 @@ public final class PersonController {
     static Person find(Connection c, String sheet, long personId) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, version, statement_count, stated_total, statement_date, retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -195,7 +237,7 @@ public final class PersonController {
                         rs.getInt(3), rs.getString(4), date(rs.getDate(5)), date(rs.getDate(6)),
                         holdsBySheet(c, sheet).getOrDefault(personId, List.of()),
                         ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of()),
-                        patronsBySheet(c, sheet).getOrDefault(personId, List.of()));
+                        patronsBySheet(c, sheet).getOrDefault(personId, List.of()), (Integer) rs.getObject(7));
             }
         }
     }
@@ -209,7 +251,7 @@ public final class PersonController {
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -218,7 +260,7 @@ public final class PersonController {
                     people.add(new Person(id, rs.getString(2), gradeOn(grades, today), grades, rs.getLong(3),
                             rs.getInt(4), rs.getString(5), date(rs.getDate(6)), date(rs.getDate(7)),
                             holds.getOrDefault(id, List.of()), claims.getOrDefault(id, List.of()),
-                            patrons.getOrDefault(id, List.of())));
+                            patrons.getOrDefault(id, List.of()), (Integer) rs.getObject(8)));
                 }
             }
         }
@@ -603,14 +645,17 @@ public final class PersonController {
         if (req.grade() == null || !GRADES.contains(req.grade())) {
             throw new BadRequestResponse("grade must be A, B or C");
         }
-        return new PersonRequest(req.name().strip(), req.grade(), req.gradeFrom(), req.version());
+        if (req.terms() != null && !req.terms().isBlank() && !TERMS.matcher(req.terms().trim()).matches()) {
+            throw new BadRequestResponse("terms must be a whole number of days, 0 or more, or blank");
+        }
+        return new PersonRequest(req.name().strip(), req.grade(), req.gradeFrom(), req.version(), req.terms());
     }
 
     /**
      * Body of an add or an edit; an edit carries the version its form loaded, and the from-date
      * (yyyy-MM-dd; blank: the sheet's today) of the grade it records.
      */
-    public record PersonRequest(String name, String grade, String gradeFrom, Long version) {
+    public record PersonRequest(String name, String grade, String gradeFrom, Long version, String terms) {
     }
 
     /** A grade a person has from a from-date (yyyy-MM-dd; null: from the beginning of time). */
@@ -624,11 +669,12 @@ public final class PersonController {
      * ({@code held}: whether they have any; their OPEN claims dated within one count in no live
      * total unless a statement bound them), and the ids of their patrons in the order named.
      * {@code grade} is the grade in force on the sheet's today (null when none is yet), and
-     * {@code grades} all their dated grades, the beginning of time first.
+     * {@code grades} all their dated grades, the beginning of time first. {@code terms} are their own
+     * terms in days (null: none).
      */
     public record Person(long id, String name, String grade, List<DatedGrade> grades, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
-            List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons) {
+            List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms) {
 
         /** Whether the person has any hold. */
         @com.fasterxml.jackson.annotation.JsonProperty("held")

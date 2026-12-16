@@ -43,8 +43,8 @@ export type Claim = {
   stated: boolean;
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
-  /** Its due-by (yyyy-MM-dd), fixed when it was created: its date plus the terms of its person's
-   *  grade in force on that date. */
+  /** Its due-by (yyyy-MM-dd), fixed when it was created: its date plus the first of the
+   *  person's own terms, their grade's terms, the sheet's terms, as in force on that date. */
   dueBy: string;
   corrects: string | null;
   /** The date (yyyy-MM-dd) it was last deferred until; null when never deferred. See `deferred`. */
@@ -86,6 +86,8 @@ export type Person = {
   held: boolean;
   claims: Claim[];
   patrons: number[];
+  /** Their own terms in days (null: none, the terms of their grade or the sheet's apply). */
+  terms: number | null;
 };
 /** A hold on a person from a from-date to a to-date (yyyy-MM-dd, inclusive; null: no end). */
 export type Hold = { from: string; to: string | null };

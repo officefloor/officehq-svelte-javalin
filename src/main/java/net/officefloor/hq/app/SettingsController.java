@@ -499,12 +499,16 @@ public final class SettingsController {
     }
 
     /**
-     * The due-by of a claim of a person dated {@code date}: the date plus the terms of the person's
-     * grade in force on that date, or the sheet's terms in force then when that grade has none of
-     * its own (or the person has no grade then).
+     * The due-by of a claim of a person dated {@code date}: the date plus the person's own terms, or
+     * else the terms of the person's grade in force on that date, or else the sheet's terms in force
+     * then (when that grade has none of its own, or the person has no grade then).
      */
     static java.time.LocalDate dueBy(Connection c, String sheet, long personId, java.time.LocalDate date)
             throws SQLException {
+        Integer person = PersonController.ownTerms(c, sheet, personId);
+        if (person != null) {
+            return date.plusDays(person);
+        }
         List<PersonController.DatedGrade> grades = PersonController.gradesBySheet(c, sheet).get(personId);
         String grade = grades == null ? null : PersonController.gradeOn(grades, date);
         Integer own = grade == null ? null : gradeTerms(c, sheet, date).get(grade);

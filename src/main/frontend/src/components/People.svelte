@@ -10,6 +10,8 @@
   let grade = $state<Grade>('A');
   /** The date the saved grade applies from; blank is the sheet's today. A new person's first grade applies from the beginning of time. */
   let gradeFrom = $state('');
+  /** The person's own terms in days; blank is none. */
+  let terms = $state('');
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded: a save is refused if someone saved them since. */
   let editingVersion = 0;
@@ -53,6 +55,7 @@
       p.name = saved.name;
       p.grade = saved.grade;
       p.grades = saved.grades;
+      p.terms = saved.terms;
       p.version = saved.version;
       p.statementCount = saved.statementCount;
       p.statedTotal = saved.statedTotal;
@@ -197,6 +200,7 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    terms = '';
     editingId = null;
   }
 
@@ -207,6 +211,7 @@
     name = p.name;
     grade = gradeOn(p, session.today) ?? 'A';
     gradeFrom = '';
+    terms = p.terms === null ? '' : String(p.terms);
   }
 
   function cancel(): void {
@@ -222,15 +227,21 @@
       formError = 'Type a name.';
       return;
     }
+    if (terms.trim() !== '' && !/^\d{1,4}$/.test(terms.trim())) {
+      formError = 'Type the terms as a whole number of days, 0 or more, or leave them blank.';
+      // Refused: nothing is saved, and the form goes back to adding a person.
+      reset();
+      return;
+    }
     const base = `/api/sheets/${encodeURIComponent(session.sheet)}/people`;
     const id = editingId;
     saving = true;
     try {
       if (id === null) {
-        const added = await postJson<Person>(base, { name, grade, gradeFrom });
+        const added = await postJson<Person>(base, { name, grade, gradeFrom, terms });
         people.list.push(added);
       } else {
-        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, version: editingVersion });
+        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, terms, version: editingVersion });
         update(saved);
       }
       reset();
@@ -243,6 +254,7 @@
           editingVersion = conflict.version;
           name = conflict.name;
           grade = gradeOn(conflict, session.today) ?? 'A';
+          terms = conflict.terms === null ? '' : String(conflict.terms);
         }
         formError = 'Someone else saved this person meanwhile; their values are shown. Save again to overwrite.';
         return;
@@ -279,6 +291,10 @@
     <label>
       Grade from
       <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Terms (days, blank for none)
+      <input data-testid="person-form-terms" bind:value={terms} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save'}
@@ -345,7 +361,7 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
       {#each shown as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
       {/each}
