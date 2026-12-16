@@ -3,7 +3,7 @@
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
   import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
-  import { HttpError, postJson } from '../api/http';
+  import { HttpError, getJson, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
   let { person, onEdit, onSaved }: {
@@ -269,6 +269,23 @@
   }
 
   /** The new date typed to re-date each claim to, by claim id. */
+  // Each claim's timeline as last shown: the audit lines about it, newest first.
+  let timelines = $state<Record<number, string[]>>({});
+  let timelineErrors = $state<Record<number, string>>({});
+
+  async function showTimeline(c: Claim): Promise<void> {
+    timelines[c.id] = [];
+    delete timelineErrors[c.id];
+    try {
+      const res = await getJson<{ lines: string[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/timeline`,
+      );
+      timelines[c.id] = res.lines;
+    } catch {
+      timelineErrors[c.id] = 'The claim\'s timeline could not be read.';
+    }
+  }
+
   let redateDates = $state<Record<number, string>>({});
 
   /** A steward re-dates an OPEN or PENDING claim to the date typed for it. */
@@ -1307,6 +1324,13 @@
       <td data-testid="claim-batch">{c.batch ?? ''}</td>
       <td data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</td>
       <td data-testid="claim-reminded">{c.reminded ?? ''}</td>
+      <td>
+        <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
+        {#if timelineErrors[c.id]}<p data-testid="claim-timeline-error">{timelineErrors[c.id]}</p>{/if}
+        <ol class="claim-timeline">
+          {#each timelines[c.id] ?? [] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
+        </ol>
+      </td>
       <td>
         <ol class="claim-log">
           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}

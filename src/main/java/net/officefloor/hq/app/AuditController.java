@@ -105,6 +105,61 @@ public final class AuditController {
         return lines;
     }
 
+    /** A field's value on a line: it runs up to the next " key=" or the end of the line. */
+    private static String field(String line, String name) {
+        Matcher m = Pattern.compile("(?:^| )" + Pattern.quote(name) + "=(.*?)(?= [a-z][a-z0-9-]*=|$)").matcher(line);
+        return m.find() ? m.group(1) : null;
+    }
+
+    /**
+     * A claim's timeline: the sheet's lines about it, newest first, as the file holds them. A
+     * numbered claim's are those carrying its number; an unnumbered claim's are those naming its
+     * person, amount and date together (and carrying no number, which belongs to another claim).
+     */
+    public static void claimTimeline(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        Session.user(ctx);
+        long claimId;
+        try {
+            claimId = Long.parseLong(ctx.pathParam("claimId"));
+        } catch (NumberFormatException e) {
+            throw new io.javalin.http.NotFoundResponse("no such claim");
+        }
+        String number;
+        String amount;
+        String date;
+        String person;
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT cl.claim_number, cl.amount, cl.claim_date, p.name FROM claim cl "
+                                + "JOIN person p ON p.id = cl.person_id AND p.sheet_id = cl.sheet_id "
+                                + "WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new io.javalin.http.NotFoundResponse("no such claim");
+                }
+                number = rs.getString(1);
+                amount = rs.getBigDecimal(2).toPlainString();
+                date = rs.getDate(3).toLocalDate().toString();
+                person = rs.getString(4);
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        for (String line : lines(Audit.read(), sheet, null)) {
+            String lineNumber = field(line, "number");
+            boolean ours = number != null
+                    ? number.equals(lineNumber)
+                    : lineNumber == null && person.equals(field(line, "person"))
+                            && amount.equals(field(line, "amount")) && date.equals(field(line, "date"));
+            if (ours) {
+                lines.add(line);
+            }
+        }
+        ctx.json(Map.of("lines", lines));
+    }
+
     private static boolean about(String line, String key) {
         Matcher m = PERSON_FIELD.matcher(line);
         while (m.find()) {
