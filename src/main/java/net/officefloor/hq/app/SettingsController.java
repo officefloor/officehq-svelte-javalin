@@ -51,7 +51,7 @@ public final class SettingsController {
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     /** The settings that carry a figure, each recorded from a from-date. */
     static final List<String> DATED_KEYS = List.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C",
-            "late-pct", "cap", "proof-threshold");
+            "late-pct", "cap", "proof-threshold", "note-threshold");
     /** The actions of the permission matrix, in order, each with the roles the standing rule allows. */
     static final Map<String, String> PERMISSION_DEFAULTS = permissionDefaults();
     private static final BigDecimal START_FLOOR = new BigDecimal("1.00");
@@ -188,6 +188,14 @@ public final class SettingsController {
             }
             threshold = new BigDecimal(rawThreshold).setScale(2);
         }
+        String rawNoteThreshold = body == null || body.noteThreshold() == null ? null : body.noteThreshold().trim();
+        BigDecimal noteThreshold = null;
+        if (rawNoteThreshold != null && !rawNoteThreshold.isEmpty()) {
+            if (!MONEY.matcher(rawNoteThreshold).matches()) {
+                throw new BadRequestResponse("Enter the note threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.");
+            }
+            noteThreshold = new BigDecimal(rawNoteThreshold).setScale(2);
+        }
         // The permission matrix: each entry a comma separated list of roles; blank keeps the standing rule.
         Map<String, String> perms = new java.util.LinkedHashMap<>();
         if (body != null && body.permissions() != null) {
@@ -277,6 +285,10 @@ public final class SettingsController {
             if (rawThreshold != null) {
                 recordDated(ctx, c, sheet, "proof-threshold", threshold == null ? null : threshold.toPlainString(), froms,
                         today);
+            }
+            if (rawNoteThreshold != null) {
+                recordDated(ctx, c, sheet, "note-threshold", noteThreshold == null ? null : noteThreshold.toPlainString(),
+                        froms, today);
             }
             for (Map.Entry<String, String> e : perms.entrySet()) {
                 if (e.getValue().isEmpty()) {
@@ -525,6 +537,15 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
+    /**
+     * The note threshold in force on the date: a claim whose due is above it cannot be opened while
+     * its note is empty; null when there is none.
+     */
+    static BigDecimal noteThresholdOn(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        String v = valueOn(c, sheet, "note-threshold", date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
     /** The floor in force on the date: a claim's live due is at least it (1.00 before any is recorded). */
     static BigDecimal floorOn(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
         String v = valueOn(c, sheet, "floor", date);
@@ -652,7 +673,7 @@ public final class SettingsController {
 
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold, Map<String, String> permissions, String graceDays) {
+            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold) {
     }
 
     public record RoleRequest(String user, String role) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, proofThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
+    clerkLimitOn, capOn, proofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
 
@@ -32,12 +32,14 @@
   let capChanged = $state(false);
   let proofThreshold = $state(proofThresholdOn(session.today));
   let proofThresholdChanged = $state(false);
+  let noteThreshold = $state(noteThresholdOn(session.today));
+  let noteThresholdChanged = $state(false);
   const noChanges = (): Record<PermissionAction, boolean> =>
     ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
   let perms = $state<Record<PermissionAction, string>>({ ...settings.permissions });
   let permsChanged = $state<Record<PermissionAction, boolean>>(noChanges());
   const noFroms = (): Record<DatedKey, string> =>
-    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' });
+    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' });
   let froms = $state<Record<DatedKey, string>>(noFroms());
   let error = $state('');
   let saving = $state(false);
@@ -58,6 +60,7 @@
         cap: capChanged ? cap : undefined,
         graceDays: graceDaysChanged ? graceDays : undefined,
         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
+        noteThreshold: noteThresholdChanged ? noteThreshold : undefined,
         permissions: Object.fromEntries(PERMISSION_ACTIONS.map((a) => [a, permsChanged[a] ? perms[a] : undefined])),
         latePct: latePctChanged && latePct.trim() !== '' ? latePct : undefined,
       }, froms);
@@ -65,6 +68,7 @@
       capChanged = false;
       graceDaysChanged = false;
       proofThresholdChanged = false;
+      noteThresholdChanged = false;
       policyDateChanged = false;
       numberingFromChanged = false;
       limitChanged = false;
@@ -175,6 +179,14 @@
       from
       <input data-testid="setting-proof-threshold-from" placeholder="blank: the sheet's today" bind:value={froms['proof-threshold']} oninput={() => (error = '')} />
     </label>
+    <label>
+      Note threshold
+      <input data-testid="setting-note-threshold" inputmode="decimal" placeholder="blank: none" bind:value={noteThreshold} oninput={() => { error = ''; noteThresholdChanged = true; }} onkeydown={() => { error = ''; noteThresholdChanged = true; }} />
+    </label>
+    <label>
+      from
+      <input data-testid="setting-note-threshold-from" placeholder="blank: the sheet's today" bind:value={froms['note-threshold']} oninput={() => (error = '')} />
+    </label>
     <fieldset>
       <legend>Permissions (roles that may, comma separated; blank: the standing rule)</legend>
       {#each PERMISSION_ACTIONS as a (a)}
@@ -203,6 +215,8 @@
   <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
 
   <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{proofThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a proof to be settled or approved)</p>
+
+  <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{noteThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a note to be opened)</p>
 
   <h3>Permissions in force</h3>
   {#each PERMISSION_ACTIONS as a (a)}

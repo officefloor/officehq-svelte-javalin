@@ -13,6 +13,9 @@
   let corrects = $state('');
   let error = $state('');
   let saving = $state(false);
+  // The edit button's lock has not answered yet; `typed`: the form was typed into since it filled.
+  let locking = $state(false);
+  let typed = false;
   // A refused action on a claim, shown on that claim's row until its next action is taken.
   let claimErrors = $state<Record<number, string>>({});
   let acting = $state<number | null>(null);
@@ -147,16 +150,26 @@
       return;
     }
     acting = c.id;
+    // The editor fills at once with the claim as shown, so what is typed while the lock is being
+    // taken is kept; saving waits for the lock's answer.
+    const before = editingId;
+    fill(c);
+    typed = false;
+    locking = true;
     try {
       const locked = await lockClaim(sheet, c.id);
-      const before = editingId;
-      fill(locked);
+      if (!typed && editingId === c.id) fill(locked);
       if (before !== null && before !== c.id) unlockClaim(sheet, before).catch(() => undefined);
     } catch (e) {
-      if (editingId === c.id) reset();
+      if (editingId === c.id) {
+        reset();
+        // The editor open before has been closed: give up its lock too.
+        if (before !== null && before !== c.id) unlockClaim(sheet, before).catch(() => undefined);
+      }
       claimErrors[c.id] = (e as Error).message;
     } finally {
       acting = null;
+      locking = false;
     }
   }
 
@@ -186,7 +199,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (saving) return; // a second submit before the first has answered
+    if (saving || locking) return; // a second submit before the first has answered, or the lock has not
     error = '';
     saving = true;
     try {
@@ -202,11 +215,11 @@
 </script>
 
 <form data-testid="claim-form" onsubmit={submit}>
-  <label>Amount <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} /></label>
-  <label>Date <input data-testid="claim-form-date" placeholder="YYYY-MM-DD" bind:value={date} oninput={() => (error = '')} /></label>
-  <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} /></label>
-  <label>Corrects # <input data-testid="claim-form-corrects" placeholder="for a negative amount" bind:value={corrects} oninput={() => (error = '')} /></label>
-  <button type="submit" data-testid="claim-form-submit" disabled={saving}>
+  <label>Amount <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} oninput={() => { error = ''; typed = true; }} /></label>
+  <label>Date <input data-testid="claim-form-date" placeholder="YYYY-MM-DD" bind:value={date} oninput={() => { error = ''; typed = true; }} /></label>
+  <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => { error = ''; typed = true; }} /></label>
+  <label>Corrects # <input data-testid="claim-form-corrects" placeholder="for a negative amount" bind:value={corrects} oninput={() => { error = ''; typed = true; }} /></label>
+  <button type="submit" data-testid="claim-form-submit" disabled={saving || locking}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
   {#if error}<p role="alert" data-testid="claim-form-error">{error}</p>{/if}

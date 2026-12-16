@@ -408,8 +408,9 @@ public final class ClaimController {
         boolean deferred;
         int proofs;
         BigDecimal frozen;
+        String note;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -426,6 +427,7 @@ public final class ClaimController {
                         && rs.getDate(7).toLocalDate().isAfter(SheetController.today(c, sheet));
                 proofs = rs.getInt(8);
                 frozen = rs.getBigDecimal(9);
+                note = rs.getString(10);
                 PeriodController.refuseIfClosed(c, sheet, claimDate);
             }
         }
@@ -465,6 +467,19 @@ public final class ClaimController {
         }
         if (t == Transition.APPROVE && user.equals(openedBy)) {
             throw new ConflictResponse("The user who opened a claim cannot approve it.");
+        }
+        // A claim whose live due is above the note threshold in force on its date cannot be
+        // opened while its note is empty.
+        if (t == Transition.OPEN && (note == null || note.trim().isEmpty())) {
+            BigDecimal noteThreshold = SettingsController.noteThresholdOn(c, sheet, claimDate);
+            if (noteThreshold != null) {
+                BigDecimal figure = figure(c, sheet, claimId);
+                BigDecimal live = correction ? figure : withLate(figure, late(c, sheet), status, claimDate, dueBy);
+                if (live != null && live.compareTo(noteThreshold) > 0) {
+                    throw new ConflictResponse("A claim due above the note threshold (" + money(noteThreshold)
+                            + ") needs a note before it can be opened.");
+                }
+            }
         }
         String audited = number;
         if (t == Transition.OPEN) {

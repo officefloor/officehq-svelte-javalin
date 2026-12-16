@@ -12,7 +12,7 @@ import type { Grade } from './people.svelte';
 // value in force on a date is the one with the latest from-date on or before it; before every
 // from-date, the sheet's starting value (floor 1.00, late percent 0.00, terms 14; none for the
 // clerk limit, the cap and a grade's own terms). The policy date and period numbering are not dated.
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold'] as const;
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'] as const;
 export type DatedKey = (typeof DATED_KEYS)[number];
 /** A value recorded from a date (YYYY-MM-DD); '' is a blank value. */
 export type Dated = { from: string; value: string };
@@ -134,6 +134,12 @@ export function proofThresholdOn(date: string | null): string {
   return valueOn('proof-threshold', date);
 }
 
+/** The note threshold in force on the date; '' when none. A claim whose due is above the threshold
+ *  in force on its date cannot be opened while its note is empty. */
+export function noteThresholdOn(date: string | null): string {
+  return valueOn('note-threshold', date);
+}
+
 /** Re-read the sheet's settings from the store. */
 export async function loadSettings(sheet: string): Promise<void> {
   apply(await getJson<Settings>(`${base(sheet)}/settings`));
@@ -146,9 +152,9 @@ export function clearSettings(): void {
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string },
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string },
   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; from?: Partial<Record<DatedKey, string>> } = {};
+  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; from?: Partial<Record<DatedKey, string>> } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -199,6 +205,11 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     if (v && !MONEY.test(v)) throw new Error('Enter the proof threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
     body.proofThreshold = v;
   }
+  if (changed.noteThreshold !== undefined) {
+    const v = changed.noteThreshold.trim();
+    if (v && !MONEY.test(v)) throw new Error('Enter the note threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
+    body.noteThreshold = v;
+  }
   if (changed.graceDays !== undefined) {
     const v = changed.graceDays.trim();
     if (v && !DAYS.test(v)) throw new Error('Enter the grace days as a whole number of days, 0 or more, or leave it blank for off.');
@@ -223,6 +234,7 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     'terms-A': body.gradeTerms?.A !== undefined, 'terms-B': body.gradeTerms?.B !== undefined, 'terms-C': body.gradeTerms?.C !== undefined,
     'late-pct': body.latePct !== undefined, cap: body.cap !== undefined,
     'proof-threshold': body.proofThreshold !== undefined,
+    'note-threshold': body.noteThreshold !== undefined,
   };
   const froms: Partial<Record<DatedKey, string>> = {};
   for (const key of DATED_KEYS) {
