@@ -1,0 +1,64 @@
+{
+  "checkpoint": 214,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp214_max-open-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "acca4d0cb48ec32b19b9b61bed94d950be8c23b1",
+  "reset_sha": "",
+  "preagent_sha": "c6e0f5e3b7ce135c5d25db5d84a4b8fe66bd19cf",
+  "prev_sha": "c6e0f5e3b7ce135c5d25db5d84a4b8fe66bd19cf",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7603386000000001,
+    "input_tokens": 36,
+    "output_tokens": 7766,
+    "cache_read_tokens": 753853,
+    "cache_creation_tokens": 56763,
+    "num_turns": 18,
+    "duration_ms": 205148,
+    "duration_api_ms": 92833,
+    "model": "claude-opus-5-5",
+    "session_id": "a1214980-f34f-459e-84db-89d53a943387",
+    "stop_reason": "success",
+    "result_text": "I've added the per-person limit on open claims, and all 4 acceptance tests pass in `bin/e2e`.\n\n**What it does now:**\n- The sheet settings have a new \"Maximum open claims\" field (`setting-max-open`), with the value in force shown beside it (`setting-max-open-current`). It takes a whole number, or blank for no limit, and isn't dated. Saving it writes `SETTING_CHANGED key=max-open value=<n>` to the audit file.\n- Opening a claim is refused when the person already has that many claims that are OPEN or PENDING. The check sits in the shared open step in `ClaimController.java`, so it covers the open button, the bulk open button and a paste without separate code for each.\n- A refused paste shows the paste error and writes nothing.\n\n**Files changed:**\n- **Stored data:** new migration `V113__sheet_max_open.sql` adds a nullable `max_open` column to the sheet.\n- **Server:** `SettingsController.java` checks, saves, audits and returns the setting. `ClaimController.java` has the new check, next to the existing per-period cap check. `CloneController.java` now copies the setting when a sheet is cloned; you didn't ask for that, but the other sheet settings are copied the same way.\n- **Front end:** `SheetSettings.svelte` has the field and its validation, and `people.svelte.ts` has the new settings field.\n\nOne behaviour to know about: the check also runs when a steward moves a claim out of REVIEW to OPEN, which is how the existing per-period cap works. A claim that is sent to REVIEW when someone opens it is checked against the limit at that moment too.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7603386000000001,
+        "num_turns": 18,
+        "duration_ms": 205148,
+        "duration_api_ms": 92833,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp214.agent.jsonl",
+  "agent_diff_file": "cp214.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
