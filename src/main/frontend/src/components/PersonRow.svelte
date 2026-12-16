@@ -527,6 +527,60 @@
     if (id !== null) release(id);
   }
 
+  /** The amount typed in each claim's own entry, by claim id. */
+  let inlineAmounts = $state<Record<number, string>>({});
+
+  /** Saves the amount typed in a draft's row, keeping its date, note and corrects: an edit by the claim form's rules. */
+  async function saveInline(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    if (c.status !== 'DRAFT') {
+      claimErrors[c.id] = c.status === 'OPEN' || c.status === 'PENDING'
+        ? 'An open claim cannot be edited: void it and add a new one.'
+        : `A ${c.status} claim cannot be edited.`;
+      return;
+    }
+    const amt = (inlineAmounts[c.id] ?? '').trim();
+    if (!SIGNED_AMOUNT.test(amt)) {
+      claimErrors[c.id] = 'Type an amount with up to two decimals (negative for a correction).';
+      return;
+    }
+    const negative = amt.startsWith('-') && Number(amt) !== 0;
+    const corr = (c.corrects ?? '').trim();
+    if (negative && corr === '') {
+      claimErrors[c.id] = 'A negative amount is a correction: name the settled claim it corrects.';
+      return;
+    }
+    if (!negative && corr !== '') {
+      claimErrors[c.id] = 'Only a negative amount corrects a claim.';
+      return;
+    }
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}`,
+        { amount: amt, date: c.date, note: c.note, corrects: corr });
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+      delete inlineAmounts[c.id];
+      // The save let go of this user's lock: an editor open on the claim closes with it.
+      if (editingId === c.id) reset();
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 423
+        ? 'Someone else is editing this claim: try again once they save or cancel.'
+        : e instanceof HttpError && e.status === 403
+        ? 'Your role may not edit a claim on this sheet.'
+        : e instanceof HttpError && e.status === 409
+        ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, or is no longer a draft."
+        : e instanceof HttpError && e.status === 400
+        ? 'Type an amount with up to two decimals (negative for a correction).'
+        : 'The claim could not be saved.';
+    } finally {
+      changing = null;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -781,6 +835,14 @@
         {:else}
           <button type="button" data-testid="claim-edit" disabled={locking} onclick={() => openEditor(c)}>Edit</button>
         {/if}
+        <input
+          data-testid="claim-inline-amount"
+          placeholder="Amount"
+          aria-label="New amount"
+          value={inlineAmounts[c.id] ?? ''}
+          oninput={(e) => { inlineAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-inline-save" disabled={changing === c.id} onclick={() => saveInline(c)}>Save amount</button>
       </td>
     </tr>
   {/each}
