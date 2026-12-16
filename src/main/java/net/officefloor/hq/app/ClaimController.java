@@ -95,7 +95,7 @@ public final class ClaimController {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Claim(keys.getLong(1), personId,
-                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null));
+                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null));
                 }
             }
         }
@@ -120,7 +120,7 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.number, c.due FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
                 ps.setLong(1, claimId);
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
@@ -128,7 +128,7 @@ public final class ClaimController {
                     audit("CLAIM_EDITED", sheet, Audit.user(ctx), rs.getString(2), v, number);
                     ctx.json(new Claim(claimId, rs.getLong(1),
                             v.amount().toPlainString(), v.date().toString(), v.note(), rs.getString(3), number,
-                            money(rs.getBigDecimal(5))));
+                            money(rs.getBigDecimal(5)), rs.getString(6)));
                 }
             }
         }
@@ -164,8 +164,9 @@ public final class ClaimController {
         // cannot both succeed.
         String status;
         Integer number;
+        String openedBy;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT status, number FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT status, number, opened_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -174,15 +175,21 @@ public final class ClaimController {
                 }
                 status = rs.getString(1);
                 number = (Integer) rs.getObject(2);
+                openedBy = rs.getString(3);
             }
         }
         if (!t.from.contains(status)) {
             throw new ConflictResponse(t.refusal);
         }
+        // Four eyes: whoever opened a claim cannot also settle it.
+        if (t == Transition.SETTLE && user.equals(openedBy)) {
+            throw new ConflictResponse("The user who opened a claim cannot settle it.");
+        }
         Integer audited = number;
         if (t == Transition.OPEN) {
             number = nextNumber(c, sheet);
             audited = number;
+            openedBy = user;
         } else if (t == Transition.VOID) {
             number = null;
         }
@@ -190,15 +197,16 @@ public final class ClaimController {
         // (none when no rate applies on that date).
         BigDecimal due = t == Transition.SETTLE ? currentDue(c, sheet, claimId) : null;
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET status = ?, number = ?, due = ? WHERE id = ?")) {
+                "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ?")) {
             ps.setString(1, t.to);
             ps.setObject(2, number, java.sql.Types.INTEGER);
             ps.setBigDecimal(3, due);
-            ps.setLong(4, claimId);
+            ps.setString(4, openedBy);
+            ps.setLong(5, claimId);
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number, c.due"
+                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number, c.due, c.opened_by"
                         + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
             ps.setLong(1, claimId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -212,7 +220,7 @@ public final class ClaimController {
                 }
                 return new Claim(claimId, rs.getLong(1), v.amount().toPlainString(),
                         v.date().toString(), v.note(), rs.getString(6), (Integer) rs.getObject(7),
-                        money(rs.getBigDecimal(8)));
+                        money(rs.getBigDecimal(8)), rs.getString(9));
             }
         }
     }
@@ -271,14 +279,14 @@ public final class ClaimController {
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, number, due FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status, number, due, opened_by FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Claim claim = new Claim(rs.getLong(1), rs.getLong(2),
                             rs.getBigDecimal(3).setScale(2).toPlainString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            (Integer) rs.getObject(7), money(rs.getBigDecimal(8)));
+                            (Integer) rs.getObject(7), money(rs.getBigDecimal(8)), rs.getString(9));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
@@ -329,6 +337,6 @@ public final class ClaimController {
     }
 
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Integer number, String due) {
+            Integer number, String due, String openedBy) {
     }
 }
