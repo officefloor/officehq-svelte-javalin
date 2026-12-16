@@ -46,6 +46,12 @@ public final class SheetController {
             throw new BadRequestResponse("Enter today as a date (YYYY-MM-DD).");
         }
         try (Connection c = Database.dataSource().getConnection()) {
+            // The sheet as it stands at the end of the today it is leaving, for a statement as of
+            // a date (Snapshot).
+            LocalDate leaving = today(c, id);
+            if (!date.equals(leaving)) {
+                Snapshot.take(id, leaving);
+            }
             c.setAutoCommit(false);
             java.util.List<PeriodController.Period> closed;
             try {

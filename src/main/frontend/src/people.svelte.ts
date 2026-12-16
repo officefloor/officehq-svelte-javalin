@@ -209,9 +209,12 @@ export async function updatePerson(sheet: string, id: number, version: number, n
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 
-/** Take the person's statement: binds their counting claims to their figures now. */
-export async function takeStatement(sheet: string, id: number): Promise<void> {
-  const saved = await postJson<Person>(`${base(sheet)}/${id}/statement`, {});
+/** Take the person's statement: binds their counting claims to their figures now, or as of the
+ *  date `asOf` (on or before the sheet's today; blank: now). */
+export async function takeStatement(sheet: string, id: number, asOf = ''): Promise<void> {
+  const date = asOf.trim();
+  if (date && !DATE.test(date)) throw new Error("Enter the statement's date as YYYY-MM-DD.");
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/statement`, date ? { asOf: date } : {});
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 
