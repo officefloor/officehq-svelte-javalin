@@ -48,6 +48,11 @@
   // Each grade's own proof threshold as typed (dated); blank clears it (the grade then uses the sheet's).
   let gradeProof = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let proofGradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // Each grade's own clerk limit as typed (dated); blank clears it (the grade then uses the sheet's).
+  let gradeLimit = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let limitGradeTouched = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // The grade whose clerk limit was focused last (while lastFocused is 'gradeLimit').
+  let limitGradeFocused = $state<Grade | null>(null);
   // The note threshold (blank for none): a claim whose due is above the one in force on its date
   // cannot be opened while its note is empty.
   let noteThreshold = $state('');
@@ -89,11 +94,11 @@
   let entryTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'escalate' | 'reviewSla' | 'defaultGrade' | 'proofKinds' | 'parent' | 'fiscal' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'review' | 'grace' | 'entry' | 'pot' | 'alert' | 'escalate' | 'reviewSla' | 'defaultGrade' | 'proofKinds' | 'parent' | 'fiscal' | 'gradeLimit' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'note-threshold' | 'review-threshold' | 'rounding';
   let froms = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '',
   });
   // The permission matrix as typed: each action's roles, comma separated; blank for the standing rule.
   // An entry is saved when typed into, or when it was the field last focused while nothing else was
@@ -134,6 +139,14 @@
     event.preventDefault();
     if (savingSettings) return; // a second submit before the first has answered
     settingsError = '';
+    // A grade's clerk limit last focused is saved, even with no keystroke, while nothing was typed into.
+    const nothingTyped = !limitTouched && !floorTouched && !roundingTouched && !termsTouched && !lateTouched && !capTouched
+      && !potTouched && !alertTouched && !escalateTouched && !reviewSlaTouched && !defaultGradeTouched && !proofKindsTouched
+      && !parentTouched && !fiscalTouched && !proofTouched && !noteTouched && !reviewTouched && !policyTouched
+      && !numberingTouched && !graceTouched && !entryTouched
+      && !GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g] || proofGradeTouched[g] || limitGradeTouched[g])
+      && !PERM_ACTIONS.some((a) => permTouched[a]);
+    if (nothingTyped && lastFocused === 'gradeLimit' && limitGradeFocused !== null) limitGradeTouched[limitGradeFocused] = true;
     const limit = clerkLimit.trim();
     const least = floor.trim();
     // With nothing typed into, the save sends both settings as they are typed.
@@ -144,7 +157,7 @@
     // typed into, even with no keystroke (blanking an already blank field changes it back to the
     // sheet's today). Saving another setting leaves an untouched policy date as it is stored.
     const numbering = numberingFrom.trim();
-    const anyGradeTouched = GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g] || proofGradeTouched[g]);
+    const anyGradeTouched = GRADES.some((g) => gradeTouched[g] || graceGradeTouched[g] || proofGradeTouched[g] || limitGradeTouched[g]);
     // The clerk limit is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
     const limitChanged = limitTouched || (!floorTouched && !roundingTouched && !termsTouched && !lateTouched && !anyGradeTouched
@@ -176,7 +189,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; defaultGrade?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; rounding?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; defaultGrade?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; gradeLimit?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -260,6 +273,15 @@
         return;
       }
       body.gradeProof = { ...body.gradeProof, [g]: own };
+    }
+    for (const g of GRADES) {
+      if (!limitGradeTouched[g]) continue;
+      const own = gradeLimit[g].trim();
+      if (own !== '' && !LIMIT.test(own)) {
+        settingsError = `Type the clerk limit of grade ${g} as 0.00 or more, with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
+      body.gradeLimit = { ...body.gradeLimit, [g]: own };
     }
     if (lateTouched || (both && late !== '')) {
       if (!LIMIT.test(late)) {
@@ -392,6 +414,7 @@
     // Each dated setting saved goes with its from-date, when one is typed.
     const saved: DatedKey[] = [];
     if (body.clerkLimit !== undefined) saved.push('clerk-limit');
+    for (const g of GRADES) if (body.gradeLimit?.[g] !== undefined) saved.push(`clerk-limit-${g}`);
     if (body.floor !== undefined) saved.push('floor');
     if (body.rounding !== undefined) saved.push('rounding');
     if (body.terms !== undefined) saved.push('terms');
@@ -422,6 +445,7 @@
       gradeTouched = { A: false, B: false, C: false };
       graceGradeTouched = { A: false, B: false, C: false };
       proofGradeTouched = { A: false, B: false, C: false };
+      limitGradeTouched = { A: false, B: false, C: false };
       lateTouched = false;
       capTouched = false;
       potTouched = false;
@@ -461,6 +485,7 @@
     else if (key === 'proof-threshold') proofTouched = true;
     else if (key === 'note-threshold') noteTouched = true;
     else if (key === 'review-threshold') reviewTouched = true;
+    else if (key.startsWith('clerk-limit-')) limitGradeTouched[key.slice(12) as Grade] = true;
     else if (key.startsWith('proof-threshold-')) proofGradeTouched[key.slice(16) as Grade] = true;
     else if (key.startsWith('grace-')) graceGradeTouched[key.slice(6) as Grade] = true;
     else gradeTouched[key.slice(6) as Grade] = true;
@@ -535,6 +560,21 @@
       <input data-testid="setting-clerk-limit-from" bind:value={froms['clerk-limit']}
         oninput={() => fromTyped('clerk-limit')} />
     </label>
+    {#each GRADES as g (g)}
+      <p>Clerk limit of grade {g} <strong data-testid="setting-clerk-limit-{g}-current">{fig(people.settings.gradeLimit?.[g] ?? '')}</strong>
+        {#if people.settings.gradeLimit?.[g] === undefined}(uses the sheet's){/if}</p>
+      <label>
+        Clerk limit of grade {g} (blank for the sheet's)
+        <input data-testid="setting-clerk-limit-{g}" bind:value={gradeLimit[g]}
+          onfocus={() => { lastFocused = 'gradeLimit'; limitGradeFocused = g; }}
+          oninput={() => { settingsError = ''; limitGradeTouched[g] = true; }} />
+      </label>
+      <label>
+        From (blank for the sheet's today)
+        <input data-testid="setting-clerk-limit-{g}-from" bind:value={froms[`clerk-limit-${g}`]}
+          oninput={() => fromTyped(`clerk-limit-${g}`)} />
+      </label>
+    {/each}
     <p>Floor <strong data-testid="setting-floor-current">{fig(people.settings.floor)}</strong></p>
     <label>
       Floor (the least a claim's live due can be)

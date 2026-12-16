@@ -49,7 +49,7 @@ public final class SettingsController {
     private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
     private static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that are dated: each value holds from a from-date. */
-    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "note-threshold", "review-threshold", "rounding");
+    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "clerk-limit-A", "clerk-limit-B", "clerk-limit-C", "note-threshold", "review-threshold", "rounding");
     /** The rounding modes a sheet may have: a claim with one in force on its date rounds by it. */
     private static final Set<String> ROUNDINGS = Set.of("half-up", "half-even");
 
@@ -107,6 +107,7 @@ public final class SettingsController {
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
         boolean setGradeGrace = req != null && req.gradeGrace() != null && !req.gradeGrace().isEmpty();
         boolean setGradeProof = req != null && req.gradeProof() != null && !req.gradeProof().isEmpty();
+        boolean setGradeLimit = req != null && req.gradeLimit() != null && !req.gradeLimit().isEmpty();
         // Each permission entry given, in action order: the roles as a comma separated list ("" for blank).
         Map<String, String> perms = new java.util.LinkedHashMap<>();
         if (req != null && req.permissions() != null) {
@@ -124,7 +125,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setGradeLimit && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -177,6 +178,29 @@ public final class SettingsController {
                     throw new BadRequestResponse("the proof threshold of grade " + grade + " must be 0.00 or more with up to two decimals, or blank");
                 } else {
                     gradeProof.put(grade, new BigDecimal(text).setScale(2));
+                }
+            }
+        }
+        // Each grade's own clerk limit given, in grade order; null clears it (the grade uses the sheet's).
+        Map<String, BigDecimal> gradeLimit = new java.util.LinkedHashMap<>();
+        if (setGradeLimit) {
+            for (String grade : req.gradeLimit().keySet()) {
+                if (!GRADES.contains(grade)) {
+                    throw new BadRequestResponse("grade must be A, B or C");
+                }
+            }
+            for (String grade : GRADES) {
+                String text = req.gradeLimit().get(grade);
+                if (text == null) {
+                    continue;
+                }
+                text = text.trim();
+                if (text.isEmpty()) {
+                    gradeLimit.put(grade, null);
+                } else if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("the clerk limit of grade " + grade + " must be 0.00 or more with up to two decimals, or blank");
+                } else {
+                    gradeLimit.put(grade, new BigDecimal(text).setScale(2));
                 }
             }
         }
@@ -423,6 +447,11 @@ public final class SettingsController {
             if (setLimit) {
                 before.add(Rollup.take(c, sheet));
                 entries.add(record(c, sheet, user, "clerk-limit", limit == null ? null : limit.toPlainString(), froms, today));
+            }
+            for (Map.Entry<String, BigDecimal> e : gradeLimit.entrySet()) {
+                before.add(Rollup.take(c, sheet));
+                entries.add(record(c, sheet, user, "clerk-limit-" + e.getKey(),
+                        e.getValue() == null ? null : e.getValue().toPlainString(), froms, today));
             }
             if (setFloor) {
                 before.add(Rollup.take(c, sheet));
@@ -720,6 +749,7 @@ public final class SettingsController {
         BigDecimal proof = proofThreshold(c, sheet, today);
         out.put("proofThreshold", proof == null ? null : proof.toPlainString());
         out.put("gradeProof", gradeProof(c, sheet, today));
+        out.put("gradeLimit", gradeLimit(c, sheet, today));
         BigDecimal note = noteThreshold(c, sheet, today);
         out.put("noteThreshold", note == null ? null : note.toPlainString());
         BigDecimal review = reviewThreshold(c, sheet, today);
@@ -795,6 +825,30 @@ public final class SettingsController {
     /** The sheet's clerk limit in force on its today, or null when it has none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         return moneyOn(c, sheet, "clerk-limit", SheetController.today(c, sheet), null);
+    }
+
+    /** Each grade's own clerk limit in force on {@code date}, by grade; a grade without one then is left out. */
+    static Map<String, String> gradeLimit(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        Map<String, String> out = new java.util.TreeMap<>();
+        for (String grade : GRADES) {
+            BigDecimal v = moneyOn(c, sheet, "clerk-limit-" + grade, date, null);
+            if (v != null) {
+                out.put(grade, v.toPlainString());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The clerk limit in force for a claim of the person: the limit, in force on the sheet's today,
+     * of the person's grade then when one is set; else the sheet's in force then. Null when there is none.
+     */
+    static BigDecimal clerkLimitFor(Connection c, String sheet, long personId) throws SQLException {
+        java.time.LocalDate today = SheetController.today(c, sheet);
+        List<PersonController.DatedGrade> grades = PersonController.gradesBySheet(c, sheet).get(personId);
+        String grade = grades == null ? null : PersonController.gradeOn(grades, today);
+        BigDecimal own = grade == null ? null : moneyOn(c, sheet, "clerk-limit-" + grade, today, null);
+        return own != null ? own : moneyOn(c, sheet, "clerk-limit", today, null);
     }
 
     /**
@@ -1323,7 +1377,7 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String rounding, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
-            Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth,
+            Map<String, String> gradeGrace, Map<String, String> gradeProof, Map<String, String> gradeLimit, String pot, String parent, String fiscalStartMonth,
             String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
     }
 

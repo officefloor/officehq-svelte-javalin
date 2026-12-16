@@ -733,10 +733,11 @@ public final class ClaimController {
                     throw new ConflictResponse("a claim whose due is above the note threshold needs a note before it is opened");
                 }
             }
-            // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
+            // A clerk settles only a claim whose due is at or below the clerk limit in force for it
+            // (its person's grade's on the sheet's today when one is set, else the sheet's; a due of
             // n/a is within any limit); one above it goes to PENDING for a steward to approve.
             if (to.equals("SETTLED") && claim.status().equals("OPEN") && !steward) {
-                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                BigDecimal limit = SettingsController.clerkLimitFor(c, sheet, claim.personId());
                 BigDecimal due = dueNow(c, sheet, claim);
                 if (limit != null && due != null && due.compareTo(limit) > 0) {
                     to = "PENDING";
@@ -943,7 +944,8 @@ public final class ClaimController {
             LocalDate date = LocalDate.parse(claim.date());
             refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
             PersonController.refuseIfRetired(c, sheet, toId, date);
-            refuseUnlessCorrectable(c, sheet, toId, claim.corrects(), new BigDecimal(claim.amount()), claim.id());
+            // A correction moves with what it corrects unchanged: it still may not exceed what remains.
+            refuseUnlessWithinRemaining(c, sheet, claim.corrects(), new BigDecimal(claim.amount()), claim.id());
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq "
@@ -2061,6 +2063,12 @@ public final class ClaimController {
     private static void refuseUnlessCorrectable(Connection c, String sheet, long personId, String corrects,
             BigDecimal amount, Long self) throws SQLException {
         refuseUnlessCorrectable(c, sheet, personId, corrects);
+        refuseUnlessWithinRemaining(c, sheet, corrects, amount, self);
+    }
+
+    /** Refuses a correction of {@code corrects} by {@code amount} beyond what remains of it, the claim {@code self} aside. */
+    private static void refuseUnlessWithinRemaining(Connection c, String sheet, String corrects, BigDecimal amount,
+            Long self) throws SQLException {
         if (corrects == null) {
             return;
         }
@@ -2070,7 +2078,9 @@ public final class ClaimController {
             ps.setString(1, sheet);
             ps.setString(2, corrects);
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
+                if (!rs.next()) {
+                    return; // what it corrects is no longer settled: nothing remains to exceed
+                }
                 target = rs.getBigDecimal(1);
             }
         }
