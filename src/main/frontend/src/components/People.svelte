@@ -5,6 +5,7 @@
   import { periods, personPeriodDue, periodOf } from '../periods.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
   import { personCutTotal, sheetCutTotal } from '../pools.svelte';
+  import { csvValue, downloadCsv } from '../csv';
   import Claims from './Claims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
@@ -151,12 +152,6 @@
     return due === null ? 'n/a' : money(due);
   }
 
-  // A CSV value, wrapped in double quotes (any quote inside doubled) when it holds a comma, a
-  // quote or a line break.
-  function csvValue(v: string): string {
-    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
-  }
-
   // Download every person, retired included, in list order, with the grade in force today and
   // the due-total as shown.
   function exportPeople(): void {
@@ -180,16 +175,6 @@
       }
     }
     downloadCsv(lines, `claims-${sheet}.csv`);
-  }
-
-  function downloadCsv(lines: string[], filename: string): void {
-    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   // A refused action on a person, shown on that person's row until their next action is taken.
