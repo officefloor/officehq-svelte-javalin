@@ -209,6 +209,12 @@ export async function takeStatement(sheet: string, id: number): Promise<void> {
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 
+/** Cancel the person's last statement (a steward's): its claims are live again. */
+export async function cancelStatement(sheet: string, id: number): Promise<void> {
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/unstate`, {});
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
 /** Retire the person from `date` (blank: the sheet's today). */
 export async function retirePerson(sheet: string, id: number, date: string): Promise<void> {
   const d = date.trim();

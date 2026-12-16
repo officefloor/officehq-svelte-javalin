@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -105,6 +105,20 @@
     stating = p.id;
     try {
       await takeStatement(sheet, p.id);
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      stating = null;
+    }
+  }
+
+  async function unstate(p: Person): Promise<void> {
+    if (stating === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    stating = p.id;
+    try {
+      await cancelStatement(sheet, p.id);
     } catch (e) {
       personErrors[p.id] = (e as Error).message;
     } finally {
@@ -367,6 +381,7 @@
           {watchedBy(p, session.user) ? 'Unwatch' : 'Watch'}</button>
         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
+        <button type="button" data-testid="person-unstate" disabled={stating === p.id} onclick={() => unstate(p)}>Cancel statement</button>
         <label>
           Retire from
           <input data-testid="person-retire-date" placeholder="YYYY-MM-DD" bind:value={retireDates[p.id]}

@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -322,9 +323,95 @@ public final class PersonController {
                     ps.setLong(3, personId);
                     ps.executeUpdate();
                 }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_statement (person_id, seq, stated_total, statement_date)"
+                                + " SELECT id, statement_count, stated_total, statement_date FROM person WHERE id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.executeUpdate();
+                }
                 Person out = person(c, sheet, personId);
                 c.commit();
                 Audit.change("STATEMENT", sheet, user, "name=" + name, "due-total=" + shown, "claims=" + counted);
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/unstate — cancels the person's last statement: the
+     * claims it bound are live again (a figure an earlier statement bound is not restored), the
+     * statement count goes down by one and the person shows the statement before it, or none. Only
+     * a steward may cancel (403 otherwise); a person with no statement is refused (409).
+     */
+    public static void unstate(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String name;
+                int count;
+                String cancelled;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, statement_count, stated_total FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such person");
+                        }
+                        name = rs.getString(1);
+                        count = rs.getInt(2);
+                        cancelled = rs.getString(3);
+                    }
+                }
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("Only a steward can cancel a statement.");
+                }
+                if (count == 0) {
+                    throw new ConflictResponse(name + " has no statement to cancel.");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE person_id = ? AND stated")) {
+                    ps.setLong(1, personId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM person_statement WHERE person_id = ? AND seq >= ?")) {
+                    ps.setLong(1, personId);
+                    ps.setInt(2, count);
+                    ps.executeUpdate();
+                }
+                String before = null;
+                Date beforeDate = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT stated_total, statement_date FROM person_statement WHERE person_id = ? AND seq = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setInt(2, count - 1);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            before = rs.getString(1);
+                            beforeDate = rs.getDate(2);
+                        }
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE id = ?")) {
+                    ps.setInt(1, count - 1);
+                    ps.setString(2, before);
+                    ps.setDate(3, beforeDate);
+                    ps.setLong(4, personId);
+                    ps.executeUpdate();
+                }
+                Person out = person(c, sheet, personId);
+                c.commit();
+                Audit.change("STATEMENT_CANCELLED", sheet, user, "name=" + name, "due-total=" + cancelled);
                 ctx.json(out);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
