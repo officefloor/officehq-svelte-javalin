@@ -96,8 +96,10 @@ public final class Rollup {
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
             ClaimController.Late late = ClaimController.late(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
-                ps.setString(1, sheet);
+                    "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
+                            + ", p.held FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
+                ps.setDate(1, java.sql.Date.valueOf(today));
+                ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         long id = rs.getLong(1);
@@ -120,14 +122,15 @@ public final class Rollup {
                                 fixed |= figure != null;
                             } else {
                                 figure = ClaimController.currentDue(c, sheet, claim.id());
+                                fixed |= figure != null;
                             }
                             figure = ClaimController.withLate(figure, late, claim);
                             if (figure != null) {
                                 due = due.add(figure);
                             }
                         }
-                        // As the screen shows it: n/a when the grade has no rate today and no
-                        // counted claim keeps a fixed figure.
+                        // As the screen shows it: n/a when the grade in force today has no rate
+                        // today and no counted claim has a figure.
                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
                         people.put(id, new Figures(rs.getString(2), claimed,
                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due))));

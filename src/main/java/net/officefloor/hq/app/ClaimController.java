@@ -304,7 +304,7 @@ public final class ClaimController {
      */
     static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, (SELECT r.pct FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = p.grade"
+                "SELECT c.amount, (SELECT r.pct FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOnSql("c.claim_date")
                         + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
                         + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1), s.floor"
                         + " FROM claim c JOIN sheet s ON s.id = c.sheet_id JOIN person p ON p.id = c.person_id"

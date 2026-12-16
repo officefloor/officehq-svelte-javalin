@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, cents, counted, type Claim, type Grade, type Person } from './people.svelte';
+import { GRADES, cents, counted, gradeOn, type Claim, type Grade, type Person } from './people.svelte';
 import { settings } from './settings.svelte';
 import { session } from './session.svelte';
 
@@ -59,19 +59,14 @@ function dueCents(amountCents: number, pct: string | undefined): number | null {
   return Math.max(roundedHundredth(BigInt(amountCents) * BigInt(cents(pct))), cents(settings.floor));
 }
 
-/** Whether the claim keeps a figure that no rate or grade change alters: settled, or bound by a statement. */
-function fixedFigure(c: Claim): boolean {
-  return c.due !== null || (c.stated && c.statedDue !== null);
-}
-
 /**
  * A claim's due, in cents: the figure fixed when it was settled, else the one its person's last
- * statement bound it to, else live at the rate its person's grade has on the claim's date, with
- * the late charge on top; null with none.
+ * statement bound it to, else live at the rate of the grade its person has in force on the claim's
+ * date, with the late charge on top; null with none.
  */
-export function claimDue(c: Claim, grade: Grade): number | null {
+export function claimDue(c: Claim, p: Person): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(grade, c.date));
+  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date));
   return figure === null ? null : figure + lateCents(c, figure, session.today);
 }
 
@@ -102,10 +97,6 @@ function roundedHundredth(exact: bigint): number {
 
 /**
  * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
- * 0 with none. Null (n/a) when their grade has no rate on the sheet's today, unless a counted
- * claim keeps a fixed figure (settled, or bound by a statement): then it is the sum of the figures
- * there are.
- */
 /** A date (YYYY-MM-DD) plus a number of days. */
 function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -130,11 +121,17 @@ export function overdueClaims(p: Person, today: string | null): Claim[] {
 
 /** The sum of the dues of a person's counted overdue claims, in cents (a due of n/a adds nothing). */
 export function overdueCents(p: Person, today: string | null): number {
-  return overdueClaims(p, today).reduce((sum, c) => sum + (claimDue(c, p.grade) ?? 0), 0);
+  return overdueClaims(p, today).reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
 }
 
+/**
+ * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
+ * 0 with none. Null (n/a) when the grade they have in force on the sheet's today has no rate on
+ * it, unless a counted claim has a figure (fixed, or live at an earlier grade's rate): then it is
+ * the sum of the figures there are.
+ */
 export function personDue(p: Person, today: string | null): number | null {
   const list = counted(p);
-  if (rateOn(p.grade, today) === undefined && !list.some(fixedFigure)) return null;
-  return list.reduce((sum, c) => sum + (claimDue(c, p.grade) ?? 0), 0);
+  if (rateOn(gradeOn(p, today), today) === undefined && !list.some((c) => claimDue(c, p) !== null)) return null;
+  return list.reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
 }

@@ -23,7 +23,13 @@ export function counts(c: Claim, p: Person): boolean {
 export function counted(p: Person): Claim[] {
   return p.claims.filter((c) => counts(c, p));
 }
-export type Person = { id: number; name: string; grade: Grade;
+/** A grade recorded for a person, in force from its from-date. */
+export type DatedGrade = { grade: Grade; from: string };
+export type Person = { id: number; name: string;
+  /** The first grade the person was given, in force from the beginning of time. */
+  grade: Grade;
+  /** The grades recorded since, each in force from its from-date, in from-date order. */
+  grades: DatedGrade[];
   /** The version of the stored values, bumped by each save; an edit sends the version it loaded. */
   version: number; claims: Claim[];
   /** How many statements were taken, and the last one's due-total and date (null before the first). */
@@ -41,6 +47,14 @@ export function retired(p: Person): boolean {
 }
 
 export const GRADES: Grade[] = ['A', 'B', 'C'];
+
+/** The person's grade in force on the date: the recorded one with the latest from-date on or
+ *  before it, else their first grade. */
+export function gradeOn(p: Person, date: string | null): Grade {
+  let best = p.grade;
+  for (const g of p.grades) if (date !== null && g.from <= date) best = g.grade;
+  return best;
+}
 
 export const people = $state<{ list: Person[] }>({ list: [] });
 
@@ -69,10 +83,14 @@ export async function addPerson(sheet: string, name: string, grade: string): Pro
   people.list.push(created);
 }
 
-/** Save an edit of the person as loaded at `version`; the server refuses it when someone else has
- *  saved the person since. */
-export async function updatePerson(sheet: string, id: number, version: number, name: string, grade: string): Promise<void> {
-  const saved = await postJson<Person>(`${base(sheet)}/${id}`, { ...checked(name, grade), version });
+/** Save an edit of the person as loaded at `version`, recording the grade from `gradeFrom` (blank:
+ *  the sheet's today; nothing when the grade is left as it is in force today); the server refuses
+ *  it when someone else has saved the person since. */
+export async function updatePerson(sheet: string, id: number, version: number, name: string, grade: string, gradeFrom: string): Promise<void> {
+  const from = gradeFrom.trim();
+  const body = checked(name, grade);
+  if (from && !DATE.test(from)) throw new Error("Enter the grade's from-date as YYYY-MM-DD.");
+  const saved = await postJson<Person>(`${base(sheet)}/${id}`, { ...body, version, gradeFrom: from });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 

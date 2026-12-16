@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import Claims from './Claims.svelte';
@@ -12,6 +12,8 @@
   let editingVersion = 0;
   let name = $state('');
   let grade = $state<string>('A');
+  // The from-date of the grade a save records (blank: the sheet's today).
+  let gradeFrom = $state('');
   let error = $state('');
   let saving = $state(false);
   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
@@ -115,6 +117,7 @@
     editingId = null;
     name = '';
     grade = 'A';
+    gradeFrom = '';
     error = '';
   }
 
@@ -124,7 +127,8 @@
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
-    grade = p.grade;
+    grade = gradeOn(p, session.today);
+    gradeFrom = '';
     error = '';
   }
 
@@ -140,7 +144,8 @@
     if (current && editingId === id && current.version !== editingVersion) {
       editingVersion = current.version;
       name = current.name;
-      grade = current.grade;
+      grade = gradeOn(current, session.today);
+      gradeFrom = '';
     }
   }
 
@@ -152,7 +157,7 @@
     const id = editingId;
     try {
       if (id === null) await addPerson(sheet, name, grade);
-      else await updatePerson(sheet, id, editingVersion, name, grade);
+      else await updatePerson(sheet, id, editingVersion, name, grade, gradeFrom);
       reset();
     } catch (e) {
       const message = (e as Error).message;
@@ -174,6 +179,11 @@
         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
+    <label>
+      Grade from
+      <input data-testid="person-form-grade-from" bind:value={gradeFrom} placeholder="YYYY-MM-DD (blank: today)"
+        oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add' : 'Save'}
     </button>
@@ -191,7 +201,7 @@
     {#each shown as p (p.id)}
       <li data-testid="person-row-{p.id}">
         <span data-testid="person-name">{p.name}</span>
-        <span data-testid="person-grade">{p.grade}</span>
+        <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
         <span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>
