@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2924b2ee1f467ef1dd2021da3564c4c027d107d4",
+  "reset_sha": "",
+  "preagent_sha": "84f380bae57e5d5597e49aaadc7ec0fdd630cf0b",
+  "prev_sha": "84f380bae57e5d5597e49aaadc7ec0fdd630cf0b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8836264,
+    "input_tokens": 38,
+    "output_tokens": 8490,
+    "cache_read_tokens": 945172,
+    "cache_creation_tokens": 65580,
+    "num_turns": 20,
+    "duration_ms": 233740,
+    "duration_api_ms": 98412,
+    "model": "claude-opus-5-5",
+    "session_id": "240146ff-0141-455e-a98c-006b3acf02b3",
+    "stop_reason": "success",
+    "result_text": "Bulk grade works, and all four tests in `bin/e2e` pass.\n\n**What you'll see:** each person row now has a tick box. Above the list there's a grade picker, a from-date (blank means the sheet's today) and a \"Grade selected\" button. After it runs, the number of people changed shows next to the button. A refusal shows an error message instead.\n\n**How it behaves:**\n- Selected people are changed in list order, not the order they were ticked. Ticking Cam then Ada still writes Ada's lines first.\n- Each person is changed the same way the person form would do it. Their version goes up and their name and terms stay as they were. If the from-date is blank and the grade is the one they already have, no new grade is recorded, but the `PERSON_EDITED` line is still written.\n- All the selected people are saved together. If anything fails, nobody changes and no audit line is written. In the audit file, each person gets their own `PERSON_EDITED` line, followed by the `ROLLUP`/`TOTALS` lines for whatever their change moved.\n- It refuses to run if nobody is selected, if the grade or date is invalid, or if a selected person isn't on the sheet. Viewers and archived sheets are blocked by the same checks as every other change.\n- The tick boxes and the from-date are cleared after a successful run and whenever a sheet is loaded.\n\n**Where the changes are:**\n- **Server:** a new endpoint `POST /api/sheets/{id}/people/bulk-grade` is in `PersonController.bulkGrade`. It's registered in `Application` before the single-person route so the two paths don't clash.\n- **Front end:**\n  - `People.svelte` has the bulk-grade controls.\n  - `PersonRow.svelte` has the `person-select` tick box. I widened that file's colspan by one to fit the new column.\n  - `people.svelte.ts` now keeps the selected people as well as the selected claims, and `Home.svelte` clears them when a sheet loads.\n\nThe test expects the bulk-grade error to use `person-error`, the same test id as each row's own error. So that id now appears in two places on the page.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8836264,
+        "num_turns": 20,
+        "duration_ms": 233740,
+        "duration_api_ms": 98412,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
