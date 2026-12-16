@@ -109,15 +109,20 @@
     }
   }
 
+  // The hold dates typed on each row (from blank: the sheet's today; to blank: open-ended).
+  let holdFroms = $state<Record<number, string>>({});
+  let holdTos = $state<Record<number, string>>({});
   let holding = $state<number | null>(null);
 
-  async function toggleHold(p: Person): Promise<void> {
+  async function addHold(p: Person): Promise<void> {
     if (holding === p.id) return;
     delete personErrors[p.id];
     delete patronErrors[p.id];
     holding = p.id;
     try {
-      await holdPerson(sheet, p.id, !p.held);
+      await holdPerson(sheet, p.id, holdFroms[p.id] ?? '', holdTos[p.id] ?? '');
+      delete holdFroms[p.id];
+      delete holdTos[p.id];
     } catch (e) {
       personErrors[p.id] = (e as Error).message;
     } finally {
@@ -267,9 +272,22 @@
         <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
         <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
-        <button type="button" data-testid="person-hold-toggle" disabled={holding === p.id} onclick={() => toggleHold(p)}>
-          {p.held ? 'Release' : 'Hold'}
-        </button>
+        <ul>
+          {#each p.holds as h, i (i)}
+            <li data-testid="person-hold-line">held from {h.from} to {h.to ?? 'open'}</li>
+          {/each}
+        </ul>
+        <label>
+          Hold from
+          <input data-testid="person-hold-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={holdFroms[p.id]}
+            oninput={() => delete personErrors[p.id]} />
+        </label>
+        <label>
+          to
+          <input data-testid="person-hold-to" placeholder="YYYY-MM-DD (blank: open)" bind:value={holdTos[p.id]}
+            oninput={() => delete personErrors[p.id]} />
+        </label>
+        <button type="button" data-testid="person-hold-toggle" disabled={holding === p.id} onclick={() => addHold(p)}>Hold</button>
         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
         <label>

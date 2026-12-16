@@ -158,7 +158,7 @@ public final class PeriodController {
                     }
                 }
                 BigDecimal total = BigDecimal.ZERO.setScale(2);
-                java.util.Set<Long> held = ClaimController.heldPeople(c, sheet);
+                Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
                 ClaimController.Late late = ClaimController.late(c, sheet);
                 for (Map.Entry<Long, List<ClaimController.Claim>> entry : ClaimController.claimsBySheet(c, sheet).entrySet()) {
                     for (ClaimController.Claim claim : entry.getValue()) {
@@ -166,7 +166,7 @@ public final class PeriodController {
                         if (day.isBefore(from) || day.isAfter(to)) {
                             continue;
                         }
-                        if (!ClaimController.counts(claim, held.contains(entry.getKey()))) {
+                        if (!ClaimController.counts(claim, holds.getOrDefault(entry.getKey(), List.of()))) {
                             continue;
                         }
                         BigDecimal figure = ClaimController.withLate(ClaimController.figureOf(c, sheet, claim), late, claim);

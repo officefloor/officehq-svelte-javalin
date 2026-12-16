@@ -95,16 +95,17 @@ public final class Rollup {
             }
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
             ClaimController.Late late = ClaimController.late(c, sheet);
+            Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
-                            + ", p.held FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
+                            + " FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
                 ps.setDate(1, java.sql.Date.valueOf(today));
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         long id = rs.getLong(1);
                         String grade = rs.getString(3);
-                        boolean held = rs.getBoolean(4);
+                        List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
                         BigDecimal claimed = BigDecimal.ZERO.setScale(2);
                         BigDecimal due = BigDecimal.ZERO.setScale(2);
                         boolean fixed = false;

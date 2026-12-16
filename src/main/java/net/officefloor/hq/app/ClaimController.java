@@ -27,8 +27,8 @@ import java.util.regex.Pattern;
  * clerk limit puts it in PENDING instead: a steward other than its opener approves it (SETTLED) or
  * rejects it with a reason (back to OPEN). A PENDING claim is handled like an OPEN one, except that
  * no statement binds it: it shows and totals its live figure. Only OPEN, PENDING and SETTLED
- * claims count toward the totals, and the OPEN and PENDING claims of a person on hold count toward
- * none.
+ * claims count toward the totals, and the OPEN and PENDING claims of a person dated within one of
+ * their holds, and not bound by a statement, count toward none.
  * <p>
  * A claim with a negative amount is a correction: it names, by number, a SETTLED claim of the same
  * person that it corrects, and is refused otherwise. Its due is its amount times the rate, rounded
@@ -700,24 +700,18 @@ public final class ClaimController {
     }
 
     /** The sheet's claims grouped by person, each list newest first. */
-    /** Whether the claim counts toward the totals: OPEN, PENDING or SETTLED, and not OPEN or PENDING while its person is held. */
-    static boolean counts(Claim claim, boolean held) {
-        return "SETTLED".equals(claim.status())
-                || (("OPEN".equals(claim.status()) || "PENDING".equals(claim.status())) && !held);
-    }
-
-    /** The ids of the sheet's people on hold. */
-    static java.util.Set<Long> heldPeople(Connection c, String sheet) throws SQLException {
-        java.util.Set<Long> out = new java.util.HashSet<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND held")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    out.add(rs.getLong(1));
-                }
-            }
+    /**
+     * Whether the claim counts toward the totals: SETTLED, or OPEN or PENDING unless it is dated
+     * within one of its person's holds and not bound by a statement.
+     */
+    static boolean counts(Claim claim, List<PersonController.Hold> holds) {
+        if ("SETTLED".equals(claim.status())) {
+            return true;
         }
-        return out;
+        if (!"OPEN".equals(claim.status()) && !"PENDING".equals(claim.status())) {
+            return false;
+        }
+        return bound(claim) || holds.stream().noneMatch(h -> h.covers(claim.date()));
     }
 
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {

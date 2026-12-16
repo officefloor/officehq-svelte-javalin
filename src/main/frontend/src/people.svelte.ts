@@ -23,10 +23,16 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   log: string[] };
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
-/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and the
- *  OPEN and PENDING claims of a person on hold count toward none. */
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and an
+ *  OPEN or PENDING claim dated within one of its person's holds counts toward none, unless a
+ *  statement binds it. */
 export function counts(c: Claim, p: Person): boolean {
-  return c.status === 'SETTLED' || (live(c) && !p.held);
+  return c.status === 'SETTLED' || (live(c) && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
+}
+
+/** Whether the date falls within the hold (both ends inclusive; no to-date: open-ended). */
+export function covers(h: Hold, date: string): boolean {
+  return h.from <= date && (h.to === null || date <= h.to);
 }
 
 /** OPEN or PENDING: not yet settled, so it goes overdue and a hold takes it out of the totals. */
@@ -43,6 +49,8 @@ export function bound(c: Claim): boolean {
 export function counted(p: Person): Claim[] {
   return p.claims.filter((c) => counts(c, p));
 }
+/** A hold on a person, from its from-date to its to-date (null: open-ended), both inclusive. */
+export type Hold = { from: string; to: string | null };
 /** A grade recorded for a person, in force from its from-date. */
 export type DatedGrade = { grade: Grade; from: string };
 export type Person = { id: number; name: string;
@@ -56,8 +64,10 @@ export type Person = { id: number; name: string;
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
   retiredFrom: string | null;
-  /** On hold: their OPEN and PENDING claims count in no total; their SETTLED claims still count. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** The person's holds, in the order they were added. */
+  holds: Hold[];
   /** The ids of the other people on the sheet named as this person's patrons. */
   patrons: number[] };
 
@@ -138,9 +148,14 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 
-/** Put the person on hold (true) or take them off it (false). */
-export async function holdPerson(sheet: string, id: number, held: boolean): Promise<void> {
-  const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
+/** Add a hold to the person from `from` (blank: the sheet's today) to `to` (blank: open-ended). */
+export async function holdPerson(sheet: string, id: number, from: string, to: string): Promise<void> {
+  const f = from.trim();
+  const t = to.trim();
+  if (f && !DATE.test(f)) throw new Error("Enter the hold's from-date as YYYY-MM-DD.");
+  if (t && !DATE.test(t)) throw new Error("Enter the hold's to-date as YYYY-MM-DD.");
+  if (f && t && t < f) throw new Error("The hold's to-date cannot be before its from-date.");
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { from: f, to: t });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 

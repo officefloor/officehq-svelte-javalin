@@ -142,7 +142,7 @@ export function overdue(c: Claim, today: string | null): boolean {
   return live(c) && today !== null && dueBy(c) < today;
 }
 
-/** A person's overdue claims that count toward the totals (a held person's OPEN and PENDING claims count in none). */
+/** A person's overdue claims that count toward the totals (an unbound OPEN or PENDING claim dated within a hold counts in none). */
 export function overdueClaims(p: Person, today: string | null): Claim[] {
   return counted(p).filter((c) => overdue(c, today));
 }
