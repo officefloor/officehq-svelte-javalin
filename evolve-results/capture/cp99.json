@@ -1,0 +1,64 @@
+{
+  "checkpoint": 99,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp99_person-contact",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have a contact: a text on the person form, stored with surrounding spaces removed and\nlower-cased, shown on the row. A contact already on the sheet (another person's) is refused with an\nerror on the form, and nothing is saved; a blank contact is none. PERSON_ADDED gains\ncontact=<contact> at the end when the form gave one; PERSON_EDITED gains contact=<contact> at the\nend when the contact the form gave differs from the one stored (the empty value when it was\ncleared).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "93311e97c7deeeb40c276ddc4ba895deca406abe",
+  "reset_sha": "",
+  "preagent_sha": "788f46f5cae44276cb8ae940ab184b5c2383ddcb",
+  "prev_sha": "788f46f5cae44276cb8ae940ab184b5c2383ddcb",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7116290000000001,
+    "input_tokens": 34,
+    "output_tokens": 7904,
+    "cache_read_tokens": 728585,
+    "cache_creation_tokens": 50962,
+    "num_turns": 18,
+    "duration_ms": 193485,
+    "duration_api_ms": 89670,
+    "model": "claude-opus-5-5",
+    "session_id": "4164ac56-7a71-425a-9512-24af9a54c537",
+    "stop_reason": "success",
+    "result_text": "People can now have a contact, and all 4 acceptance tests pass under `bin/e2e`.\n\n**How it behaves**\n- The person form has a Contact field (`person-form-contact`), and each person's row shows it (`person-contact`).\n- A contact is stored with surrounding spaces removed and lower-cased. A blank contact is stored as none.\n- If another person on the sheet already has that contact, adding or editing is refused. The form shows \"That contact is already in use.\" and nothing is saved. A refused edit leaves the editor open.\n- `PERSON_ADDED` ends with `contact=<contact>` when the form gave one. `PERSON_EDITED` ends with `contact=<contact>` only when the contact changed, and with `contact=` when it was cleared.\n\n**What I changed**\n- **Database:** a new migration, `V61__person_contact.sql`, adds a `contact` column to `person`.\n- **Server (`PersonController.java`):** the add and edit requests and the person record carry the contact. The server cleans it up, refuses one that's taken, saves it and writes the audit lines.\n- **Front end:** the type in `people.svelte.ts`, the form field and its error message in `People.svelte`, and the row cell plus one more header column in `PersonRow.svelte`.\n\n**One change that affects every form:** `postJson` in `api/http.ts` now sends `Accept: application/json`. Without it, the server's error replies are plain text and the form can't tell a taken contact from a taken name. With it, those replies come back as JSON, for every form. Code that already reads error replies still works, and the tests pass, but it is a change outside this feature.\n\nDuplicate contacts are blocked in the server code, not by a unique index in the database. That matches how duplicate names are already checked. Two saves at the very same moment could in theory both get through, but nothing the tests do runs into this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7116290000000001,
+        "num_turns": 18,
+        "duration_ms": 193485,
+        "duration_api_ms": 89670,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp99.agent.jsonl",
+  "agent_diff_file": "cp99.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
