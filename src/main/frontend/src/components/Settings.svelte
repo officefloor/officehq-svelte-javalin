@@ -36,6 +36,8 @@
   let entryDateChanged = $state(false);
   let graceDays = $state(settings.graceDays);
   let graceDaysChanged = $state(false);
+  let pot = $state(settings.pot);
+  let potChanged = $state(false);
   let cap = $state(capOn(session.today));
   let capChanged = $state(false);
   let proofThreshold = $state(proofThresholdOn(session.today));
@@ -69,6 +71,7 @@
         gradeProofThreshold: Object.fromEntries(GRADES.map((g) => [g, gradeProofChanged[g] ? gradeProof[g] : undefined])),
         cap: capChanged ? cap : undefined,
         graceDays: graceDaysChanged ? graceDays : undefined,
+        pot: potChanged ? pot : undefined,
         entryDate: entryDateChanged ? entryDate : undefined,
         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
         noteThreshold: noteThresholdChanged ? noteThreshold : undefined,
@@ -78,6 +81,7 @@
       latePctChanged = false;
       capChanged = false;
       graceDaysChanged = false;
+      potChanged = false;
       entryDateChanged = false;
       proofThresholdChanged = false;
       noteThresholdChanged = false;
@@ -192,6 +196,10 @@
       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => { error = ''; graceDaysChanged = true; }} onkeydown={() => { error = ''; graceDaysChanged = true; }} />
     </label>
     <label>
+      Pot
+      <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={pot} oninput={() => { error = ''; potChanged = true; }} onkeydown={() => { error = ''; potChanged = true; }} />
+    </label>
+    <label>
       Cap
       <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: none" bind:value={cap} oninput={() => { error = ''; capChanged = true; }} onkeydown={() => { error = ''; capChanged = true; }} />
     </label>
@@ -252,6 +260,8 @@
   <p>Period numbering from: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</span> (blank: off; on or after it, a claim opened is numbered within its period, or X-n in no period)</p>
 
   <p>Grace days: <span data-testid="setting-grace-days-current">{settings.graceDays}</span> (blank: off; when today is changed, an open period whose to-date plus them is before the new today is closed)</p>
+
+  <p>Pot: <span data-testid="setting-pot-current">{settings.pot}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
 
   <p>Entry date: <span data-testid="setting-entry-date-current">{settings.entryDate}</span> (blank: off; while set, a new claim with no date takes it in place of the sheet's today)</p>
 

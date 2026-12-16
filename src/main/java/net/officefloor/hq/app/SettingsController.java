@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
  * due-by itself is unchanged. Proof threshold per grade (dated, key proof-threshold-&lt;grade&gt;; blank is
  * none): for a claim, the threshold in force is its person's grade's threshold in force on the claim's
  * date when one is set, else the sheet's. Grace days (a whole number; blank is off; not dated): when the sheet's today is changed,
- * every open period whose to-date plus the grace days is before the new today is closed. The permission matrix (not dated): for each of open, settle, void, reassign, close and
+ * every open period whose to-date plus the grace days is before the new today is closed. The pot (two
+ * decimals; blank is none; not dated): each member of a balanced pool is shown a cut of it. The permission matrix (not dated): for each of open, settle, void, reassign, close and
  * reopen, the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
  * as key=perm-&lt;action&gt;); a blank entry keeps the standing rule (open, settle, void and close by
  * clerk and steward; reassign and reopen by steward).
@@ -237,6 +238,14 @@ public final class SettingsController {
             }
             graceDays = Integer.parseInt(rawGrace);
         }
+        String rawPot = body == null || body.pot() == null ? null : body.pot().trim();
+        BigDecimal pot = null;
+        if (rawPot != null && !rawPot.isEmpty()) {
+            if (!MONEY.matcher(rawPot).matches()) {
+                throw new BadRequestResponse("Enter the pot as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.");
+            }
+            pot = new BigDecimal(rawPot).setScale(2);
+        }
         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
         BigDecimal cap = null;
         if (rawCap != null && !rawCap.isEmpty()) {
@@ -359,6 +368,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=grace-days",
                         "value=" + (graceDays == null ? "" : graceDays.toString()));
+            }
+            if (rawPot != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, pot);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=pot",
+                        "value=" + (pot == null ? "" : pot.toPlainString()));
             }
             if (rawCap != null) {
                 recordDated(ctx, c, sheet, "cap", cap == null ? null : cap.toPlainString(), froms, today);
@@ -740,6 +758,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's pot; null when blank (none). */
+    static BigDecimal pot(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         java.time.LocalDate today = SheetController.today(c, sheet);
         Map<String, java.util.NavigableMap<java.time.LocalDate, String>> history = history(c, sheet);
@@ -773,7 +801,13 @@ public final class SettingsController {
         return new Settings(limit, floor == null ? START_FLOOR.toPlainString() : floor,
                 terms == null ? START_TERMS : Integer.parseInt(terms), latePctOn(history, today).toPlainString(), roles,
                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
-                dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet));
+                dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
+                potString(c, sheet));
+    }
+
+    private static String potString(Connection c, String sheet) throws SQLException {
+        BigDecimal p = pot(c, sheet);
+        return p == null ? "" : p.setScale(2).toPlainString();
     }
 
     private static String graceString(Connection c, String sheet) throws SQLException {
@@ -799,7 +833,7 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold) {
+            String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -812,7 +846,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
-            String entryDate) {
+            String entryDate, String pot) {
     }
 
     /** A value recorded from a date; a blank value is "". */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addPoolMember, totalCents, formatCents, type Pool } from '../pools.svelte';
+  import { addPoolMember, totalCents, cuts, formatCents, type Pool } from '../pools.svelte';
   import { people } from '../people.svelte';
 
   let { sheet, pool }: { sheet: string; pool: Pool } = $props();
@@ -10,6 +10,7 @@
   let saving = $state(false);
 
   const total = $derived(totalCents(pool));
+  const cutOf = $derived(cuts(pool));
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -36,6 +37,7 @@
       <li data-testid="pool-member-{pool.name}-{m.personId}">
         <span data-testid="pool-member-name">{m.name}</span>
         <span data-testid="pool-share">{m.share}</span>
+        <span data-testid="pool-cut">{cutOf?.get(m.personId) ?? ''}</span>
       </li>
     {/each}
   </ul>
