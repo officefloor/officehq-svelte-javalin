@@ -1,0 +1,314 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index a739a787..251e216f 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -235,6 +235,27 @@
+     }
+   }
+ 
++  let watching = $state(false);
++  const watched = $derived(people.watched.includes(person.id));
++
++  /** Starts or stops the signed-in user watching the person. */
++  async function toggleWatch(): Promise<void> {
++    if (watching) return; // a second press before the first has answered
++    patronError = '';
++    personError = '';
++    watching = true;
++    try {
++      const r = await postJson<{ personId: number; watched: boolean }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/watch`, { watch: !watched });
++      const rest = people.watched.filter((id) => id !== person.id);
++      people.watched = r.watched ? [...rest, person.id] : rest;
++    } catch {
++      personError = 'The watch could not be changed.';
++    } finally {
++      watching = false;
++    }
++  }
++
+   let retireDate = $state('');
+   let retiring = $state(false);
+ 
+@@ -443,6 +464,10 @@
+       <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo} oninput={() => (personError = '')} />
+       <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={addHold}>Hold</button>
+     </td>
++    <td>
++      <span data-testid="person-watched">{watched ? 'yes' : 'no'}</span>
++      <button type="button" data-testid="person-watch" disabled={watching} onclick={toggleWatch}>{watched ? 'Unwatch' : 'Watch'}</button>
++    </td>
+     <td data-testid="person-patrons">{patronNames}</td>
+     <td data-testid="person-backing">{backing}</td>
+     <td>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 5aa5e5f0..ff195790 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -18,7 +18,7 @@
+   let sheetActionError = $state('');
+   let savingToday = $state(false);
+ 
+-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings };
++  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; periods: Period[]; settings: Settings; watched: number[] };
+ 
+   function show(sheet: Sheet): void {
+     session.sheet = sheet.id;
+@@ -28,6 +28,7 @@
+     people.rates = sheet.rates;
+     people.periods = sheet.periods;
+     people.settings = sheet.settings;
++    people.watched = sheet.watched;
+     selection.claims = [];
+   }
+ 
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e3471dd3..b9e683d2 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -9,6 +9,7 @@
+ //   people.rates   // Rate[]
+ //   people.periods // Period[], by from-date
+ //   people.settings // Settings: the clerk limit, the floor and the roles
++//   people.watched  // number[]: the ids of the people the signed-in user watches
+ 
+ import { session } from './session.svelte';
+ 
+@@ -140,6 +141,7 @@ export const people = $state({
+   list: [] as Person[],
+   rates: [] as Rate[],
+   periods: [] as Period[],
++  watched: [] as number[],
+   settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', roles: [], permissions: {} } as Settings,
+ });
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 71f2aa34..b1e9107c 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -52,6 +52,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PersonController::addPatron);
++            config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::watch);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/paste", PasteClaimsController::paste);
+             config.routes.post("/api/sheets/{id}/claims/bulk-open", ClaimController::bulkOpen);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2cb4ebd0..3641714e 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -378,7 +378,13 @@ public final class ClaimController {
+                 fields[fields.length - 2] = "reason";
+                 fields[fields.length - 1] = reason;
+             }
+-            Audit.commit(c, sheet, user, before, Audit.line(event, sheet, user, fields));
++            List<String> entries = new ArrayList<>();
++            entries.add(Audit.line(event, sheet, user, fields));
++            if (to.equals("SETTLED")) {
++                entries.addAll(WatchController.notifyLines(c, sheet, user, claim.personId(),
++                        personName(c, sheet, claim.personId()), number));
++            }
++            Audit.commit(c, sheet, user, before, entries);
+             return new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to, number,
+                     money(settledDue), openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.dueBy(), log,
+                     claim.deferredUntil(), claim.deferred() && isOpenStatus(to), claim.proofs(), claim.splitFrom());
+@@ -499,7 +505,11 @@ public final class ClaimController {
+             fields[fields.length - 3] = old == null ? "n/a" : money(old);
+             fields[fields.length - 2] = "new";
+             fields[fields.length - 1] = fresh == null ? "n/a" : money(fresh);
+-            Audit.commit(c, sheet, user, before, Audit.line("CLAIM_RESETTLED", sheet, user, fields));
++            List<String> entries = new ArrayList<>();
++            entries.add(Audit.line("CLAIM_RESETTLED", sheet, user, fields));
++            entries.addAll(WatchController.notifyLines(c, sheet, user, claim.personId(),
++                    personName(c, sheet, claim.personId()), claim.number()));
++            Audit.commit(c, sheet, user, before, entries);
+             ctx.json(find(c, sheet, claimId));
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 2a9ba9d1..77828f90 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -38,7 +38,7 @@ public final class SheetController {
+             ps.setString(4, id);
+             ps.executeUpdate();
+         }
+-        ctx.json(view(id));
++        ctx.json(view(id, user));
+     }
+ 
+     /**
+@@ -66,7 +66,7 @@ public final class SheetController {
+             // then the figures it moved.
+             Audit.commit(c, id, user, before, PeriodController.autoClose(c, id, user));
+         }
+-        ctx.json(view(id));
++        ctx.json(view(id, user));
+     }
+ 
+     /** The sheet's today as the store holds it now: the date every date decision uses. */
+@@ -94,9 +94,10 @@ public final class SheetController {
+         }
+     }
+ 
+-    private static Map<String, Object> view(String id) throws SQLException {
++    private static Map<String, Object> view(String id, String user) throws SQLException {
+         try (Connection c = Database.dataSource().getConnection()) {
+             return Map.of("id", id, "today", today(c, id).toString(),
++                    "watched", WatchController.watchedBy(c, id, user),
+                     "people", PersonController.list(c, id),
+                     "rates", RateController.bySheet(c, id),
+                     "periods", PeriodController.bySheet(c, id),
+diff --git a/src/main/java/net/officefloor/hq/app/WatchController.java b/src/main/java/net/officefloor/hq/app/WatchController.java
+new file mode 100644
+index 00000000..1d637762
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/WatchController.java
+@@ -0,0 +1,131 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Watching a person: each user may watch any person on a sheet. When a watched person's claim is
++ * settled, approved or re-settled, one NOTIFY line is written per watching user, in the order
++ * they started watching, after the claim's own line.
++ */
++public final class WatchController {
++
++    private WatchController() {
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/watch with body {"watch": true|false}: the signed-in
++     * user starts or stops watching the person. Asking for the state already held changes nothing
++     * and writes nothing. Returns {"personId", "watched"}.
++     */
++    public static void watch(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        WatchRequest req = ctx.bodyAsClass(WatchRequest.class);
++        if (req == null || req.watch() == null) {
++            throw new BadRequestResponse("say whether to watch the person");
++        }
++        boolean on = req.watch();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            String name = lockName(c, sheet, personId);
++            boolean was = watching(c, sheet, personId, user);
++            if (was == on) {
++                c.rollback();
++            } else {
++                String sql = on
++                        ? "INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)"
++                        : "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND user_name = ?";
++                try (PreparedStatement ps = c.prepareStatement(sql)) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    ps.setString(3, user);
++                    ps.executeUpdate();
++                }
++                Audit.commit(c, Audit.line(on ? "PERSON_WATCHED" : "PERSON_UNWATCHED", sheet, user, "name", name));
++            }
++            ctx.json(new Watched(personId, on));
++        }
++    }
++
++    /** The ids of the people on the sheet the user watches. */
++    static List<Long> watchedBy(Connection c, String sheet, String user) throws SQLException {
++        List<Long> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            ps.setString(2, user);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getLong(1));
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The NOTIFY lines for a change to the person's claim numbered {@code number}: one per user
++     * watching the person, in the order they started watching.
++     */
++    static List<String> notifyLines(Connection c, String sheet, String user, long personId, String personName,
++            String number) throws SQLException {
++        List<String> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT user_name FROM person_watch WHERE sheet_id = ? AND person_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(Audit.line("NOTIFY", sheet, user, "user", rs.getString(1), "person", personName,
++                            "number", number == null ? "n/a" : number));
++                }
++            }
++        }
++        return out;
++    }
++
++    private static boolean watching(Connection c, String sheet, long personId, String user) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM person_watch WHERE sheet_id = ? AND person_id = ? AND user_name = ?")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setString(3, user);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++
++    /** Locks a person's row and returns their name; a 404 (writing nothing) when not on the sheet. */
++    private static String lockName(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    c.rollback();
++                    throw new NotFoundResponse("no such person");
++                }
++                return rs.getString(1);
++            }
++        }
++    }
++
++    /** Body of a watch change: whether to watch the person. */
++    public record WatchRequest(Boolean watch) {
++    }
++
++    /** Whether the signed-in user now watches the person. */
++    public record Watched(long personId, boolean watched) {
++    }
++}
+diff --git a/src/main/resources/db/migration/V42__person_watch.sql b/src/main/resources/db/migration/V42__person_watch.sql
+new file mode 100644
+index 00000000..9dbbd175
+--- /dev/null
++++ b/src/main/resources/db/migration/V42__person_watch.sql
+@@ -0,0 +1,9 @@
++-- The users watching a person, each at most once; `id` orders them by when they started watching.
++CREATE TABLE person_watch (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    user_name VARCHAR(200) NOT NULL,
++    UNIQUE (person_id, user_name)
++);
++CREATE INDEX person_watch_sheet ON person_watch (sheet_id);
