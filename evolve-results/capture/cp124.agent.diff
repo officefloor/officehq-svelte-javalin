@@ -1,0 +1,40 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index a4db86a0..4a6c3094 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -267,10 +267,10 @@ export function memberInDates(m: PoolMember): boolean {
+   return (m.from == null || m.from <= today) && (m.to == null || today <= m.to);
+ }
+ 
+-/** The total of a pool's shares in cents, a retired member's share as 0.00, a member out of its
+- *  dates left out. */
++/** The total of a pool's shares in cents, a retired member's share counted as given, a member out
++ *  of its dates left out. */
+ export function poolTotalCents(pool: Pool): number {
+-  return pool.members.reduce((sum, m) => sum + (memberRetired(m) || !memberInDates(m) ? 0 : shareCents(m.share)), 0);
++  return pool.members.reduce((sum, m) => sum + (!memberInDates(m) ? 0 : shareCents(m.share)), 0);
+ }
+ 
+ /** The pool a pool is a member of, if any. */
+@@ -302,14 +302,18 @@ export function poolPotCents(pool: Pool, depth = 0): bigint | null {
+ /**
+  * Each member's cut of the pool's pot in cents, by member key: the pot times their share over the
+  * shares of the members with a cut, rounded half to even; a retired member's is 0, and so is that of
+- * a person with a hold in force on the sheet's today (their share is spread over the others). The
+- * remainder goes to the member with a cut with the largest share, the earliest added on a tie; when
+- * no member has a cut, each shows 0. A member out of its dates has no cut at all. Null when the pool is unbalanced or has no pot.
++ * a person with a hold in force on the sheet's today (their share is spread over the others in
++ * proportion to those members' shares). The remainder goes to the member with a cut with the largest
++ * share, the earliest added on a tie; when no member has a cut, each shows 0. A member out of its
++ * dates has no cut at all. Null when the pool is unbalanced, has no pot, or every member in its
++ * dates is retired.
+  */
+ export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
+   if (poolTotalCents(pool) !== 10000) return null;
+   const potCents = poolPotCents(pool, depth);
+   if (potCents === null) return null;
++  const inDates = pool.members.filter(memberInDates);
++  if (inDates.length > 0 && inDates.every(memberRetired)) return null;
+   const out = new Map<string, bigint>();
+   const withCut = (m: PoolMember) => memberInDates(m) && !memberRetired(m) && !memberHeld(m);
+   const cutShares = BigInt(pool.members.reduce((t, m) => t + (withCut(m) ? shareCents(m.share) : 0), 0));
