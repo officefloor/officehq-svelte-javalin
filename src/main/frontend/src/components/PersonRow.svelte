@@ -820,6 +820,32 @@
     }
   }
 
+  let undoingMerge = $state(false);
+
+  /** Undoes the last merge into this person (the steward who made it, on its day); the merged person is back. */
+  async function mergeUndo(): Promise<void> {
+    if (undoingMerge) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    undoingMerge = true;
+    try {
+      const r = await postJson<{ people: Person[]; pools: Pool[]; crews: Crew[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/merge-undo`, {});
+      selection.claims = [];
+      people.pools = r.pools;
+      people.crews = r.crews;
+      people.list = r.people;
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 403
+        ? 'Only the steward who made the merge may undo it.'
+        : e instanceof HttpError && e.status === 409
+        ? 'There is no merge to undo: none was made into this person, it was made on an earlier day, or a name it gives back is in use.'
+        : 'The merge could not be undone.';
+    } finally {
+      undoingMerge = false;
+    }
+  }
+
   /** The id of the sheet to transfer this person to. */
   let transferTo = $state('');
   let transferring = $state(false);
@@ -1633,6 +1659,7 @@
         {#each people.list as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
       </select>
       <button type="button" data-testid="person-merge" disabled={merging} onclick={merge}>Merge</button>
+      <button type="button" data-testid="person-merge-undo" disabled={undoingMerge} onclick={mergeUndo}>Undo merge</button>
     </td>
     <td>
       <input

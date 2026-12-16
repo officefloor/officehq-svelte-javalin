@@ -1401,6 +1401,9 @@ public final class PersonController {
                 }
             }
 
+            // Kept so the steward can undo the merge on the same sheet's today.
+            long mergeId = keepMerge(c, sheet, user, personId, from, intoId);
+
             // Claims: moved in the order they were added, after the other's, keeping any figure a statement bound.
             List<Long> claimIds = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
@@ -1417,6 +1420,7 @@ public final class PersonController {
                     "UPDATE claim SET person_id = ?, listed = NEXT VALUE FOR claim_listed_seq "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 for (long id : claimIds) {
+                    keepMergeClaim(c, mergeId, id);
                     ps.setLong(1, intoId);
                     ps.setLong(2, id);
                     ps.setString(3, sheet);
@@ -1428,6 +1432,7 @@ public final class PersonController {
             List<String> aliases = new ArrayList<>();
             aliases.add(from);
             aliases.addAll(aliasesBySheet(c, sheet).getOrDefault(personId, List.of()));
+            keepMergeAliases(c, mergeId, aliases);
             execute(c, "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
@@ -1560,6 +1565,12 @@ public final class PersonController {
             // Statements: counted and kept by the other.
             takeStatements(c, sheet, personId, sheet, intoId);
 
+            // Kept for an undo: the person and their own records, as they stand before they are dropped.
+            keepMergeRows(c, mergeId, "person", "sheet_id = ? AND id = ?", sheet, personId);
+            for (String table : MERGE_KEPT) {
+                keepMergeRows(c, mergeId, table, "sheet_id = ? AND person_id = ?", sheet, personId);
+            }
+
             // Dropped: holds, watchers, grades, contact; then the person.
             execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
@@ -1648,6 +1659,264 @@ public final class PersonController {
                 ps.setLong(i + 2, ids[i]);
             }
             ps.executeUpdate();
+        }
+    }
+
+    /** The person's own records a merge drops and an undo puts back (besides the person row). */
+    private static final List<String> MERGE_KEPT = List.of("person_grade", "person_terms", "statement",
+            "person_hold", "person_retirement", "person_snapshot", "person_watch");
+
+    /** Records a merge about to be made, for an undo: returns its id. */
+    private static long keepMerge(Connection c, String sheet, String user, long fromId, String fromName, long intoId)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_merge (sheet_id, from_id, from_name, into_id, by_user, made_on) VALUES (?, ?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, fromId);
+            ps.setString(3, fromName);
+            ps.setLong(4, intoId);
+            ps.setString(5, user);
+            ps.setDate(6, java.sql.Date.valueOf(SheetController.today(c, sheet)));
+            ps.executeUpdate();
+            try (ResultSet rs = ps.getGeneratedKeys()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    private static void keepMergeClaim(Connection c, long mergeId, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_merge_claim (merge_id, claim_id) VALUES (?, ?)")) {
+            ps.setLong(1, mergeId);
+            ps.setLong(2, claimId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** The merged person's name (first) and own aliases, as they become the other's aliases. */
+    private static void keepMergeAliases(Connection c, long mergeId, List<String> aliases) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_merge_alias (merge_id, seq, alias, own) VALUES (?, ?, ?, ?)")) {
+            for (int i = 0; i < aliases.size(); i++) {
+                ps.setLong(1, mergeId);
+                ps.setInt(2, i);
+                ps.setString(3, aliases.get(i));
+                ps.setBoolean(4, i > 0);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /** The stored (not generated) columns of a table, upper-cased. */
+    private static Set<String> storedColumns(Connection c, String table) throws SQLException {
+        Set<String> out = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = SCHEMA() "
+                        + "AND TABLE_NAME = ? AND IS_GENERATED = 'NEVER'")) {
+            ps.setString(1, table.toUpperCase(Locale.ROOT));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1).toUpperCase(Locale.ROOT));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Keeps, column by column, the rows of a table matching {@code where} (sheet, id). */
+    private static void keepMergeRows(Connection c, long mergeId, String table, String where, String sheet, long id)
+            throws SQLException {
+        Set<String> stored = storedColumns(c, table);
+        try (PreparedStatement sel = c.prepareStatement("SELECT * FROM " + table + " WHERE " + where + " ORDER BY id");
+                PreparedStatement ins = c.prepareStatement(
+                        "INSERT INTO person_merge_value (merge_id, tbl, row_no, col, val) VALUES (?, ?, ?, ?, ?)")) {
+            sel.setString(1, sheet);
+            sel.setLong(2, id);
+            try (ResultSet rs = sel.executeQuery()) {
+                java.sql.ResultSetMetaData md = rs.getMetaData();
+                int row = 0;
+                while (rs.next()) {
+                    for (int i = 1; i <= md.getColumnCount(); i++) {
+                        String col = md.getColumnLabel(i).toUpperCase(Locale.ROOT);
+                        if (!stored.contains(col)) {
+                            continue;
+                        }
+                        ins.setLong(1, mergeId);
+                        ins.setString(2, table);
+                        ins.setInt(3, row);
+                        ins.setString(4, col);
+                        ins.setString(5, rs.getString(i));
+                        ins.executeUpdate();
+                    }
+                    row++;
+                }
+            }
+        }
+    }
+
+    /**
+     * Puts back the kept rows of a table: the person row with its id (at {@code position}), the
+     * others with new ids.
+     */
+    private static void restoreMergeRows(Connection c, long mergeId, String table, Long position) throws SQLException {
+        Map<Integer, Map<String, String>> rows = new java.util.TreeMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT row_no, col, val FROM person_merge_value WHERE merge_id = ? AND tbl = ? ORDER BY row_no")) {
+            ps.setLong(1, mergeId);
+            ps.setString(2, table);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    rows.computeIfAbsent(rs.getInt(1), k -> new java.util.LinkedHashMap<>())
+                            .put(rs.getString(2), rs.getString(3));
+                }
+            }
+        }
+        for (Map<String, String> row : rows.values()) {
+            if (position == null) {
+                row.remove("ID");
+            } else {
+                row.put("POSITION", String.valueOf(position));
+            }
+            List<String> cols = new ArrayList<>(row.keySet());
+            String sql = "INSERT INTO " + table + " (" + String.join(", ", cols) + ") VALUES ("
+                    + String.join(", ", java.util.Collections.nCopies(cols.size(), "?")) + ")";
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                for (int i = 0; i < cols.size(); i++) {
+                    ps.setString(i + 1, row.get(cols.get(i)));
+                }
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/merge-undo: the steward who made the last merge into the
+     * person undoes it on the same sheet's today. The merged person is back (with their id) at the end
+     * of the list with the claims that came from them (as they are now), their own records and their
+     * own aliases, which leave the other's along with their name; patron, pool and crew changes stay.
+     * Refused (403) for anyone but a steward or another than the one who merged, (409) on a later day,
+     * with no merge to undo, or when a name it gives back is in use; 404 when the person is not on the
+     * sheet. Returns the sheet's people, pools and crews as stored.
+     */
+    public static void mergeUndo(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long intoId = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
+            if (!"steward".equals(SettingsController.role(c, sheet, user))) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can undo a merge");
+            }
+            String into = lockName(c, sheet, intoId);
+            long mergeId;
+            long fromId;
+            String fromName;
+            String by;
+            LocalDate madeOn;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, from_id, from_name, by_user, made_on FROM person_merge "
+                            + "WHERE sheet_id = ? AND into_id = ? ORDER BY id DESC LIMIT 1")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, intoId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        c.rollback();
+                        throw new ConflictResponse("there is no merge to undo");
+                    }
+                    mergeId = rs.getLong(1);
+                    fromId = rs.getLong(2);
+                    fromName = rs.getString(3);
+                    by = rs.getString(4);
+                    madeOn = rs.getDate(5).toLocalDate();
+                }
+            }
+            if (!by.equals(user)) {
+                c.rollback();
+                throw new ForbiddenResponse("only the steward who merged can undo the merge");
+            }
+            if (!madeOn.equals(SheetController.today(c, sheet))) {
+                c.rollback();
+                throw new ConflictResponse("a merge can be undone only on the day it was made");
+            }
+
+            // The names the merge gave the other leave their aliases.
+            List<String> own = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT alias, own FROM person_merge_alias WHERE merge_id = ? ORDER BY seq");
+                    PreparedStatement del = c.prepareStatement(
+                            "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ? AND alias_key = LOWER(?)")) {
+                ps.setLong(1, mergeId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (rs.getBoolean(2)) {
+                            own.add(rs.getString(1));
+                        }
+                        del.setString(1, sheet);
+                        del.setLong(2, intoId);
+                        del.setString(3, rs.getString(1));
+                        del.executeUpdate();
+                    }
+                }
+            }
+
+            // The person, at the end of the list, with their own records and aliases.
+            long position;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    position = rs.getLong(1);
+                }
+            }
+            try {
+                if (aliasOwner(c, sheet, fromName) != null) {
+                    throw new SQLIntegrityConstraintViolationException("name in use as an alias");
+                }
+                restoreMergeRows(c, mergeId, "person", position);
+                for (String table : MERGE_KEPT) {
+                    restoreMergeRows(c, mergeId, table, null);
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                    for (String alias : own) {
+                        if (aliasOwner(c, sheet, alias) != null) {
+                            throw new SQLIntegrityConstraintViolationException("alias in use");
+                        }
+                        ps.setString(1, sheet);
+                        ps.setLong(2, fromId);
+                        ps.setString(3, alias);
+                        ps.executeUpdate();
+                    }
+                }
+            } catch (SQLIntegrityConstraintViolationException e) {
+                c.rollback();
+                throw new ConflictResponse("a name the merge would give back is in use");
+            }
+
+            // The claims that came from them, as they are now.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET person_id = ? WHERE sheet_id = ? AND person_id = ? "
+                            + "AND id IN (SELECT claim_id FROM person_merge_claim WHERE merge_id = ?)")) {
+                ps.setLong(1, fromId);
+                ps.setString(2, sheet);
+                ps.setLong(3, intoId);
+                ps.setLong(4, mergeId);
+                ps.executeUpdate();
+            }
+
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM person_merge WHERE id = ?")) {
+                ps.setLong(1, mergeId);
+                ps.executeUpdate();
+            }
+
+            Audit.commit(c, sheet, user, before, Audit.line("PERSON_MERGE_UNDONE", sheet, user,
+                    "name", fromName, "from", into));
+            ctx.json(new Merged(list(c, sheet), PoolController.bySheet(c, sheet), CrewController.bySheet(c, sheet)));
         }
     }
 
