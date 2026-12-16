@@ -1605,14 +1605,14 @@ public final class ClaimController {
 
     /**
      * The bound figure of a stated claim, otherwise its rate figure (before late charge and floor); null (n/a) when there is none. A
-     * PENDING claim is not bound: it has its live due while pending.
+     * PENDING claim is bound like any other: it has its bound figure while a statement binds it.
      */
     private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim) throws SQLException {
         return liveOrBoundDue(c, sheet, claim, null);
     }
 
     private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
-        if (claim.stated() && !claim.status().equals("PENDING")) {
+        if (claim.stated()) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         BigDecimal pct = ratePct != null ? ratePct

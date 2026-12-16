@@ -19,8 +19,8 @@ export type Grade = 'A' | 'B' | 'C';
 /**
  * A claim's status: DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. A clerk settling a claim
  * whose due is above the clerk limit makes it PENDING instead: a steward then approves it (SETTLED)
- * or rejects it (OPEN again); it can be voided too. A PENDING claim is open (see `isOpen`), but is
- * not bound by a statement: it shows and totals its live figure while pending. A claim whose due
+ * or rejects it (OPEN again); it can be voided too. A PENDING claim is open (see `isOpen`) and is
+ * bound by a statement like any other claim that counts: while one binds it, it shows and totals the bound figure. A claim whose due
  * is above the review threshold in force on its date goes to REVIEW when opened: unnumbered and
  * counted in no total until a steward reviews it (OPEN, numbered then); it can be voided too.
  */
@@ -790,11 +790,11 @@ export function dueCents(c: Claim, p: Person): number | null {
 }
 
 /**
- * A claim's figure before any late charge and floor: bound by its statement (unless PENDING),
+ * A claim's figure before any late charge and floor: bound by its statement (a PENDING claim too),
  * otherwise its amount times its rate.
  */
 function figureCents(c: Claim, grade: Grade | undefined): number | null {
-  if (c.stated && c.status !== 'PENDING') return c.statedDue == null ? null : cents(c.statedDue);
+  if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date, c.added);
   return pct === undefined ? null : applyRate(cents(c.amount), pct, roundsHalfUp(c));
 }

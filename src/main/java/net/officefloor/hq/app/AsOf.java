@@ -13,7 +13,8 @@ import java.util.Set;
 
 /**
  * A sheet as it stood at the end of a past date. When a sheet's today moves on from a date, every
- * row the sheet holds is copied into a schema of its own, with the same tables and ids (see the
+ * row the sheet holds, and every row of its ancestor sheets (whose rates it falls back on), is
+ * copied into a schema of its own, with the same tables and ids (see the
  * as_of_snapshot migration). Reading a copy runs the app's own figure code against it, with the
  * asked date standing in for the sheet's today, so every figure is as it stood then.
  */
@@ -45,18 +46,24 @@ public final class AsOf {
                 rs.next();
                 schema = "ASOF_" + rs.getLong(1);
             }
-            String key = literal(sheet);
+            // The sheet's own rows, and its ancestor sheets' (whose rates it falls back on), as they stand now.
+            List<String> keys = new ArrayList<>();
+            keys.add(literal(sheet));
+            for (String ancestor : RateController.ancestors(c, sheet)) {
+                keys.add(literal(ancestor));
+            }
+            String key = String.join(", ", keys);
             try (Statement st = c.createStatement()) {
                 st.execute("CREATE SCHEMA " + schema);
                 for (String[] table : tables(c)) {
                     String name = table[0];
                     String where;
                     if (name.equals("SHEET")) {
-                        where = "id = " + key;
+                        where = "id IN (" + key + ")";
                     } else if (table[1] != null) {
-                        where = "sheet_id = " + key;
+                        where = "sheet_id IN (" + key + ")";
                     } else if (name.equals("PERIOD_PERSON_TOTAL")) {
-                        where = "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = " + key + ")";
+                        where = "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id IN (" + key + "))";
                     } else {
                         where = "1 = 0";
                     }
