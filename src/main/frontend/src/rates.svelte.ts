@@ -132,9 +132,9 @@ function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** A claim's due-by: its date plus the sheet's terms. */
+/** A claim's due-by, fixed when it was created (its date plus the terms of its person's grade then). */
 export function dueBy(c: Claim): string {
-  return addDays(c.date, settings.terms);
+  return c.dueBy ?? addDays(c.date, settings.terms);
 }
 
 /** A claim is overdue when it is OPEN or PENDING and its due-by is before the sheet's today. */

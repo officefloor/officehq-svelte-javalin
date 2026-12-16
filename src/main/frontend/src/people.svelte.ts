@@ -14,6 +14,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  while PENDING, when it shows its live figure (bound again if rejected back to OPEN). */
   stated: boolean;
   statedDue: string | null;
+  /** The due-by, fixed when the claim was created: its date plus the terms of its person's grade then. */
+  dueBy: string;
   /** A correction (a negative amount): the number of the settled claim it corrects; null otherwise. */
   corrects: string | null };
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';

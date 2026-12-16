@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { settings, saveSettings, setRole } from '../settings.svelte';
+  import { settings, saveSettings, setRole, termsFor } from '../settings.svelte';
+  import { GRADES, type Grade } from '../people.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -14,6 +15,10 @@
   let floorChanged = $state(false);
   let terms = $state(String(settings.terms));
   let termsChanged = $state(false);
+  // Each grade's own terms; blank: the grade uses the sheet's terms.
+  const ownTerms = (g: Grade): string => (settings.gradeTerms[g] === undefined ? '' : String(settings.gradeTerms[g]));
+  let gradeTerms = $state<Record<Grade, string>>({ A: ownTerms('A'), B: ownTerms('B'), C: ownTerms('C') });
+  let gradeTermsChanged = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state(settings.latePct);
   let latePctChanged = $state(false);
   let policyDate = $state(settings.policyDate);
@@ -40,6 +45,8 @@
         terms: termsChanged || (terms.trim() !== '' && terms.trim() !== String(settings.terms)) ? terms : undefined,
         policyDate: policyDateChanged || policyDate.trim() !== settings.policyDate ? policyDate : undefined,
         periodNumberingFrom: numberingFromChanged || numberingFrom.trim() !== settings.periodNumberingFrom ? numberingFrom : undefined,
+        gradeTerms: Object.fromEntries(GRADES.map((g) => [g,
+          gradeTermsChanged[g] || gradeTerms[g].trim() !== ownTerms(g) ? gradeTerms[g] : undefined])),
         latePct: latePctChanged || (latePct.trim() !== '' && latePct.trim() !== settings.latePct) ? latePct : undefined,
       });
       latePctChanged = false;
@@ -48,6 +55,7 @@
       limitChanged = false;
       floorChanged = false;
       termsChanged = false;
+      gradeTermsChanged = { A: false, B: false, C: false };
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -87,6 +95,12 @@
       Terms (days)
       <input data-testid="setting-terms" inputmode="numeric" placeholder="days to due-by" bind:value={terms} oninput={() => { error = ''; termsChanged = true; }} />
     </label>
+    {#each GRADES as g (g)}
+      <label>
+        Terms for grade {g} (days)
+        <input data-testid="setting-terms-{g}" inputmode="numeric" placeholder="blank: the sheet's terms" bind:value={gradeTerms[g]} oninput={() => { error = ''; gradeTermsChanged[g] = true; }} onkeydown={() => { error = ''; gradeTermsChanged[g] = true; }} />
+      </label>
+    {/each}
     <label>
       Late percent
       <input data-testid="setting-late-pct" inputmode="decimal" placeholder="per 30 days overdue" bind:value={latePct} oninput={() => { error = ''; latePctChanged = true; }} />
@@ -105,6 +119,9 @@
   <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
   <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
   <p>Terms in force: <span data-testid="setting-terms-current">{settings.terms}</span> days</p>
+  {#each GRADES as g (g)}
+    <p>Terms in force for grade {g}: <span data-testid="setting-terms-{g}-current">{termsFor(g)}</span> days{settings.gradeTerms[g] === undefined ? " (the sheet's)" : ''}</p>
+  {/each}
   <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span>% per 30 days overdue</p>
   <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate}</span> (blank: the sheet's today; a claim dated before it rounds half up, on or after it half to even)</p>
 

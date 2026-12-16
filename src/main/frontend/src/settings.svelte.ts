@@ -5,13 +5,16 @@
 // (clerk, the default for any name, or steward). The policy date (blank: the sheet's today)
 // decides how a claim's live figures round: before it half up, on or after it half to even.
 import { getJson, postJson } from './api/http';
+import type { Grade } from './people.svelte';
 
 export type Role = { user: string; role: string };
 export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[];
   /** The policy date set (YYYY-MM-DD); '' when blank, and the sheet's today is the policy date. */
   policyDate: string;
   /** Period numbering from (YYYY-MM-DD); '' when blank (off). */
-  periodNumberingFrom: string };
+  periodNumberingFrom: string;
+  /** The grades' own terms (whole days), by grade; a grade not listed uses the sheet's terms. */
+  gradeTerms: Partial<Record<Grade, number>> };
 
 export const ROLES = ['clerk', 'steward'] as const;
 
@@ -21,7 +24,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '' });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {} });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -39,6 +42,12 @@ function apply(s: Settings): void {
   settings.roles = s.roles;
   settings.policyDate = s.policyDate ?? '';
   settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
+  settings.gradeTerms = s.gradeTerms ?? {};
+}
+
+/** The terms in force for a grade: its own, else the sheet's. */
+export function termsFor(grade: Grade): number {
+  return settings.gradeTerms[grade] ?? settings.terms;
 }
 
 /** Re-read the sheet's settings from the store. */
@@ -48,13 +57,13 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '' });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {} });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<void> {
-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>> }): Promise<void> {
+  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -69,6 +78,16 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     const v = changed.terms.trim();
     if (!DAYS.test(v)) throw new Error('Enter the terms as a whole number of days, 0 or more.');
     body.terms = v;
+  }
+  if (changed.gradeTerms !== undefined) {
+    const out: Partial<Record<Grade, string>> = {};
+    for (const [grade, raw] of Object.entries(changed.gradeTerms) as [Grade, string | undefined][]) {
+      if (raw === undefined) continue;
+      const v = raw.trim();
+      if (v && !DAYS.test(v)) throw new Error(`Enter the terms for grade ${grade} as a whole number of days, 0 or more (blank: the sheet's terms).`);
+      out[grade] = v;
+    }
+    if (Object.keys(out).length > 0) body.gradeTerms = out;
   }
   if (changed.latePct !== undefined) {
     const v = changed.latePct.trim();
