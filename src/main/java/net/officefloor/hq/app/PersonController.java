@@ -69,6 +69,92 @@ public final class PersonController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/import with body {"text"}: lines of name,grade,terms,contact (the
+     * last two may be absent or blank). Every line is checked first with the person form's rules, a
+     * name or contact repeated within the paste refused too; if any fails nothing is added and
+     * nothing is written. Otherwise each person is added in order, as the form adds them, and
+     * written as PERSON_ADDED. Returns {added, people}.
+     */
+    public static void importPeople(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        ImportRequest body = ctx.bodyAsClass(ImportRequest.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        List<PersonRequest> lines = new ArrayList<>();
+        int n = 0;
+        for (String raw : text.split("\\r?\\n")) {
+            n++;
+            if (raw.isBlank()) {
+                continue;
+            }
+            String[] parts = raw.split(",", -1);
+            if (parts.length < 2 || parts.length > 4) {
+                throw new BadRequestResponse("line " + n + ": give name,grade,terms,contact");
+            }
+            try {
+                lines.add(valid(new PersonRequest(parts[0], parts[1].strip(), null, null,
+                        parts.length > 2 ? parts[2] : null, parts.length > 3 ? parts[3] : null)));
+            } catch (BadRequestResponse e) {
+                throw new BadRequestResponse("line " + n + ": " + e.getMessage());
+            }
+        }
+        if (lines.isEmpty()) {
+            throw new BadRequestResponse("paste at least one line");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            List<Rollup.Snapshot> before = new ArrayList<>();
+            List<String> entries = new ArrayList<>();
+            List<Long> ids = new ArrayList<>();
+            Set<String> names = new java.util.HashSet<>();
+            Set<String> contacts = new java.util.HashSet<>();
+            Rollup.take(c, sheet); // 404 when the sheet was never loaded
+            try {
+                for (PersonRequest req : lines) {
+                    String contact = contact(req);
+                    if (!names.add(nameKey(req.name())) || (contact != null && !contacts.add(contact))) {
+                        throw new ConflictResponse("a name or contact is repeated in the paste");
+                    }
+                    before.add(Rollup.take(c, sheet));
+                    requireNameFree(c, sheet, req.name(), null);
+                    requireTreeFree(c, sheet, req.name());
+                    requireContactFree(c, sheet, contact, null);
+                    long id = insert(c, sheet, req.name(), req.grade());
+                    Integer terms = terms(req);
+                    if (terms != null) {
+                        setTerms(c, sheet, id, terms);
+                    }
+                    if (contact != null) {
+                        setContact(c, sheet, id, contact);
+                    }
+                    String line = Audit.line("PERSON_ADDED", sheet, user, "name", req.name(), "grade", req.grade());
+                    if (terms != null) {
+                        line = line + " terms=" + terms;
+                    }
+                    if (contact != null) {
+                        line = line + " contact=" + contact;
+                    }
+                    entries.add(line);
+                    ids.add(id);
+                }
+            } catch (RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+            List<Person> added = new ArrayList<>();
+            for (long id : ids) {
+                added.add(find(c, sheet, id));
+            }
+            Audit.commitSteps(c, sheet, user, before, entries);
+            ctx.json(Map.of("added", added.size(), "people", added));
+        }
+    }
+
+    /** Body of an import: the pasted lines. */
+    public record ImportRequest(String text) {
+    }
+
+    /**
      * Adds a person with their first grade, from the beginning of time; returns their id. A 409
      * when the name is taken.
      */

@@ -273,6 +273,36 @@
     }
   }
 
+  let importText = $state('');
+  let importError = $state('');
+  /** How many people the last import added (null while none has run, or while one runs). */
+  let importAdded = $state<number | null>(null);
+  let importing = $state(false);
+
+  /** The import box: a person per line of name,grade,terms,contact; all or nothing. */
+  async function importPeople(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return; // a second submit before the first has answered
+    importError = '';
+    importAdded = null;
+    if (importText.trim() === '') {
+      importError = 'Paste at least one line of name,grade,terms,contact.';
+      return;
+    }
+    importing = true;
+    try {
+      const res = await postJson<{ added: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/import`, { text: importText });
+      people.list.push(...res.people);
+      importText = '';
+      importAdded = res.added;
+    } catch {
+      importError = 'The people could not be imported: every line needs a free name, a grade of A, B or C, terms as a whole number of days or blank, and a contact used by no one else, with no name or contact repeated.';
+    } finally {
+      importing = false;
+    }
+  }
+
   function reset(): void {
     name = '';
     grade = 'A';
@@ -432,6 +462,16 @@
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>
     {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
     {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
+  </form>
+
+  <form data-testid="import-box" onsubmit={importPeople}>
+    <label>
+      Import people (name,grade,terms,contact per line; terms and contact may be left out)
+      <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
+    {#if importAdded !== null}Added <strong data-testid="import-added">{importAdded}</strong>{/if}
+    {#if importError}<p data-testid="import-error">{importError}</p>{/if}
   </form>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
