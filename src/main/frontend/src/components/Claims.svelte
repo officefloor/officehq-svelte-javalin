@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, changeClaimStatus, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, changeClaimStatus, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -87,6 +87,8 @@
   {#each person.claims as c (c.id)}
     {@const due = claimDue(c, person)}
     <li data-testid="claim-row-{c.id}">
+      <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
+        checked={selection.claims.includes(c.id)} onchange={(e) => toggleSelected(c.id, e.currentTarget.checked)} />
       <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
       <span data-testid="claim-amount">{c.amount}</span>
       <span data-testid="claim-date">{c.date}</span>

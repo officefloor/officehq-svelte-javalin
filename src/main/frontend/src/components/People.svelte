@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, selection, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import Claims from './Claims.svelte';
@@ -23,6 +23,25 @@
   // The sheet's overdue count and overdue-total: everyone's counted overdue claims.
   let overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0));
   let overdueTotal = $derived(money(people.list.reduce((sum, p) => sum + overdueCents(p, session.today), 0)));
+
+  // Bulk open: the counts of the last press, cleared while the next one runs.
+  let bulkResult = $state<{ opened: number; refused: number } | null>(null);
+  let bulkError = $state('');
+  let bulkOpening = $state(false);
+
+  async function openSelected(): Promise<void> {
+    if (bulkOpening) return; // the last press has not answered yet
+    bulkResult = null;
+    bulkError = '';
+    bulkOpening = true;
+    try {
+      bulkResult = await bulkOpen(sheet);
+    } catch (e) {
+      bulkError = (e as Error).message;
+    } finally {
+      bulkOpening = false;
+    }
+  }
 
   function shownDue(due: number | null): string {
     return due === null ? 'n/a' : money(due);
@@ -221,6 +240,17 @@
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+
+  <div>
+    <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={openSelected}>
+      Open selected ({selection.claims.length})
+    </button>
+    {#if bulkResult}
+      <span>opened <span data-testid="bulk-opened">{bulkResult.opened}</span></span>
+      <span>refused <span data-testid="bulk-refused">{bulkResult.refused}</span></span>
+    {/if}
+    {#if bulkError}<p role="alert" data-testid="bulk-open-error">{bulkError}</p>{/if}
+  </div>
 
   <ul data-testid="person-list">
     {#each shown as p (p.id)}

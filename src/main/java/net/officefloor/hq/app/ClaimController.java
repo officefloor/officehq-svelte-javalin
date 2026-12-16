@@ -194,6 +194,66 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/claims/open — body {@code {"claimIds": [...]}}: opens each selected
+     * claim that can be opened, in list order (people in the order they were added, each person's
+     * claims newest first), numbering them in that order; each that cannot be opened (or is not on
+     * the sheet) is left as it is. Each opening is its own change, followed by the figures it
+     * moved. Answers how many were opened and how many refused.
+     */
+    public static void bulkOpen(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Audit.user(ctx);
+        BulkRequest body = ctx.bodyAsClass(BulkRequest.class);
+        java.util.Set<Long> selected = new java.util.HashSet<>(
+                body == null || body.claimIds() == null ? List.of() : body.claimIds());
+        int opened = 0;
+        int refused = 0;
+        // Its own lock and snapshots (not Rollup.tracked), so each opening's figures follow it.
+        synchronized (Rollup.lock(sheet)) {
+            List<Long> ordered = new ArrayList<>();
+            try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+                         "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id"
+                                 + " WHERE c.sheet_id = ? ORDER BY p.id, c.id DESC")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (selected.remove(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+            refused += selected.size(); // not claims of this sheet
+            for (long claimId : ordered) {
+                Rollup.Snapshot before = Rollup.snapshot(sheet);
+                try (Connection c = Database.dataSource().getConnection()) {
+                    c.setAutoCommit(false);
+                    try {
+                        changeStatus(c, sheet, claimId, Transition.OPEN, user);
+                        c.commit();
+                        opened++;
+                    } catch (io.javalin.http.HttpResponseException e) {
+                        c.rollback();
+                        refused++;
+                        continue;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+            }
+        }
+        ctx.json(Map.of("opened", opened, "refused", refused));
+    }
+
+    public record BulkRequest(List<Long> claimIds) {
+    }
+
     private static Claim changeStatus(Connection c, String sheet, long claimId, Transition t, String user)
             throws SQLException {
         // The claim's row is locked until commit, so two users changing the same claim at once

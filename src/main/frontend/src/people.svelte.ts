@@ -75,9 +75,19 @@ function checked(name: string, grade: string): { name: string; grade: string } {
   return { name: n, grade };
 }
 
-/** Re-read the sheet's people from the store. */
+/** The claims ticked for a bulk action, by id. */
+export const selection = $state<{ claims: number[] }>({ claims: [] });
+
+export function toggleSelected(claimId: number, on: boolean): void {
+  const rest = selection.claims.filter((id) => id !== claimId);
+  selection.claims = on ? [...rest, claimId] : rest;
+}
+
+/** Re-read the sheet's people from the store; a ticked claim no longer on the sheet is unticked. */
 export async function loadPeople(sheet: string): Promise<void> {
   people.list = await getJson<Person[]>(base(sheet));
+  const ids = new Set(people.list.flatMap((p) => p.claims.map((c) => c.id)));
+  selection.claims = selection.claims.filter((id) => ids.has(id));
 }
 
 export async function addPerson(sheet: string, name: string, grade: string): Promise<void> {
@@ -191,6 +201,17 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/${action}`, {});
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Open the ticked claims together: the server opens, in list order, each that can be opened and
+ *  leaves the rest as they are. Re-reads the people and unticks every claim. */
+export async function bulkOpen(sheet: string): Promise<{ opened: number; refused: number }> {
+  if (selection.claims.length === 0) throw new Error('Tick the claims to open.');
+  const result = await postJson<{ opened: number; refused: number }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/open`, { claimIds: selection.claims });
+  selection.claims = [];
+  await loadPeople(sheet);
+  return result;
 }
 
 /** Quick-add: a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`
