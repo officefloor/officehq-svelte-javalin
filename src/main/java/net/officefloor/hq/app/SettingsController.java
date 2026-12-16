@@ -549,18 +549,19 @@ public final class SettingsController {
     }
 
     /**
-     * The due-by of a claim of a person dated {@code date}: the date plus the person's own terms, or
-     * else the terms of the person's grade in force on that date, or else the sheet's terms in force
-     * then (when that grade has none of its own, or the person has no grade then); moved, when it
-     * falls on one of the sheet's holidays, to the next day that is not a holiday.
+     * The due-by of a claim of a person dated {@code date}: the terms-th business day after the date
+     * (see {@link HolidayController#businessDaysAfter}), for the person's own terms, or else the
+     * terms of the person's grade in force on that date, or else the sheet's terms in force then
+     * (when that grade has none of its own, or the person has no grade then).
      */
     static java.time.LocalDate dueBy(Connection c, String sheet, long personId, java.time.LocalDate date)
             throws SQLException {
-        return HolidayController.pastHolidays(c, sheet, date.plusDays(termsFor(c, sheet, personId, date)));
+        return HolidayController.businessDaysAfter(HolidayController.dates(c, sheet), date,
+                termsFor(c, sheet, personId, date));
     }
 
     /** The terms in days a claim of the person dated {@code date} gets (see {@link #dueBy}). */
-    private static int termsFor(Connection c, String sheet, long personId, java.time.LocalDate date)
+    public static int termsFor(Connection c, String sheet, long personId, java.time.LocalDate date)
             throws SQLException {
         Integer person = PersonController.ownTerms(c, sheet, personId);
         if (person != null) {

@@ -45,8 +45,8 @@ export type Claim = {
   stated: boolean;
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
-  /** Its due-by (yyyy-MM-dd), fixed when it was created: its date plus the first of the
-   *  person's own terms, their grade's terms, the sheet's terms, as in force on that date. */
+  /** Its due-by (yyyy-MM-dd), fixed when it was created: the terms-th business day after its
+   *  date (skipping weekends and the sheet's holidays), for the first of the person's own terms, their grade's terms, the sheet's terms, as in force on that date. */
   dueBy: string;
   corrects: string | null;
   /** The date (yyyy-MM-dd) it was last deferred until; null when never deferred. See `deferred`. */
@@ -154,7 +154,7 @@ export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
-  /** The sheet's holidays (yyyy-mm-dd, earliest first): a due-by fixed on one moves past it. */
+  /** The sheet's holidays (yyyy-mm-dd, earliest first): skipped, with weekends, when a due-by is counted. */
   holidays: [] as string[],
   periods: [] as Period[],
   watched: [] as number[],
