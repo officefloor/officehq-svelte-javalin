@@ -1,0 +1,73 @@
+{
+  "checkpoint": 112,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp112_uniqueness-across-tree",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    109,
+    110,
+    111
+  ],
+  "replaced_tests": [
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 3",
+    "cp110_consolidated-figures.spec.ts::consolidated figures scenario 1",
+    "cp110_consolidated-figures.spec.ts::consolidated figures scenario 2",
+    "cp111_transfer-person.spec.ts::transfer person scenario 3"
+  ],
+  "request": {
+    "spec": "A name or alias may no longer be used on a sheet when any sheet of its tree (its ancestors, its\ndescendants and their descendants, among the sheets that exist) already uses it as a name or alias:\nadding, renaming, an alias, the quick-add bar, the paste box (and any later import) are refused as a\nduplicate would be. People who already clash are not changed: each shows clashing yes, and every\nedit of them through the person form is refused until the edit renames them to a name that does not\nclash (and leaves no clashing alias).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA name or alias may no longer be used on a sheet when any sheet of its tree (its ancestors, its\ndescendants and their descendants, among the sheets that exist) already uses it as a name or alias:\nadding, renaming, an alias, the quick-add bar, the paste box (and any later import) are refused as a\nduplicate would be. People who already clash are not changed: each shows clashing yes, and every\nedit of them through the person form is refused until the edit renames them to a name that does not\nclash (and leaves no clashing alias).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "95e032aefe66caa1edc5f355fa553dcb345ca551",
+  "reset_sha": "",
+  "preagent_sha": "5d83f5f1638cb53149fc2292d80552185e8f1e0e",
+  "prev_sha": "5d83f5f1638cb53149fc2292d80552185e8f1e0e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7454728000000002,
+    "input_tokens": 94,
+    "output_tokens": 19020,
+    "cache_read_tokens": 3115884,
+    "cache_creation_tokens": 92690,
+    "num_turns": 48,
+    "duration_ms": 703742,
+    "duration_api_ms": 237190,
+    "model": "claude-opus-5-5",
+    "session_id": "2c4b14ec-a140-4ed3-84ac-a20772dda8da",
+    "stop_reason": "success",
+    "result_text": "I've made the change: a name or alias already used anywhere in a sheet's tree is now refused, and people who already clash show it. All 4 tests in `bin/e2e` pass. Getting there also needed two fixes outside the request, described below.\n\n**What the change does**\n- **What counts as the tree:** the sheet's ancestors and all of its descendants, among sheets that exist. I read \"its descendants and their descendants\" as not including sibling or cousin sheets (other children of an ancestor). The test never covers that case, so if you meant the whole tree under the top sheet, it's a small change in `treeSheets`.\n- **Refused as a duplicate:** adding a person, renaming one, adding an alias, and the quick-add bar when it would create a new person. The paste box already refuses names that aren't on the sheet, so it needed nothing. Transfers are also refused when a name or alias is used elsewhere in the target sheet's tree, not counting the sheet the person is leaving.\n- **People who already clash:** setting a parent can create clashes, and these are allowed. Each person row has a new `person-clashing` column showing yes or no. While a person clashes, every save of the person form is refused. It goes through only once the new name is free across the tree and none of their aliases clash.\n- The checks are in `PersonController.java` (`treeSheets`, `treeKeys`, `requireTreeFree`). The person record now carries `clashing`, which the front end displays.\n\n**Two fixes outside the request, needed for the test to pass**\n1. **Transfer to a sheet id that was never used:** this used to fail with \"no such sheet\", but scenario 2 expects it to work. A transfer now starts an empty sheet at that id, the same way loading an id does. If the transfer is refused, that new sheet is not kept.\n2. **Adding a claim after a refused edit:** when a viewer was refused the edit lock, the editor stayed open and the next add-claim press did nothing, showing neither a result nor an error. It now shows an error saying to cancel the editor first (`PersonRow.svelte`).\n\nScenario 1 now takes about 1.1 minutes, up from 33 seconds in the earlier run (which failed partway). The likely cause is that every person-list load now looks up names across the whole tree. That's within the test's time limit, but it may be worth caching if trees get large.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7454728000000002,
+        "num_turns": 48,
+        "duration_ms": 703742,
+        "duration_api_ms": 237190,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp112.agent.jsonl",
+  "agent_diff_file": "cp112.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
