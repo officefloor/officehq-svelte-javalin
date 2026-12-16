@@ -1,0 +1,86 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 1095f6bc..8e901fb8 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, personNamed, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
++  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, personNamed, showTags, tagDueCents, useTags, personDueCents, personPeriodDueCents, personPeriodCarriedCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import ColumnChooser from './ColumnChooser.svelte';
+   import { HttpError, postJson } from '../api/http';
+@@ -102,6 +102,22 @@
+     download(lines, `claims-${session.sheet}.csv`);
+   }
+ 
++  /**
++   * Downloads each person's period figures as CSV with the values their row shows: people in list
++   * order (retired too), each person's periods in the order they were added.
++   */
++  function exportPeriods(): void {
++    const lines = ['person,period,figure,carried'];
++    const periods = [...people.periods].sort((a, b) => a.id - b.id);
++    for (const p of people.list) {
++      for (const period of periods) {
++        lines.push([p.name, period.name, money(personPeriodDueCents(p, period)),
++          money(personPeriodCarriedCents(p, period))].map(csvValue).join(','));
++      }
++    }
++    download(lines, `periods-${session.sheet}.csv`);
++  }
++
+   /** Puts a person as the store returned them into the list. */
+   function update(saved: Person): void {
+     const p = people.list.find((x) => x.id === saved.id);
+@@ -704,6 +720,7 @@
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims (CSV)</button>
++  <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods (CSV)</button>
+ 
+   <div>
+     <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={bulkOpen}>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 0e7e1105..7a32aac9 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -205,6 +205,8 @@ export type Period = {
+   /** Each pool member's cut fixed when it was closed or soft-closed, as it stood then (two
+    *  decimals), by pool name then member key; empty while open. A pool absent showed no cuts then. */
+   poolCuts?: Record<string, Record<string, string>>;
++  /** The store's id of the period: ids rise in the order periods were added. */
++  id: number;
+ };
+ 
+ /** A user name's role on the sheet; any name without one is a clerk. */
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index fe6bdefc..f6b700aa 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -957,7 +957,7 @@ public final class PeriodController {
+                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
+                             ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id, "total"), rs.getBoolean(7),
+                             (Integer) rs.getObject(8), personTotals(c, id, "carried"), openings(c, id), rs.getBoolean(9),
+-                            poolCuts(c, id)));
++                            poolCuts(c, id), id));
+                 }
+             }
+         }
+@@ -1019,11 +1019,13 @@ public final class PeriodController {
+      * person's opening balances pasted for it, added up, by person id (part of the carried figure),
+      * and whether a steward has locked it (a locked period cannot be reopened), and each pool
+      * member's cut fixed when it was closed or soft-closed, by pool name then member key (empty
+-     * while open; a pool that showed no cuts then has none).
++     * while open; a pool that showed no cuts then has none), and its id (ids rise in the order
++     * periods are added).
+      */
+     public record Period(String name, String from, String to, boolean closed, String closedTotal,
+             Map<String, String> personTotals, boolean softClosed, Integer cap, Map<String, String> personCarried,
+-            Map<String, String> personOpenings, boolean locked, Map<String, Map<String, String>> poolCuts) {
++            Map<String, String> personOpenings, boolean locked, Map<String, Map<String, String>> poolCuts,
++            long id) {
+     }
+ 
+     /** Body of a fiscal year generate: the calendar year its first day falls in. */
