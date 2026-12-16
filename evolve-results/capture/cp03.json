@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d4313cc13d9eab0d7d890396540e9c26a6cf09f9",
+  "reset_sha": "",
+  "preagent_sha": "30dc339a7de366d4a79b54c48b8795138e45f54a",
+  "prev_sha": "30dc339a7de366d4a79b54c48b8795138e45f54a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.43954899999999997,
+    "input_tokens": 16,
+    "output_tokens": 6604,
+    "cache_read_tokens": 213425,
+    "cache_creation_tokens": 33090,
+    "num_turns": 8,
+    "duration_ms": 91686,
+    "duration_api_ms": 61545,
+    "model": "claude-opus-5-5",
+    "session_id": "0ebbbd03-d176-4342-a6ae-eadb8e3f13c6",
+    "stop_reason": "success",
+    "result_text": "I've added the people list and its add/edit form, and `bin/e2e` passes (1 test, 1 passed).\n\n**What it does**\n- **Stored data:** a new migration, `V3__person.sql`, adds a `person` table. Each person belongs to a sheet and has a name and a grade, and the database only accepts A, B or C as the grade. People are listed in the order they were added.\n- **Server:** a new `PersonController` registered in `Application`, with three endpoints:\n  - `GET /api/sheets/{id}/people` lists the sheet's people.\n  - `POST /api/sheets/{id}/people` adds one.\n  - `POST /api/sheets/{id}/people/{personId}` edits one.\n\n  An empty or all-spaces name is refused with \"Enter a name.\", and any grade other than A, B or C is refused too. Nothing is saved when a request is refused.\n- **Front end:** a new `components/People.svelte` on the home page, with its data in `people.svelte.ts`. One form adds and edits: pressing a person's Edit button fills the form with their values, Save stores the changes, and Cancel goes back to adding. Each row shows the name and grade. The error message goes away as soon as you type in the form or submit it again.\n- **Reloading:** loading a sheet now also re-reads its people from the store, so re-loading shows what another user changed.\n\n**Other changes**\n- `api/http.ts` now shows the server's reason when a request is refused, instead of a generic \"POST \u2026 -> 400\".\n- I also added a cancel button for the editor (`person-form-cancel`). The test doesn't use it.\n\n**Names are trimmed:** spaces at the start and end of a name are removed before saving, so \" ada \" is stored and shown as \"ada\". The test still passes because its text check ignores outer spaces. If you'd rather keep names exactly as typed, it's a one-line change in `PersonController`.\n\nThis change writes no audit records, because the test doesn't expect any.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.43954899999999997,
+        "num_turns": 8,
+        "duration_ms": 91686,
+        "duration_api_ms": 61545,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
