@@ -51,6 +51,18 @@ public final class Audit {
     }
 
     /**
+     * Commits a change and appends its records in order, under the same lock, with no figures
+     * worked out here: the caller gives every line.
+     */
+    public static synchronized void commit(java.sql.Connection c, java.util.List<String> entries)
+            throws java.sql.SQLException {
+        c.commit();
+        for (String entry : entries) {
+            record(entry);
+        }
+    }
+
+    /**
      * Commits a change and appends its record (none when {@code entry} is null), followed by the
      * ROLLUP and TOTALS lines for the figures it moved from {@code before}, the snapshot taken
      * before the change wrote anything.
