@@ -975,6 +975,7 @@
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
     <td data-testid="person-terms">{person.terms ?? ''}</td>
     <td data-testid="person-contact">{person.contact ?? ''}</td>
+    <td data-testid="person-tags">{showTags(person)}</td>
     <td data-testid="person-aliases">{aliasNames}</td>
     <td data-testid="person-origin">{person.origin ?? ''}</td>
     <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>

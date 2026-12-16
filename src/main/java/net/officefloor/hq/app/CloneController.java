@@ -157,11 +157,11 @@ public final class CloneController {
         Map<Long, Long> people = new HashMap<>();
         List<Long> order = new ArrayList<>();
         try (PreparedStatement sel = c.prepareStatement(
-                "SELECT id, name, terms, contact, origin_sheet, position, retired_from FROM person "
+                "SELECT id, name, terms, contact, origin_sheet, position, retired_from, tags FROM person "
                         + "WHERE sheet_id = ? ORDER BY position, id");
                 PreparedStatement ins = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, terms, contact, origin_sheet, position, retired_from) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, terms, contact, origin_sheet, position, retired_from, tags) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
             sel.setString(1, from);
             try (ResultSet rs = sel.executeQuery()) {
@@ -173,6 +173,7 @@ public final class CloneController {
                     ins.setString(5, rs.getString(5));
                     ins.setLong(6, rs.getLong(6));
                     ins.setDate(7, rs.getDate(7));
+                    ins.setString(8, rs.getString(8));
                     long old = rs.getLong(1);
                     people.put(old, insert(ins));
                     order.add(old);

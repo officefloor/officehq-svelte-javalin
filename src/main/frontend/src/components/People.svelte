@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -14,6 +14,8 @@
   let terms = $state('');
   /** The person's contact; blank is none. */
   let contact = $state('');
+  /** The person's tags, comma separated; blank is none. */
+  let tags = $state('');
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded: a save is refused if someone saved them since. */
   let editingVersion = 0;
@@ -84,6 +86,7 @@
       p.grades = saved.grades;
       p.terms = saved.terms;
       p.contact = saved.contact;
+      p.tags = saved.tags;
       p.aliases = saved.aliases;
       p.version = saved.version;
       p.statementCount = saved.statementCount;
@@ -398,6 +401,7 @@
     gradeFrom = '';
     terms = '';
     contact = '';
+    tags = '';
     editingId = null;
   }
 
@@ -410,6 +414,7 @@
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
     contact = p.contact ?? '';
+    tags = showTags(p);
   }
 
   function cancel(): void {
@@ -442,11 +447,13 @@
     saving = true;
     try {
       if (id === null) {
-        const added = await postJson<Person>(base, { name, grade, gradeFrom, terms, contact });
+        const added = await postJson<Person>(base, { name, grade, gradeFrom, terms, contact, tags });
         people.list.push(added);
+        useTags(added);
       } else {
-        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, terms, contact, version: editingVersion });
+        const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, terms, contact, tags, version: editingVersion });
         update(saved);
+        useTags(saved);
       }
       reset();
     } catch (e) {
@@ -460,6 +467,7 @@
           grade = gradeOn(conflict, session.today) ?? 'A';
           terms = conflict.terms === null ? '' : String(conflict.terms);
           contact = conflict.contact ?? '';
+          tags = showTags(conflict);
         }
         formError = 'Someone else saved this person meanwhile; their values are shown. Save again to overwrite.';
         return;
@@ -521,6 +529,10 @@
     <label>
       Contact (blank for none)
       <input data-testid="person-form-contact" bind:value={contact} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Tags
+      <input data-testid="person-form-tags" bind:value={tags} placeholder="comma separated" oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save'}
@@ -654,7 +666,7 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
       {#each shown as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
       {/each}

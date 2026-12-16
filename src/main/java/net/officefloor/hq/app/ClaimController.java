@@ -1759,11 +1759,19 @@ public final class ClaimController {
      * dropped, sorted and joined by commas ("a,b"); null when none.
      */
     static String tags(ClaimRequest req) {
-        if (req.tags() == null) {
+        return normalTags(req.tags());
+    }
+
+    /**
+     * A comma separated text of tags: each trimmed and lower-cased, blanks and repeats dropped,
+     * sorted and joined by commas ("a,b"); null when none.
+     */
+    static String normalTags(String given) {
+        if (given == null) {
             return null;
         }
         java.util.TreeSet<String> out = new java.util.TreeSet<>();
-        for (String t : req.tags().split(",")) {
+        for (String t : given.split(",")) {
             String tag = t.strip().toLowerCase(java.util.Locale.ROOT);
             if (!tag.isEmpty()) {
                 out.add(tag);

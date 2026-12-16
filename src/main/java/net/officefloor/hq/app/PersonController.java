@@ -55,6 +55,8 @@ public final class PersonController {
             if (contact != null) {
                 setContact(c, sheet, id, contact);
             }
+            String tags = ClaimController.normalTags(req.tags());
+            setTags(c, sheet, id, tags);
             Person person = find(c, sheet, id);
             String line = Audit.line("PERSON_ADDED", sheet, user, "name", req.name(), "grade", req.grade());
             if (terms != null) {
@@ -95,7 +97,7 @@ public final class PersonController {
             }
             try {
                 lines.add(valid(new PersonRequest(parts[0], parts[1].strip(), null, null,
-                        parts.length > 2 ? parts[2] : null, parts.length > 3 ? parts[3] : null)));
+                        parts.length > 2 ? parts[2] : null, parts.length > 3 ? parts[3] : null, null)));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("line " + n + ": " + e.getMessage());
             }
@@ -264,6 +266,17 @@ public final class PersonController {
         }
     }
 
+    /** Sets (null: clears) a person's tags, recording each as used on the sheet. */
+    private static void setTags(Connection c, String sheet, long personId, String tags) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE person SET tags = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setString(1, tags);
+            ps.setLong(2, personId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        ClaimController.recordTags(c, sheet, tags);
+    }
+
     /** Refuses (409) a contact another person on the sheet already has; none (null) is always free. */
     static void requireContactFree(Connection c, String sheet, String contact, Long exceptId)
             throws SQLException {
@@ -423,6 +436,9 @@ public final class PersonController {
             if (contactChanged) {
                 setContact(c, sheet, personId, contact);
             }
+            if (req.tags() != null) {
+                setTags(c, sheet, personId, ClaimController.normalTags(req.tags()));
+            }
             Person saved = find(c, sheet, personId);
             String line = Audit.line("PERSON_EDITED", sheet, user, "name", req.name(), "grade", saved.grade());
             if (termsChanged) {
@@ -561,7 +577,7 @@ public final class PersonController {
     static Person find(Connection c, String sheet, long personId) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet, tags FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -576,7 +592,8 @@ public final class PersonController {
                         patronsBySheet(c, sheet).getOrDefault(personId, List.of()), (Integer) rs.getObject(7),
                         rs.getString(8), aliasesBySheet(c, sheet).getOrDefault(personId, List.of()),
                         clashes(treeKeys(c, sheet), rs.getString(1), aliasesBySheet(c, sheet).getOrDefault(personId, List.of())),
-                        rs.getString(9), retirementsBySheet(c, sheet).getOrDefault(personId, List.of()));
+                        rs.getString(9), retirementsBySheet(c, sheet).getOrDefault(personId, List.of()),
+                        rs.getString(10));
             }
         }
     }
@@ -662,7 +679,7 @@ public final class PersonController {
         Set<String> tree = treeKeys(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -674,7 +691,7 @@ public final class PersonController {
                             patrons.getOrDefault(id, List.of()), (Integer) rs.getObject(8),
                             rs.getString(9), aliases.getOrDefault(id, List.of()),
                             clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())),
-                            rs.getString(10), retirements.getOrDefault(id, List.of())));
+                            rs.getString(10), retirements.getOrDefault(id, List.of()), rs.getString(11)));
                 }
             }
         }
@@ -1732,7 +1749,7 @@ public final class PersonController {
         if (req.terms() != null && !req.terms().isBlank() && !TERMS.matcher(req.terms().trim()).matches()) {
             throw new BadRequestResponse("terms must be a whole number of days, 0 or more, or blank");
         }
-        return new PersonRequest(req.name().strip(), req.grade(), req.gradeFrom(), req.version(), req.terms(), req.contact());
+        return new PersonRequest(req.name().strip(), req.grade(), req.gradeFrom(), req.version(), req.terms(), req.contact(), req.tags());
     }
 
     /**
@@ -1740,7 +1757,7 @@ public final class PersonController {
      * (yyyy-MM-dd; blank: the sheet's today) of the grade it records.
      */
     public record PersonRequest(String name, String grade, String gradeFrom, Long version, String terms,
-            String contact) {
+            String contact, String tags) {
     }
 
     /** A grade a person has from a from-date (yyyy-MM-dd; null: from the beginning of time). */
@@ -1757,13 +1774,14 @@ public final class PersonController {
      * {@code grades} all their dated grades, the beginning of time first. {@code terms} are their own
      * terms in days (null: none), {@code contact} their contact (null: none),
      * {@code aliases} their aliases, sorted as names are compared, and {@code origin} the sheet they
-     * were transferred from (null when they were not transferred here).
+     * were transferred from (null when they were not transferred here), and {@code tags} their
+     * tags, sorted and joined by commas (null when none).
      */
     public record Person(long id, String name, String grade, List<DatedGrade> grades, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
             List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin,
-            List<Retirement> retirements) {
+            List<Retirement> retirements, String tags) {
 
         /** Whether the person has any hold. */
         @com.fasterxml.jackson.annotation.JsonProperty("held")

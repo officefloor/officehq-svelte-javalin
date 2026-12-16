@@ -108,6 +108,8 @@ export type Person = {
   terms: number | null;
   /** Their contact, trimmed and lower-cased (null: none). */
   contact: string | null;
+  /** Their tags, trimmed, lower-cased, without repeats, sorted and joined by commas ("a,b"); null when none. */
+  tags: string | null;
   /** Their aliases, other names they go by, sorted as names are compared. */
   aliases: string[];
   /** Whether their name or an alias is used on another sheet of the sheet's tree. */
@@ -804,24 +806,27 @@ export function backingCents(p: Person): number {
   return product < 0 ? -divHalfEven(-product, 10000) : divHalfEven(product, 10000);
 }
 
-/** A claim's tags as the screen shows them: sorted, comma and space separated ('' when none). */
-export function showTags(c: Claim): string {
+/** A claim's or person's tags as the screen shows them: sorted, comma and space separated ('' when none). */
+export function showTags(c: { tags: string | null }): string {
   return c.tags ? c.tags.split(',').join(', ') : '';
 }
 
-/** Adds a saved claim's tags to the sheet's tags ever used, as the store records them. */
-export function useTags(c: Claim): void {
+/** Adds a saved claim's or person's tags to the sheet's tags ever used, as the store records them. */
+export function useTags(c: { tags: string | null }): void {
   if (!c.tags) return;
   people.tags = [...new Set([...people.tags, ...c.tags.split(',')])].sort();
 }
 
 /** A tag's due-total, in cents: the dues of the claims that count live (`countsLive`) carrying it,
- *  across the sheet (a claim with two tags counts in both). Neither capped nor trimmed. */
+ *  themselves or through their person (once either way), across the sheet (a claim with two tags
+ *  counts in both). Neither capped nor trimmed. */
 export function tagDueCents(tag: string): number {
   let sum = 0;
   for (const p of people.list) {
+    const personHas = !!p.tags && p.tags.split(',').includes(tag);
     for (const c of p.claims) {
-      if (c.tags && c.tags.split(',').includes(tag) && countsLive(c, p)) sum += dueCents(c, p) ?? 0;
+      const has = personHas || (!!c.tags && c.tags.split(',').includes(tag));
+      if (has && countsLive(c, p)) sum += dueCents(c, p) ?? 0;
     }
   }
   return sum;
