@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index aede3724..6bd674f4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,8 +1,8 @@
+ <script lang="ts">
+   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+-  import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
++  import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+-  import { periods, personPeriodDue } from '../periods.svelte';
++  import { periods, personPeriodDue, periodOf } from '../periods.svelte';
+   import { sheetDueCents, sheetOverdueCents } from '../totals';
+   import { personCutTotal, sheetCutTotal } from '../pools.svelte';
+   import Claims from './Claims.svelte';
+@@ -161,11 +161,29 @@
+       lines.push([p.name, gradeOn(p, session.today), p.retiredFrom ?? '', shownDue(personDue(p, session.today))]
+         .map(csvValue).join(','));
+     }
++    downloadCsv(lines, `people-${sheet}.csv`);
++  }
++
++  // Download every claim: people in list order, retired included, each person's claims oldest
++  // first, with the figures as the claim rows show them.
++  function exportClaims(): void {
++    const lines = ['person,number,date,amount,due,status,period'];
++    for (const p of people.list) {
++      for (const c of [...p.claims].reverse()) {
++        lines.push([p.name, c.number == null ? '' : String(c.number), c.date, c.amount,
++          shownDue(claimDue(c, p)), c.status, periodOf(dueBy(c))?.name ?? '']
++          .map(csvValue).join(','));
++      }
++    }
++    downloadCsv(lines, `claims-${sheet}.csv`);
++  }
++
++  function downloadCsv(lines: string[], filename: string): void {
+     const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
+     const url = URL.createObjectURL(blob);
+     const a = document.createElement('a');
+     a.href = url;
+-    a.download = `people-${sheet}.csv`;
++    a.download = filename;
+     a.click();
+     setTimeout(() => URL.revokeObjectURL(url), 0);
+   }
+@@ -497,6 +515,7 @@
+   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
++  <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+ 
+   <div>
+     <button type="button" data-testid="bulk-open" disabled={bulkOpening} onclick={openSelected}>
