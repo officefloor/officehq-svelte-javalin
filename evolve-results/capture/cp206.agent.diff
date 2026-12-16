@@ -1,0 +1,118 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 813c9302..dca61a6b 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
++  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, personNamed, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import ColumnChooser from './ColumnChooser.svelte';
+   import { HttpError, postJson } from '../api/http';
+@@ -41,7 +41,24 @@
+   // Retired people are left out of the list unless show retired is on; their claims still count.
+   // Shown in the order picked by sort-by; the list order itself (and so positions, rollups and
+   // every action in list order) is not changed by it.
+-  const shown = $derived(sortedPeople(view.showRetired ? people.list : people.list.filter((p) => !retired(p)), view.sortBy));
++  // A restricted user sees only the people of the crews they lead or belong to (as the person with
++  // their name) and that person themselves; every figure is still over everyone on the sheet.
++  const visibleIds = $derived.by((): Set<number> | null => {
++    if (people.role !== 'restricted') return null;
++    const me = personNamed(session.user);
++    const ids = new Set<number>();
++    if (!me) return ids;
++    ids.add(me.id);
++    for (const crew of people.crews) {
++      if (crew.leadId === me.id || crew.members.some((m) => m.personId === me.id)) {
++        if (crew.leadId !== null) ids.add(crew.leadId);
++        for (const m of crew.members) ids.add(m.personId);
++      }
++    }
++    return ids;
++  });
++  const listed = $derived(visibleIds === null ? people.list : people.list.filter((p) => visibleIds.has(p.id)));
++  const shown = $derived(sortedPeople(view.showRetired ? listed : listed.filter((p) => !retired(p)), view.sortBy));
+ 
+   /** A CSV value, quoted when it holds a comma, a quote or a line break (quotes inside doubled). */
+   function csvValue(v: string): string {
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index ca887059..5e83e987 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -6,8 +6,9 @@
+ 
+   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
+   const ROLES = ['clerk', 'steward'];
+-  // The roles a user name may be given: those of the permission matrix, and viewer (changes nothing).
+-  const ASSIGNABLE = [...ROLES, 'viewer'];
++  // The roles a user name may be given: those of the permission matrix, viewer (changes nothing) and
++  // restricted (sees on the people list only their crews and themselves).
++  const ASSIGNABLE = [...ROLES, 'viewer', 'restricted'];
+ 
+   let clerkLimit = $state('');
+   let floor = $state('');
+@@ -502,7 +503,7 @@
+       return;
+     }
+     if (!ASSIGNABLE.includes(role)) {
+-      roleError = 'The role must be clerk, steward or viewer.';
++      roleError = 'The role must be clerk, steward, viewer or restricted.';
+       return;
+     }
+     savingRole = true;
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 489719d3..953397ee 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -197,7 +197,7 @@ export type Period = {
+ };
+ 
+ /** A user name's role on the sheet; any name without one is a clerk. */
+-export type Role = { user: string; role: 'clerk' | 'steward' };
++export type Role = { user: string; role: 'clerk' | 'steward' | 'viewer' | 'restricted' };
+ /** A delegation of the steward role to `user` by the steward `by`, `from` to `to` inclusive (yyyy-MM-dd). */
+ export type Delegation = { user: string; by: string; from: string; to: string };
+ /**
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 00ee2c62..27c0f12e 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -45,8 +45,8 @@ public final class SettingsController {
+     private static final Pattern TERMS = Pattern.compile("\\d{1,4}");
+     private static final Set<String> ROLES = Set.of("clerk", "steward");
+ 
+-    /** The roles a user name may be assigned: those of the permission matrix, and viewer, who may change nothing. */
+-    private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer");
++    /** The roles a user name may be assigned: those of the permission matrix, viewer, who may change nothing, and restricted, who sees on the people list only their crews and themselves. */
++    private static final Set<String> ASSIGNABLE = Set.of("clerk", "steward", "viewer", "restricted");
+     private static final List<String> GRADES = List.of("A", "B", "C");
+     /** The settings that are dated: each value holds from a from-date. */
+     private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "grace-A", "grace-B", "grace-C", "late-pct", "cap", "proof-threshold", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "clerk-limit-A", "clerk-limit-B", "clerk-limit-C", "note-threshold", "review-threshold", "rounding");
+@@ -680,7 +680,7 @@ public final class SettingsController {
+             throw new BadRequestResponse("a user name is required");
+         }
+         if (!ASSIGNABLE.contains(role)) {
+-            throw new BadRequestResponse("role must be clerk, steward or viewer");
++            throw new BadRequestResponse("role must be clerk, steward, viewer or restricted");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+diff --git a/src/main/resources/db/migration/V109__role_restricted.sql b/src/main/resources/db/migration/V109__role_restricted.sql
+new file mode 100644
+index 00000000..14e66a07
+--- /dev/null
++++ b/src/main/resources/db/migration/V109__role_restricted.sql
+@@ -0,0 +1,11 @@
++-- A fourth role, restricted: sees on the people list only the people of the crews they lead or
++-- belong to, and themselves. The table is rebuilt to widen its check.
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(10)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
