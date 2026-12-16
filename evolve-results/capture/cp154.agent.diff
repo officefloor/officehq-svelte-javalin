@@ -1,0 +1,66 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 9fc2269d..ee709076 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { active, gradeOn, money, people, periodDueCents, personDueCents, retired, STATUSES, statusCount, type Grade } from '../people.svelte';
++  import { active, classicDueCents, classicPeriodDueCents, gradeOn, money, people, periodDueCents, personDueCents, retired, STATUSES, statusCount, type Grade } from '../people.svelte';
+ 
+   const grades: Grade[] = ['A', 'B', 'C'];
+ 
+@@ -84,3 +84,19 @@
+     </tbody>
+   </table>
+ </section>
++
++<section data-testid="classic-summary">
++  <h2>Classic summary</h2>
++  <table>
++    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
++    <tbody>
++      {#each people.periods as p (p.name)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="classic-period-{p.name}-due-total">{money(classicPeriodDueCents(p))}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++  <p>Due total: <span data-testid="classic-due-total">{money(classicDueCents())}</span></p>
++</section>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index a4c1993e..f84ce3cd 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -485,6 +485,29 @@ export function periodDueCents(period: Period): number {
+   return people.list.reduce((sum, p) => sum + personPeriodDueCents(p, period), 0);
+ }
+ 
++/**
++ * A period's classic due-total, in cents: while it is closed or soft-closed, the figures fixed then
++ * (as `personPeriodDueCents`); otherwise the dues (as shown now) of the claims whose due-by falls in
++ * it that count by their status now (`countsLive`), across the sheet.
++ */
++export function classicPeriodDueCents(period: Period): number {
++  if (period.closed || period.softClosed) {
++    return people.list.reduce((sum, p) => sum + personPeriodDueCents(p, period), 0);
++  }
++  let sum = 0;
++  for (const p of people.list) {
++    for (const c of p.claims) {
++      if (countsLive(c, p) && period.from <= c.dueBy && c.dueBy <= period.to) sum += dueCents(c, p) ?? 0;
++    }
++  }
++  return sum;
++}
++
++/** The sheet's classic due-total in cents: every person's due-total added up, n/a skipped, not trimmed. */
++export function classicDueCents(): number {
++  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
++}
++
+ /**
+  * The person's grade in force on `date` (yyyy-MM-dd): the one whose from-date is the latest on or
+  * before it, the first grade applying from the beginning of time; undefined when none applies.

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "35efa485a5fcd51ac26cfe8d7447fc29e2ef3f97",
+  "reset_sha": "",
+  "preagent_sha": "3303cb8803b56fdecb816e0ee4e2b236bc66ee9a",
+  "prev_sha": "3303cb8803b56fdecb816e0ee4e2b236bc66ee9a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.431318,
+    "input_tokens": 20,
+    "output_tokens": 3327,
+    "cache_read_tokens": 308850,
+    "cache_creation_tokens": 37866,
+    "num_turns": 10,
+    "duration_ms": 164103,
+    "duration_api_ms": 42136,
+    "model": "claude-opus-5-5",
+    "session_id": "b55808cc-37ea-40e6-b80e-a3b57aa86b7f",
+    "stop_reason": "success",
+    "result_text": "The classic summary now shows next to the existing summary, and `bin/e2e` passes all 4 tests on the first run.\n\nIt only needed front-end changes. There is no new stored data, server endpoint or audit record, because the figures can be worked out from what the screen already loads.\n\n- **Per period** (`classic-period-<name>-due-total`): an open period adds up the dues of claims whose due-by date falls in it, counting each claim by its status now. OPEN, PENDING and SETTLED count, using the same rules as the live totals for holds and deferrals. A closed or soft-closed period shows the figures fixed when it closed. The existing summary differs because it counts each claim by its status at the period's last day.\n- **Sheet total** (`classic-due-total`): everyone's due-total added up, with no trimming of the highest and lowest. A person with no figure (n/a) is skipped.\n\nThe calculations are `classicPeriodDueCents` and `classicDueCents` in `src/main/frontend/src/people.svelte.ts`. The new section is in `src/main/frontend/src/components/Summary.svelte`, below the existing summary.\n\nOne judgement call: the request didn't say whether a claim that is open now but dated within a hold or deferred should count. I left those out, as the live totals do, and the tests pass with that choice.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.431318,
+        "num_turns": 10,
+        "duration_ms": 164103,
+        "duration_api_ms": 42136,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
