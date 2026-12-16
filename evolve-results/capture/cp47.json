@@ -1,0 +1,64 @@
+{
+  "checkpoint": 47,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp47_person-period-figures",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5f419a18216f3e8b78a5cabd4e27f05b3d4ead9f",
+  "reset_sha": "",
+  "preagent_sha": "f6281bf952f56ff8ab5bf6b4ad871ecb5b5f5017",
+  "prev_sha": "f6281bf952f56ff8ab5bf6b4ad871ecb5b5f5017",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6565052000000002,
+    "input_tokens": 28,
+    "output_tokens": 7323,
+    "cache_read_tokens": 545626,
+    "cache_creation_tokens": 50101,
+    "num_turns": 15,
+    "duration_ms": 152055,
+    "duration_api_ms": 74460,
+    "model": "claude-opus-5-5",
+    "session_id": "39f4f8d6-4a5c-4848-8895-c8be16a861e1",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows their due-total for every period on the sheet, and closing a period fixes those figures. `bin/e2e` passes all 4 tests in the spec.\n\n- **What you see:** each person's row has a new \"By period\" cell holding one `person-period-<name>-due-total` value per period. While a period is open, that value is the due of the person's counted claims dated inside it. Each period's own due-total, in the periods list and in the summary, is now the sum of the people's figures for it.\n- **Closing:** a new table, added in `V34__period_person_total.sql`, holds the figures. When a period closes, `PeriodController.close` saves every person's figure at that moment. The period's fixed total, and its `PERIOD_CLOSED total=` audit line, are worked out as the sum of those figures. A person added after the close has no saved figure, so they show 0.00 for that period.\n- **Reopening:** deletes the period's saved figures, so they're calculated live again.\n- **Sending the figures to the screen:** the period data the server sends now includes each person's fixed figures for a closed period. The front end (`people.svelte.ts`) uses them through a new `personPeriodDueCents`, which `periodDueCents` adds up.\n\nThe old per-period stored total (`closed_total`) is still written on close. It always equals the sum of the people's figures, but the screen no longer reads it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6565052000000002,
+        "num_turns": 15,
+        "duration_ms": 152055,
+        "duration_api_ms": 74460,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp47.agent.jsonl",
+  "agent_diff_file": "cp47.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
