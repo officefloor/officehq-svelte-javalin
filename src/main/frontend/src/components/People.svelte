@@ -1,6 +1,6 @@
 <script lang="ts">
   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
-  import { personDue, personExcess, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
+  import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
@@ -388,6 +388,7 @@
 
   <ul data-testid="person-list">
     {#each shown as p (p.id)}
+      {@const aged = agedCents(p, session.today)}
       <li data-testid="person-row-{p.id}">
         <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
           checked={selection.people.includes(p.id)}
@@ -400,6 +401,9 @@
         {#each periods.list as pd (pd.id)}
           <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDue(pd, p))}</span></span>
         {/each}
+        <span>aged 0-30 <span data-testid="person-aged-0-30">{money(aged.upTo30)}</span></span>
+        <span>31-60 <span data-testid="person-aged-31-60">{money(aged.upTo60)}</span></span>
+        <span>61+ <span data-testid="person-aged-61">{money(aged.over60)}</span></span>
         <span>excess <span data-testid="person-excess">{money(personExcess(p, session.today))}</span></span>
         <span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>
         <span>overdue due <span data-testid="person-overdue-total">{money(overdueCents(p, session.today))}</span></span>

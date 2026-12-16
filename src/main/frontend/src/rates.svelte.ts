@@ -171,6 +171,23 @@ export function overdueCents(p: Person, today: string | null): number {
   return overdueClaims(p, today).reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
 }
 
+/** A person's due split by age, in cents: the dues of their counted OPEN and PENDING claims by
+ *  the days from the claim's date to the sheet's today — 0 to 30 (a claim dated after today
+ *  included), 31 to 60, and 61 or more. A due of n/a adds nothing. */
+export function agedCents(p: Person, today: string | null): { upTo30: number; upTo60: number; over60: number } {
+  const out = { upTo30: 0, upTo60: 0, over60: 0 };
+  if (today === null) return out;
+  const day31 = addDays(today, -31);
+  const day61 = addDays(today, -61);
+  for (const c of counted(p).filter(live)) {
+    const due = claimDue(c, p) ?? 0;
+    if (c.date <= day61) out.over60 += due;
+    else if (c.date <= day31) out.upTo60 += due;
+    else out.upTo30 += due;
+  }
+  return out;
+}
+
 /**
  * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
  * 0 with none. Null (n/a) when the grade they have in force on the sheet's today has no rate on
