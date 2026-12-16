@@ -1,0 +1,120 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index f6b7dca5..73a82eb7 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1014,19 +1014,21 @@
+     }
+     const sheet = encodeURIComponent(session.sheet);
+     locking = true;
+-    // The editor opens at once, so what is typed while the lock is asked for is kept; a save
+-    // waits for the lock's answer (see `submit`). A refused lock shows its error and leaves the
+-    // editor on the claim, saving nothing (and adding nothing) until it is cancelled.
++    // The editor fills with the claim once the lock has answered, so it never shows as open on a
++    // claim someone else is editing; a save waits for the lock's answer (see `submit`). A refused
++    // lock shows its error and leaves the editor on the claim, saving nothing (and adding nothing)
++    // until it is cancelled.
+     const previous = editingId;
+-    fill(c);
+     // One editor per person: the claim it was editing before is let go.
+     if (previous !== null && previous !== c.id) release(previous);
+     let resolve: (ok: boolean) => void = () => undefined;
+     lockPending = new Promise<boolean>((r) => (resolve = r));
+     try {
+       await postJson(`/api/sheets/${sheet}/claims/${c.id}/lock`, {});
++      fill(c);
+       resolve(true);
+     } catch (e) {
++      fill(c);
+       resolve(false);
+       claimErrors[c.id] = e instanceof HttpError && e.status === 423
+         ? 'Someone else is editing this claim: try again once they save or cancel.'
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 2d144e7d..708ba7dc 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -74,8 +74,8 @@ export type Claim = {
+   reminded: string | null;
+   /** Whether a steward waived its late charge: it then bears none, whatever its overdue state. */
+   waived: boolean;
+-  /** Whether it is held: an OPEN or PENDING held claim counts in no live total unless a statement bound it,
+-   *  exactly as a held person's claims. */
++  /** Whether it is held: an OPEN or PENDING held claim counts in no due figure unless a statement bound it,
++   *  exactly as a held person's claims (it stays in claimed). */
+   held: boolean;
+   /** Its status log, oldest first: one line per status it has had,
+    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
+@@ -93,8 +93,8 @@ export type Claim = {
+  * were unretired; no claim dated after the from and before the to of one can be added.
+  * `holds` is their holds in from-date order, each from a from-date to an optional to-date (both
+  * inclusive); `held` is whether they have any. Their OPEN claims dated within a hold count in no
+- * live total (their own claimed and due-total, the sheet's totals, a period's total) unless a
+- * statement bound them; their other open claims and their SETTLED claims still do.
++ * due figure (their own due-total, the sheet's due totals, a period's total) unless a statement
++ * bound them, though they stay in claimed and the claimed-total; their other open claims and their SETTLED claims still do.
+  * `patrons` is the ids of the other people on the sheet they named as patrons, each at most once.
+  * `grades` is their dated grades, the beginning of time first: the first grade they were given has
+  * no from-date. A claim uses the grade in force on its date, the list the one on the sheet's today
+@@ -738,10 +738,18 @@ export function active(p: Person): boolean {
+   return p.claims.some((c) => isOpen(c) && countsLive(c, p) && since <= c.date && c.date <= session.today);
+ }
+ 
+-/** The sum of a person's claims that count live (open unless held, or SETTLED), in cents,
++/** Whether a person's claim counts in claimed: as `countsLive`, but a hold (the person's or the
++ *  claim's own) does not leave it out — only the due figures leave the totals while held. A reached
++ *  retirement still leaves out a claim no statement bound. */
++export function countsClaimed(c: Claim, p: Person): boolean {
++  const retiredNow = p.retiredFrom != null && p.retiredFrom <= session.today;
++  return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !retiredNow));
++}
++
++/** The sum of a person's claims that count in claimed (`countsClaimed`), in cents,
+  *  leaving out claims that correct another. */
+ export function claimedCents(p: Person): number {
+-  return p.claims.reduce((sum, c) => sum + (countsLive(c, p) && c.corrects == null ? cents(c.amount) : 0), 0);
++  return p.claims.reduce((sum, c) => sum + (countsClaimed(c, p) && c.corrects == null ? cents(c.amount) : 0), 0);
+ }
+ 
+ /**
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 8d4909ab..1d7ccbe5 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1677,6 +1677,16 @@ public final class PersonController {
+                 || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || !withinHold(claim, holds)));
+     }
+ 
++    /**
++     * Whether a claim counts in claimed (and the claimed-total): as {@link #countsLive}, but a hold
++     * (the person's or the claim's own) does not leave it out; only the due figures leave the
++     * totals while held. A reached retirement still leaves out a claim no statement bound.
++     */
++    static boolean countsClaimed(ClaimController.Claim claim, List<Hold> holds) {
++        return claim.status().equals("SETTLED")
++                || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || holds.stream().noneMatch(h -> h == RETIRED)));
++    }
++
+     /**
+      * Whether a person's claim counts in a period whose last day is {@code end}: by the status its
+      * log records it had at the end of that day (none: it was added after, and does not count), with
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 32d5dc10..66e0b7e2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -63,12 +63,14 @@ public final class Rollup {
+                     List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
+                     boolean figured = false;
+                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
++                        // A hold leaves a claim in claimed; only its due leaves the totals.
++                        if (claim.corrects() == null // a correction is left out of claimed, not of due
++                                && PersonController.countsClaimed(claim, held)) {
++                            claimed = claimed.add(new BigDecimal(claim.amount()));
++                        }
+                         if (!PersonController.countsLive(claim, held)) {
+                             continue;
+                         }
+-                        if (claim.corrects() == null) { // a correction is left out of claimed, not of due
+-                            claimed = claimed.add(new BigDecimal(claim.amount()));
+-                        }
+                         BigDecimal d = ClaimController.dueNow(c, sheet, claim);
+                         if (d != null) {
+                             due = due.add(d);
