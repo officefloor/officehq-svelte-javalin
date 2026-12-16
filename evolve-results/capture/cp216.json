@@ -1,0 +1,74 @@
+{
+  "checkpoint": 216,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp216_cuts-frozen-at-close",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    187,
+    191,
+    201,
+    213
+  ],
+  "replaced_tests": [
+    "cp187_cut-history.spec.ts::cut history",
+    "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+    "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+    "cp213_parent-plans.spec.ts::parent plans scenario 3"
+  ],
+  "request": {
+    "spec": "Closing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClosing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1bc44972604b440f4cbfae95f21262831fc07a30",
+  "reset_sha": "",
+  "preagent_sha": "924a3765b57fcb01174d82ad2fde85b9cb047e1b",
+  "prev_sha": "924a3765b57fcb01174d82ad2fde85b9cb047e1b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8953482,
+    "input_tokens": 40,
+    "output_tokens": 12017,
+    "cache_read_tokens": 917961,
+    "cache_creation_tokens": 58907,
+    "num_turns": 21,
+    "duration_ms": 261196,
+    "duration_api_ms": 125127,
+    "model": "claude-opus-5-5",
+    "session_id": "84f529f4-4234-4c8c-b74a-6e8bafc96083",
+    "stop_reason": "success",
+    "result_text": "Closing or soft-closing a period now fixes every pool member's cut for that period at that moment, and reopening makes it live again. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works:** cuts used to be worked out only in the browser, so the server had nothing to save at close time. I ported that calculation to Java (`PoolController.cutsNow`). It follows the browser rules: crews count as pools, pools can sit inside other pools, held or retired members get nothing, and members outside their dates are left out. Because the close itself runs the calculation, every kind of close is covered \u2014 by hand, soft, and automatic after the grace days.\n\n- **Storage:** a new migration, `V114__period_pool_cut.sql`, adds a `period_pool_cut` table holding each member's cut for each pool.\n- **Server:** `PeriodController` saves the cuts when it closes a period, replacing any from an earlier soft close. Reopening deletes them. Each period sent to the browser now carries its fixed cuts in a new `poolCuts` field.\n- **Front end:** a new `periodCuts` function in `people.svelte.ts` shows the fixed cuts while a period is closed or soft-closed. An open period still shows its cuts as they stood at its to-date, as before. `PoolRow.svelte` now also shows the per-period cut cell for a period that was closed before its to-date. Before, it only appeared once the to-date had passed.\n\n**Things to know:**\n- The cut calculation now exists twice, once in TypeScript and once in Java. A later change to the cut rules has to be made in both places.\n- Fixed cuts are stored under the pool's name, so renaming a pool would lose its cuts for closed periods. The app has no way to rename a pool today.\n- If a pool was unbalanced or had no pot when the period closed, its cut cells for that period stay blank.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8953482,
+        "num_turns": 21,
+        "duration_ms": 261196,
+        "duration_api_ms": 125127,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp216.agent.jsonl",
+  "agent_diff_file": "cp216.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
