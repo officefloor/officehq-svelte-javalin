@@ -709,6 +709,20 @@ export function classicPeriodDueCents(period: Period): number {
   return sum;
 }
 
+/**
+ * How many claims belong to a period (their due-by falls inside its dates), across the sheet,
+ * VOID and DELETED claims left out.
+ */
+export function periodClaimsCount(period: Period): number {
+  let n = 0;
+  for (const p of people.list) {
+    for (const c of p.claims) {
+      if (c.status !== 'VOID' && c.status !== 'DELETED' && period.from <= c.dueBy && c.dueBy <= period.to) n++;
+    }
+  }
+  return n;
+}
+
 /** The sheet's classic due-total in cents: every person's due-total added up, n/a skipped, not trimmed. */
 export function classicDueCents(): number {
   return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
