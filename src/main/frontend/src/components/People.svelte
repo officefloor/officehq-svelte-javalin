@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -66,6 +66,27 @@
       settleError = (e as Error).message;
     } finally {
       bulkSettling = false;
+    }
+  }
+
+  // Bulk move: the person the ticked claims move to, and the counts of the last press, cleared
+  // while the next one runs.
+  let reassignTo = $state<number | null>(null);
+  let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
+  let reassignError = $state('');
+  let bulkReassigning = $state(false);
+
+  async function reassignSelected(): Promise<void> {
+    if (bulkReassigning) return; // the last press has not answered yet
+    reassignResult = null;
+    reassignError = '';
+    bulkReassigning = true;
+    try {
+      reassignResult = await bulkReassign(sheet, reassignTo);
+    } catch (e) {
+      reassignError = (e as Error).message;
+    } finally {
+      bulkReassigning = false;
     }
   }
 
@@ -367,6 +388,24 @@
       <span>refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></span>
     {/if}
     {#if settleError}<p role="alert" data-testid="bulk-settle-error">{settleError}</p>{/if}
+  </div>
+
+  <div>
+    <label>
+      Move selected to
+      <select data-testid="bulk-reassign-to" bind:value={reassignTo} onchange={() => (reassignError = '')}>
+        <option value={null}>—</option>
+        {#each people.list as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+      </select>
+    </label>
+    <button type="button" data-testid="bulk-reassign" disabled={bulkReassigning} onclick={reassignSelected}>
+      Move selected ({selection.claims.length})
+    </button>
+    {#if reassignResult}
+      <span>moved <span data-testid="bulk-reassigned">{reassignResult.reassigned}</span></span>
+      <span>refused <span data-testid="bulk-reassign-refused">{reassignResult.refused}</span></span>
+    {/if}
+    {#if reassignError}<p role="alert" data-testid="bulk-reassign-error">{reassignError}</p>{/if}
   </div>
 
   <div>

@@ -467,6 +467,19 @@ export async function bulkSettle(sheet: string): Promise<{ settled: number; refu
   return result;
 }
 
+/** Move the ticked claims together to one person: the server moves, in list order and by the
+ *  rules of moving one claim, each that can be moved and leaves the rest as they are. Re-reads the
+ *  people and unticks every claim. */
+export async function bulkReassign(sheet: string, personId: number | null): Promise<{ reassigned: number; refused: number }> {
+  if (selection.claims.length === 0) throw new Error('Tick the claims to move.');
+  if (personId === null) throw new Error('Choose the person to move the claims to.');
+  const result = await postJson<{ reassigned: number; refused: number }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/reassign`, { claimIds: selection.claims, personId });
+  selection.claims = [];
+  await loadPeople(sheet);
+  return result;
+}
+
 /** Grade the ticked people together: the server gives each, in list order, the grade from the
  *  from-date (blank: the sheet's today) as the person form would. Re-reads the people and unticks
  *  every person. Answers how many were changed. */
