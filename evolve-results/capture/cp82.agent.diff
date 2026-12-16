@@ -1,0 +1,119 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a892d977..b4548dc1 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueClaims, people, personDueCents, retired, selection, sheetDueCents, sheetOverdueCents, view, type Claim, type Grade, type Person } from '../people.svelte';
++  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueClaims, people, personDueCents, retired, selection, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import { HttpError, postJson } from '../api/http';
+ 
+@@ -22,6 +22,9 @@
+   // A person whose grade has no rate (n/a) is skipped.
+   const dueTotal = $derived(money(sheetDueCents()));
+ 
++  const settledTotal = $derived(money(sheetSettledCents()));
++  const openTotal = $derived(money(sheetOpenCents()));
++
+   const overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p).length, 0));
+   const overdueTotal = $derived(money(sheetOverdueCents()));
+ 
+@@ -311,6 +314,8 @@
+   <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>,
+     totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
++  <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong>,
++    open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
+ 
+   <form data-testid="person-form" onsubmit={submit}>
+     <label>
+@@ -414,7 +419,7 @@
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+     <table data-testid="people-list">
+-      <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
++      <thead><tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+       {#each shown as p (p.id)}
+         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
+       {/each}
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 54bd3503..6e480fc8 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
++  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
+   import { HttpError, postJson } from '../api/http';
+   import { untrack } from 'svelte';
+ 
+@@ -447,6 +447,8 @@
+   const claimed = $derived(money(claimedCents(person)));
+   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
+   const excess = $derived(money(excessCents(person)));
++  const settledTotal = $derived(money(settledTotalCents(person)));
++  const openTotal = $derived(money(openTotalCents(person)));
+   const overdueCount = $derived(overdueClaims(person).length);
+   const overdueTotal = $derived(money(overdueCents(person)));
+   const aged = $derived(agedCents(person));
+@@ -602,6 +604,8 @@
+       {/each}
+     </td>
+     <td data-testid="person-excess">{excess}</td>
++    <td data-testid="person-settled-total">{settledTotal}</td>
++    <td data-testid="person-open-total">{openTotal}</td>
+     <td data-testid="person-overdue-count">{overdueCount}</td>
+     <td data-testid="person-overdue-total">{overdueTotal}</td>
+     <td data-testid="person-aged-0-30" title="Open dues aged 0 to 30 days">{money(aged.d0to30)}</td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 4c9688ac..151be8d0 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -450,6 +450,27 @@ export function personDueCents(p: Person): number | null {
+   return sum !== null && cap != null ? Math.min(sum, cents(cap)) : sum;
+ }
+ 
++/**
++ * A person's settled-total, in cents: the dues of their SETTLED claims that count, at their frozen
++ * figures (corrections included). Not capped. With `openTotalCents` it adds up to the sum of their
++ * figures before the cap.
++ */
++export function settledTotalCents(p: Person): number {
++  return p.claims
++    .filter((c) => c.status === 'SETTLED' && countsLive(c, p))
++    .reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
++}
++
++/**
++ * A person's open-total, in cents: the dues of their open (OPEN or PENDING) claims that count live
++ * (a held, deferred or retired-and-excluded one is left out, as from the due-total). Not capped.
++ */
++export function openTotalCents(p: Person): number {
++  return p.claims
++    .filter((c) => isOpen(c) && countsLive(c, p))
++    .reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
++}
++
+ /** A person's excess, in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+ export function excessCents(p: Person): number {
+   const sum = figuresCents(p);
+@@ -541,6 +562,16 @@ export function sheetDueCents(): number {
+   return trimmedSum(people.list.map(personDueCents).filter((c): c is number => c !== null && c !== undefined));
+ }
+ 
++/** The sheet's settled-total in cents: every person's settled-total added up (not trimmed). */
++export function sheetSettledCents(): number {
++  return people.list.reduce((sum, p) => sum + settledTotalCents(p), 0);
++}
++
++/** The sheet's open-total in cents: every person's open-total added up (not trimmed). */
++export function sheetOpenCents(): number {
++  return people.list.reduce((sum, p) => sum + openTotalCents(p), 0);
++}
++
+ /** The sheet's overdue-total in cents: every person's overdue claims' dues added up, trimmed. */
+ export function sheetOverdueCents(): number {
+   return trimmedSum(people.list.map(overdueCents));
