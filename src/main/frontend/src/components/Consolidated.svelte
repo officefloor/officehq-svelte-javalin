@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { cents, distinctPeople, gradeOn, money, nameKey, overdueCents, people, personDueCents, retired, STATUSES, statusCount, trimmedSum, type Grade } from '../people.svelte';
+  import { cents, distinctPeople, gradeOn, money, nameKey, openTotalCents, overdueCents, people, personCutCents, settledTotalCents, personDueCents, retired, STATUSES, statusCount, trimmedSum, type Grade } from '../people.svelte';
 
   // The sheet's grades, then any other grade a descendant sheet reports.
   const grades = $derived([
@@ -34,6 +34,17 @@
     money(trimmedSum([...ownList.map(overdueCents), ...(people.descendants.overdues ?? []).map(cents)])),
   );
 
+  // The settled-, open- and cut totals, likewise trimmed once over every person of the tree.
+  const settledTotal = $derived(
+    money(trimmedSum([...ownList.map(settledTotalCents), ...(people.descendants.settleds ?? []).map(cents)])),
+  );
+  const openTotal = $derived(
+    money(trimmedSum([...ownList.map(openTotalCents), ...(people.descendants.opens ?? []).map(cents)])),
+  );
+  const cutTotal = $derived(
+    money(trimmedSum([...ownList.map(personCutCents), ...(people.descendants.cuts ?? []).map(cents)])),
+  );
+
   // Per grade: the sheet's own people not retired on that grade (as its summary shows them) plus
   // every descendant's, added up by the server.
   const byGrade = $derived(
@@ -57,6 +68,9 @@
   <span>People <strong data-testid="consolidated-people-count">{peopleCount}</strong></span>
   <span>Due total <strong data-testid="consolidated-due-total">{fig(dueTotal)}</strong></span>
   <span>Overdue total <strong data-testid="consolidated-overdue-total">{fig(overdueTotal)}</strong></span>
+  <span>Settled total <strong data-testid="consolidated-settled-total">{fig(settledTotal)}</strong></span>
+  <span>Open total <strong data-testid="consolidated-open-total">{fig(openTotal)}</strong></span>
+  <span>Cut total <strong data-testid="consolidated-cut-total">{fig(cutTotal)}</strong></span>
   <table>
     <tbody>
       {#each byGrade as g (g.grade)}

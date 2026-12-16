@@ -339,7 +339,9 @@ export type Crew = { name: string; leadId: number | null; lead: string; addedOn?
 export type Descendants = { people: number; dueTotal: string; overdueTotal: string; gradeDueTotals?: Record<string, string>; statusCounts?: Record<string, number>; withSelf?: boolean;
   /** How many claims are overdue and count live, over every sheet sent. */
   overdueCount?: number;
-  dues?: string[]; overdues?: string[]; names?: string[][] };
+  dues?: string[]; overdues?: string[]; names?: string[][];
+  /** One entry per person of those sheets: their settled-total, open-total and cut total. */
+  settleds?: string[]; opens?: string[]; cuts?: string[] };
 
 export const people = $state({
   list: [] as Person[],
@@ -635,9 +637,9 @@ export function personCutCents(person: Person): number {
   return Number(sum);
 }
 
-/** The sheet's cut total in cents: everyone's cut total, added up. */
+/** The sheet's cut total in cents: everyone's cut total, added up, trimmed. */
 export function sheetCutCents(): number {
-  return people.list.reduce((sum, p) => sum + personCutCents(p), 0);
+  return trimmedSum(people.list.map(personCutCents));
 }
 
 /** The period whose dates contain `date` (yyyy-MM-dd), or undefined when none does. */
@@ -1383,14 +1385,14 @@ export function sheetDueCents(): number {
   return trimmedSum(people.list.map(personDueCents).filter((c): c is number => c !== null && c !== undefined));
 }
 
-/** The sheet's settled-total in cents: every person's settled-total added up (not trimmed). */
+/** The sheet's settled-total in cents: every person's settled-total added up, trimmed. */
 export function sheetSettledCents(): number {
-  return people.list.reduce((sum, p) => sum + settledTotalCents(p), 0);
+  return trimmedSum(people.list.map(settledTotalCents));
 }
 
-/** The sheet's open-total in cents: every person's open-total added up (not trimmed). */
+/** The sheet's open-total in cents: every person's open-total added up, trimmed. */
 export function sheetOpenCents(): number {
-  return people.list.reduce((sum, p) => sum + openTotalCents(p), 0);
+  return trimmedSum(people.list.map(openTotalCents));
 }
 
 /** The sheet's age buckets in cents: every person's age buckets added up (not trimmed). */

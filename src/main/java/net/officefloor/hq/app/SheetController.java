@@ -291,6 +291,9 @@ public final class SheetController {
         java.util.List<String> dues = new java.util.ArrayList<>();
         java.util.List<String> overdues = new java.util.ArrayList<>();
         java.util.List<java.util.List<String>> names = new java.util.ArrayList<>();
+        java.util.List<String> settleds = new java.util.ArrayList<>();
+        java.util.List<String> opens = new java.util.ArrayList<>();
+        java.util.List<String> cuts = new java.util.ArrayList<>();
         int[] overdueCount = {0};
         java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(id));
         java.util.Deque<String> queue = new java.util.ArrayDeque<>(children(c, id));
@@ -302,14 +305,15 @@ public final class SheetController {
             Rollup.Snapshot s = Rollup.take(c, at);
             overdueCount[0] += addBreakdown(c, at, s, grades, statuses);
             addPeople(s, PersonController.aliasesBySheet(c, at), dues, overdues, names);
+            addParts(s, settleds, opens, cuts);
             peopleCount += s.people().size();
             due = due.add(new java.math.BigDecimal(s.dueTotal()));
             overdue = overdue.add(new java.math.BigDecimal(s.overdueTotal()));
             queue.addAll(children(c, at));
         }
-        return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString(),
+        return withParts(settleds, opens, cuts, Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal", overdue.toPlainString(),
                 "gradeDueTotals", plain(grades), "statusCounts", statuses,
-                "dues", dues, "overdues", overdues, "names", names, "overdueCount", overdueCount[0]);
+                "dues", dues, "overdues", overdues, "names", names, "overdueCount", overdueCount[0]));
     }
 
     /**
@@ -326,6 +330,9 @@ public final class SheetController {
         java.util.List<String> dues = new java.util.ArrayList<>();
         java.util.List<String> overdues = new java.util.ArrayList<>();
         java.util.List<java.util.List<String>> names = new java.util.ArrayList<>();
+        java.util.List<String> settleds = new java.util.ArrayList<>();
+        java.util.List<String> opens = new java.util.ArrayList<>();
+        java.util.List<String> cuts = new java.util.ArrayList<>();
         int[] overdueCount = {0};
         java.util.Set<String> seen = new java.util.HashSet<>();
         java.util.Deque<String> queue = new java.util.ArrayDeque<>(java.util.List.of(id));
@@ -338,6 +345,7 @@ public final class SheetController {
                 Rollup.Snapshot snap = Rollup.take(cc, sheet);
                 overdueCount[0] += addBreakdown(cc, sheet, snap, grades, statuses);
                 addPeople(snap, PersonController.aliasesBySheet(cc, sheet), dues, overdues, names);
+                addParts(snap, settleds, opens, cuts);
                 return snap;
             });
             peopleCount += s.people().size();
@@ -345,9 +353,29 @@ public final class SheetController {
             overdue = overdue.add(new java.math.BigDecimal(s.overdueTotal()));
             queue.addAll(children(c, at));
         }
-        return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal",
+        return withParts(settleds, opens, cuts, Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal",
                 overdue.toPlainString(), "gradeDueTotals", plain(grades), "statusCounts", statuses, "withSelf", true,
-                "dues", dues, "overdues", overdues, "names", names, "overdueCount", overdueCount[0]);
+                "dues", dues, "overdues", overdues, "names", names, "overdueCount", overdueCount[0]));
+    }
+
+    /** The figures with each person's settled-total, open-total and cut total of the tree added. */
+    private static Map<String, Object> withParts(java.util.List<String> settleds, java.util.List<String> opens,
+            java.util.List<String> cuts, Map<String, Object> figures) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>(figures);
+        out.put("settleds", settleds);
+        out.put("opens", opens);
+        out.put("cuts", cuts);
+        return out;
+    }
+
+    /** Adds a sheet's people's settled-totals, open-totals and cut totals to the tree's, one entry each. */
+    private static void addParts(Rollup.Snapshot s, java.util.List<String> settleds, java.util.List<String> opens,
+            java.util.List<String> cuts) {
+        for (Rollup.Parts p : s.parts().values()) {
+            settleds.add(p.settledTotal());
+            opens.add(p.openTotal());
+            cuts.add(p.cutTotal());
+        }
     }
 
     /**
