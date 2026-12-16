@@ -1,0 +1,74 @@
+diff --git a/src/main/frontend/src/totals.ts b/src/main/frontend/src/totals.ts
+index 38694568..12e84001 100644
+--- a/src/main/frontend/src/totals.ts
++++ b/src/main/frontend/src/totals.ts
+@@ -6,14 +6,23 @@ import { personDue, overdueCents } from './rates.svelte';
+ /** Every claim status, in the order the screen lists them. */
+ export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+ 
+-/** The sheet's due-total, in cents: everyone's due-total added up, skipping those with no rate. */
++/**
++ * The figures added up, trimmed: with three or more, the single highest and the single lowest
++ * are left out.
++ */
++export function trimmedSum(figures: number[]): number {
++  const sum = figures.reduce((a, b) => a + b, 0);
++  return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
++}
++
++/** The sheet's due-total, in cents: everyone's due-total (n/a is no figure), trimmed. */
+ export function sheetDueCents(list: Person[], today: string | null): number {
+-  return list.reduce((sum, p) => sum + (personDue(p, today) ?? 0), 0);
++  return trimmedSum(list.map((p) => personDue(p, today)).filter((d): d is number => d !== null));
+ }
+ 
+-/** The sheet's overdue-total, in cents: everyone's counted overdue claims' dues. */
++/** The sheet's overdue-total, in cents: everyone's counted overdue claims' dues, trimmed. */
+ export function sheetOverdueCents(list: Person[], today: string | null): number {
+-  return list.reduce((sum, p) => sum + overdueCents(p, today), 0);
++  return trimmedSum(list.map((p) => overdueCents(p, today)));
+ }
+ 
+ /** The count of the sheet's claims with the status. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 18e65b22..9163d3d4 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -88,6 +88,8 @@ public final class Rollup {
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+         BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
++        List<BigDecimal> dues = new java.util.ArrayList<>();
++        List<BigDecimal> overdues = new java.util.ArrayList<>();
+         try (Connection c = Database.dataSource().getConnection()) {
+             LocalDate today;
+             try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+@@ -148,15 +150,25 @@ public final class Rollup {
+                         people.put(id, new Figures(rs.getString(2), claimed,
+                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue));
+                         claimedTotal = claimedTotal.add(claimed);
+-                        overdueTotal = overdueTotal.add(overdue);
++                        overdues.add(overdue);
+                         if (!none) {
+-                            dueTotal = dueTotal.add(due);
++                            dues.add(due);
+                         }
+                     }
+                 }
+             }
+         }
+-        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal);
++        return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues));
++    }
++
++    /** The figures added up; with three or more, the single highest and lowest are left out. */
++    static BigDecimal trimmedSum(List<BigDecimal> figures) {
++        BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++        if (figures.size() >= 3) {
++            sum = sum.subtract(figures.stream().max(BigDecimal::compareTo).orElseThrow())
++                    .subtract(figures.stream().min(BigDecimal::compareTo).orElseThrow());
++        }
++        return sum;
+     }
+ 
+     /** As the screen has it: OPEN or PENDING with its due-by before today. */
