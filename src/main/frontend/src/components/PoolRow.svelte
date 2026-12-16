@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { memberKey, people, poolCuts, poolTotalCents, type Pool } from '../people.svelte';
   import { postJson } from '../api/http';
@@ -85,15 +86,15 @@
       {#each pool.members as m (memberKey(m))}
         <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
           <span data-testid="pool-member-name">{m.name}</span>
-          <span data-testid="pool-share">{m.share}</span>
+          <span data-testid="pool-share">{fig(m.share)}</span>
           {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? ''}–{m.to ?? ''}</span>{/if}
-          <span data-testid="pool-cut">{cuts?.has(memberKey(m)) ? money(cuts.get(memberKey(m))!) : ''}</span>
+          <span data-testid="pool-cut">{fig(cuts?.has(memberKey(m)) ? money(cuts.get(memberKey(m))!) : '')}</span>
         </li>
       {/each}
     </ul>
   </td>
-  <td data-testid="pool-total-share">{(totalCents / 100).toFixed(2)}</td>
-  <td data-testid="pool-balanced">{totalCents === 10000 ? 'yes' : 'no'}</td>
+  <td data-testid="pool-total-share">{fig((totalCents / 100).toFixed(2))}</td>
+  <td data-testid="pool-balanced">{fig(totalCents === 10000 ? 'yes' : 'no')}</td>
   <td>
     <form onsubmit={add}>
       <select data-testid="pool-member-select" bind:value={member} onchange={() => (error = '')}>

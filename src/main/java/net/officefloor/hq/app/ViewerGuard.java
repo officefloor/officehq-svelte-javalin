@@ -45,6 +45,15 @@ public final class ViewerGuard {
             ctx.skipRemainingHandlers();
             return;
         }
+        if (path.endsWith("/plans/generate")) {
+            // Generating the plans' claims goes through with none made.
+            try (Connection c = Database.dataSource().getConnection()) {
+                SheetController.today(c, sheet); // 404 when the sheet was never loaded
+                ctx.json(new PlanController.Generated(0, PlanController.bySheet(c, sheet), PersonController.list(c, sheet)));
+            }
+            ctx.skipRemainingHandlers();
+            return;
+        }
         String doneKey = BULK.get(last);
         if (doneKey != null) {
             ClaimController.BulkRequest req = ctx.bodyAsClass(ClaimController.BulkRequest.class);

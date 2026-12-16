@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
@@ -525,24 +526,24 @@
 
 <section data-testid="people">
   <h2>People</h2>
-  <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
-  <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{fig(claimedTotal)}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{fig(dueTotal)}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>,
-    totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
-  <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong>,
-    open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
-  <p>Cut total <strong data-testid="rollup-cut-total">{cutTotal}</strong></p>
+    totalling <strong data-testid="rollup-overdue-total">{fig(overdueTotal)}</strong></p>
+  <p>Settled total <strong data-testid="rollup-settled-total">{fig(settledTotal)}</strong>,
+    open total <strong data-testid="rollup-open-total">{fig(openTotal)}</strong></p>
+  <p>Cut total <strong data-testid="rollup-cut-total">{fig(cutTotal)}</strong></p>
   {#if claimMonths().length > 0}
     <p data-testid="month-totals">Due by month:
       {#each claimMonths() as month (month)}
-        <span>{month} <strong data-testid="month-{month}-due-total">{money(monthDueCents(month))}</strong></span>
+        <span>{month} <strong data-testid="month-{month}-due-total">{fig(money(monthDueCents(month)))}</strong></span>
       {/each}
     </p>
   {/if}
   {#if people.tags.length > 0}
     <p data-testid="tag-totals">Due by tag:
       {#each people.tags as tag (tag)}
-        <span>{tag} <strong data-testid="tag-{tag}-due-total">{money(tagDueCents(tag))}</strong></span>
+        <span>{tag} <strong data-testid="tag-{tag}-due-total">{fig(money(tagDueCents(tag)))}</strong></span>
       {/each}
     </p>
   {/if}

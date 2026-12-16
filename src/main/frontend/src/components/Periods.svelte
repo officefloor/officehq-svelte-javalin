@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { fiscalYear, money, people, periodDueCents, type Period } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
@@ -178,8 +179,8 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYear(p.from)}</td>
-          <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
-          <td data-testid="period-cap">{p.cap ?? ''}</td>
+          <td data-testid="period-due-total">{fig(money(periodDueCents(p)))}</td>
+          <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
           <td>
             {#if !p.closed}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { active, classicDueCents, classicPeriodDueCents, gradeOn, money, people, periodDueCents, personDueCents, retired, STATUSES, statusCount, type Grade } from '../people.svelte';
 
@@ -43,7 +44,7 @@
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
-          <td data-testid="summary-grade-{g.grade}-due-total">{g.due}</td>
+          <td data-testid="summary-grade-{g.grade}-due-total">{fig(g.due)}</td>
           <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
@@ -55,8 +56,8 @@
       {#each people.periods as p (p.name)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{money(periodDueCents(p))}</td>
-          <td data-testid="summary-period-{p.name}-change">{changeOf.get(p.name) == null ? '' : money(changeOf.get(p.name)!)}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{fig(money(periodDueCents(p)))}</td>
+          <td data-testid="summary-period-{p.name}-change">{fig(changeOf.get(p.name) == null ? '' : money(changeOf.get(p.name)!))}</td>
         </tr>
       {/each}
     </tbody>
@@ -93,10 +94,10 @@
       {#each people.periods as p (p.name)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="classic-period-{p.name}-due-total">{money(classicPeriodDueCents(p))}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{fig(money(classicPeriodDueCents(p)))}</td>
         </tr>
       {/each}
     </tbody>
   </table>
-  <p>Due total: <span data-testid="classic-due-total">{money(classicDueCents())}</span></p>
+  <p>Due total: <span data-testid="classic-due-total">{fig(money(classicDueCents()))}</span></p>
 </section>

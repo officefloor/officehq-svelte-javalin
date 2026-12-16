@@ -41,6 +41,8 @@ public class Application {
             config.routes.before("/api/sheets/{id}/*", ArchiveGuard::check);
 
             // REST endpoints.
+            config.routes.get("/api/user/locale", UserController::locale);
+            config.routes.post("/api/user/locale", UserController::setLocale);
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);

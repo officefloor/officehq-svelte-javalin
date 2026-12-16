@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
+  import { LOCALES, loadLocale, locale, saveLocale, type Locale } from '../locale.svelte';
   import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Plan, type Template, type VoidReason, type Descendants } from '../people.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
@@ -31,6 +32,33 @@
   let asOfInput = $state('');
   let asOfError = $state('');
   let settingAsOf = $state(false);
+  let localeInput = $state<Locale>('en');
+  let localeError = $state('');
+  let savingLocale = $state(false);
+
+  /** Re-reads the signed-in user's saved locale; the select follows it. */
+  async function refreshLocale(): Promise<void> {
+    try {
+      await loadLocale();
+      localeInput = locale.current;
+    } catch {
+      // keep the locale already shown
+    }
+  }
+
+  async function chooseLocale(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingLocale) return; // a second submit before the first has answered
+    localeError = '';
+    savingLocale = true;
+    try {
+      await saveLocale(localeInput);
+    } catch {
+      localeError = 'The locale could not be saved.';
+    } finally {
+      savingLocale = false;
+    }
+  }
 
   type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
 
@@ -152,6 +180,7 @@
     }
     signinError = '';
     session.user = n;
+    void refreshLocale();
   }
 
   async function loadSheet(event: SubmitEvent): Promise<void> {
@@ -167,7 +196,9 @@
     try {
       sheetActionError = '';
       clonedTo = '';
-      show(await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {}));
+      const sheet = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
+      await refreshLocale();
+      show(sheet);
     } catch {
       sheetError = 'The sheet could not be loaded.';
     } finally {
@@ -187,6 +218,18 @@
   </form>
 {:else}
   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
+
+  <form data-testid="user-locale-form" onsubmit={chooseLocale}>
+    <label>
+      Locale
+      <select data-testid="user-locale" bind:value={localeInput} onchange={() => (localeError = '')}>
+        {#each LOCALES as l (l)}<option value={l}>{l}</option>{/each}
+      </select>
+    </label>
+    <button type="submit" data-testid="user-locale-save" disabled={savingLocale}>Save locale</button>
+    Current <strong data-testid="user-locale-current">{locale.current}</strong>
+    {#if localeError}<p data-testid="user-locale-error">{localeError}</p>{/if}
+  </form>
 
   <form data-testid="sheet-form" onsubmit={loadSheet}>
     <label>

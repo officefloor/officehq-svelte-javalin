@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { SIGNED_AMOUNT, people, type Template } from '../people.svelte';
   import { postJson } from '../api/http';
@@ -46,7 +47,7 @@
       {#each people.templates as t (t.name)}
         <tr data-testid="template-row-{t.name}">
           <td data-testid="template-name">{t.name}</td>
-          <td data-testid="template-amount">{t.amount}</td>
+          <td data-testid="template-amount">{fig(t.amount)}</td>
           <td data-testid="template-note">{t.note}</td>
         </tr>
       {/each}

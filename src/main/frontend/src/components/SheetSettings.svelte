@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { people, PERM_ACTIONS, type Grade, type PermAction, type Settings } from '../people.svelte';
   import { postJson } from '../api/http';
@@ -462,7 +463,7 @@
 <section data-testid="settings">
   <h2>Settings</h2>
   <form data-testid="settings-form" onsubmit={saveSettings}>
-    <p>Clerk limit <strong data-testid="setting-clerk-limit-current">{people.settings.clerkLimit ?? ''}</strong></p>
+    <p>Clerk limit <strong data-testid="setting-clerk-limit-current">{fig(people.settings.clerkLimit ?? '')}</strong></p>
     <label>
       Clerk limit (blank for no limit)
       <input data-testid="setting-clerk-limit" bind:value={clerkLimit}
@@ -474,7 +475,7 @@
       <input data-testid="setting-clerk-limit-from" bind:value={froms['clerk-limit']}
         oninput={() => fromTyped('clerk-limit')} />
     </label>
-    <p>Floor <strong data-testid="setting-floor-current">{people.settings.floor}</strong></p>
+    <p>Floor <strong data-testid="setting-floor-current">{fig(people.settings.floor)}</strong></p>
     <label>
       Floor (the least a claim's live due can be)
       <input data-testid="setting-floor" bind:value={floor}
@@ -535,7 +536,7 @@
           oninput={() => fromTyped(`grace-${g}`)} />
       </label>
     {/each}
-    <p>Late percent <strong data-testid="setting-late-pct-current">{people.settings.latePct}</strong></p>
+    <p>Late percent <strong data-testid="setting-late-pct-current">{fig(people.settings.latePct)}</strong></p>
     <label>
       Late percent (of an overdue claim's figure, for every full 30 days overdue)
       <input data-testid="setting-late-pct" bind:value={latePct}
@@ -546,7 +547,7 @@
       <input data-testid="setting-late-pct-from" bind:value={froms['late-pct']}
         oninput={() => fromTyped('late-pct')} />
     </label>
-    <p>Cap <strong data-testid="setting-cap-current">{people.settings.cap ?? ''}</strong></p>
+    <p>Cap <strong data-testid="setting-cap-current">{fig(people.settings.cap ?? '')}</strong></p>
     <label>
       Cap (the most a person's due-total can be; blank for no cap)
       <input data-testid="setting-cap" bind:value={cap}
@@ -558,14 +559,14 @@
       <input data-testid="setting-cap-from" bind:value={froms['cap']}
         oninput={() => fromTyped('cap')} />
     </label>
-    <p>Pot <strong data-testid="setting-pot-current">{people.settings.pot ?? ''}</strong></p>
+    <p>Pot <strong data-testid="setting-pot-current">{fig(people.settings.pot ?? '')}</strong></p>
     <label>
       Pot (shared out as cuts among each balanced pool's members; blank for none)
       <input data-testid="setting-pot" bind:value={pot}
         onfocus={() => (lastFocused = 'pot')}
         oninput={() => { settingsError = ''; potTouched = true; }} />
     </label>
-    <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{people.settings.alertThreshold ?? ''}</strong></p>
+    <p>Alert threshold <strong data-testid="setting-alert-threshold-current">{fig(people.settings.alertThreshold ?? '')}</strong></p>
     <label>
       Alert threshold (an alert when a person's due-total goes above it; blank for off)
       <input data-testid="setting-alert-threshold" bind:value={alertThreshold}
@@ -586,7 +587,7 @@
         onfocus={() => (lastFocused = 'parent')}
         oninput={() => { settingsError = ''; parentTouched = true; }} />
     </label>
-    <p>Proof threshold <strong data-testid="setting-proof-threshold-current">{people.settings.proofThreshold ?? ''}</strong></p>
+    <p>Proof threshold <strong data-testid="setting-proof-threshold-current">{fig(people.settings.proofThreshold ?? '')}</strong></p>
     <label>
       Proof threshold (a claim due above it needs a proof to be settled; blank for none)
       <input data-testid="setting-proof-threshold" bind:value={proofThreshold}
@@ -599,7 +600,7 @@
         oninput={() => fromTyped('proof-threshold')} />
     </label>
     {#each GRADES as g (g)}
-      <p>Proof threshold of grade {g} <strong data-testid="setting-proof-threshold-{g}-current">{people.settings.gradeProof?.[g] ?? ''}</strong>
+      <p>Proof threshold of grade {g} <strong data-testid="setting-proof-threshold-{g}-current">{fig(people.settings.gradeProof?.[g] ?? '')}</strong>
         {#if people.settings.gradeProof?.[g] === undefined}(uses the sheet's){/if}</p>
       <label>
         Proof threshold of grade {g} (blank for the sheet's)
@@ -612,7 +613,7 @@
           oninput={() => fromTyped(`proof-threshold-${g}`)} />
       </label>
     {/each}
-    <p>Note threshold <strong data-testid="setting-note-threshold-current">{people.settings.noteThreshold ?? ''}</strong></p>
+    <p>Note threshold <strong data-testid="setting-note-threshold-current">{fig(people.settings.noteThreshold ?? '')}</strong></p>
     <label>
       Note threshold (a claim due above it needs a note to be opened; blank for none)
       <input data-testid="setting-note-threshold" bind:value={noteThreshold}
@@ -624,7 +625,7 @@
       <input data-testid="setting-note-threshold-from" bind:value={froms['note-threshold']}
         oninput={() => fromTyped('note-threshold')} />
     </label>
-    <p>Review threshold <strong data-testid="setting-review-threshold-current">{people.settings.reviewThreshold ?? ''}</strong></p>
+    <p>Review threshold <strong data-testid="setting-review-threshold-current">{fig(people.settings.reviewThreshold ?? '')}</strong></p>
     <label>
       Review threshold (a claim due above it goes to review when opened; blank for none)
       <input data-testid="setting-review-threshold" bind:value={reviewThreshold}
@@ -687,7 +688,7 @@
       {#each people.settings.roles as r (r.user)}
         <tr data-testid="role-row-{r.user}">
           <td data-testid="role-user">{r.user}</td>
-          <td data-testid="role-value">{r.role}</td>
+          <td data-testid="role-value">{fig(r.role)}</td>
         </tr>
       {/each}
     </tbody>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { people, rateOn, type Grade, type Rate } from '../people.svelte';
   import { getJson, postJson } from '../api/http';
@@ -119,7 +120,7 @@
           <td>{r.grade}</td>
           <td data-testid="rate-from">{r.from ?? ''}</td>
           <td data-testid="rate-to">{r.to ?? ''}</td>
-          <td data-testid="rate-pct">{r.pct}</td>
+          <td data-testid="rate-pct">{fig(r.pct)}</td>
           <td data-testid="rate-version">{r.version}</td>
         </tr>
       {/each}
@@ -128,7 +129,7 @@
   <p>
     In force on {session.today}:
     {#each grades as g (g)}
-      {g} <strong data-testid="rate-current-{g}">{rateOn(g, session.today) ?? 'n/a'}</strong>{' '}
+      {g} <strong data-testid="rate-current-{g}">{fig(rateOn(g, session.today) ?? 'n/a')}</strong>{' '}
     {/each}
   </p>
 
@@ -181,7 +182,7 @@
     {#if previewResult}
       <p>
         Claims whose due would change: <strong data-testid="rate-preview-count">{previewResult.count}</strong>,
-        difference <strong data-testid="rate-preview-diff">{previewResult.diff}</strong>
+        difference <strong data-testid="rate-preview-diff">{fig(previewResult.diff)}</strong>
       </p>
     {/if}
     {#if previewError}<p data-testid="rate-preview-error">{previewError}</p>{/if}

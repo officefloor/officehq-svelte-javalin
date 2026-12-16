@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
   import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
@@ -1091,24 +1092,24 @@
       <input data-testid="person-alias-input" placeholder="alias" bind:value={aliasInput} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-alias-add" disabled={addingAlias} onclick={addAlias}>Add alias</button>
     </td>
-    <td data-testid="person-claimed">{claimed}</td>
-    <td data-testid="person-due-total">{dueTotal}</td>
+    <td data-testid="person-claimed">{fig(claimed)}</td>
+    <td data-testid="person-due-total">{fig(dueTotal)}</td>
     <td data-testid="person-periods">
       {#each people.periods as period (period.name)}
-        <span>{period.name}: <span data-testid="person-period-{period.name}-due-total">{money(personPeriodDueCents(person, period))}</span></span>
+        <span>{period.name}: <span data-testid="person-period-{period.name}-due-total">{fig(money(personPeriodDueCents(person, period)))}</span></span>
       {/each}
     </td>
-    <td data-testid="person-excess">{excess}</td>
-    <td data-testid="person-cut-total">{cutTotal}</td>
-    <td data-testid="person-settled-total">{settledTotal}</td>
-    <td data-testid="person-open-total">{openTotal}</td>
+    <td data-testid="person-excess">{fig(excess)}</td>
+    <td data-testid="person-cut-total">{fig(cutTotal)}</td>
+    <td data-testid="person-settled-total">{fig(settledTotal)}</td>
+    <td data-testid="person-open-total">{fig(openTotal)}</td>
     <td data-testid="person-overdue-count">{overdueCount}</td>
-    <td data-testid="person-overdue-total">{overdueTotal}</td>
-    <td data-testid="person-aged-0-30" title="Open dues aged 0 to 30 days">{money(aged.d0to30)}</td>
-    <td data-testid="person-aged-31-60" title="Open dues aged 31 to 60 days">{money(aged.d31to60)}</td>
-    <td data-testid="person-aged-61" title="Open dues aged 61 days or more">{money(aged.d61)}</td>
+    <td data-testid="person-overdue-total">{fig(overdueTotal)}</td>
+    <td data-testid="person-aged-0-30" title="Open dues aged 0 to 30 days">{fig(money(aged.d0to30))}</td>
+    <td data-testid="person-aged-31-60" title="Open dues aged 31 to 60 days">{fig(money(aged.d31to60))}</td>
+    <td data-testid="person-aged-61" title="Open dues aged 61 days or more">{fig(money(aged.d61))}</td>
     <td data-testid="person-statement-count">{person.statementCount}</td>
-    <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+    <td data-testid="person-stated-total">{fig(person.statedTotal ?? '')}</td>
     <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
     <td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>
     <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
@@ -1143,7 +1144,7 @@
       <button type="button" data-testid="person-watch" disabled={watching} onclick={toggleWatch}>{watched ? 'Unwatch' : 'Watch'}</button>
     </td>
     <td data-testid="person-patrons">{patronNames}</td>
-    <td data-testid="person-backing">{backing}</td>
+    <td data-testid="person-backing">{fig(backing)}</td>
     <td>
       <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
         <option value="">Patron…</option>
@@ -1157,7 +1158,7 @@
         <tbody>
           {#each plans as pl (pl.id)}
             <tr data-testid="plan-row-{pl.id}">
-              <td data-testid="plan-amount-shown">{pl.amount}</td>
+              <td data-testid="plan-amount-shown">{fig(pl.amount)}</td>
               <td data-testid="plan-start">{pl.start}</td>
               {#if pl.day != null}
                 <td>monthly on day <span data-testid="plan-day">{pl.day}</span></td>
@@ -1282,13 +1283,13 @@
         />
       </td>
       <td data-testid="claim-number">{c.number ?? ''}</td>
-      <td data-testid="claim-amount">{c.amount}</td>
+      <td data-testid="claim-amount">{fig(c.amount)}</td>
       <td data-testid="claim-date">{c.date}</td>
       <td data-testid="claim-note">{c.note}</td>
       <td data-testid="claim-period">{periodOf(c.dueBy)?.name ?? ''}</td>
-      <td data-testid="claim-due">{moneyOrNa(dueCents(c, person))}</td>
+      <td data-testid="claim-due">{fig(moneyOrNa(dueCents(c, person)))}</td>
       <td data-testid="claim-due-by">{dueBy(c)}</td>
-      <td data-testid="claim-overdue">{overdue(c) ? 'yes' : 'no'}</td>
+      <td data-testid="claim-overdue">{fig(overdue(c) ? 'yes' : 'no')}</td>
       <td data-testid="claim-status">{c.status}</td>
       <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
       <td data-testid="claim-ref">{c.ref ?? ''}</td>
