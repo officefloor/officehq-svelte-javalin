@@ -54,6 +54,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", Viewer.guard(Rollup.tracked(ClaimController::resettle)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", Viewer.guard(Rollup.tracked(ClaimController::defer)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", Viewer.guard(ClaimController::addProof));
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/split", Viewer.guard(Rollup.tracked(ClaimController::split)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Viewer.guard(Rollup.tracked(ClaimController::reassign)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Viewer.guard(Rollup.tracked(ClaimController::changeStatus)));
             // Not Rollup.tracked: it takes the lock and records its figures itself.

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, addClaimProof, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, changeClaimStatus, reassignClaim, deferClaim, addClaimProof, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -61,6 +61,23 @@
     try {
       await deferClaim(sheet, c.id, deferUntil[c.id] ?? '');
       delete deferUntil[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  // The amount typed to split off each claim.
+  let splitAmounts = $state<Record<number, string>>({});
+
+  async function split(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await splitClaim(sheet, c.id, splitAmounts[c.id] ?? '');
+      delete splitAmounts[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -155,6 +172,7 @@
       <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
       <span>deferred <span data-testid="claim-deferred">{isDeferred ? 'yes' : 'no'}</span></span>
       <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
+      <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
       <span>proofs <span data-testid="claim-proofs">{c.proofs ?? 0}</span></span>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>
       {#if editingId === c.id}
@@ -169,6 +187,8 @@
       <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
       <label>Defer until <input data-testid="claim-defer-date" placeholder="YYYY-MM-DD" bind:value={deferUntil[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-defer" disabled={acting === c.id} onclick={() => defer(c)}>Defer</button>
+      <label>Split off <input data-testid="claim-split-amount" inputmode="decimal" bind:value={splitAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-split" disabled={acting === c.id} onclick={() => split(c)}>Split</button>
       <button type="button" data-testid="claim-proof" disabled={acting === c.id} onclick={() => addProof(c)}>Add proof</button>
       <label>Move to
         <select data-testid="claim-reassign-to" bind:value={reassignTo[c.id]} onchange={() => delete claimErrors[c.id]}>

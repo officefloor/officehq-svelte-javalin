@@ -26,7 +26,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   deferredUntil: string | null;
   /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
    *  on its date cannot be settled or approved while it has none. */
-  proofs: number };
+  proofs: number;
+  /** A claim split off another: the number of the claim it was split from; null otherwise. */
+  splitFrom: string | null };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
 
@@ -297,6 +299,19 @@ export async function deferClaim(sheet: string, claimId: number, until: string):
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/defer`, { until: u });
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Split an amount (more than 0.00, less than the claim's) off an OPEN claim: the claim keeps the
+ *  rest and loses any figure a statement bound it to; the new OPEN claim is listed as its person's
+ *  newest. The server refuses a claim not OPEN, deferred or in a closed period, and a user whose role
+ *  may not open a claim. */
+export async function splitClaim(sheet: string, claimId: number, amount: string): Promise<void> {
+  const a = amount.trim();
+  if (!a) throw new Error('Enter the amount to split off.');
+  const saved = await postJson<{ original: Claim; split: Claim }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/split`, { amount: a });
+  const p = people.list.find((x) => x.id === saved.original.personId);
+  if (p) p.claims = [saved.split, ...p.claims.map((c) => (c.id === claimId ? saved.original : c))];
 }
 
 /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward's); it keeps its
