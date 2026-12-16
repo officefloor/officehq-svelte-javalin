@@ -84,6 +84,33 @@ export function claimDue(c: Claim, grade: Grade): number | null {
  * claim keeps a fixed figure (settled, or bound by a statement): then it is the sum of the figures
  * there are.
  */
+/** A date (YYYY-MM-DD) plus a number of days. */
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** A claim's due-by: its date plus the sheet's terms. */
+export function dueBy(c: Claim): string {
+  return addDays(c.date, settings.terms);
+}
+
+/** A claim is overdue when it is OPEN and its due-by is before the sheet's today. */
+export function overdue(c: Claim, today: string | null): boolean {
+  return c.status === 'OPEN' && today !== null && dueBy(c) < today;
+}
+
+/** A person's overdue claims that count toward the totals (a held person's OPEN claims count in none). */
+export function overdueClaims(p: Person, today: string | null): Claim[] {
+  return counted(p).filter((c) => overdue(c, today));
+}
+
+/** The sum of the dues of a person's counted overdue claims, in cents (a due of n/a adds nothing). */
+export function overdueCents(p: Person, today: string | null): number {
+  return overdueClaims(p, today).reduce((sum, c) => sum + (claimDue(c, p.grade) ?? 0), 0);
+}
+
 export function personDue(p: Person, today: string | null): number | null {
   const list = counted(p);
   if (rateOn(p.grade, today) === undefined && !list.some(fixedFigure)) return null;

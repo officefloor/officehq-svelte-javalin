@@ -3,12 +3,16 @@
 
   let { sheet }: { sheet: string } = $props();
 
-  let limit = $state('');
-  let floor = $state('');
+  // The fields start at the values in force when the sheet is loaded (the form is made afresh for
+  // each sheet loaded), so a field left untouched sends nothing.
+  let limit = $state(settings.clerkLimit ?? '');
+  let floor = $state(settings.floor);
   // Only the fields typed into since the last save, or showing a value other than the one in
-  // force, are sent (a blank floor field is left out unless typed into).
+  // force, are sent (a blank floor or terms field is left out unless typed into).
   let limitChanged = $state(false);
   let floorChanged = $state(false);
+  let terms = $state(String(settings.terms));
+  let termsChanged = $state(false);
   let error = $state('');
   let saving = $state(false);
 
@@ -26,9 +30,11 @@
       await saveSettings(sheet, {
         clerkLimit: limitChanged || limit.trim() !== (settings.clerkLimit ?? '') ? limit : undefined,
         floor: floorChanged || (floor.trim() !== '' && floor.trim() !== settings.floor) ? floor : undefined,
+        terms: termsChanged || (terms.trim() !== '' && terms.trim() !== String(settings.terms)) ? terms : undefined,
       });
       limitChanged = false;
       floorChanged = false;
+      termsChanged = false;
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -64,11 +70,16 @@
       Floor
       <input data-testid="setting-floor" inputmode="decimal" placeholder="least live due" bind:value={floor} oninput={() => { error = ''; floorChanged = true; }} />
     </label>
+    <label>
+      Terms (days)
+      <input data-testid="setting-terms" inputmode="numeric" placeholder="days to due-by" bind:value={terms} oninput={() => { error = ''; termsChanged = true; }} />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
   <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
   <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
+  <p>Terms in force: <span data-testid="setting-terms-current">{settings.terms}</span> days</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole}>

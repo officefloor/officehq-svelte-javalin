@@ -1,6 +1,7 @@
 <script lang="ts">
   import { addClaim, updateClaim, changeClaimStatus, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
-  import { claimDue } from '../rates.svelte';
+  import { claimDue, dueBy, overdue } from '../rates.svelte';
+  import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
@@ -89,6 +90,8 @@
       <span data-testid="claim-status">{c.status}</span>
       <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
       <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
+      <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
+      <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
       <span>period <span data-testid="claim-period">{periodOf(c.date)?.name ?? ''}</span></span>
       <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
       <button type="button" data-testid="claim-edit" onclick={() => openEditor(c)}>Edit</button>

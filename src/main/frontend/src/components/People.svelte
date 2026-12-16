@@ -1,6 +1,6 @@
 <script lang="ts">
   import { people, view, GRADES, addPerson, updatePerson, loadPeople, takeStatement, retirePerson, holdPerson, retired, money, claimedCents, type Person } from '../people.svelte';
-  import { personDue } from '../rates.svelte';
+  import { personDue, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import Claims from './Claims.svelte';
   import QuickAdd from './QuickAdd.svelte';
@@ -17,6 +17,10 @@
   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
   // The sheet's due-total: everyone's due-total added up, skipping those with no rate.
   let dueTotal = $derived(money(people.list.reduce((sum, p) => sum + (personDue(p, session.today) ?? 0), 0)));
+
+  // The sheet's overdue count and overdue-total: everyone's counted overdue claims.
+  let overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0));
+  let overdueTotal = $derived(money(people.list.reduce((sum, p) => sum + overdueCents(p, session.today), 0)));
 
   function shownDue(due: number | null): string {
     return due === null ? 'n/a' : money(due);
@@ -156,6 +160,8 @@
         <span data-testid="person-grade">{p.grade}</span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
+        <span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>
+        <span>overdue due <span data-testid="person-overdue-total">{money(overdueCents(p, session.today))}</span></span>
         <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
         <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
         <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
@@ -180,4 +186,6 @@
   </ul>
   <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
   <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+  <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>
+    totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
 </section>
