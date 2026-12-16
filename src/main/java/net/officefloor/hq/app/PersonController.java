@@ -160,7 +160,7 @@ public final class PersonController {
         synchronized (Rollup.lock(sheet)) {
             List<Long> ordered = new ArrayList<>();
             try (Connection c = Database.dataSource().getConnection();
-                 PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+                 PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -838,6 +838,75 @@ public final class PersonController {
         }
     }
 
+    /** The body of a move: {@code "up"} or {@code "down"}. */
+    public record MoveRequest(String direction) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/move — body {@code {"direction": "up"|"down"}} swaps the
+     * person's place in the list with the one above or below. Refused (400) for the top row moving up,
+     * the bottom row moving down, or any other direction. Answers the sheet's people in their new order.
+     */
+    public static void move(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        MoveRequest body = ctx.bodyAsClass(MoveRequest.class);
+        String direction = body == null || body.direction() == null ? "" : body.direction().trim();
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("Move the person up or down.");
+        }
+        synchronized (Rollup.lock(sheet)) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                List<long[]> places = new ArrayList<>(); // {id, place}
+                List<String> names = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, COALESCE(list_pos, id), name FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            places.add(new long[] {rs.getLong(1), rs.getLong(2)});
+                            names.add(rs.getString(3));
+                        }
+                    }
+                }
+                int at = -1;
+                for (int i = 0; i < places.size(); i++) {
+                    if (places.get(i)[0] == personId) {
+                        at = i;
+                    }
+                }
+                if (at < 0) {
+                    throw new NotFoundResponse("No such person");
+                }
+                int to = direction.equals("up") ? at - 1 : at + 1;
+                if (to < 0) {
+                    throw new BadRequestResponse("The top row cannot move up.");
+                }
+                if (to >= places.size()) {
+                    throw new BadRequestResponse("The bottom row cannot move down.");
+                }
+                c.setAutoCommit(false);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE person SET list_pos = ? WHERE id = ?")) {
+                    ps.setLong(1, places.get(to)[1]);
+                    ps.setLong(2, places.get(at)[0]);
+                    ps.addBatch();
+                    ps.setLong(1, places.get(at)[1]);
+                    ps.setLong(2, places.get(to)[0]);
+                    ps.addBatch();
+                    ps.executeBatch();
+                    c.commit();
+                } catch (SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                Audit.change("PERSON_MOVED", sheet, Audit.user(ctx), "name=" + names.get(at), "position=" + (to + 1));
+                ctx.json(people(c, sheet));
+            }
+        }
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId}/hold — body {@code {"from": ..., "to": ...}} adds a
      * hold to the person from the from-date (blank: the sheet's today) to the optional to-date
@@ -1487,7 +1556,7 @@ public final class PersonController {
         Map<Long, List<String>> watchers = watchersBySheet(c, sheet);
         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
         Set<String> treeKeys = treeKeys(sheet, null);
-        try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

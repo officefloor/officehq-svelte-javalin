@@ -301,7 +301,7 @@ public final class PeriodController {
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         Map<Long, BigDecimal> byPerson = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

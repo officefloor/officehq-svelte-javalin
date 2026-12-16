@@ -107,7 +107,7 @@ public final class Rollup {
             BigDecimal cap = SettingsController.cap(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
-                            + " FROM person p WHERE p.sheet_id = ? ORDER BY p.id")) {
+                            + " FROM person p WHERE p.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id)")) {
                 ps.setDate(1, java.sql.Date.valueOf(today));
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {

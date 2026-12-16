@@ -380,7 +380,7 @@ public final class ClaimController {
             try (Connection c = Database.dataSource().getConnection();
                  PreparedStatement ps = c.prepareStatement(
                          "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id"
-                                 + " WHERE c.sheet_id = ? ORDER BY p.id, c.listed DESC")) {
+                                 + " WHERE c.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id), c.listed DESC")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -1273,7 +1273,7 @@ public final class ClaimController {
             try (Connection c = Database.dataSource().getConnection();
                  PreparedStatement ps = c.prepareStatement(
                          "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id"
-                                 + " WHERE c.sheet_id = ? ORDER BY p.id, c.listed DESC")) {
+                                 + " WHERE c.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id), c.listed DESC")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {

@@ -268,6 +268,12 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 
+/** Swap the person with the one above (`up`) or below (`down`) in the list: the server refuses the
+ *  top row moving up and the bottom row moving down, and answers the people in their new order. */
+export async function movePerson(sheet: string, id: number, direction: 'up' | 'down'): Promise<void> {
+  people.list = await postJson<Person[]>(`${base(sheet)}/${id}/move`, { direction });
+}
+
 /** Add a hold to the person from `from` (blank: the sheet's today) to `to` (blank: open-ended). */
 export async function holdPerson(sheet: string, id: number, from: string, to: string): Promise<void> {
   const f = from.trim();

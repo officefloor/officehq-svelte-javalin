@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -198,6 +198,22 @@
       personErrors[p.id] = (e as Error).message;
     } finally {
       retiring = null;
+    }
+  }
+
+  let moving = $state<number | null>(null);
+
+  async function move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    if (moving === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    moving = p.id;
+    try {
+      await movePerson(sheet, p.id, direction);
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      moving = null;
     }
   }
 
@@ -573,6 +589,8 @@
           <input data-testid="person-retire-date" placeholder="YYYY-MM-DD" bind:value={retireDates[p.id]}
             oninput={() => delete personErrors[p.id]} />
         </label>
+        <button type="button" data-testid="person-move-up" disabled={moving === p.id} onclick={() => move(p, 'up')}>Move up</button>
+        <button type="button" data-testid="person-move-down" disabled={moving === p.id} onclick={() => move(p, 'down')}>Move down</button>
         <button type="button" data-testid="person-retire" disabled={retiring === p.id} onclick={() => retire(p)}>Retire</button>
         <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
         <span>backing <span data-testid="person-backing">{backing(p)}</span></span>
