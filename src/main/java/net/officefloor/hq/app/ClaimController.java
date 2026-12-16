@@ -202,7 +202,34 @@ public final class ClaimController {
     public static void bulkOpen(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
-        BulkRequest req = ctx.bodyAsClass(BulkRequest.class);
+        Bulk result = bulkChange(sheet, user, ctx.bodyAsClass(BulkRequest.class), "OPEN", "CLAIM_OPENED", "DRAFT");
+        ctx.json(new BulkOpened(result.done().size(), result.refused(), result.done()));
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/bulk-settle with body {"ids": [...]}: settles each selected
+     * claim in list order by exactly the rules of settling one claim, each in its own change with
+     * its own audit lines. A claim that goes to PENDING counts as settled; one that cannot be
+     * settled is refused and left as it is. Returns the counts and the claims settled.
+     */
+    public static void bulkSettle(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        Bulk result = bulkChange(sheet, user, ctx.bodyAsClass(BulkRequest.class), "SETTLED", "CLAIM_SETTLED", "OPEN");
+        ctx.json(new BulkSettled(result.done().size(), result.refused(), result.done()));
+    }
+
+    /** The claims a bulk change went through for, and how many it refused. */
+    private record Bulk(List<Claim> done, int refused) {
+    }
+
+    /**
+     * Applies one status change to each selected claim in list order (people in the order they
+     * were added, each person's newest claim first), each in its own change; a claim the change
+     * refuses, or one not on the sheet, is counted as refused and left as it is.
+     */
+    private static Bulk bulkChange(String sheet, String user, BulkRequest req, String to, String event,
+            String... from) throws SQLException {
         java.util.Set<Long> ids = new java.util.LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids());
         List<Long> ordered = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
@@ -218,15 +245,15 @@ public final class ClaimController {
             }
         }
         int refused = ids.size() - ordered.size(); // ids not on the sheet
-        List<Claim> opened = new ArrayList<>();
+        List<Claim> done = new ArrayList<>();
         for (long id : ordered) {
             try {
-                opened.add(changeStatus(sheet, user, id, "OPEN", "CLAIM_OPENED", null, "DRAFT"));
+                done.add(changeStatus(sheet, user, id, to, event, null, from));
             } catch (io.javalin.http.HttpResponseException e) {
                 refused++;
             }
         }
-        ctx.json(new BulkOpened(opened.size(), refused, opened));
+        return new Bulk(done, refused);
     }
 
     /** Body of a bulk action: the ids of the selected claims. */
@@ -235,6 +262,10 @@ public final class ClaimController {
 
     /** The result of a bulk open: how many were opened and refused, and the claims opened. */
     public record BulkOpened(int opened, int refused, List<Claim> claims) {
+    }
+
+    /** The result of a bulk settle: how many were settled (or sent to PENDING) and refused, and those claims. */
+    public record BulkSettled(int settled, int refused, List<Claim> claims) {
     }
 
     /**

@@ -100,6 +100,34 @@
     }
   }
 
+  /** The counts of the last bulk settle (null while none has run, or while one runs). */
+  let settleResult = $state<{ settled: number; refused: number } | null>(null);
+  let settleError = $state('');
+  let bulkSettling = $state(false);
+
+  /** Settles every selected claim that can be settled, in list order, as the signed-in user. */
+  async function bulkSettle(): Promise<void> {
+    if (bulkSettling) return; // a second press before the first has answered
+    settleResult = null;
+    settleError = '';
+    bulkSettling = true;
+    try {
+      const res = await postJson<{ settled: number; refused: number; claims: Claim[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/bulk-settle`, { ids: selection.claims });
+      for (const saved of res.claims) {
+        const list = people.list.find((p) => p.id === saved.personId)?.claims;
+        const i = list?.findIndex((x) => x.id === saved.id) ?? -1;
+        if (list && i >= 0) list[i] = saved;
+      }
+      selection.claims = [];
+      settleResult = { settled: res.settled, refused: res.refused };
+    } catch {
+      settleError = 'The selected claims could not be settled.';
+    } finally {
+      bulkSettling = false;
+    }
+  }
+
   let quickName = $state('');
   let quickAmount = $state('');
   let quickError = $state('');
@@ -255,6 +283,17 @@
       refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong>
     {/if}
     {#if bulkError}<span data-testid="bulk-open-error">{bulkError}</span>{/if}
+  </div>
+
+  <div>
+    <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={bulkSettle}>
+      Settle selected ({selection.claims.length})
+    </button>
+    {#if settleResult}
+      Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
+      refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong>
+    {/if}
+    {#if settleError}<span data-testid="bulk-settle-error">{settleError}</span>{/if}
   </div>
 
   <label>
