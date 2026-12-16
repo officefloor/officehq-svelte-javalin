@@ -750,11 +750,12 @@
   let planAmount = $state('');
   let planStart = $state('');
   let planEvery = $state('');
+  let planDay = $state('');
   let planEnd = $state('');
   let planError = $state('');
   let addingPlan = $state(false);
 
-  /** Adds a plan for this person: an amount, a start, every N days and an end. */
+  /** Adds a plan for this person: an amount, a start, every N days or a day of the month, and an end. */
   async function addPlan(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (addingPlan) return; // a second submit before the first has answered
@@ -762,13 +763,22 @@
     const a = planAmount.trim();
     const start = planStart.trim() || session.today;
     const every = planEvery.trim();
+    const day = planDay.trim();
     const end = planEnd.trim();
     // The amounts the claim form takes without a claim it corrects: none negative.
     if (!SIGNED_AMOUNT.test(a) || (a.startsWith('-') && Number(a) !== 0)) {
       planError = 'Type an amount 0.00 or more with up to two decimals.';
       return;
     }
-    if (!/^\d+$/.test(every) || Number(every) < 1) {
+    if (day !== '' && every !== '') {
+      planError = 'Type either every how many days or a day of the month, not both.';
+      return;
+    }
+    if (day !== '' && (!/^\d+$/.test(day) || Number(day) < 1 || Number(day) > 31)) {
+      planError = 'Type the day of the month, a whole number from 1 to 31.';
+      return;
+    }
+    if (day === '' && (!/^\d+$/.test(every) || Number(every) < 1)) {
       planError = 'Type every how many days, a whole number of at least 1.';
       return;
     }
@@ -784,10 +794,11 @@
     try {
       people.plans = await postJson<Plan[]>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/plans`,
-        { amount: a, start, every, end });
+        day === '' ? { amount: a, start, every, end } : { amount: a, start, day, end });
       planAmount = '';
       planStart = '';
       planEvery = '';
+      planDay = '';
       planEnd = '';
     } catch {
       planError = 'The plan could not be added.';
@@ -1137,7 +1148,11 @@
             <tr data-testid="plan-row-{pl.id}">
               <td data-testid="plan-amount-shown">{pl.amount}</td>
               <td data-testid="plan-start">{pl.start}</td>
-              <td>every <span data-testid="plan-every">{pl.every}</span> days</td>
+              {#if pl.day != null}
+                <td>monthly on day <span data-testid="plan-day">{pl.day}</span></td>
+              {:else}
+                <td>every <span data-testid="plan-every">{pl.every}</span> days</td>
+              {/if}
               <td data-testid="plan-end">{pl.end}</td>
               <td>made <span data-testid="plan-generated">{pl.generated}</span></td>
             </tr>
@@ -1148,6 +1163,7 @@
         <input data-testid="plan-form-amount" placeholder="Amount" aria-label="Plan amount" bind:value={planAmount} oninput={() => (planError = '')} />
         <input data-testid="plan-form-start" placeholder={session.today} aria-label="Plan start" bind:value={planStart} oninput={() => (planError = '')} />
         <input data-testid="plan-form-every" placeholder="Every N days" aria-label="Plan every N days" bind:value={planEvery} oninput={() => (planError = '')} />
+        <input data-testid="plan-form-day" placeholder="Or day of month" aria-label="Plan day of the month" bind:value={planDay} oninput={() => (planError = '')} />
         <input data-testid="plan-form-end" placeholder="End yyyy-mm-dd" aria-label="Plan end" bind:value={planEnd} oninput={() => (planError = '')} />
         <button type="submit" data-testid="plan-form-submit" disabled={addingPlan}>Add plan</button>
         {#if planError}<span data-testid="plan-error">{planError}</span>{/if}

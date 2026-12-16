@@ -183,11 +183,13 @@ export type Template = { name: string; amount: string; note: string };
 
 /**
  * A person's plan: an amount (two decimals), a start and an end date (yyyy-MM-dd, the end not
- * before the start) and every N days. Generating makes a DRAFT claim for each plan date (the start,
- * then every `every` days) up to the end and the sheet's today that has none yet; `generated` is
- * how many claims it has made so far.
+ * before the start) and either every N days (`every`) or a day of the month 1 to 31 (`day`, the other
+ * null). Generating makes a DRAFT claim for each plan date (the start, then every `every` days; or
+ * that day in every month from the start's month, a day beyond the month's length falling on its
+ * last day, dates before the start left out) up to the end and the sheet's today that has none yet;
+ * `generated` is how many claims it has made so far.
  */
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
 
 /**
  * A pool member: a person of the sheet (personId, pool null) or another pool of the sheet (pool, its
