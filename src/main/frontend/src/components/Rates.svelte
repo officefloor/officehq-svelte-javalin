@@ -47,6 +47,36 @@
     }
   }
 
+  let importText = $state('');
+  let importError = $state('');
+  /** How many rates the last import set (null while none has run, or while one runs). */
+  let importSet = $state<number | null>(null);
+  let importing = $state(false);
+
+  /** The rate import box: a rate per line of grade,rate,from,to; all or nothing. */
+  async function importRates(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return;
+    importError = '';
+    importSet = null;
+    if (importText.trim() === '') {
+      importError = 'Paste at least one line of grade,rate,from,to.';
+      return;
+    }
+    importing = true;
+    try {
+      const res = await postJson<{ set: number; rates: Rate[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/rates/import`, { text: importText });
+      people.rates = res.rates;
+      importText = '';
+      importSet = res.set;
+    } catch {
+      importError = 'The rates could not be set: every line needs a grade A, B or C, a percent of 0.00 or more with up to two decimals, and from- and to-dates as yyyy-mm-dd (or blank), the to-date not before the from-date.';
+    } finally {
+      importing = false;
+    }
+  }
+
   let previewGrade = $state<Grade>('A');
   let previewPct = $state('');
   let previewError = $state('');
@@ -122,6 +152,16 @@
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}
+  </form>
+
+  <form data-testid="import-rates-box" onsubmit={importRates}>
+    <label>
+      Import rates (grade,rate,from,to per line; from and to may be left out)
+      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-rates-submit" disabled={importing}>Set rates</button>
+    {#if importSet !== null}Set <strong data-testid="import-rates-set">{importSet}</strong>{/if}
+    {#if importError}<p data-testid="import-rates-error">{importError}</p>{/if}
   </form>
 
   <div data-testid="rate-preview-panel">

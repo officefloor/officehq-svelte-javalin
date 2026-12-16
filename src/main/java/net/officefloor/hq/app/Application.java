@@ -45,6 +45,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+            config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
