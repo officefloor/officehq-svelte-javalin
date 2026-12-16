@@ -986,19 +986,28 @@ public final class PersonController {
         // A reached retirement leaves out no claim a statement bound (as in the live totals): a
         // stated claim is left out only by one of the person's own holds.
         List<Hold> ownHolds = holds.stream().filter(h -> h != RETIRED).toList();
-        List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+        List<ClaimController.Claim> counted = claims
                 .getOrDefault(personId, List.of()).stream()
                 .filter(x -> asOf ? countsLive(x, holds) : x.status().equals("SETTLED")
                         || (ClaimController.isOpen(x) && !x.deferred() && !withinHold(x, x.stated() ? ownHolds : holds))).toList();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         boolean figured = false;
+        // Shared claims count as in the live totals: the parts the person holds of others' claims
+        // are added in, and the parts others hold of the person's own claims are left out.
+        Rollup.Shared shared = Rollup.shared(c, sheet, claims, countingHoldsBySheet(c, sheet));
+        BigDecimal parts = shared.held().get(personId);
+        if (parts != null) {
+            total = total.add(parts);
+            figured = true;
+        }
         List<Bound> bound = new ArrayList<>();
         for (ClaimController.Claim claim : counted) {
             // The total includes any late charge; the claim is bound to its due as shown, late
             // charge included (a bound claim's figure stays as it is while bound).
             BigDecimal due = ClaimController.dueNow(c, sheet, claim);
             if (due != null) {
-                total = total.add(due);
+                total = total.add(due.subtract(shared.given().getOrDefault(claim.id(), BigDecimal.ZERO)));
                 figured = true;
             }
             bound.add(new Bound(claim.id(), due));

@@ -92,7 +92,7 @@
       genError = 'Type the to-date as yyyy-mm-dd.';
       return;
     }
-    if (t < (f === '' ? session.today : f)) {
+    if (t < (f === '' ? session.realToday : f)) {
       genError = 'The to-date must be on or after the from-date.';
       return;
     }
@@ -335,7 +335,7 @@
     </label>
     <label>
       From (yyyy-mm-dd)
-      <input data-testid="period-form-from" placeholder={session.today} bind:value={from} oninput={() => (formError = '')} />
+      <input data-testid="period-form-from" placeholder={session.realToday} bind:value={from} oninput={() => (formError = '')} />
     </label>
     <label>
       To (yyyy-mm-dd)
@@ -362,7 +362,7 @@
   <form data-testid="period-generate-form" onsubmit={generate}>
     <label>
       From (yyyy-mm-dd)
-      <input data-testid="period-generate-from" placeholder={session.today} bind:value={genFrom} oninput={() => (genError = '')} />
+      <input data-testid="period-generate-from" placeholder={session.realToday} bind:value={genFrom} oninput={() => (genError = '')} />
     </label>
     <label>
       To (yyyy-mm-dd)

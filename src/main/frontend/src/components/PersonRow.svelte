@@ -968,7 +968,7 @@
       personError = 'Type a date as yyyy-mm-dd.';
       return;
     }
-    if (to !== '' && to < (from === '' ? session.today : from)) {
+    if (to !== '' && to < (from === '' ? session.realToday : from)) {
       personError = 'A hold cannot end before it starts.';
       return;
     }
@@ -1134,7 +1134,7 @@
     planError = '';
     planActionErrors = {};
     const a = planAmount.trim();
-    const start = planStart.trim() || session.today;
+    const start = planStart.trim() || session.realToday;
     const every = planEvery.trim();
     const day = planDay.trim();
     const end = planEnd.trim();
@@ -1521,14 +1521,14 @@
           {/each}
         </ul>
       {/if}
-      <input data-testid="person-hold-from" placeholder={session.today} bind:value={holdFrom} oninput={() => (personError = '')} />
+      <input data-testid="person-hold-from" placeholder={session.realToday} bind:value={holdFrom} oninput={() => (personError = '')} />
       <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={addHold}>Hold</button>
     </td>
     <td>
       <span data-testid="person-flag-shown">{person.flag ?? ''}</span>
       <input data-testid="person-flag-reason" placeholder="reason" bind:value={flagReason} oninput={() => (personError = '')} />
-      <input data-testid="person-flag-until" placeholder={session.today} bind:value={flagUntil} oninput={() => (personError = '')} />
+      <input data-testid="person-flag-until" placeholder={session.realToday} bind:value={flagUntil} oninput={() => (personError = '')} />
       <button type="button" data-testid="person-flag" disabled={flagging} onclick={addFlag}>Flag</button>
     </td>
     <td>
@@ -1585,7 +1585,7 @@
       </table>
       <form data-testid="plan-form" onsubmit={addPlan}>
         <input data-testid="plan-form-amount" placeholder="Amount" aria-label="Plan amount" bind:value={planAmount} oninput={() => (planError = '')} />
-        <input data-testid="plan-form-start" placeholder={session.today} aria-label="Plan start" bind:value={planStart} oninput={() => (planError = '')} />
+        <input data-testid="plan-form-start" placeholder={session.realToday} aria-label="Plan start" bind:value={planStart} oninput={() => (planError = '')} />
         <input data-testid="plan-form-every" placeholder="Every N days" aria-label="Plan every N days" bind:value={planEvery} oninput={() => (planError = '')} />
         <input data-testid="plan-form-day" placeholder="Or day of month" aria-label="Plan day of the month" bind:value={planDay} oninput={() => (planError = '')} />
         <input data-testid="plan-form-end" placeholder="End yyyy-mm-dd" aria-label="Plan end" bind:value={planEnd} oninput={() => (planError = '')} />
@@ -1615,7 +1615,7 @@
     <td>
       <input
         data-testid="person-statement-asof"
-        placeholder={session.today}
+        placeholder={session.realToday}
         bind:value={statementAsOf}
         oninput={() => (personError = '')}
       />
@@ -1626,7 +1626,7 @@
     <td>
       <input
         data-testid="person-retire-date"
-        placeholder={session.today}
+        placeholder={session.realToday}
         bind:value={retireDate}
         oninput={() => (personError = '')}
       />
@@ -1646,7 +1646,7 @@
           Date
           <input
             data-testid="claim-form-date"
-            placeholder={session.today}
+            placeholder={session.realToday}
             bind:value={date}
             oninput={() => (formError = '')}
           />

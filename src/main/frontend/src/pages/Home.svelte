@@ -40,6 +40,9 @@
   let asOfInput = $state('');
   let asOfError = $state('');
   let settingAsOf = $state(false);
+  let previewInput = $state('');
+  let previewError = $state('');
+  let settingPreview = $state(false);
   let localeInput = $state<Locale>('en');
   let localeError = $state('');
   let savingLocale = $state(false);
@@ -68,11 +71,13 @@
     }
   }
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; shares?: Record<number, Share[]>; retiredGrades?: Grade[]; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; notes?: Note[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; shares?: Record<number, Share[]>; retiredGrades?: Grade[]; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; preview?: string | null; lastBatch: number | null; descendants?: Descendants };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
-    session.today = sheet.today;
+    session.realToday = sheet.today;
+    // While a preview is set, every figure is shown as if the sheet's today were that date.
+    session.today = sheet.preview || sheet.today;
     session.archived = sheet.archived;
     todayInput = sheet.today;
     people.list = sheet.people;
@@ -180,6 +185,34 @@
     }
   }
 
+  /** Shows the loaded sheet's figures as if its today were a date ('' clears it): re-reads it. */
+  async function showPreview(date: string): Promise<void> {
+    if (settingPreview) return; // a second press before the first has answered
+    previewError = '';
+    if (date !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      previewError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    const was = session.preview;
+    settingPreview = true;
+    session.preview = date;
+    try {
+      sheetActionError = '';
+      show(await postJson<Sheet>(`/api/sheets/${encodeURIComponent(session.sheet)}/load`, {}));
+      if (date === '') previewInput = '';
+    } catch {
+      session.preview = was;
+      previewError = 'The sheet could not be previewed on that date.';
+    } finally {
+      settingPreview = false;
+    }
+  }
+
+  function setPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    void showPreview(previewInput.trim());
+  }
+
   function setAsOf(event: SubmitEvent): void {
     event.preventDefault();
     void showAsOf(asOfInput.trim());
@@ -258,7 +291,7 @@
   {#if session.sheet !== ''}
     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
     <form data-testid="sheet-today-form" onsubmit={saveToday}>
-      <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
+      <p>Today <strong data-testid="sheet-today">{session.realToday}</strong></p>
       <label>
         Change today
         <input
@@ -297,6 +330,21 @@
       <button type="submit" data-testid="asof-set" disabled={settingAsOf}>Set as of</button>
       <button type="button" data-testid="asof-clear" disabled={settingAsOf} onclick={() => showAsOf('')}>Clear as of</button>
       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
+    </form>
+    <form data-testid="preview-form" onsubmit={setPreview}>
+      <p>Preview <strong data-testid="sheet-preview">{session.preview}</strong></p>
+      <label>
+        Preview the figures on
+        <input
+          data-testid="preview-date"
+          placeholder="yyyy-mm-dd"
+          bind:value={previewInput}
+          oninput={() => (previewError = '')}
+        />
+      </label>
+      <button type="submit" data-testid="preview-set" disabled={settingPreview}>Set preview</button>
+      <button type="button" data-testid="preview-clear" disabled={settingPreview} onclick={() => showPreview('')}>Clear preview</button>
+      {#if previewError}<p data-testid="preview-error">{previewError}</p>{/if}
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
     {#key session.sheet}<Header /><Dashboard /><Consolidated /><Rates /><Holidays /><VoidReasons /><Notes /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><Activity /><Duplicates /><SnapshotCompare /><SheetCompare /><TreeSearch />{/key}

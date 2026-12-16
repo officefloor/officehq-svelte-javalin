@@ -48,7 +48,7 @@ public final class SheetController {
         }
         String asOf = ctx.header(AsOfGuard.HEADER);
         if (asOf == null || asOf.isBlank()) {
-            ctx.json(view(id, user));
+            ctx.json(view(id, user, preview(ctx)));
         } else {
             LocalDate day = parseDate(asOf);
             Map<String, Object> view = new java.util.HashMap<>(AsOf.view(id, day, (c, rows) -> view(c, rows, user)));
@@ -138,7 +138,7 @@ public final class SheetController {
             entries.addAll(PeriodController.autoClose(c, id, user));
             Audit.commit(c, id, user, before, entries);
         }
-        ctx.json(view(id, user));
+        ctx.json(view(id, user, preview(ctx)));
     }
 
     /**
@@ -168,7 +168,7 @@ public final class SheetController {
             }
             Audit.commit(c, Audit.line("SHEET_ARCHIVED", id, user));
         }
-        ctx.json(view(id, user));
+        ctx.json(view(id, user, preview(ctx)));
     }
 
     /** Whether the sheet is archived, as the store holds it now; 404 when it was never loaded. */
@@ -209,11 +209,66 @@ public final class SheetController {
         }
     }
 
-    private static Map<String, Object> view(String id, String user) throws SQLException {
+    /** The header carrying the preview date the signed-in user's screen shows (absent or blank: none set). */
+    public static final String PREVIEW_HEADER = "X-Preview";
+
+    /** The preview date the request's screen shows, or null when none is set; a 400 when not a date. */
+    static LocalDate preview(Context ctx) {
+        String text = ctx.header(PREVIEW_HEADER);
+        return text == null || text.isBlank() ? null : parseDate(text);
+    }
+
+    /**
+     * The sheet as the store holds it now; with a {@code preview} date, every figure is as if the
+     * sheet's today (and each descendant's) were that date, over the records as they are now. The
+     * preview is read in a transaction that is rolled back, so nothing is written and nothing a
+     * change of today does (snapshots, scores, auto-closing) happens. {@code today} stays the
+     * sheet's real today and the user's role is the one in force on it; {@code preview} is the date.
+     */
+    private static Map<String, Object> view(String id, String user, LocalDate preview) throws SQLException {
+        if (preview == null) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                Map<String, Object> out = view(c, id, user);
+                out.put("descendants", descendants(c, id));
+                out.put("preview", null);
+                return out;
+            }
+        }
+        LocalDate today;
+        String role;
         try (Connection c = Database.dataSource().getConnection()) {
-            Map<String, Object> out = view(c, id, user);
-            out.put("descendants", descendants(c, id));
-            return out;
+            today = today(c, id); // 404 when the sheet was never loaded
+            role = SettingsController.role(c, id, user);
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                java.util.Set<String> tree = new java.util.LinkedHashSet<>();
+                java.util.Deque<String> queue = new java.util.ArrayDeque<>(java.util.List.of(id));
+                while (!queue.isEmpty()) {
+                    String at = queue.poll();
+                    if (tree.add(at)) {
+                        queue.addAll(children(c, at));
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                    for (String at : tree) {
+                        ps.setDate(1, Date.valueOf(preview));
+                        ps.setString(2, at);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                Map<String, Object> out = view(c, id, user);
+                out.put("descendants", descendants(c, id));
+                out.put("today", today.toString());
+                out.put("role", role);
+                out.put("preview", preview.toString());
+                return out;
+            } finally {
+                c.rollback();
+                c.setAutoCommit(true);
+            }
         }
     }
 
