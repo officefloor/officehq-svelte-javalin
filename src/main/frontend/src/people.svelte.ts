@@ -479,6 +479,27 @@ export function overdueCents(p: Person): number {
   return overdueClaims(p).reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
 }
 
+/** The age buckets a person's open dues are split into, by the claim's age in days on the sheet's today. */
+export type AgedCents = { d0to30: number; d31to60: number; d61: number };
+
+/**
+ * The dues of a person's open (OPEN or PENDING) claims that count live, in cents (those with a
+ * figure), split by the claim's age on the sheet's today (the days from its date): 0 to 30, 31 to
+ * 60, and 61 or more. A claim dated after today is aged 0 to 30. Not capped.
+ */
+export function agedCents(p: Person): AgedCents {
+  const aged: AgedCents = { d0to30: 0, d31to60: 0, d61: 0 };
+  for (const c of p.claims) {
+    if (!isOpen(c) || !countsLive(c, p)) continue;
+    const due = dueCents(c, p) ?? 0;
+    const age = daysBetween(c.date, session.today);
+    if (age <= 30) aged.d0to30 += due;
+    else if (age <= 60) aged.d31to60 += due;
+    else aged.d61 += due;
+  }
+  return aged;
+}
+
 /** A person's patrons on the sheet, sorted by name. */
 export function patronsOf(p: Person): Person[] {
   return p.patrons
