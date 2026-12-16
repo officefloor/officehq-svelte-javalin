@@ -508,7 +508,7 @@ public final class PersonController {
     static Person find(Connection c, String sheet, long personId) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -522,7 +522,8 @@ public final class PersonController {
                         ClaimController.bySheet(c, sheet).getOrDefault(personId, List.of()),
                         patronsBySheet(c, sheet).getOrDefault(personId, List.of()), (Integer) rs.getObject(7),
                         rs.getString(8), aliasesBySheet(c, sheet).getOrDefault(personId, List.of()),
-                        clashes(treeKeys(c, sheet), rs.getString(1), aliasesBySheet(c, sheet).getOrDefault(personId, List.of())));
+                        clashes(treeKeys(c, sheet), rs.getString(1), aliasesBySheet(c, sheet).getOrDefault(personId, List.of())),
+                        rs.getString(9));
             }
         }
     }
@@ -607,7 +608,7 @@ public final class PersonController {
         Set<String> tree = treeKeys(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY position, id")) {
+                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -618,7 +619,8 @@ public final class PersonController {
                             holds.getOrDefault(id, List.of()), claims.getOrDefault(id, List.of()),
                             patrons.getOrDefault(id, List.of()), (Integer) rs.getObject(8),
                             rs.getString(9), aliases.getOrDefault(id, List.of()),
-                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of()))));
+                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())),
+                            rs.getString(10)));
                 }
             }
         }
@@ -1604,12 +1606,13 @@ public final class PersonController {
      * {@code grade} is the grade in force on the sheet's today (null when none is yet), and
      * {@code grades} all their dated grades, the beginning of time first. {@code terms} are their own
      * terms in days (null: none), {@code contact} their contact (null: none),
-     * {@code aliases} their aliases, sorted as names are compared.
+     * {@code aliases} their aliases, sorted as names are compared, and {@code origin} the sheet they
+     * were transferred from (null when they were not transferred here).
      */
     public record Person(long id, String name, String grade, List<DatedGrade> grades, long version,
             int statementCount, String statedTotal, String statementDate, String retiredFrom,
             List<Hold> holds, List<ClaimController.Claim> claims, List<Long> patrons, Integer terms,
-            String contact, List<String> aliases, boolean clashing) {
+            String contact, List<String> aliases, boolean clashing, String origin) {
 
         /** Whether the person has any hold. */
         @com.fasterxml.jackson.annotation.JsonProperty("held")

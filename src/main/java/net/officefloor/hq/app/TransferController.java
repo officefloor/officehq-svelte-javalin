@@ -119,14 +119,15 @@ public final class TransferController {
                 // The person on the other sheet.
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, terms, contact, position) VALUES (?, ?, ?, ?, "
+                        "INSERT INTO person (sheet_id, name, terms, contact, origin_sheet, position) VALUES (?, ?, ?, ?, ?, "
                                 + "(SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?))",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);
                     ps.setString(2, name);
                     ps.setObject(3, terms, java.sql.Types.INTEGER);
                     ps.setString(4, contact);
-                    ps.setString(5, to);
+                    ps.setString(5, sheet);
+                    ps.setString(6, to);
                     PersonController.executeUnique(ps);
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();

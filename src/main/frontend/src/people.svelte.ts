@@ -106,6 +106,8 @@ export type Person = {
   aliases: string[];
   /** Whether their name or an alias is used on another sheet of the sheet's tree. */
   clashing: boolean;
+  /** The sheet they were transferred from (null: not transferred here). */
+  origin: string | null;
 };
 /** A hold on a person from a from-date to a to-date (yyyy-MM-dd, inclusive; null: no end). */
 export type Hold = { from: string; to: string | null };

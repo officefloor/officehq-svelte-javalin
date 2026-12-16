@@ -2,6 +2,10 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.Context;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -9,7 +13,11 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** The audit viewer: reads the sheet's lines back from the audit file, newest first. */
+/**
+ * The audit viewer: reads the sheet's lines back from the audit file, newest first. Filtered by the
+ * name of a person transferred here, the lines about them from the sheet they came from follow,
+ * newest first, as that sheet's lines hold them.
+ */
 public final class AuditController {
 
     /** A name= or person= field: its value runs up to the next " key=" or the end of the line. */
@@ -18,13 +26,47 @@ public final class AuditController {
     private AuditController() {
     }
 
-    public static void list(Context ctx) {
+    public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         Session.user(ctx);
         String filter = ctx.queryParam("name");
         String key = filter == null || filter.isBlank() ? null : PersonController.nameKey(filter);
+        List<String> all = Audit.read();
+        List<String> lines = lines(all, sheet, key);
+        if (key != null) {
+            String origin = origin(sheet, key);
+            if (origin != null) {
+                lines.addAll(lines(all, origin, key));
+            }
+        }
+        ctx.json(Map.of("lines", lines));
+    }
+
+    /** The sheet the person of this name (or alias) on the sheet was transferred from, or null. */
+    private static String origin(String sheet, String key) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT p.name, p.origin_sheet, a.alias FROM person p LEFT JOIN person_alias a "
+                                + "ON a.sheet_id = p.sheet_id AND a.person_id = p.id "
+                                + "WHERE p.sheet_id = ? AND p.origin_sheet IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String alias = rs.getString(3);
+                    if (PersonController.nameKey(rs.getString(1)).equals(key)
+                            || (alias != null && PersonController.nameKey(alias).equals(key))) {
+                        return rs.getString(2);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The sheet's lines (those about the person of the key, when one is given), newest first. */
+    private static List<String> lines(List<String> all, String sheet, String key) {
         List<String> lines = new ArrayList<>();
-        for (String line : Audit.read()) {
+        for (String line : all) {
             String[] parts = line.split(" ", 3);
             if (parts.length < 2 || !parts[1].equals("sheet=" + sheet)) {
                 continue;
@@ -35,7 +77,7 @@ public final class AuditController {
             lines.add(line);
         }
         Collections.reverse(lines);
-        ctx.json(Map.of("lines", lines));
+        return lines;
     }
 
     private static boolean about(String line, String key) {

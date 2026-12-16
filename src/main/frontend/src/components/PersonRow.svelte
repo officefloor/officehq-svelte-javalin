@@ -905,6 +905,7 @@
     <td data-testid="person-terms">{person.terms ?? ''}</td>
     <td data-testid="person-contact">{person.contact ?? ''}</td>
     <td data-testid="person-aliases">{aliasNames}</td>
+    <td data-testid="person-origin">{person.origin ?? ''}</td>
     <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
     <td>
       <input data-testid="person-alias-input" placeholder="alias" bind:value={aliasInput} oninput={() => (personError = '')} />
