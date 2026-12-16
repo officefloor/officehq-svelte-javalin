@@ -486,6 +486,29 @@ export function periodDueCents(period: Period): number {
 }
 
 /**
+ * A period's classic due-total, in cents: while it is closed or soft-closed, the figures fixed then
+ * (as `personPeriodDueCents`); otherwise the dues (as shown now) of the claims whose due-by falls in
+ * it that count by their status now (`countsLive`), across the sheet.
+ */
+export function classicPeriodDueCents(period: Period): number {
+  if (period.closed || period.softClosed) {
+    return people.list.reduce((sum, p) => sum + personPeriodDueCents(p, period), 0);
+  }
+  let sum = 0;
+  for (const p of people.list) {
+    for (const c of p.claims) {
+      if (countsLive(c, p) && period.from <= c.dueBy && c.dueBy <= period.to) sum += dueCents(c, p) ?? 0;
+    }
+  }
+  return sum;
+}
+
+/** The sheet's classic due-total in cents: every person's due-total added up, n/a skipped, not trimmed. */
+export function classicDueCents(): number {
+  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
+}
+
+/**
  * The person's grade in force on `date` (yyyy-MM-dd): the one whose from-date is the latest on or
  * before it, the first grade applying from the beginning of time; undefined when none applies.
  */

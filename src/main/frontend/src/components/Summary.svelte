@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { active, gradeOn, money, people, periodDueCents, personDueCents, retired, STATUSES, statusCount, type Grade } from '../people.svelte';
+  import { active, classicDueCents, classicPeriodDueCents, gradeOn, money, people, periodDueCents, personDueCents, retired, STATUSES, statusCount, type Grade } from '../people.svelte';
 
   const grades: Grade[] = ['A', 'B', 'C'];
 
@@ -83,4 +83,20 @@
       {/each}
     </tbody>
   </table>
+</section>
+
+<section data-testid="classic-summary">
+  <h2>Classic summary</h2>
+  <table>
+    <thead><tr><th>Period</th><th>Due total</th></tr></thead>
+    <tbody>
+      {#each people.periods as p (p.name)}
+        <tr>
+          <td>{p.name}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{money(classicPeriodDueCents(p))}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <p>Due total: <span data-testid="classic-due-total">{money(classicDueCents())}</span></p>
 </section>
