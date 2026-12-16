@@ -1,0 +1,402 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 4d97dfe0..746f7821 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -42,6 +42,8 @@
+   };
+   /** The reason typed for rejecting a pending claim, by claim id. */
+   let rejectReasons = $state<Record<number, string>>({});
++  /** The void reason chosen from the sheet's list, by claim id. */
++  let voidReasons = $state<Record<number, string>>({});
+ 
+   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
+     if (changing !== null) return; // a second press before the first has answered
+@@ -52,15 +54,25 @@
+       claimErrors[c.id] = 'Type a reason for rejecting this claim.';
+       return;
+     }
++    const voidReason = voidReasons[c.id] ?? '';
++    if (action === 'void' && people.voidReasons.length > 0 && voidReason === '') {
++      claimErrors[c.id] = 'Choose a reason for voiding this claim.';
++      return;
++    }
+     changing = c.id;
+     try {
+       const saved = await postJson<Claim>(
+         `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/${action}`,
+-        action === 'reject' ? { reason } : {});
++        action === 'reject' ? { reason } : action === 'void' && voidReason !== '' ? { reason: voidReason } : {});
+       const list = people.list.find((p) => p.id === person.id)?.claims;
+       const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+       if (list && i >= 0) list[i] = saved;
+       if (action === 'reject') delete rejectReasons[c.id];
++      if (action === 'void' && voidReason !== '') {
++        const r = people.voidReasons.find((x) => x.reason === voidReason);
++        if (r) r.count += 1;
++        delete voidReasons[c.id];
++      }
+     } catch (e) {
+       claimErrors[c.id] = e instanceof HttpError && e.status === 403
+         ? c.openedBy === session.user && (action === 'settle' || action === 'approve')
+@@ -68,6 +80,8 @@
+           : action === 'approve' || action === 'reject'
+           ? 'Only a steward can approve or reject a pending claim.'
+           : `Your role may not ${action} a claim on this sheet.`
++        : e instanceof HttpError && e.status === 400 && action === 'void'
++        ? 'Choose a reason for voiding this claim from the sheet\'s list.'
+         : e instanceof HttpError && e.status === 400
+         ? 'Type a reason for rejecting this claim.'
+         : e instanceof HttpError && action === 'void' && c.status === 'SETTLED'
+@@ -835,6 +849,16 @@
+           oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+         />
+         <button type="button" data-testid="claim-split" disabled={changing === c.id} onclick={() => split(c)}>Split</button>
++        {#if people.voidReasons.length > 0}
++          <select
++            data-testid="claim-void-reason"
++            value={voidReasons[c.id] ?? ''}
++            onchange={(e) => { voidReasons[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
++          >
++            <option value="">Void reason…</option>
++            {#each people.voidReasons as r (r.reason)}<option value={r.reason}>{r.reason}</option>{/each}
++          </select>
++        {/if}
+         <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
+         <select
+           data-testid="claim-reassign-to"
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 5cb890ca..7859039c 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -61,4 +61,15 @@
+       {/each}
+     </tbody>
+   </table>
++  <table>
++    <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
++    <tbody>
++      {#each people.voidReasons as r (r.reason)}
++        <tr>
++          <td>{r.reason}</td>
++          <td data-testid="summary-void-{r.reason}-count">{r.count}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
+ </section>
+diff --git a/src/main/frontend/src/components/VoidReasons.svelte b/src/main/frontend/src/components/VoidReasons.svelte
+new file mode 100644
+index 00000000..0da1a970
+--- /dev/null
++++ b/src/main/frontend/src/components/VoidReasons.svelte
+@@ -0,0 +1,51 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { people, type VoidReason } from '../people.svelte';
++  import { postJson } from '../api/http';
++
++  let reason = $state('');
++  let formError = $state('');
++  let saving = $state(false);
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (saving) return; // a second submit before the first has answered
++    formError = '';
++    const r = reason.trim();
++    if (r === '') {
++      formError = 'Type the void reason to add.';
++      return;
++    }
++    if (people.voidReasons.some((x) => x.reason === r)) {
++      formError = 'That reason is already on the list.';
++      return;
++    }
++    saving = true;
++    try {
++      people.voidReasons = await postJson<VoidReason[]>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/void-reasons`, { reason: r });
++      reason = '';
++    } catch {
++      formError = 'The reason could not be added: it may already be on the list.';
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<section data-testid="void-reasons">
++  <h2>Void reasons</h2>
++  <ul data-testid="void-reasons-list">
++    {#each people.voidReasons as r (r.reason)}
++      <li data-testid="void-reason-row-{r.reason}">{r.reason}</li>
++    {/each}
++  </ul>
++  <form data-testid="void-reason-form" onsubmit={submit}>
++    <label>
++      Void reason
++      <input data-testid="void-reason-text" bind:value={reason} oninput={() => (formError = '')} />
++    </label>
++    <button type="submit" data-testid="void-reason-add" disabled={saving}>Add reason</button>
++    {#if formError}<p data-testid="void-reason-error">{formError}</p>{/if}
++  </form>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index b4be5e48..9dde8c4b 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,10 +1,11 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+   import { postJson } from '../api/http';
+-  import { people, selection, type Period, type Person, type Rate, type Settings } from '../people.svelte';
++  import { people, selection, type Period, type Person, type Rate, type Settings, type VoidReason } from '../people.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
+   import Holidays from '../components/Holidays.svelte';
++  import VoidReasons from '../components/VoidReasons.svelte';
+   import Periods from '../components/Periods.svelte';
+   import SheetSettings from '../components/SheetSettings.svelte';
+   import Summary from '../components/Summary.svelte';
+@@ -23,7 +24,7 @@
+   let asOfError = $state('');
+   let settingAsOf = $state(false);
+ 
+-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean };
++  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean };
+ 
+   function show(sheet: Sheet): void {
+     session.sheet = sheet.id;
+@@ -34,6 +35,7 @@
+     people.rates = sheet.rates;
+     people.holidays = sheet.holidays ?? [];
+     people.tags = sheet.tags ?? [];
++    people.voidReasons = sheet.voidReasons ?? [];
+     people.periods = sheet.periods;
+     people.settings = sheet.settings;
+     people.watched = sheet.watched;
+@@ -192,7 +194,7 @@
+       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
+     </form>
+     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
+-    {#key session.sheet}<Header /><Rates /><Holidays /><SheetSettings /><Periods /><People /><Summary />{/key}
++    {#key session.sheet}<Header /><Rates /><Holidays /><VoidReasons /><SheetSettings /><Periods /><People /><Summary />{/key}
+   {:else}
+     <p data-testid="home-empty">Load a sheet to begin.</p>
+   {/if}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 2beed0ac..36c2ecb6 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -157,6 +157,9 @@ export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reo
+ export type PermAction = (typeof PERM_ACTIONS)[number];
+ export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; noteThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+ 
++/** A reason on the sheet's void list and how many VOID claims were voided with it. */
++export type VoidReason = { reason: string; count: number };
++
+ export const people = $state({
+   list: [] as Person[],
+   rates: [] as Rate[],
+@@ -164,6 +167,8 @@ export const people = $state({
+   holidays: [] as string[],
+   /** Every tag ever used on the sheet, sorted; each shows a due-total (see `tagDueCents`). */
+   tags: [] as string[],
++  /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. */
++  voidReasons: [] as VoidReason[],
+   periods: [] as Period[],
+   watched: [] as number[],
+   editing: [] as number[],
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 96715cef..7049c9c5 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -46,6 +46,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
++            config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
+             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
+             config.routes.post("/api/sheets/{id}/delegations", SettingsController::delegate);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4f2e7f5c..bbc8da2c 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -307,7 +307,28 @@ public final class ClaimController {
+      * number and its frozen figure, which leaves every total; CLAIM_VOIDED then ends reversed=.
+      */
+     public static void voidClaim(Context ctx) throws SQLException {
+-        changeStatus(ctx, "VOID", "CLAIM_VOIDED", "DRAFT", "OPEN", "PENDING", "SETTLED");
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        VoidRequest req = ctx.body().isBlank() ? null : ctx.bodyAsClass(VoidRequest.class);
++        String reason = req == null || req.reason() == null || req.reason().isBlank() ? null : req.reason().strip();
++        // While the sheet has void reasons, a void needs one chosen from them.
++        List<String> reasons;
++        try (Connection c = Database.dataSource().getConnection()) {
++            reasons = VoidReasonController.reasons(c, sheet);
++        }
++        if (reason == null && !reasons.isEmpty()) {
++            throw new BadRequestResponse("a void needs a reason from the sheet's list");
++        }
++        if (reason != null && !reasons.contains(reason)) {
++            throw new BadRequestResponse("not a void reason on the sheet's list: " + reason);
++        }
++        ctx.json(changeStatus(sheet, user, claimId, "VOID", "CLAIM_VOIDED", reason,
++                "DRAFT", "OPEN", "PENDING", "SETTLED"));
++    }
++
++    /** Body of a void: the reason chosen from the sheet's list (none while the list is empty). */
++    public record VoidRequest(String reason) {
+     }
+ 
+     /**
+@@ -507,6 +528,16 @@ public final class ClaimController {
+                     throw new ConflictResponse("the claim's status changed meanwhile");
+                 }
+             }
++            if (to.equals("VOID")) {
++                // The reason a claim was voided with (null when none was needed).
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET void_reason = ? WHERE id = ? AND sheet_id = ?")) {
++                    ps.setString(1, reason);
++                    ps.setLong(2, claimId);
++                    ps.setString(3, sheet);
++                    ps.executeUpdate();
++                }
++            }
+             if (opening) {
+                 number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
+                 try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 1ed2c917..8d3d373b 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -184,6 +184,7 @@ public final class SheetController {
+                     "periods", PeriodController.bySheet(c, id),
+                     "settings", SettingsController.view(c, id)));
+             out.put("tags", ClaimController.tagsBySheet(c, id));
++            out.put("voidReasons", VoidReasonController.bySheet(c, id));
+             return out;
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/VoidReasonController.java b/src/main/java/net/officefloor/hq/app/VoidReasonController.java
+new file mode 100644
+index 00000000..c5676ac5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/VoidReasonController.java
+@@ -0,0 +1,96 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * The sheet's void reasons: while the list is not empty, voiding a claim needs one of them (see
++ * {@link ClaimController#voidClaim}). A blank reason, or one already on the list, is refused.
++ */
++public final class VoidReasonController {
++
++    private VoidReasonController() {
++    }
++
++    /**
++     * POST /api/sheets/{id}/void-reasons with body {"reason"}: adds the trimmed reason; refused
++     * (400) when blank, (409) when already on the list. Writes VOID_REASON_ADDED. Returns the list
++     * with each reason's count.
++     */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        VoidReasonRequest req = ctx.bodyAsClass(VoidReasonRequest.class);
++        String reason = req == null || req.reason() == null ? "" : req.reason().strip();
++        if (reason.isEmpty()) {
++            throw new BadRequestResponse("a void reason cannot be blank");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            SheetController.today(c, sheet); // 404 when the sheet was never loaded
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                ps.setString(1, sheet);
++                ps.executeQuery().close();
++            }
++            if (reasons(c, sheet).contains(reason)) {
++                c.rollback();
++                throw new ConflictResponse("that reason is already on the list");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO void_reason (sheet_id, reason) VALUES (?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, reason);
++                ps.executeUpdate();
++            }
++            Audit.commit(c, Audit.line("VOID_REASON_ADDED", sheet, user, "reason", reason));
++            ctx.json(bySheet(c, sheet));
++        }
++    }
++
++    /** The sheet's void reasons, in the order they were added. */
++    public static List<String> reasons(Connection c, String sheet) throws SQLException {
++        List<String> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT reason FROM void_reason WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getString(1));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** Each reason on the list, in the order added, with how many VOID claims were voided with it. */
++    public static List<VoidReason> bySheet(Connection c, String sheet) throws SQLException {
++        List<VoidReason> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT r.reason, (SELECT COUNT(*) FROM claim c WHERE c.sheet_id = r.sheet_id"
++                        + " AND c.status = 'VOID' AND c.void_reason = r.reason)"
++                        + " FROM void_reason r WHERE r.sheet_id = ? ORDER BY r.id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new VoidReason(rs.getString(1), rs.getInt(2)));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** A reason on the list and the count of VOID claims voided with it. */
++    public record VoidReason(String reason, int count) {
++    }
++
++    /** Body of a void reason add. */
++    public record VoidReasonRequest(String reason) {
++    }
++}
+diff --git a/src/main/resources/db/migration/V56__void_reason.sql b/src/main/resources/db/migration/V56__void_reason.sql
+new file mode 100644
+index 00000000..a92ed459
+--- /dev/null
++++ b/src/main/resources/db/migration/V56__void_reason.sql
+@@ -0,0 +1,10 @@
++-- The sheet's void reasons, in the order they were added: while a sheet has any, voiding a claim
++-- needs one of them, kept on the claim (null for a claim voided without one, or not voided).
++CREATE TABLE void_reason (
++    id       BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    reason   VARCHAR(200) NOT NULL,
++    UNIQUE (sheet_id, reason)
++);
++
++ALTER TABLE claim ADD COLUMN void_reason VARCHAR(200);
