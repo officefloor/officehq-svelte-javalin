@@ -1,0 +1,339 @@
+diff --git a/src/main/frontend/src/columns.svelte.ts b/src/main/frontend/src/columns.svelte.ts
+new file mode 100644
+index 00000000..834eb143
+--- /dev/null
++++ b/src/main/frontend/src/columns.svelte.ts
+@@ -0,0 +1,56 @@
++// Which columns of the people list the signed-in user's screen shows, saved per user and per sheet
++// on the server. A column switched off has no cell at all; no figure or total depends on it.
++//
++//   import { columns, shows } from './columns.svelte';
++//   shows('claimed')   // false once this user has switched the column off on this sheet
++
++import { getJson, postJson } from './api/http';
++import { session } from './session.svelte';
++
++export const COLUMNS = [
++  'claimed',
++  'due-total',
++  'excess',
++  'statement-count',
++  'stated-total',
++  'statement-date',
++  'overdue-count',
++  'overdue-total',
++  'patrons',
++  'backing',
++  'hold',
++  'retired',
++  'terms',
++  'contact',
++  'aliases',
++] as const;
++export type Column = (typeof COLUMNS)[number];
++
++export const columns = $state<{ hidden: string[] }>({ hidden: [] });
++
++/** Whether this user's screen shows the column. */
++export function shows(column: Column): boolean {
++  return !columns.hidden.includes(column);
++}
++
++function path(): string {
++  return `/api/user/columns/${encodeURIComponent(session.sheet)}`;
++}
++
++/** Re-reads the columns this user has switched off on the given sheet. */
++export async function loadColumns(sheet: string): Promise<void> {
++  const res = await getJson<{ hidden: string[] }>(`/api/user/columns/${encodeURIComponent(sheet)}`);
++  columns.hidden = res.hidden;
++}
++
++/** Switches one column on or off; shown at once, and put back if the server refuses it. */
++export async function setColumn(column: Column, shown: boolean): Promise<void> {
++  const before = shows(column);
++  columns.hidden = shown ? columns.hidden.filter((c) => c !== column) : [...columns.hidden.filter((c) => c !== column), column];
++  try {
++    await postJson<{ hidden: string[] }>(path(), { column, shown });
++  } catch (e) {
++    columns.hidden = before ? columns.hidden.filter((c) => c !== column) : [...columns.hidden.filter((c) => c !== column), column];
++    throw e;
++  }
++}
+diff --git a/src/main/frontend/src/components/ColumnChooser.svelte b/src/main/frontend/src/components/ColumnChooser.svelte
+new file mode 100644
+index 00000000..98725534
+--- /dev/null
++++ b/src/main/frontend/src/components/ColumnChooser.svelte
+@@ -0,0 +1,25 @@
++<script lang="ts">
++  import { COLUMNS, setColumn, shows, type Column } from '../columns.svelte';
++
++  let error = $state('');
++
++  async function toggle(column: Column, event: Event): Promise<void> {
++    error = '';
++    try {
++      await setColumn(column, (event.currentTarget as HTMLInputElement).checked);
++    } catch {
++      error = 'The column choice could not be saved.';
++    }
++  }
++</script>
++
++<fieldset data-testid="columns-chooser">
++  <legend>Columns shown</legend>
++  {#each COLUMNS as column (column)}
++    <label>
++      <input type="checkbox" data-testid="column-{column}" checked={shows(column)} onchange={(e) => toggle(column, e)} />
++      {column}
++    </label>
++  {/each}
++  {#if error}<p data-testid="columns-error">{error}</p>{/if}
++</fieldset>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 21f76d4a..b2b8bff2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,6 +3,7 @@
+   import { session } from '../session.svelte';
+   import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
++  import ColumnChooser from './ColumnChooser.svelte';
+   import { HttpError, postJson } from '../api/http';
+ 
+   const grades: Grade[] = ['A', 'B', 'C'];
+@@ -728,6 +729,8 @@
+     </select>
+   </label>
+ 
++  <ColumnChooser />
++
+   {#if shown.length === 0}
+     <p data-testid="home-empty">Nothing here yet.</p>
+   {:else}
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 5275adf7..7614662b 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,5 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
++  import { shows } from '../columns.svelte';
+   import { session } from '../session.svelte';
+   import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
+   import { HttpError, postJson } from '../api/http';
+@@ -1082,36 +1083,36 @@
+       </select>
+       <button type="button" data-testid="person-inline-grade-save" disabled={grading} onclick={saveInlineGrade}>Save grade</button>
+     </td>
+-    <td data-testid="person-terms">{person.terms ?? ''}</td>
+-    <td data-testid="person-contact">{person.contact ?? ''}</td>
++    {#if shows('terms')}<td data-testid="person-terms">{person.terms ?? ''}</td>{/if}
++    {#if shows('contact')}<td data-testid="person-contact">{person.contact ?? ''}</td>{/if}
+     <td data-testid="person-tags">{showTags(person)}</td>
+-    <td data-testid="person-aliases">{aliasNames}</td>
++    {#if shows('aliases')}<td data-testid="person-aliases">{aliasNames}</td>{/if}
+     <td data-testid="person-origin">{person.origin ?? ''}</td>
+     <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
+     <td>
+       <input data-testid="person-alias-input" placeholder="alias" bind:value={aliasInput} oninput={() => (personError = '')} />
+       <button type="button" data-testid="person-alias-add" disabled={addingAlias} onclick={addAlias}>Add alias</button>
+     </td>
+-    <td data-testid="person-claimed">{fig(claimed)}</td>
+-    <td data-testid="person-due-total">{fig(dueTotal)}</td>
++    {#if shows('claimed')}<td data-testid="person-claimed">{fig(claimed)}</td>{/if}
++    {#if shows('due-total')}<td data-testid="person-due-total">{fig(dueTotal)}</td>{/if}
+     <td data-testid="person-periods">
+       {#each people.periods as period (period.name)}
+         <span>{period.name}: <span data-testid="person-period-{period.name}-due-total">{fig(money(personPeriodDueCents(person, period)))}</span></span>
+       {/each}
+     </td>
+-    <td data-testid="person-excess">{fig(excess)}</td>
++    {#if shows('excess')}<td data-testid="person-excess">{fig(excess)}</td>{/if}
+     <td data-testid="person-cut-total">{fig(cutTotal)}</td>
+     <td data-testid="person-settled-total">{fig(settledTotal)}</td>
+     <td data-testid="person-open-total">{fig(openTotal)}</td>
+-    <td data-testid="person-overdue-count">{overdueCount}</td>
+-    <td data-testid="person-overdue-total">{fig(overdueTotal)}</td>
++    {#if shows('overdue-count')}<td data-testid="person-overdue-count">{overdueCount}</td>{/if}
++    {#if shows('overdue-total')}<td data-testid="person-overdue-total">{fig(overdueTotal)}</td>{/if}
+     <td data-testid="person-aged-0-30" title="Open dues aged 0 to 30 days">{fig(money(aged.d0to30))}</td>
+     <td data-testid="person-aged-31-60" title="Open dues aged 31 to 60 days">{fig(money(aged.d31to60))}</td>
+     <td data-testid="person-aged-61" title="Open dues aged 61 days or more">{fig(money(aged.d61))}</td>
+-    <td data-testid="person-statement-count">{person.statementCount}</td>
+-    <td data-testid="person-stated-total">{fig(person.statedTotal ?? '')}</td>
+-    <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
+-    <td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>
++    {#if shows('statement-count')}<td data-testid="person-statement-count">{person.statementCount}</td>{/if}
++    {#if shows('stated-total')}<td data-testid="person-stated-total">{fig(person.statedTotal ?? '')}</td>{/if}
++    {#if shows('statement-date')}<td data-testid="person-statement-date">{person.statementDate ?? ''}</td>{/if}
++    {#if shows('retired')}<td data-testid="person-retired">{retired(person) ? 'yes' : 'no'}</td>{/if}
+     <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+     <td>
+       <ul>
+@@ -1129,12 +1130,14 @@
+     </td>
+     <td data-testid="person-active">{active(person) ? 'yes' : 'no'}</td>
+     <td>
+-      <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
+-      <ul>
+-        {#each person.holds as h, i (i)}
+-          <li data-testid="person-hold-line">{h.from} – {h.to ?? 'no end'}</li>
+-        {/each}
+-      </ul>
++      {#if shows('hold')}
++        <span data-testid="person-hold">{person.held ? 'yes' : 'no'}</span>
++        <ul>
++          {#each person.holds as h, i (i)}
++            <li data-testid="person-hold-line">{h.from} – {h.to ?? 'no end'}</li>
++          {/each}
++        </ul>
++      {/if}
+       <input data-testid="person-hold-from" placeholder={session.today} bind:value={holdFrom} oninput={() => (personError = '')} />
+       <input data-testid="person-hold-to" placeholder="no end" bind:value={holdTo} oninput={() => (personError = '')} />
+       <button type="button" data-testid="person-hold-toggle" disabled={holding} onclick={addHold}>Hold</button>
+@@ -1143,8 +1146,8 @@
+       <span data-testid="person-watched">{watched ? 'yes' : 'no'}</span>
+       <button type="button" data-testid="person-watch" disabled={watching} onclick={toggleWatch}>{watched ? 'Unwatch' : 'Watch'}</button>
+     </td>
+-    <td data-testid="person-patrons">{patronNames}</td>
+-    <td data-testid="person-backing">{fig(backing)}</td>
++    {#if shows('patrons')}<td data-testid="person-patrons">{patronNames}</td>{/if}
++    {#if shows('backing')}<td data-testid="person-backing">{fig(backing)}</td>{/if}
+     <td>
+       <select data-testid="person-patron-select" bind:value={patronChoice} onchange={() => (patronError = '')}>
+         <option value="">Patron…</option>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index fd7314f7..060b4d36 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -3,6 +3,7 @@
+   import { postJson } from '../api/http';
+   import { LOCALES, loadLocale, locale, saveLocale, type Locale } from '../locale.svelte';
+   import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Plan, type Template, type VoidReason, type Descendants } from '../people.svelte';
++  import { loadColumns } from '../columns.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
+   import Holidays from '../components/Holidays.svelte';
+@@ -198,6 +199,7 @@
+       clonedTo = '';
+       const sheet = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
+       await refreshLocale();
++      await loadColumns(sheet.id);
+       show(sheet);
+     } catch {
+       sheetError = 'The sheet could not be loaded.';
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 0e3d0773..1ddf51a0 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -43,6 +43,8 @@ public class Application {
+             // REST endpoints.
+             config.routes.get("/api/user/locale", UserController::locale);
+             config.routes.post("/api/user/locale", UserController::setLocale);
++            config.routes.get("/api/user/columns/{sheet}", ColumnController::columns);
++            config.routes.post("/api/user/columns/{sheet}", ColumnController::setColumn);
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+diff --git a/src/main/java/net/officefloor/hq/app/ColumnController.java b/src/main/java/net/officefloor/hq/app/ColumnController.java
+new file mode 100644
+index 00000000..d4e47016
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ColumnController.java
+@@ -0,0 +1,80 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++
++/**
++ * Which columns of the people list the signed-in user's screen shows, kept per user and per sheet.
++ * Every column is shown until the user switches it off. It changes only that user's screen: no
++ * figure, total or audit line depends on it.
++ */
++public final class ColumnController {
++
++    static final Set<String> COLUMNS = Set.of("claimed", "due-total", "excess", "statement-count", "stated-total",
++            "statement-date", "overdue-count", "overdue-total", "patrons", "backing", "hold", "retired", "terms",
++            "contact", "aliases");
++
++    private ColumnController() {
++    }
++
++    /** GET /api/user/columns/{sheet}: the columns this user has switched off, as {"hidden"}. */
++    public static void columns(Context ctx) throws SQLException {
++        String user = Session.user(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            ctx.json(new Columns(hidden(c, user, ctx.pathParam("sheet"))));
++        }
++    }
++
++    /** POST /api/user/columns/{sheet} with body {"column", "shown"}: switches one column on or off. */
++    public static void setColumn(Context ctx) throws SQLException {
++        String user = Session.user(ctx);
++        String sheet = ctx.pathParam("sheet");
++        Choice req = ctx.bodyAsClass(Choice.class);
++        String column = req == null || req.column() == null ? "" : req.column().trim();
++        if (!COLUMNS.contains(column)) {
++            throw new BadRequestResponse("no such column");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            String sql = req.shown()
++                    ? "DELETE FROM user_column_hidden WHERE user_name = ? AND sheet_id = ? AND col = ?"
++                    : "MERGE INTO user_column_hidden (user_name, sheet_id, col) KEY (user_name, sheet_id, col) VALUES (?, ?, ?)";
++            try (PreparedStatement ps = c.prepareStatement(sql)) {
++                ps.setString(1, user);
++                ps.setString(2, sheet);
++                ps.setString(3, column);
++                ps.executeUpdate();
++            }
++            ctx.json(new Columns(hidden(c, user, sheet)));
++        }
++    }
++
++    static List<String> hidden(Connection c, String user, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT col FROM user_column_hidden WHERE user_name = ? AND sheet_id = ? ORDER BY col")) {
++            ps.setString(1, user);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                List<String> out = new ArrayList<>();
++                while (rs.next()) {
++                    out.add(rs.getString(1));
++                }
++                return out;
++            }
++        }
++    }
++
++    /** The columns a user has switched off. */
++    public record Columns(List<String> hidden) {
++    }
++
++    /** One column switched on or off. */
++    public record Choice(String column, boolean shown) {
++    }
++}
+diff --git a/src/main/resources/db/migration/V87__user_column.sql b/src/main/resources/db/migration/V87__user_column.sql
+new file mode 100644
+index 00000000..dfca80bd
+--- /dev/null
++++ b/src/main/resources/db/migration/V87__user_column.sql
+@@ -0,0 +1,8 @@
++-- The people-list columns each user has switched off on their own screen, per sheet. A column
++-- with no row here is shown. Only what that user's screen shows changes; it writes no audit line.
++CREATE TABLE user_column_hidden (
++    user_name VARCHAR(200) NOT NULL,
++    sheet_id  VARCHAR(200) NOT NULL,
++    col       VARCHAR(40)  NOT NULL,
++    PRIMARY KEY (user_name, sheet_id, col)
++);
