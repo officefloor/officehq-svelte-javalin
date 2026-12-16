@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -14,6 +14,20 @@
   let loading = $state(false);
   let todayInput = $state('');
   let savingToday = $state(false);
+  let archiving = $state(false);
+
+  async function archive(): Promise<void> {
+    if (archiving) return; // a second press before the first has answered
+    sheetError = '';
+    archiving = true;
+    try {
+      await archiveSheet();
+    } catch (e) {
+      sheetError = (e as Error).message;
+    } finally {
+      archiving = false;
+    }
+  }
 
   async function submitToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -74,6 +88,10 @@
   {:else}
     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
     <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
+    <p>
+      Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+      <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
+    </p>
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       <label>
         Set today

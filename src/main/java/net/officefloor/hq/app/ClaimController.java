@@ -248,8 +248,8 @@ public final class ClaimController {
                 body == null || body.claimIds() == null ? List.of() : body.claimIds());
         int opened = 0;
         int refused = 0;
-        if (Viewer.is(ctx)) {
-            return new int[] {0, selected.size()}; // a viewer's bulk action does nothing
+        if (Viewer.is(ctx) || Archive.is(ctx)) {
+            return new int[] {0, selected.size()}; // a viewer's, or an archived sheet's, bulk action does nothing
         }
         // Its own lock and snapshots (not Rollup.tracked), so each opening's figures follow it.
         synchronized (Rollup.lock(sheet)) {

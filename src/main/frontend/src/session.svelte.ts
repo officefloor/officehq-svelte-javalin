@@ -6,13 +6,14 @@ import { periods, loadPeriods } from './periods.svelte';
 import { loadSettings, clearSettings } from './settings.svelte';
 import { loadDelegations, clearDelegations } from './delegations.svelte';
 
-export const session = $state<{ user: string | null; sheet: string | null; today: string | null }>({
+export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean }>({
   user: null,
   sheet: null,
   today: null,
+  archived: false,
 });
 
-type SheetResponse = { id: string; today: string };
+type SheetResponse = { id: string; today: string; archived: boolean };
 
 /** Sign in by name; there is no password. */
 export function signIn(name: string): void {
@@ -22,6 +23,7 @@ export function signIn(name: string): void {
   setActingUser(user);
   session.sheet = null;
   session.today = null;
+  session.archived = false;
   people.list = [];
   rates.list = [];
   periods.list = [];
@@ -37,6 +39,7 @@ export async function loadSheet(id: string): Promise<void> {
   await Promise.all([loadPeople(res.id), loadRates(res.id), loadPeriods(res.id), loadSettings(res.id), loadDelegations(res.id)]);
   session.sheet = res.id;
   session.today = res.today;
+  session.archived = res.archived;
 }
 
 /** Change the active sheet's today: the date every date decision and default date uses. */
@@ -48,4 +51,11 @@ export async function setToday(date: string): Promise<void> {
   // A new today may have auto closed periods past their grace days.
   await loadPeriods(session.sheet);
   session.today = res.today;
+}
+
+/** Archive the active sheet (a steward only): everything stays visible and every change is refused. */
+export async function archiveSheet(): Promise<void> {
+  if (session.sheet === null) throw new Error('Load a sheet first.');
+  const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(session.sheet)}/archive`, {});
+  session.archived = res.archived;
 }

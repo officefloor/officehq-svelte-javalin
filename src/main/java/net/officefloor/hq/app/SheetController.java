@@ -30,7 +30,7 @@ public final class SheetController {
                 ps.setString(1, id);
                 ps.executeUpdate();
             }
-            ctx.json(Map.of("id", id, "today", today(c, id).toString()));
+            ctx.json(view(c, id));
         }
     }
 
@@ -69,8 +69,13 @@ public final class SheetController {
             for (PeriodController.Period p : closed) {
                 Audit.change("PERIOD_CLOSED", id, user, "period=" + p.name(), "total=" + p.closedTotal(), "auto=yes");
             }
-            ctx.json(Map.of("id", id, "today", today(c, id).toString()));
+            ctx.json(view(c, id));
         }
+    }
+
+    /** The sheet as the screen shows it: its id, its today and whether it is archived. */
+    static Map<String, Object> view(Connection c, String id) throws SQLException {
+        return Map.of("id", id, "today", today(c, id).toString(), "archived", Archive.is(c, id));
     }
 
     /** The sheet's today: the date every date decision and default date on the sheet uses. */
