@@ -74,8 +74,8 @@ export type Claim = {
   reminded: string | null;
   /** Whether a steward waived its late charge: it then bears none, whatever its overdue state. */
   waived: boolean;
-  /** Whether it is held: an OPEN or PENDING held claim counts in no live total unless a statement bound it,
-   *  exactly as a held person's claims. */
+  /** Whether it is held: an OPEN or PENDING held claim counts in no due figure unless a statement bound it,
+   *  exactly as a held person's claims (it stays in claimed). */
   held: boolean;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
@@ -93,8 +93,8 @@ export type Claim = {
  * were unretired; no claim dated after the from and before the to of one can be added.
  * `holds` is their holds in from-date order, each from a from-date to an optional to-date (both
  * inclusive); `held` is whether they have any. Their OPEN claims dated within a hold count in no
- * live total (their own claimed and due-total, the sheet's totals, a period's total) unless a
- * statement bound them; their other open claims and their SETTLED claims still do.
+ * due figure (their own due-total, the sheet's due totals, a period's total) unless a statement
+ * bound them, though they stay in claimed and the claimed-total; their other open claims and their SETTLED claims still do.
  * `patrons` is the ids of the other people on the sheet they named as patrons, each at most once.
  * `grades` is their dated grades, the beginning of time first: the first grade they were given has
  * no from-date. A claim uses the grade in force on its date, the list the one on the sheet's today
@@ -738,10 +738,18 @@ export function active(p: Person): boolean {
   return p.claims.some((c) => isOpen(c) && countsLive(c, p) && since <= c.date && c.date <= session.today);
 }
 
-/** The sum of a person's claims that count live (open unless held, or SETTLED), in cents,
+/** Whether a person's claim counts in claimed: as `countsLive`, but a hold (the person's or the
+ *  claim's own) does not leave it out — only the due figures leave the totals while held. A reached
+ *  retirement still leaves out a claim no statement bound. */
+export function countsClaimed(c: Claim, p: Person): boolean {
+  const retiredNow = p.retiredFrom != null && p.retiredFrom <= session.today;
+  return c.status === 'SETTLED' || (isOpen(c) && !deferred(c) && (c.stated || !retiredNow));
+}
+
+/** The sum of a person's claims that count in claimed (`countsClaimed`), in cents,
  *  leaving out claims that correct another. */
 export function claimedCents(p: Person): number {
-  return p.claims.reduce((sum, c) => sum + (countsLive(c, p) && c.corrects == null ? cents(c.amount) : 0), 0);
+  return p.claims.reduce((sum, c) => sum + (countsClaimed(c, p) && c.corrects == null ? cents(c.amount) : 0), 0);
 }
 
 /**

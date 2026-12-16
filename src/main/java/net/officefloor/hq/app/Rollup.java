@@ -63,11 +63,13 @@ public final class Rollup {
                     List<PersonController.Hold> held = holds.getOrDefault(id, List.of());
                     boolean figured = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                        // A hold leaves a claim in claimed; only its due leaves the totals.
+                        if (claim.corrects() == null // a correction is left out of claimed, not of due
+                                && PersonController.countsClaimed(claim, held)) {
+                            claimed = claimed.add(new BigDecimal(claim.amount()));
+                        }
                         if (!PersonController.countsLive(claim, held)) {
                             continue;
-                        }
-                        if (claim.corrects() == null) { // a correction is left out of claimed, not of due
-                            claimed = claimed.add(new BigDecimal(claim.amount()));
                         }
                         BigDecimal d = ClaimController.dueNow(c, sheet, claim);
                         if (d != null) {

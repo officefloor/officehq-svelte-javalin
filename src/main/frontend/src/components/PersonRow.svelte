@@ -1014,19 +1014,21 @@
     }
     const sheet = encodeURIComponent(session.sheet);
     locking = true;
-    // The editor opens at once, so what is typed while the lock is asked for is kept; a save
-    // waits for the lock's answer (see `submit`). A refused lock shows its error and leaves the
-    // editor on the claim, saving nothing (and adding nothing) until it is cancelled.
+    // The editor fills with the claim once the lock has answered, so it never shows as open on a
+    // claim someone else is editing; a save waits for the lock's answer (see `submit`). A refused
+    // lock shows its error and leaves the editor on the claim, saving nothing (and adding nothing)
+    // until it is cancelled.
     const previous = editingId;
-    fill(c);
     // One editor per person: the claim it was editing before is let go.
     if (previous !== null && previous !== c.id) release(previous);
     let resolve: (ok: boolean) => void = () => undefined;
     lockPending = new Promise<boolean>((r) => (resolve = r));
     try {
       await postJson(`/api/sheets/${sheet}/claims/${c.id}/lock`, {});
+      fill(c);
       resolve(true);
     } catch (e) {
+      fill(c);
       resolve(false);
       claimErrors[c.id] = e instanceof HttpError && e.status === 423
         ? 'Someone else is editing this claim: try again once they save or cancel.'

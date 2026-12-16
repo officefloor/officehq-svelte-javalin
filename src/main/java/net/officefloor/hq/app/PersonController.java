@@ -1678,6 +1678,16 @@ public final class PersonController {
     }
 
     /**
+     * Whether a claim counts in claimed (and the claimed-total): as {@link #countsLive}, but a hold
+     * (the person's or the claim's own) does not leave it out; only the due figures leave the
+     * totals while held. A reached retirement still leaves out a claim no statement bound.
+     */
+    static boolean countsClaimed(ClaimController.Claim claim, List<Hold> holds) {
+        return claim.status().equals("SETTLED")
+                || (ClaimController.isOpen(claim) && !claim.deferred() && (claim.stated() || holds.stream().noneMatch(h -> h == RETIRED)));
+    }
+
+    /**
      * Whether a person's claim counts in a period whose last day is {@code end}: by the status its
      * log records it had at the end of that day (none: it was added after, and does not count), with
      * the live rules for deferred and held claims as {@link #countsLive} (a hold leaves out only a
