@@ -30,7 +30,10 @@ import java.util.regex.Pattern;
  * dated before it rounds half up, one dated on or after it half to even. Period numbering from (a
  * date; blank is off): while set and the sheet's today is on or after it, a claim opened is
  * numbered within its period. The cap (two decimals; blank is none): a person's due-total is at
- * most it. Grace days (a whole number; blank is off; not dated): when the sheet's today is changed,
+ * most it. Grace per grade (dated, key grace-&lt;grade&gt;; blank is none): a claim whose person's grade
+ * in force on its date has a grace in force on that date is overdue only once its due-by plus the
+ * grace is before the sheet's today, and its late charge's 30-day boundaries count from there; the
+ * due-by itself is unchanged. Grace days (a whole number; blank is off; not dated): when the sheet's today is changed,
  * every open period whose to-date plus the grace days is before the new today is closed. The permission matrix (not dated): for each of open, settle, void, reassign, close and
  * reopen, the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
  * as key=perm-&lt;action&gt;); a blank entry keeps the standing rule (open, settle, void and close by
@@ -51,7 +54,7 @@ public final class SettingsController {
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     /** The settings that carry a figure, each recorded from a from-date. */
     static final List<String> DATED_KEYS = List.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C",
-            "late-pct", "cap", "proof-threshold", "note-threshold");
+            "late-pct", "cap", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C");
     /** The actions of the permission matrix, in order, each with the roles the standing rule allows. */
     static final Map<String, String> PERMISSION_DEFAULTS = permissionDefaults();
     private static final BigDecimal START_FLOOR = new BigDecimal("1.00");
@@ -127,6 +130,29 @@ public final class SettingsController {
                     throw new BadRequestResponse("Enter the terms for grade " + grade + " as a whole number of days, 0 or more.");
                 } else {
                     gradeTerms.put(grade, Integer.parseInt(raw));
+                }
+            }
+        }
+        // Grace per grade: a blank value removes the grade's grace (none).
+        Map<String, Integer> gradeGrace = new TreeMap<>();
+        Set<String> gradeGraceCleared = new TreeSet<>();
+        if (body != null && body.gradeGrace() != null) {
+            for (Map.Entry<String, String> e : body.gradeGrace().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!GRADES.contains(grade)) {
+                    throw new BadRequestResponse("Choose a grade: A, B or C.");
+                }
+                if (e.getValue() == null) {
+                    continue;
+                }
+                String raw = e.getValue().trim();
+                if (raw.isEmpty()) {
+                    gradeGraceCleared.add(grade);
+                } else if (!DAYS.matcher(raw).matches()) {
+                    throw new BadRequestResponse("Enter the grace for grade " + grade
+                            + " as a whole number of days, 0 or more, or leave it blank for none.");
+                } else {
+                    gradeGrace.put(grade, Integer.parseInt(raw));
                 }
             }
         }
@@ -260,6 +286,13 @@ public final class SettingsController {
                     recordDated(ctx, c, sheet, "terms-" + grade, String.valueOf(gradeTerms.get(grade)), froms, today);
                 } else if (gradeTermsCleared.contains(grade)) {
                     recordDated(ctx, c, sheet, "terms-" + grade, null, froms, today);
+                }
+            }
+            for (String grade : GRADES_ORDERED) {
+                if (gradeGrace.containsKey(grade)) {
+                    recordDated(ctx, c, sheet, "grace-" + grade, String.valueOf(gradeGrace.get(grade)), froms, today);
+                } else if (gradeGraceCleared.contains(grade)) {
+                    recordDated(ctx, c, sheet, "grace-" + grade, null, froms, today);
                 }
             }
             if (latePct != null) {
@@ -718,7 +751,7 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
-            String entryDate) {
+            String entryDate, Map<String, String> gradeGrace) {
     }
 
     public record RoleRequest(String user, String role) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, proofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
+    clerkLimitOn, capOn, graceOn, proofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
 
@@ -20,6 +20,10 @@
   const ownTerms = (g: Grade): string => valueOn(`terms-${g}`, session.today);
   let gradeTerms = $state<Record<Grade, string>>({ A: ownTerms('A'), B: ownTerms('B'), C: ownTerms('C') });
   let gradeTermsChanged = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  // Each grade's grace days; blank: none.
+  const ownGrace = (g: Grade): string => valueOn(`grace-${g}`, session.today);
+  let gradeGrace = $state<Record<Grade, string>>({ A: ownGrace('A'), B: ownGrace('B'), C: ownGrace('C') });
+  let gradeGraceChanged = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePct = $state(latePctOn(session.today));
   let latePctChanged = $state(false);
   let policyDate = $state(settings.policyDate);
@@ -41,7 +45,7 @@
   let perms = $state<Record<PermissionAction, string>>({ ...settings.permissions });
   let permsChanged = $state<Record<PermissionAction, boolean>>(noChanges());
   const noFroms = (): Record<DatedKey, string> =>
-    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' });
+    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '' });
   let froms = $state<Record<DatedKey, string>>(noFroms());
   let error = $state('');
   let saving = $state(false);
@@ -59,6 +63,7 @@
         policyDate: policyDateChanged ? policyDate : undefined,
         periodNumberingFrom: numberingFromChanged ? numberingFrom : undefined,
         gradeTerms: Object.fromEntries(GRADES.map((g) => [g, gradeTermsChanged[g] ? gradeTerms[g] : undefined])),
+        gradeGrace: Object.fromEntries(GRADES.map((g) => [g, gradeGraceChanged[g] ? gradeGrace[g] : undefined])),
         cap: capChanged ? cap : undefined,
         graceDays: graceDaysChanged ? graceDays : undefined,
         entryDate: entryDateChanged ? entryDate : undefined,
@@ -79,6 +84,7 @@
       floorChanged = false;
       termsChanged = false;
       gradeTermsChanged = { A: false, B: false, C: false };
+      gradeGraceChanged = { A: false, B: false, C: false };
       permsChanged = noChanges();
       froms = noFroms();
     } catch (e) {
@@ -147,6 +153,16 @@
         <input data-testid="setting-terms-{g}-from" placeholder="blank: the sheet's today" bind:value={froms[`terms-${g}`]} oninput={() => (error = '')} />
       </label>
     {/each}
+    {#each GRADES as g (g)}
+      <label>
+        Grace for grade {g} (days)
+        <input data-testid="setting-grace-{g}" inputmode="numeric" placeholder="blank: none" bind:value={gradeGrace[g]} oninput={() => { error = ''; gradeGraceChanged[g] = true; }} onkeydown={() => { error = ''; gradeGraceChanged[g] = true; }} />
+      </label>
+      <label>
+        from
+        <input data-testid="setting-grace-{g}-from" placeholder="blank: the sheet's today" bind:value={froms[`grace-${g}`]} oninput={() => (error = '')} />
+      </label>
+    {/each}
     <label>
       Late percent
       <input data-testid="setting-late-pct" inputmode="decimal" placeholder="per 30 days overdue" bind:value={latePct} oninput={() => { error = ''; latePctChanged = true; }} onkeydown={() => { error = ''; latePctChanged = true; }} />
@@ -212,6 +228,9 @@
   <p>Terms in force: <span data-testid="setting-terms-current">{sheetTermsOn(session.today)}</span> business days</p>
   {#each GRADES as g (g)}
     <p>Terms in force for grade {g}: <span data-testid="setting-terms-{g}-current">{termsOn(g, session.today)}</span> business days{ownTermsOn(g, session.today) === undefined ? " (the sheet's)" : ''}</p>
+  {/each}
+  {#each GRADES as g (g)}
+    <p>Grace in force for grade {g}: <span data-testid="setting-grace-{g}-current">{graceOn(g, session.today) ?? ''}</span> days (blank: none; a claim is overdue only once its due-by plus them is past)</p>
   {/each}
   <p>Late percent in force: <span data-testid="setting-late-pct-current">{latePctOn(session.today)}</span>% per 30 days overdue</p>
   <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate}</span> (blank: the sheet's today; a claim dated before it rounds half up, on or after it half to even)</p>

@@ -138,7 +138,7 @@ public final class Rollup {
                             figure = ClaimController.withLate(figure, late, claim);
                             if (figure != null) {
                                 due = due.add(figure);
-                                if (overdue(claim, today)) {
+                                if (overdue(claim, late)) {
                                     overdue = overdue.add(figure);
                                 }
                             }
@@ -171,9 +171,10 @@ public final class Rollup {
         return sum;
     }
 
-    /** As the screen has it: OPEN or PENDING with its due-by before today. */
-    private static boolean overdue(ClaimController.Claim claim, LocalDate today) {
+    /** As the screen has it: OPEN or PENDING with its due-by (plus any grace of its grade) before today. */
+    private static boolean overdue(ClaimController.Claim claim, ClaimController.Late late) {
         return ("OPEN".equals(claim.status()) || "PENDING".equals(claim.status()))
-                && claim.dueBy() != null && LocalDate.parse(claim.dueBy()).isBefore(today);
+                && claim.dueBy() != null
+                && late.overdue(claim.personId(), LocalDate.parse(claim.date()), LocalDate.parse(claim.dueBy()));
     }
 }

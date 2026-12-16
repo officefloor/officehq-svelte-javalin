@@ -1,8 +1,8 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date and to-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
-import { settings, capOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
+import { GRADES, people, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
+import { settings, graceOn, capOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
 
@@ -121,7 +121,7 @@ function daysBetween(from: string, to: string): number {
  */
 export function lateCents(c: Claim, figureCents: number, today: string | null): number {
   if (!overdue(c, today) || today === null || isCorrection(c)) return 0;
-  const by = dueBy(c);
+  const by = overdueFrom(c);
   const periods = Math.floor(daysBetween(by, today) / 30);
   const up = halfUp(c.date);
   let total = 0;
@@ -170,9 +170,18 @@ export function dueBy(c: Claim): string {
   return c.dueBy ?? businessDaysAfter(c.date, sheetTermsOn(c.date));
 }
 
-/** A claim is overdue when it is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
+/** The day a claim's lateness counts from: its due-by plus the grace in force on its date for its
+ *  person's grade on that date (none: the due-by itself). The due-by shown is unchanged. */
+export function overdueFrom(c: Claim): string {
+  const by = dueBy(c);
+  const p = people.list.find((x) => x.id === c.personId);
+  const grace = p === undefined ? undefined : graceOn(gradeOn(p, c.date), c.date);
+  return grace ? addDays(by, grace) : by;
+}
+
+/** A claim is overdue when it is OPEN or PENDING, not deferred, and its due-by (plus any grace) is before the sheet's today. */
 export function overdue(c: Claim, today: string | null): boolean {
-  return live(c) && !deferred(c, today) && today !== null && dueBy(c) < today;
+  return live(c) && !deferred(c, today) && today !== null && overdueFrom(c) < today;
 }
 
 /** A person's overdue claims that count toward the totals (an unbound OPEN or PENDING claim dated within a hold counts in none). */

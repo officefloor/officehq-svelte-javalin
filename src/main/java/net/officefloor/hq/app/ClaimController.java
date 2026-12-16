@@ -475,7 +475,7 @@ public final class ClaimController {
             BigDecimal noteThreshold = SettingsController.noteThresholdOn(c, sheet, claimDate);
             if (noteThreshold != null) {
                 BigDecimal figure = figure(c, sheet, claimId);
-                BigDecimal live = correction ? figure : withLate(figure, late(c, sheet), status, claimDate, dueBy);
+                BigDecimal live = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
                 if (live != null && live.compareTo(noteThreshold) > 0) {
                     throw new ConflictResponse("A claim due above the note threshold (" + money(noteThreshold)
                             + ") needs a note before it can be opened.");
@@ -496,7 +496,7 @@ public final class ClaimController {
         if (t == Transition.SETTLE || t == Transition.APPROVE) {
             BigDecimal figure = figure(c, sheet, claimId);
             // A correction has no late charge.
-            due = correction ? figure : withLate(figure, late(c, sheet), status, claimDate, dueBy);
+            due = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
             // A claim due above the proof threshold in force on its date needs a proof first;
             // checked before the clerk limit, so such a claim never goes to PENDING.
             BigDecimal threshold = SettingsController.proofThresholdOn(c, sheet, claimDate);
@@ -605,7 +605,7 @@ public final class ClaimController {
                     old = currentDue(c, sheet, claimId);
                 }
                 BigDecimal live = currentDue(c, sheet, claimId);
-                BigDecimal due = correction ? live : withLate(live, late(c, sheet), "OPEN", claimDate, dueBy);
+                BigDecimal due = correction ? live : withLate(c, live, late(c, sheet), claimId, "OPEN", claimDate, dueBy);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET due = ? WHERE id = ?")) {
                     ps.setBigDecimal(1, due);
                     ps.setLong(2, claimId);
@@ -1190,7 +1190,32 @@ public final class ClaimController {
      * boundary of an overdue claim takes the one in force on that date) and the policy date.
      */
     record Late(LocalDate today, java.util.Map<String, java.util.NavigableMap<LocalDate, String>> history,
-            LocalDate policyDate) {
+            LocalDate policyDate, java.util.Map<Long, java.util.NavigableMap<LocalDate, String>> grades) {
+
+        /** The person's grade in force on the date (their first grade before any recorded since). */
+        String gradeOn(long personId, LocalDate date) {
+            java.util.NavigableMap<LocalDate, String> g = grades.get(personId);
+            java.util.Map.Entry<LocalDate, String> e = g == null ? null : g.floorEntry(date);
+            return e == null ? null : e.getValue();
+        }
+
+        /**
+         * The day the claim's lateness counts from: its due-by plus the grace in force on its date
+         * for its person's grade on that date (no grace: the due-by itself).
+         */
+        LocalDate overdueFrom(long personId, LocalDate claimDate, LocalDate dueBy) {
+            String grade = gradeOn(personId, claimDate);
+            if (grade == null) {
+                return dueBy;
+            }
+            String grace = SettingsController.valueOn(history, "grace-" + grade, claimDate);
+            return grace == null ? dueBy : dueBy.plusDays(Integer.parseInt(grace));
+        }
+
+        /** Whether an OPEN or PENDING claim with this due-by is overdue on the sheet's today. */
+        boolean overdue(long personId, LocalDate claimDate, LocalDate dueBy) {
+            return today != null && overdueFrom(personId, claimDate, dueBy).isBefore(today);
+        }
 
         /** The late percent in force on the date. */
         BigDecimal pctOn(LocalDate date) {
@@ -1205,7 +1230,51 @@ public final class ClaimController {
 
     static Late late(Connection c, String sheet) throws SQLException {
         return new Late(SheetController.today(c, sheet),
-                SettingsController.history(c, sheet), SettingsController.policyDate(c, sheet));
+                SettingsController.history(c, sheet), SettingsController.policyDate(c, sheet), grades(c, sheet));
+    }
+
+    /** Each person's grades on the sheet by from-date; their first grade is keyed from {@link LocalDate#MIN}. */
+    private static java.util.Map<Long, java.util.NavigableMap<LocalDate, String>> grades(Connection c, String sheet)
+            throws SQLException {
+        java.util.Map<Long, java.util.NavigableMap<LocalDate, String>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, grade FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new java.util.TreeMap<>()).put(LocalDate.MIN, rs.getString(2));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT g.person_id, g.from_date, g.grade FROM person_grade g JOIN person p ON p.id = g.person_id WHERE p.sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new java.util.TreeMap<>())
+                            .put(rs.getDate(2).toLocalDate(), rs.getString(3));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The person a claim belongs to. */
+    private static long personOf(Connection c, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT person_id FROM claim WHERE id = ?")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    /** As {@link #withLate(BigDecimal, Late, String, LocalDate, LocalDate)}, for the claim of that id (its grace counted). */
+    private static BigDecimal withLate(Connection c, BigDecimal figure, Late late, long claimId, String status,
+            LocalDate claimDate, LocalDate dueBy) throws SQLException {
+        return withLate(figure, late, status, claimDate, late.overdueFrom(personOf(c, claimId), claimDate, dueBy));
     }
 
     /**
@@ -1222,7 +1291,8 @@ public final class ClaimController {
     }
 
     /**
-     * The figure with its late charge on top: an OPEN or PENDING claim overdue (its due-by before
+     * The figure with its late charge on top: an OPEN or PENDING claim overdue ({@code dueBy} here
+     * is the day lateness counts from: the due-by plus any grace, see {@link Late#overdueFrom}, before
      * today) gains, for each full 30 days it is overdue, the late percent in force on that boundary
      * date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded to the cent by the policy
      * date ({@link #rounding}), the charges added up; a boundary whose percent is 0.00 adds nothing.
@@ -1264,7 +1334,8 @@ public final class ClaimController {
         if (claim.amount().startsWith("-") || ("VOID".equals(claim.status()) && claim.due() != null)) {
             return figure;
         }
-        return withLate(figure, late, claim.status(), LocalDate.parse(claim.date()), LocalDate.parse(claim.dueBy()));
+        LocalDate date = LocalDate.parse(claim.date());
+        return withLate(figure, late, claim.status(), date, late.overdueFrom(claim.personId(), date, LocalDate.parse(claim.dueBy())));
     }
 
     static String money(BigDecimal value) {
