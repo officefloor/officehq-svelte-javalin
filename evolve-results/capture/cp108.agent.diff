@@ -1,0 +1,75 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index fadd47cd..467b64cc 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, mergePerson, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
++  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, mergePerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue } from '../periods.svelte';
+@@ -262,15 +262,20 @@
+   let patronErrors = $state<Record<number, string>>({});
+   let patronAdding = $state<number | null>(null);
+ 
+-  // The person's patrons' names, sorted, comma and space separated.
++  // The person's patrons as <name> <share>, sorted by name, comma and space separated.
+   function patronNames(p: Person): string {
+-    return patronsOf(p).map((x) => x.name).sort((a, b) => a.localeCompare(b)).join(', ');
++    return patronShares(p)
++      .map((x) => ({ name: x.patron.name, share: money(x.share) }))
++      .sort((a, b) => a.name.localeCompare(b.name))
++      .map((x) => `${x.name} ${x.share}`)
++      .join(', ');
+   }
+ 
+-  // The person's backing: their patrons' settled figures over their SETTLED claims dated within
+-  // the 90 days up to and including the sheet's today, 0.00 with none.
++  // The person's backing: the sum over their patrons of the patron's settled figures (SETTLED claims
++  // dated within the 90 days up to and including the sheet's today) times their share divided by
++  // 100, rounded half to even; 0.00 with none.
+   function backing(p: Person): string {
+-    return money(patronsOf(p).reduce((sum, x) => sum + recentSettledCents(x, session.today), 0));
++    return money(backingCents(p, (x) => recentSettledCents(x, session.today)));
+   }
+ 
+   async function patron(p: Person): Promise<void> {
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 9a4c199f..2074e11a 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -313,6 +313,33 @@ export function patronsOf(p: Person): Person[] {
+   return p.patrons.map((id) => people.list.find((x) => x.id === id)).filter((x): x is Person => x !== undefined);
+ }
+ 
++/** n / d rounded half to even (d more than 0). */
++function divHalfEven(n: number, d: number): number {
++  const sign = n < 0 ? -1 : 1;
++  const a = Math.abs(n);
++  const q = Math.floor(a / d);
++  const twice = (a % d) * 2;
++  return sign * (twice > d || (twice === d && q % 2 === 1) ? q + 1 : q);
++}
++
++/** The person's patrons with their shares in hundredths (10000 is 100.00), in the order they were
++ *  named: 100.00 split equally, each share rounded half to even to two decimals, with the remainder
++ *  (100.00 less the shares added up) given to the first-named patron. */
++export function patronShares(p: Person): { patron: Person; share: number }[] {
++  const patrons = patronsOf(p);
++  if (patrons.length === 0) return [];
++  const each = divHalfEven(10000, patrons.length);
++  const out = patrons.map((patron) => ({ patron, share: each }));
++  out[0].share += 10000 - each * patrons.length;
++  return out;
++}
++
++/** The person's backing in cents: the sum over the patrons of `figure(patron)` (in cents) times
++ *  their share divided by 100, rounded half to even to the cent. */
++export function backingCents(p: Person, figure: (patron: Person) => number): number {
++  return divHalfEven(patronShares(p).reduce((sum, x) => sum + figure(x.patron) * x.share, 0), 10000);
++}
++
+ const AMOUNT = /^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+ const NUMBER = /^(\d{1,9}|\S.{0,99}-\d{1,9})$/;
+ const DATE = /^\d{4}-\d{2}-\d{2}$/;
