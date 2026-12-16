@@ -1,0 +1,171 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7d6e2a92..0978c1d7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -33,18 +33,19 @@ public class Application {
+             // Readiness probe.
+             config.routes.get("/actuator/health", Application::health);
+ 
+-            // REST endpoints.
++            // REST endpoints. Every change to a sheet's data is Rollup.tracked: its audit lines
++            // are followed by the figures it moved.
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+-            config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
++            config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+-            config.routes.post("/api/sheets/{id}/people", PersonController::create);
+-            config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+-            config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+-            config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::create);
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
++            config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::create));
++            config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
++            config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(PersonController::statement));
++            config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::create));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+-            config.routes.post("/api/sheets/{id}/rates", RateController::set);
++            config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+new file mode 100644
+index 00000000..14fcfb86
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -0,0 +1,132 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import io.javalin.http.Handler;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.concurrent.ConcurrentHashMap;
++
++/**
++ * The sheet's figures as the screen shows them: each person's claimed and due-total, and the
++ * sheet's claimed-total and due-total. A change wrapped by {@link #tracked(Handler)} is followed in
++ * the audit, after its own lines, by one {@code ROLLUP} line per person whose figures moved (people
++ * in the order they were added; a new person counts as moved), then one {@code TOTALS} line when
++ * the sheet's totals moved. A change that moves no figure adds no such line; a refused change
++ * adds none.
++ */
++public final class Rollup {
++
++    /** One lock per sheet: a tracked change and its before/after figures are taken one at a time. */
++    private static final Map<String, Object> LOCKS = new ConcurrentHashMap<>();
++
++    private Rollup() {
++    }
++
++    /** One person's figures: due is "n/a" when they have none. */
++    record Figures(String name, BigDecimal claimed, String due) {
++    }
++
++    /** The sheet's figures: per person (in the order they were added) and the totals. */
++    record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal) {
++    }
++
++    /** Wraps a handler of a change to the sheet named by the {@code id} path parameter. */
++    public static Handler tracked(Handler handler) {
++        return ctx -> {
++            String sheet = ctx.pathParam("id").trim();
++            synchronized (LOCKS.computeIfAbsent(sheet, k -> new Object())) {
++                Snapshot before = snapshot(sheet);
++                handler.handle(ctx);
++                Snapshot after = snapshot(sheet);
++                record(ctx, sheet, before, after);
++            }
++        };
++    }
++
++    private static void record(Context ctx, String sheet, Snapshot before, Snapshot after) {
++        String user = Audit.user(ctx);
++        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++            Figures now = e.getValue();
++            Figures was = before.people().get(e.getKey());
++            if (was == null || was.claimed().compareTo(now.claimed()) != 0 || !was.due().equals(now.due())) {
++                Audit.change("ROLLUP", sheet, user, "person=" + now.name(),
++                        "claimed=" + ClaimController.money(now.claimed()), "due-total=" + now.due());
++            }
++        }
++        if (before.claimedTotal().compareTo(after.claimedTotal()) != 0
++                || before.dueTotal().compareTo(after.dueTotal()) != 0) {
++            Audit.change("TOTALS", sheet, user, "claimed-total=" + ClaimController.money(after.claimedTotal()),
++                    "due-total=" + ClaimController.money(after.dueTotal()));
++        }
++    }
++
++    /** The sheet's figures now; empty when the sheet does not exist. */
++    static Snapshot snapshot(String sheet) throws SQLException {
++        Map<Long, Figures> people = new LinkedHashMap<>();
++        BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
++        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
++        try (Connection c = Database.dataSource().getConnection()) {
++            LocalDate today;
++            try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        return new Snapshot(people, claimedTotal, dueTotal);
++                    }
++                    today = rs.getDate(1).toLocalDate();
++                }
++            }
++            Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        long id = rs.getLong(1);
++                        String grade = rs.getString(3);
++                        BigDecimal claimed = BigDecimal.ZERO.setScale(2);
++                        BigDecimal due = BigDecimal.ZERO.setScale(2);
++                        boolean fixed = false;
++                        for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
++                            if (!"OPEN".equals(claim.status()) && !"SETTLED".equals(claim.status())) {
++                                continue;
++                            }
++                            claimed = claimed.add(new BigDecimal(claim.amount()));
++                            BigDecimal figure;
++                            if (claim.due() != null) {
++                                figure = new BigDecimal(claim.due());
++                                fixed = true;
++                            } else if (claim.stated()) {
++                                figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
++                                fixed |= figure != null;
++                            } else {
++                                figure = ClaimController.currentDue(c, sheet, claim.id());
++                            }
++                            if (figure != null) {
++                                due = due.add(figure);
++                            }
++                        }
++                        // As the screen shows it: n/a when the grade has no rate today and no
++                        // counted claim keeps a fixed figure.
++                        boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
++                        people.put(id, new Figures(rs.getString(2), claimed,
++                                none ? "n/a" : Objects.requireNonNull(ClaimController.money(due))));
++                        claimedTotal = claimedTotal.add(claimed);
++                        if (!none) {
++                            dueTotal = dueTotal.add(due);
++                        }
++                    }
++                }
++            }
++        }
++        return new Snapshot(people, claimedTotal, dueTotal);
++    }
++}
