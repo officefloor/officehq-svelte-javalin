@@ -17,8 +17,10 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** A person's claims: adding one, editing its amount, date and note, and changing its status. */
@@ -1275,24 +1277,60 @@ public final class ClaimController {
     }
 
     /**
-     * Takes the sheet's next claim number. The increment locks the sheet's row until the
-     * transaction ends, so two claims opened at once get consecutive, distinct numbers.
+     * Takes the next number in the sheet-wide sequence its tree shares: one more than the last number
+     * given on any sheet of the tree (the sheet's top ancestor and every sheet below it). The sheet
+     * then keeps it as its own last number given. The tree's top sheet's row is locked first, then
+     * the sheet's own, so two claims opened at once anywhere in the tree take distinct numbers.
      */
     private static long nextSheetNumber(Connection c, String sheet) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?")) {
-            ps.setString(1, sheet);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("no such sheet");
+        String root = sheet;
+        Set<String> seen = new HashSet<>();
+        seen.add(sheet);
+        for (String at = SettingsController.parent(c, sheet); at != null && seen.add(at);
+                at = SettingsController.parent(c, at)) {
+            root = at;
+        }
+        for (String id : root.equals(sheet) ? List.of(sheet) : List.of(root, sheet)) {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET id = id WHERE id = ?")) {
+                ps.setString(1, id);
+                if (ps.executeUpdate() == 0 && id.equals(sheet)) {
+                    throw new NotFoundResponse("no such sheet");
+                }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getLong(1);
+        long last = 0;
+        Set<String> tree = new HashSet<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
+        tree.add(root);
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            String id = todo.poll();
+            try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ?")) {
+                ps.setString(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getLong(1));
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
+                ps.setString(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (tree.add(rs.getString(1))) {
+                            todo.add(rs.getString(1));
+                        }
+                    }
+                }
             }
         }
+        long n = last + 1;
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
+            ps.setLong(1, n);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        return n;
     }
 
     /**
