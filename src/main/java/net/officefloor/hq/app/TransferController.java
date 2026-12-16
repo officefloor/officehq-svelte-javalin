@@ -279,6 +279,7 @@ public final class TransferController {
                 execute(c, "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM person_terms WHERE sheet_id = ? AND person_id = ?", sheet, personId);
+                execute(c, "DELETE FROM person_opening WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
                 try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE person_id = ?")) {
                     ps.setLong(1, personId);

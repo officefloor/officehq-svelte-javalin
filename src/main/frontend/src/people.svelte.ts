@@ -177,6 +177,9 @@ export type Period = {
   /** Each person's carried figure fixed when it was closed or soft-closed (two decimals), by person
    *  id; empty while open. A person with none (added after the close) shows 0.00 for it. */
   personCarried: Record<string, string>;
+  /** Each person's opening balances pasted for it, added up (two decimals), by person id: part of
+   *  their carried figure while it is open (a close fixes them into `personCarried`). */
+  personOpenings: Record<string, string>;
 };
 
 /** A user name's role on the sheet; any name without one is a clerk. */
@@ -538,14 +541,16 @@ export function personPeriodDueCents(p: Person, period: Period): number {
  * A person's carried figure for a period, in cents: while it is closed or soft-closed, the figure
  * fixed for them then (0 for a person added later); otherwise the dues (as shown now) of their
  * claims that count at the end of its last day (`countsAsOf`) whose due-by falls in a period ending
- * before it starts, and that were still OPEN or PENDING then (by the status log).
+ * before it starts, and that were still OPEN or PENDING then (by the status log), plus the opening
+ * balances pasted for them for it.
  */
 export function personPeriodCarriedCents(p: Person, period: Period): number {
   if (period.closed || period.softClosed) {
     const fixed = period.personCarried?.[String(p.id)];
     return fixed == null ? 0 : cents(fixed);
   }
-  let sum = 0;
+  const opening = period.personOpenings?.[String(p.id)];
+  let sum = opening == null ? 0 : cents(opening);
   for (const c of p.claims) {
     const from = periodOf(c.dueBy);
     if (from === undefined || from.to >= period.from) continue;

@@ -124,6 +124,37 @@
     }
   }
 
+  let openingText = $state('');
+  let openingError = $state('');
+  /** How many lines the last opening balances paste put through (null while none has run, or while one runs). */
+  let openingAdded = $state<number | null>(null);
+  let importingOpenings = $state(false);
+
+  /** The opening balances paste: name,period,amount per line, each added to the person's carried figure for the period; all or nothing. */
+  async function importOpenings(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importingOpenings) return; // a second submit before the first has answered
+    openingError = '';
+    openingAdded = null;
+    const lines = openingText.split(/\r?\n/).filter((l) => l.trim() !== '');
+    if (lines.length === 0) {
+      openingError = 'Paste at least one line of name,period,amount.';
+      return;
+    }
+    importingOpenings = true;
+    try {
+      const res = await postJson<{ added: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/openings/import`, { text: openingText });
+      people.periods = res.periods;
+      openingText = '';
+      openingAdded = res.added;
+    } catch {
+      openingError = 'The opening balances could not be added: every line needs a person on the sheet (by name or alias), a period on the sheet and an amount of 0.00 or more with two decimals.';
+    } finally {
+      importingOpenings = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -214,6 +245,16 @@
     </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if formError}<p data-testid="period-form-error">{formError}</p>{/if}
+  </form>
+
+  <form data-testid="opening-import-form" onsubmit={importOpenings}>
+    <label>
+      Paste opening balances (name,period,amount per line)
+      <textarea data-testid="opening-import" rows="3" bind:value={openingText} oninput={() => (openingError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="opening-import-submit" disabled={importingOpenings}>Add opening balances</button>
+    {#if openingAdded !== null}<span>Went through <strong data-testid="opening-import-done">{openingAdded}</strong></span>{/if}
+    {#if openingError}<p data-testid="opening-error">{openingError}</p>{/if}
   </form>
 
   <form data-testid="period-generate-form" onsubmit={generate}>

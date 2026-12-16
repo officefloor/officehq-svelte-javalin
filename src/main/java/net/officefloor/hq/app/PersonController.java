@@ -1450,6 +1450,15 @@ public final class PersonController {
                 ps.executeUpdate();
             }
 
+            // Opening balances: the merged person's go to the other.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person_opening SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
+                ps.setLong(1, intoId);
+                ps.setString(2, sheet);
+                ps.setLong(3, personId);
+                ps.executeUpdate();
+            }
+
             // Plans: those of the other go on, as the merged person's.
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim_plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {

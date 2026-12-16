@@ -331,6 +331,13 @@ public final class PeriodController {
                 }
             }
         }
+        // The opening balances pasted for the period are part of each person's carried figure.
+        for (Map.Entry<String, String> e : openings(c, id).entrySet()) {
+            Long person = Long.parseLong(e.getKey());
+            if (carried.containsKey(person)) {
+                carried.merge(person, new BigDecimal(e.getValue()), BigDecimal::add);
+            }
+        }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (BigDecimal f : figures.values()) {
             total = total.add(f);
@@ -534,7 +541,7 @@ public final class PeriodController {
                     out.add(new Period(rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
                             ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id, "total"), rs.getBoolean(7),
-                            (Integer) rs.getObject(8), personTotals(c, id, "carried")));
+                            (Integer) rs.getObject(8), personTotals(c, id, "carried"), openings(c, id)));
                 }
             }
         }
@@ -556,15 +563,32 @@ public final class PeriodController {
         return out;
     }
 
+    /** The opening balances pasted for the period, added up by person id (two decimals). */
+    static Map<String, String> openings(Connection c, long period) throws SQLException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, SUM(amount) FROM person_opening WHERE period_id = ? GROUP BY person_id ORDER BY person_id")) {
+            ps.setLong(1, period);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(Long.toString(rs.getLong(1)), ClaimController.money(rs.getBigDecimal(2)));
+                }
+            }
+        }
+        return out;
+    }
+
     /**
      * A period: its name and inclusive from and to dates, yyyy-MM-dd; whether it is closed, and the
      * due-total fixed when it was closed (two decimals; null while open), and each person's figure
      * fixed then, by person id (empty while open; a person added later has none and shows 0.00),
      * and whether it is soft-closed (its figures fixed as for a close, its claims still changeable),
-     * and each person's carried figure fixed then, by person id (empty while open).
+     * and each person's carried figure fixed then, by person id (empty while open), and each
+     * person's opening balances pasted for it, added up, by person id (part of the carried figure).
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
-            Map<String, String> personTotals, boolean softClosed, Integer cap, Map<String, String> personCarried) {
+            Map<String, String> personTotals, boolean softClosed, Integer cap, Map<String, String> personCarried,
+            Map<String, String> personOpenings) {
     }
 
     /** Body of a fiscal year generate: the calendar year its first day falls in. */
