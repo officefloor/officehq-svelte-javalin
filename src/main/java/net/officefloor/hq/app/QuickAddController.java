@@ -40,7 +40,7 @@ public final class QuickAddController {
             Long personId = null;
             String name = null;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     String key = PersonController.nameKey(typed);

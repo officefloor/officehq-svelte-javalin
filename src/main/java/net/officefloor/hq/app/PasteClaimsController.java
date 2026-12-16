@@ -61,7 +61,7 @@ public final class PasteClaimsController {
             Map<String, Long> ids = new LinkedHashMap<>();
             Map<String, String> names = new LinkedHashMap<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {

@@ -44,7 +44,7 @@ public final class Rollup {
         List<BigDecimal> overdues = new ArrayList<>();
         BigDecimal cap = SettingsController.cap(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

@@ -246,7 +246,7 @@ public final class PeriodController {
             throws SQLException {
         // Every person's figure for the period, fixed now; the period's total is their sum.
         Map<Long, BigDecimal> figures = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

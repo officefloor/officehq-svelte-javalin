@@ -229,9 +229,11 @@ public final class PersonController {
         requireTreeFree(c, sheet, name);
         long id;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name) VALUES (?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+                "INSERT INTO person (sheet_id, name, position) VALUES (?, ?, "
+                        + "(SELECT COALESCE(MAX(position), 0) + 1 FROM person WHERE sheet_id = ?))", Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, name);
+            ps.setString(3, sheet);
             executeUnique(ps);
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
@@ -525,7 +527,76 @@ public final class PersonController {
         }
     }
 
-    /** Everyone on a sheet, in the order they were added. */
+    /** Body of a move: "up" or "down". */
+    public record MoveRequest(String direction) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/move with body {"direction": "up"|"down"}: swaps the
+     * person with the one above or below them in the list; returns everyone in the new order.
+     * Refused (409) for the top row moving up or the bottom row moving down.
+     */
+    public static void move(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        MoveRequest req = ctx.bodyAsClass(MoveRequest.class);
+        String direction = req == null || req.direction() == null ? "" : req.direction().trim();
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("move up or down");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Rollup.Snapshot before = Rollup.take(c, sheet); // 404 when the sheet was never loaded
+            List<long[]> order = new ArrayList<>(); // id, position
+            String name = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, position, name FROM person WHERE sheet_id = ? ORDER BY position, id FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        order.add(new long[] { rs.getLong(1), rs.getLong(2) });
+                        if (rs.getLong(1) == personId) {
+                            name = rs.getString(3);
+                        }
+                    }
+                }
+            }
+            int at = -1;
+            for (int i = 0; i < order.size(); i++) {
+                if (order.get(i)[0] == personId) {
+                    at = i;
+                }
+            }
+            if (at < 0) {
+                c.rollback();
+                throw new NotFoundResponse("no such person");
+            }
+            int other = direction.equals("up") ? at - 1 : at + 1;
+            if (other < 0 || other >= order.size()) {
+                c.rollback();
+                throw new ConflictResponse(direction.equals("up")
+                        ? "the top person cannot move up" : "the bottom person cannot move down");
+            }
+            // Renumber everyone 1..n in the new order, so ties never leave the order to chance.
+            java.util.Collections.swap(order, at, other);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET position = ? WHERE id = ? AND sheet_id = ?")) {
+                for (int i = 0; i < order.size(); i++) {
+                    ps.setLong(1, i + 1);
+                    ps.setLong(2, order.get(i)[0]);
+                    ps.setString(3, sheet);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            Audit.commit(c, sheet, user, before, Audit.line("PERSON_MOVED", sheet, user,
+                    "name", name, "position", String.valueOf(other + 1)));
+            ctx.json(list(c, sheet));
+        }
+    }
+
+    /** Everyone on a sheet, in list order (their positions; new people go to the end). */
     public static List<Person> list(Connection c, String sheet) throws SQLException {
         List<Person> people = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
@@ -536,7 +607,7 @@ public final class PersonController {
         Set<String> tree = treeKeys(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

@@ -57,6 +57,7 @@
   async function changeStatus(c: Claim, action: StatusAction): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     const reason = (rejectReasons[c.id] ?? '').trim();
     if (action === 'reject' && reason === '') {
@@ -120,6 +121,7 @@
   async function defer(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     const until = (deferDates[c.id] ?? '').trim();
     if (until === '') {
@@ -149,6 +151,7 @@
   async function remind(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     changing = c.id;
     try {
@@ -175,6 +178,7 @@
   async function addComment(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     const text = (commentTexts[c.id] ?? '').trim();
     if (text === '') {
@@ -204,6 +208,7 @@
   async function redate(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     const date = (redateDates[c.id] ?? '').trim();
     if (date === '') {
@@ -238,6 +243,7 @@
   async function split(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     const amt = (splitAmounts[c.id] ?? '').trim();
     if (!/^\d+(\.\d{1,2})?$/.test(amt)) {
@@ -272,6 +278,7 @@
   async function addProof(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     changing = c.id;
     try {
@@ -293,6 +300,7 @@
   async function resettle(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     changing = c.id;
     try {
@@ -319,6 +327,7 @@
   async function reassign(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     const to = reassignTo[c.id] ?? '';
     if (to === '') {
@@ -390,6 +399,26 @@
         : 'The statement could not be cancelled.';
     } finally {
       unstating = false;
+    }
+  }
+
+  let moving = $state(false);
+
+  /** Swaps this person with the one above or below them in the list; the top cannot go up nor the bottom down. */
+  async function move(direction: 'up' | 'down'): Promise<void> {
+    if (moving) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    moving = true;
+    try {
+      people.list = await postJson<Person[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/move`, { direction });
+    } catch (e) {
+      personError = e instanceof HttpError && e.status === 409
+        ? direction === 'up' ? 'The top person cannot move up.' : 'The bottom person cannot move down.'
+        : 'The person could not be moved.';
+    } finally {
+      moving = false;
     }
   }
 
@@ -591,6 +620,7 @@
   async function addPatron(): Promise<void> {
     if (addingPatron) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     if (patronChoice === '') {
       patronError = 'Choose a person to add as a patron.';
       return;
@@ -715,6 +745,7 @@
   async function saveInline(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
     patronError = '';
+    personError = '';
     delete claimErrors[c.id];
     if (c.status !== 'DRAFT') {
       claimErrors[c.id] = c.status === 'OPEN' || c.status === 'PENDING'
@@ -766,6 +797,7 @@
   async function addFromTemplate(): Promise<void> {
     if (saving) return;
     patronError = '';
+    personError = '';
     formError = '';
     if (templateName === '') {
       formError = 'Choose a template to add a claim from.';
@@ -792,6 +824,7 @@
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
     patronError = '';
+    personError = '';
     formError = '';
     if (!SIGNED_AMOUNT.test(amount.trim())) {
       formError = 'Type an amount with up to two decimals (negative for a correction).';
@@ -863,6 +896,10 @@
       />
     </td>
     <td data-testid="person-name">{person.name}</td>
+    <td>
+      <button type="button" data-testid="person-move-up" disabled={moving} onclick={() => move('up')} aria-label="Move up">↑</button>
+      <button type="button" data-testid="person-move-down" disabled={moving} onclick={() => move('down')} aria-label="Move down">↓</button>
+    </td>
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
     <td data-testid="person-terms">{person.terms ?? ''}</td>
     <td data-testid="person-contact">{person.contact ?? ''}</td>
@@ -957,7 +994,7 @@
     </td>
   </tr>
   <tr>
-    <td colspan="24">
+    <td colspan="25">
       <form data-testid="claim-form" onsubmit={submit}>
         <label>
           Amount
