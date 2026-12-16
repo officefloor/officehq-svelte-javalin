@@ -1072,6 +1072,15 @@ export function crewDueCents(crew: Crew): number {
   }, 0);
 }
 
+/** The due-totals of the people the signed-in user watches, added up, in cents (0 for no one). */
+export function watchedDueCents(): number {
+  return people.watched.reduce((sum, id) => {
+    const p = people.list.find((x) => x.id === id);
+    const d = p ? personDueCents(p) : null;
+    return sum + (d ?? 0);
+  }, 0);
+}
+
 /** Cents shown with two decimals, or n/a when there is no value. */
 export function moneyOrNa(c: number | null): string {
   return c === null ? 'n/a' : money(c);
