@@ -2,6 +2,8 @@
 import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { noteTags, normalTags } from './tags.svelte';
+import { loadPools } from './pools.svelte';
+import { loadPeriods } from './periods.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -286,6 +288,15 @@ export async function addAlias(sheet: string, id: number, alias: string): Promis
   if (alias.trim() === '') throw new Error('Enter an alias.');
   const saved = await postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Merge the person into another on the sheet: the server refuses anyone but a steward, the
+ *  person themselves and either of them retired. Re-reads the people, the pools and the periods,
+ *  since the merge moves the person's claims, patrons, pool memberships and period totals. */
+export async function mergePerson(sheet: string, id: number, intoId: number | null): Promise<void> {
+  if (intoId === null) throw new Error('Choose the person to merge into.');
+  await postJson<Person>(`${base(sheet)}/${id}/merge`, { intoId });
+  await Promise.all([loadPeople(sheet), loadPools(sheet), loadPeriods(sheet)]);
 }
 
 /** Name another person on the sheet as the person's patron; the server refuses the person

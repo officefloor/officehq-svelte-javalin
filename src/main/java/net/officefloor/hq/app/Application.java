@@ -74,6 +74,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", change(Rollup.tracked(PersonController::watch)));
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", change(Rollup.tracked(PersonController::addPatron)));
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", change(PersonController::addAlias));
+            config.routes.post("/api/sheets/{id}/people/{personId}/merge", change(Rollup.tracked(PersonController::merge)));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", change(Rollup.tracked(ClaimController::create)));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims/template", change(Rollup.tracked(TemplateController::addClaim)));
             // Not Rollup.tracked: it takes the lock and records each opening's figures itself.

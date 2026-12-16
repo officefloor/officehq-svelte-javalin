@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, mergePerson, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -288,6 +288,25 @@
     }
   }
 
+  // The person chosen on each row to merge into, and the merge in flight.
+  let mergeChoices = $state<Record<number, number | null>>({});
+  let merging = $state<number | null>(null);
+
+  async function merge(p: Person): Promise<void> {
+    if (merging === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    merging = p.id;
+    try {
+      await mergePerson(sheet, p.id, mergeChoices[p.id] ?? null);
+      delete mergeChoices[p.id];
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      merging = null;
+    }
+  }
+
   function reset(): void {
     editingId = null;
     name = '';
@@ -539,6 +558,15 @@
           </select>
         </label>
         <button type="button" data-testid="person-patron-add" disabled={patronAdding === p.id} onclick={() => patron(p)}>Add patron</button>
+        <label>
+          Merge into
+          <select data-testid="person-merge-into" bind:value={mergeChoices[p.id]}
+            onchange={() => delete personErrors[p.id]}>
+            <option value={null}></option>
+            {#each people.list as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+          </select>
+        </label>
+        <button type="button" data-testid="person-merge" disabled={merging === p.id} onclick={() => merge(p)}>Merge</button>
         {#if patronErrors[p.id]}<p role="alert" data-testid="person-patron-error">{patronErrors[p.id]}</p>{/if}
         {#if personErrors[p.id]}<p role="alert" data-testid="person-error">{personErrors[p.id]}</p>{/if}
         <Claims {sheet} person={p} />
