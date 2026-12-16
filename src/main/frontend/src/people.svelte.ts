@@ -38,6 +38,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   lateEntry: boolean;
   /** The last sheet's today a reminder was written for the claim; null when never reminded. */
   reminded: string | null;
+  /** The void reason chosen when the claim was voided; null for none. */
+  voidReason: string | null;
   /** The user whose open editor locks the claim for everyone else; null when no one is editing it. */
   lockedBy: string | null };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
@@ -356,12 +358,12 @@ export function releaseClaimLocks(): void {
   for (const p of people.list) for (const c of p.claims) c.lockedBy = null;
 }
 
-/** Open, settle, approve, reject (with a reason), void or re-settle a claim; the server refuses a change its
+/** Open, settle, approve, reject (with a reason), void (with a reason from the sheet's list, while it has any) or re-settle a claim; the server refuses a change its
  *  status, or the user's role, does not allow. */
 export async function changeClaimStatus(sheet: string, claimId: number, action: ClaimAction, reason = ''): Promise<void> {
   const r = reason.trim();
   if (action === 'reject' && !r) throw new Error('Enter a reason for the rejection.');
-  const body = action === 'reject' ? { reason: r } : {};
+  const body = action === 'reject' || (action === 'void' && r) ? { reason: r } : {};
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/${action}`, body);
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));

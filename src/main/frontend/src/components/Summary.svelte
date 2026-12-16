@@ -5,6 +5,7 @@
   import { session } from '../session.svelte';
   import { STATUSES, statusCount } from '../totals';
   import { tags, tagDueCents } from '../tags.svelte';
+  import { voidReasons } from '../voidReasons.svelte';
 
   // Per grade: the people on it today (retired people excluded) and their due-totals added up,
   // skipping those with no rate — as the list and the sheet's due-total do.
@@ -20,6 +21,14 @@
 
   // Per tag ever used on the sheet: the dues of the counted claims carrying it.
   let byTag = $derived(tags.list.map((t) => ({ tag: t, due: tagDueCents(t, people.list) })));
+
+  // Per void reason on the list: the count of VOID claims voided with it.
+  let byVoidReason = $derived(
+    voidReasons.list.map((r) => ({
+      reason: r,
+      count: people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === 'VOID' && c.voidReason === r).length, 0),
+    })),
+  );
 
   // Per status: the count of the sheet's claims with that status.
   let byStatus = $derived(
@@ -63,6 +72,14 @@
     <tbody>
       {#each byTag as t (t.tag)}
         <tr><td>{t.tag}</td><td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td></tr>
+      {/each}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Void reason</th><th>Voided</th></tr></thead>
+    <tbody>
+      {#each byVoidReason as v (v.reason)}
+        <tr><td>{v.reason}</td><td data-testid="summary-void-{v.reason}-count">{v.count}</td></tr>
       {/each}
     </tbody>
   </table>

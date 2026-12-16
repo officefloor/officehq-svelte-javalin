@@ -129,7 +129,7 @@ public final class ClaimController {
                 }
                 ctx.status(201).json(new Claim(claimId, personId,
                         v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
-                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags())));
+                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null));
             }
         }
     }
@@ -197,7 +197,7 @@ public final class ClaimController {
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
                             rs.getString(12), null, rs.getBoolean(13),
-                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags())));
+                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null));
                 }
             }
         }
@@ -299,7 +299,10 @@ public final class ClaimController {
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
         Transition t = Transition.of(ctx.pathParam("action"));
         String reason = null;
-        if (t == Transition.REJECT) {
+        if (t == Transition.VOID) {
+            ActionRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ActionRequest.class);
+            reason = body == null || body.reason() == null ? "" : body.reason().trim();
+        } else if (t == Transition.REJECT) {
             ActionRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ActionRequest.class);
             reason = body == null || body.reason() == null ? "" : body.reason().trim();
             if (reason.isEmpty()) {
@@ -402,7 +405,7 @@ public final class ClaimController {
     public record BulkRequest(List<Long> claimIds) {
     }
 
-    /** The body of a claim action: {@code reason} is the reason a rejection gives. */
+    /** The body of a claim action: {@code reason} is the reason a rejection gives, or the void reason chosen. */
     public record ActionRequest(String reason) {
     }
 
@@ -462,6 +465,20 @@ public final class ClaimController {
             if (settledOn == null || today == null || today.isBefore(settledOn)
                     || today.isAfter(settledOn.plusDays(7))) {
                 throw new ConflictResponse("A settled claim can be voided only within 7 days of its settling.");
+            }
+        }
+        // While the sheet has void reasons, a void needs one of them; with none, no reason is kept.
+        String voidReason = null;
+        if (t == Transition.VOID) {
+            List<String> reasons = VoidReasonController.list(c, sheet);
+            if (!reasons.isEmpty()) {
+                if (reason == null || reason.isEmpty()) {
+                    throw new ConflictResponse("Choose a reason for voiding the claim.");
+                }
+                if (!reasons.contains(reason)) {
+                    throw new ConflictResponse(reason + " is not on the sheet's list of void reasons.");
+                }
+                voidReason = reason;
             }
         }
         if (t == Transition.SETTLE && "OPEN".equals(status) && deferred) {
@@ -534,12 +551,15 @@ public final class ClaimController {
         }
         boolean settles = "SETTLED".equals(to);
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ?")) {
+                "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ?,"
+                        + " void_reason = CASE WHEN ? THEN ? ELSE void_reason END WHERE id = ?")) {
             ps.setString(1, to);
             ps.setString(2, number);
             ps.setBigDecimal(3, due);
             ps.setString(4, openedBy);
-            ps.setLong(5, claimId);
+            ps.setBoolean(5, t == Transition.VOID);
+            ps.setString(6, voidReason);
+            ps.setLong(7, claimId);
             ps.executeUpdate();
         }
         logStatus(c, sheet, claimId, user);
@@ -556,7 +576,13 @@ public final class ClaimController {
                     audit(event, sheet, user, rs.getString(2), v, audited, "due=" + shown);
                     PersonController.notifyWatchers(c, sheet, user, rs.getLong(1), rs.getString(2), audited);
                 } else if (voidsSettled) {
-                    audit(event, sheet, user, rs.getString(2), v, audited, "reversed=" + (frozen == null ? "n/a" : money(frozen)));
+                    List<String> extra = new ArrayList<>(List.of("reversed=" + (frozen == null ? "n/a" : money(frozen))));
+                    if (voidReason != null) {
+                        extra.add("reason=" + voidReason);
+                    }
+                    audit(event, sheet, user, rs.getString(2), v, audited, extra.toArray(String[]::new));
+                } else if (t == Transition.VOID && voidReason != null) {
+                    audit(event, sheet, user, rs.getString(2), v, audited, "reason=" + voidReason);
                 } else if (t == Transition.REJECT) {
                     audit(event, sheet, user, rs.getString(2), v, audited, "reason=" + reason);
                 } else {
@@ -1523,7 +1549,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -1546,7 +1572,7 @@ public final class ClaimController {
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getBoolean(15),
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
-                tagList(rs.getString(22)));
+                tagList(rs.getString(22)), rs.getString(23));
     }
 
     /**
@@ -1802,6 +1828,7 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags) {
+            String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
+            String voidReason) {
     }
 }

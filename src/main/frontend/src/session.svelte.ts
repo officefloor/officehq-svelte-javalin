@@ -6,6 +6,7 @@ import { periods, loadPeriods } from './periods.svelte';
 import { loadSettings, clearSettings } from './settings.svelte';
 import { loadDelegations, clearDelegations } from './delegations.svelte';
 import { loadHolidays, clearHolidays } from './holidays.svelte';
+import { loadVoidReasons, clearVoidReasons } from './voidReasons.svelte';
 import { loadTags, clearTags } from './tags.svelte';
 
 // `today` is the date every figure is worked out at: the sheet's today, or the as-of date while one
@@ -37,6 +38,7 @@ export function signIn(name: string): void {
   clearSettings();
   clearDelegations();
   clearHolidays();
+  clearVoidReasons();
   clearTags();
 }
 
@@ -45,7 +47,7 @@ export async function loadSheet(id: string): Promise<void> {
   const sheet = id.trim();
   if (!sheet) throw new Error('Enter a sheet id.');
   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
-  await Promise.all([loadPeople(res.id), loadRates(res.id), loadPeriods(res.id), loadSettings(res.id), loadDelegations(res.id), loadHolidays(res.id), loadTags(res.id)]);
+  await Promise.all([loadPeople(res.id), loadRates(res.id), loadPeriods(res.id), loadSettings(res.id), loadDelegations(res.id), loadHolidays(res.id), loadVoidReasons(res.id), loadTags(res.id)]);
   session.sheet = res.id;
   session.today = res.today;
   session.archived = res.archived;

@@ -3,6 +3,7 @@
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
+  import { voidReasons } from '../voidReasons.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
 
@@ -23,14 +24,17 @@
   let acting = $state<number | null>(null);
   // The reason typed for rejecting each pending claim.
   let rejectReasons = $state<Record<number, string>>({});
+  // The void reason chosen for each claim, from the sheet's list.
+  let voidChoices = $state<Record<number, string>>({});
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     if (acting === c.id) return; // the last action on this claim has not answered yet
     delete claimErrors[c.id];
     acting = c.id;
     try {
-      await changeClaimStatus(sheet, c.id, action, action === 'reject' ? (rejectReasons[c.id] ?? '') : '');
+      await changeClaimStatus(sheet, c.id, action, action === 'reject' ? (rejectReasons[c.id] ?? '') : action === 'void' ? (voidChoices[c.id] ?? '') : '');
       if (action === 'reject') delete rejectReasons[c.id];
+      if (action === 'void') delete voidChoices[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -302,6 +306,14 @@
       <label>Reason <input data-testid="claim-reject-reason" bind:value={rejectReasons[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-reject" disabled={acting === c.id} onclick={() => act(c, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-resettle" disabled={acting === c.id} onclick={() => act(c, 'resettle')}>Re-settle</button>
+      {#if voidReasons.list.length > 0}
+        <label>Void reason
+          <select data-testid="claim-void-reason" bind:value={voidChoices[c.id]} onchange={() => delete claimErrors[c.id]}>
+            <option value="">—</option>
+            {#each voidReasons.list as r (r)}<option value={r}>{r}</option>{/each}
+          </select>
+        </label>
+      {/if}
       <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
       <label>Defer until <input data-testid="claim-defer-date" placeholder="YYYY-MM-DD" bind:value={deferUntil[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-defer" disabled={acting === c.id} onclick={() => defer(c)}>Defer</button>
