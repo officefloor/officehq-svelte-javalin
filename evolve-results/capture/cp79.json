@@ -1,0 +1,64 @@
+{
+  "checkpoint": 79,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp79_entry-date",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "03e02c86c9df86539c803b090d1c3b2f9fd3f526",
+  "reset_sha": "",
+  "preagent_sha": "d3148a14f1bc7e8abcf255054681f96a73c25054",
+  "prev_sha": "d3148a14f1bc7e8abcf255054681f96a73c25054",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0023584,
+    "input_tokens": 44,
+    "output_tokens": 11516,
+    "cache_read_tokens": 1117192,
+    "cache_creation_tokens": 68553,
+    "num_turns": 23,
+    "duration_ms": 300044,
+    "duration_api_ms": 128118,
+    "model": "claude-opus-5-5",
+    "session_id": "911786a4-6e05-48b6-b6ef-cfc2a2add504",
+    "stop_reason": "success",
+    "result_text": "The sheet now has an entry date setting, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **Settings:** there is a new \"Entry date\" field (`setting-entry-date`) and a display of the current value (`setting-entry-date-current`). It takes a `yyyy-MM-dd` date, or blank to turn it off. It applies on every date, unlike the dated settings. Saving it writes `SETTING_CHANGED sheet=<id> by=<user> key=entry-date value=<date>`, with an empty value when blanked.\n- **Claim date defaults:** while the entry date is set, a new claim with no date given gets the entry date instead of the sheet's today. This covers the claim form, corrections, the quick-add bar and pasted lines with a blank date. The usual checks run against that date: closed period, retirement, late entry and due-by.\n\n**Where the changes are**\n- `V50__sheet_entry_date.sql` adds an `entry_date` column to the sheet table.\n- `SettingsController` saves and returns the setting. Its new `claimDefaultDate` helper is used by `ClaimController`, `QuickAddController` and `PasteClaimsController`.\n- On the front end, I added `entryDate` to `Settings` in `people.svelte.ts` and the field to `SheetSettings.svelte`. That form only saves fields you have changed, so I added the new field to its rules so that saving it doesn't also save the policy date or period-numbering date.\n\n**One fix outside the request:** scenario 1 has a viewer use bulk grade and expects it to go through with nothing changed (a count of 0). The viewer guard already treated bulk open and bulk settle that way, but not bulk grade, so the viewer got a refusal and an error instead. I added bulk grade to `ViewerGuard`, returning 0 people changed. The as-of and archive guards still don't treat bulk grade that way, and no test here covers them.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0023584,
+        "num_turns": 23,
+        "duration_ms": 300044,
+        "duration_api_ms": 128118,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp79.agent.jsonl",
+  "agent_diff_file": "cp79.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
