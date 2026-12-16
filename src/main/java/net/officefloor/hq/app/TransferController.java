@@ -141,7 +141,7 @@ public final class TransferController {
                     ps.setLong(2, personId);
                     ps.executeUpdate();
                 }
-                for (String table : List.of("pool_member", "person_watch", "person_hold", "person_statement",
+                for (String table : List.of("pool_member", "person_watch", "person_hold", "person_retirement", "person_statement",
                         "period_person_total")) {
                     try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
                         ps.setLong(1, personId);

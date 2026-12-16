@@ -160,7 +160,12 @@ export type Person = { id: number; name: string;
   /** The person's contact, trimmed and lower-cased, unique on the sheet; null when they have none. */
   contact: string | null;
   /** The sheet the person was transferred from; null when they were not transferred. */
-  origin: string | null };
+  origin: string | null;
+  /** The person's past retirements, in the order they were unretired. */
+  retirements: Retirement[] };
+
+/** A past retirement: from the date the person was retired from to the day they were unretired. */
+export type Retirement = { from: string; to: string };
 
 /** Whether the user watches the person. */
 export function watchedBy(p: Person, user: string | null): boolean {
@@ -267,6 +272,12 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
   const d = date.trim();
   if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Enter the retirement date as YYYY-MM-DD.');
   const saved = await postJson<Person>(`${base(sheet)}/${id}/retire`, { date: d });
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Unretire the person on the sheet's today: the server refuses anyone not retired. */
+export async function unretirePerson(sheet: string, id: number): Promise<void> {
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/unretire`, {});
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 

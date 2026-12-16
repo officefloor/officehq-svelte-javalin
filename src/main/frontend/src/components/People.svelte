@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -220,6 +220,20 @@
     try {
       await retirePerson(sheet, p.id, retireDates[p.id] ?? '');
       delete retireDates[p.id];
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      retiring = null;
+    }
+  }
+
+  async function unretire(p: Person): Promise<void> {
+    if (retiring === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    retiring = p.id;
+    try {
+      await unretirePerson(sheet, p.id);
     } catch (e) {
       personErrors[p.id] = (e as Error).message;
     } finally {
@@ -596,6 +610,11 @@
         <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
         <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+        <ul>
+          {#each p.retirements as r, i (i)}
+            <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
+          {/each}
+        </ul>
         <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
         <span>active <span data-testid="person-active">{active(p, session.today) ? 'yes' : 'no'}</span></span>
         <ul>
@@ -633,6 +652,7 @@
         <button type="button" data-testid="person-move-up" disabled={moving === p.id} onclick={() => move(p, 'up')}>Move up</button>
         <button type="button" data-testid="person-move-down" disabled={moving === p.id} onclick={() => move(p, 'down')}>Move down</button>
         <button type="button" data-testid="person-retire" disabled={retiring === p.id} onclick={() => retire(p)}>Retire</button>
+        <button type="button" data-testid="person-unretire" disabled={retiring === p.id} onclick={() => unretire(p)}>Unretire</button>
         <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
         <span>backing <span data-testid="person-backing">{backing(p)}</span></span>
         <label>

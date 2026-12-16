@@ -838,6 +838,78 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/unretire — unretires a retired person on the sheet's
+     * today: they are no longer retired, and the retirement is kept as a past one, from its date to
+     * that day. Anyone not retired is refused (409) and nothing is written.
+     */
+    public static void unretire(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                LocalDate on = SheetController.today(c, sheet);
+                String name;
+                Date from;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, retired_from FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such person");
+                        }
+                        name = rs.getString(1);
+                        from = rs.getDate(2);
+                    }
+                }
+                if (from == null) {
+                    throw new ConflictResponse("This person is not retired.");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_retirement (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
+                    ps.setLong(1, personId);
+                    ps.setDate(2, from);
+                    ps.setDate(3, Date.valueOf(on));
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Person out = person(c, sheet, personId);
+                c.commit();
+                Audit.change("PERSON_UNRETIRED", sheet, Audit.user(ctx), "name=" + name, "on=" + on);
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /** Each person's past retirements on the sheet, by person id, in the order they ended. */
+    private static Map<Long, List<Retirement>> retirementsBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Retirement>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT r.person_id, r.from_date, r.to_date FROM person_retirement r JOIN person p ON p.id = r.person_id"
+                        + " WHERE p.sheet_id = ? ORDER BY r.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Retirement(
+                            rs.getDate(2).toLocalDate().toString(), rs.getDate(3).toLocalDate().toString()));
+                }
+            }
+        }
+        return out;
+    }
+
     /** The body of a bulk retire: the ticked people and the date they are retired from (blank: today). */
     public record BulkRetireRequest(List<Long> personIds, String date) {
     }
@@ -1345,7 +1417,7 @@ public final class PersonController {
                     ps.executeUpdate();
                 }
                 // Dropped with the person.
-                for (String table : List.of("person_statement", "person_hold", "person_watch", "person_grade")) {
+                for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade")) {
                     try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
                         ps.setLong(1, personId);
                         ps.executeUpdate();
@@ -1606,7 +1678,8 @@ public final class PersonController {
         }
     }
 
-    /** Refuses a claim of the person dated after the date they are retired from. */
+    /** Refuses a claim of the person dated after the date they are retired from, or after the from and
+     *  before the to of one of their past retirements. */
     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate day) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
@@ -1619,6 +1692,19 @@ public final class PersonController {
                         throw new ConflictResponse("This person is retired from " + retired.toLocalDate()
                                 + "; a claim cannot be dated after that.");
                     }
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT from_date, to_date FROM person_retirement WHERE person_id = ? AND from_date < ? AND to_date > ?"
+                        + " ORDER BY id")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, Date.valueOf(day));
+            ps.setDate(3, Date.valueOf(day));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("This person was retired from " + rs.getDate(1).toLocalDate() + " to "
+                            + rs.getDate(2).toLocalDate() + "; a claim cannot be dated between those days.");
                 }
             }
         }
@@ -1635,12 +1721,13 @@ public final class PersonController {
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
         Map<Long, List<String>> watchers = watchersBySheet(c, sheet);
         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
+        Map<Long, List<Retirement>> retirements = retirementsBySheet(c, sheet);
         Set<String> treeKeys = treeKeys(sheet, null);
         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases, treeKeys));
+                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases, retirements, treeKeys));
                 }
             }
         }
@@ -1655,7 +1742,7 @@ public final class PersonController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
-                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet), treeKeys(sheet, null));
+                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet), retirementsBySheet(c, sheet), treeKeys(sheet, null));
             }
         }
     }
@@ -1678,7 +1765,8 @@ public final class PersonController {
 
     private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
             Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades, Map<Long, List<Hold>> holds,
-            Map<Long, List<String>> watchers, Map<Long, List<String>> aliases, Set<String> treeKeys)
+            Map<Long, List<String>> watchers, Map<Long, List<String>> aliases,
+            Map<Long, List<Retirement>> retirements, Set<String> treeKeys)
             throws SQLException {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
@@ -1693,7 +1781,7 @@ public final class PersonController {
                 aliases.getOrDefault(id, List.of()),
                 treeKeys.contains(key(rs.getString(2)))
                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
-                rs.getString(11));
+                rs.getString(11), retirements.getOrDefault(id, List.of()));
     }
 
     public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms,
@@ -1705,6 +1793,10 @@ public final class PersonController {
     }
 
     public record RetireRequest(String date) {
+    }
+
+    /** A past retirement: from the date the person was retired from to the day they were unretired. */
+    public record Retirement(String from, String to) {
     }
 
     public record HoldRequest(String from, String to) {
@@ -1737,11 +1829,13 @@ public final class PersonController {
      * {@code clashing}: whether their name or an alias is used, as a name or alias, on another sheet
      * of the sheet's tree (its ancestors and descendants, as they are now).
      * {@code origin}: the sheet the person was transferred from; null when they were not transferred.
+     * {@code retirements}: the person's past retirements, in the order they were unretired.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
-            Integer terms, String contact, List<String> aliases, boolean clashing, String origin) {
+            Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+            List<Retirement> retirements) {
     }
 
     public record AliasRequest(String alias) {
