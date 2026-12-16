@@ -8,6 +8,7 @@
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
+  import Pools from '../components/Pools.svelte';
   import Summary from '../components/Summary.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
 
@@ -143,6 +144,7 @@
       <Holidays sheet={session.sheet} />
       <VoidReasons sheet={session.sheet} />
       <Templates sheet={session.sheet} />
+      <Pools sheet={session.sheet} />
       <Periods sheet={session.sheet} />
       <People sheet={session.sheet} />
       <Summary />

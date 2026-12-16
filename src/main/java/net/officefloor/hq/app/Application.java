@@ -55,6 +55,10 @@ public class Application {
             config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
             config.routes.get("/api/sheets/{id}/void-reasons", AsOf.view(VoidReasonController::get));
             config.routes.post("/api/sheets/{id}/void-reasons", change(VoidReasonController::create));
+            config.routes.get("/api/sheets/{id}/pools", AsOf.view(PoolController::get));
+            // Not Rollup.tracked: a pool moves no figure.
+            config.routes.post("/api/sheets/{id}/pools", change(PoolController::create));
+            config.routes.post("/api/sheets/{id}/pools/{poolId}/members", change(PoolController::addMember));
             config.routes.get("/api/sheets/{id}/templates", AsOf.view(TemplateController::get));
             // Not Rollup.tracked: a template moves no figure.
             config.routes.post("/api/sheets/{id}/templates", change(TemplateController::save));
