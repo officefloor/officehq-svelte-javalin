@@ -163,6 +163,36 @@
     }
   }
 
+  let pasteText = $state('');
+  let pasteError = $state('');
+  /** How many claims the last paste added (null while none has run, or while one runs). */
+  let pasteAdded = $state<number | null>(null);
+  let pasting = $state(false);
+
+  /** The paste box: a DRAFT claim per line of name,amount,date,note; all or nothing. */
+  async function pasteClaims(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (pasting) return; // a second submit before the first has answered
+    pasteError = '';
+    pasteAdded = null;
+    if (pasteText.trim() === '') {
+      pasteError = 'Paste at least one line of name,amount,date,note.';
+      return;
+    }
+    pasting = true;
+    try {
+      const res = await postJson<{ added: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/paste`, { text: pasteText });
+      for (const saved of res.people) update(saved);
+      pasteText = '';
+      pasteAdded = res.added;
+    } catch {
+      pasteError = 'The claims could not be added: every line needs a name on the sheet and an amount, date and note the claim form accepts.';
+    } finally {
+      pasting = false;
+    }
+  }
+
   function reset(): void {
     name = '';
     grade = 'A';
@@ -270,6 +300,16 @@
     </label>
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
     {#if quickError}<p data-testid="quick-error">{quickError}</p>{/if}
+  </form>
+
+  <form data-testid="paste-box" onsubmit={pasteClaims}>
+    <label>
+      Paste claims (name,amount,date,note per line)
+      <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add claims</button>
+    {#if pasteAdded !== null}Added <strong data-testid="paste-added">{pasteAdded}</strong>{/if}
+    {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
   </form>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export people (CSV)</button>

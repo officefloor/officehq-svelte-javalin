@@ -1,0 +1,127 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The paste box: lines of {@code name,amount,date,note}, each adding a DRAFT claim for the named
+ * person (matched as names are compared). The date may be blank for the sheet's today, the note
+ * may be absent and may hold commas. Every line is checked first with the claim form's rules; if
+ * any fails nothing is added and nothing is written. Otherwise each claim is added, in order, and
+ * written as CLAIM_ADDED.
+ */
+public final class PasteClaimsController {
+
+    private PasteClaimsController() {
+    }
+
+    /** One checked line, ready to insert. */
+    private record Line(long personId, String person, BigDecimal amount, LocalDate date, String note) {
+    }
+
+    /** POST /api/sheets/{id}/claims/paste with body {"text"}: returns {added, people}. */
+    public static void paste(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        PasteRequest req = ctx.bodyAsClass(PasteRequest.class);
+        String text = req == null || req.text() == null ? "" : req.text();
+        List<String[]> raw = new ArrayList<>();
+        for (String line : text.split("\\r?\\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] parts = line.split(",", 4);
+            if (parts.length < 2) {
+                throw new BadRequestResponse("each line needs a name and an amount");
+            }
+            raw.add(parts);
+        }
+        if (raw.isEmpty()) {
+            throw new BadRequestResponse("paste at least one line");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            Map<String, Long> ids = new LinkedHashMap<>();
+            Map<String, String> names = new LinkedHashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String key = PersonController.nameKey(rs.getString(2));
+                        ids.putIfAbsent(key, rs.getLong(1));
+                        names.putIfAbsent(key, rs.getString(2));
+                    }
+                }
+            }
+            // Check every line before writing anything.
+            List<Line> lines = new ArrayList<>();
+            for (String[] parts : raw) {
+                String key = PersonController.nameKey(parts[0]);
+                if (key.isEmpty() || !ids.containsKey(key)) {
+                    throw new BadRequestResponse("no one named " + parts[0].strip() + " is on the sheet");
+                }
+                long personId = ids.get(key);
+                ClaimController.ClaimRequest claim = new ClaimController.ClaimRequest(
+                        parts[1], parts.length > 2 ? parts[2] : null, parts.length > 3 ? parts[3] : null, null);
+                BigDecimal amount = ClaimController.signedAmount(claim);
+                ClaimController.corrects(claim, amount); // a negative amount must name what it corrects
+                LocalDate date = claim.date() == null || claim.date().isBlank()
+                        ? today : SheetController.parseDate(claim.date());
+                ClaimController.refuseIfClosed(c, sheet, date);
+                PersonController.refuseIfRetired(c, sheet, personId, date);
+                String note = claim.note() == null ? "" : claim.note().strip();
+                lines.add(new Line(personId, names.get(key), amount, date, note));
+            }
+            List<Rollup.Snapshot> before = new ArrayList<>();
+            List<String> entries = new ArrayList<>();
+            for (Line line : lines) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                        Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, line.personId());
+                    ps.setBigDecimal(3, line.amount());
+                    ps.setDate(4, Date.valueOf(line.date()));
+                    ps.setString(5, line.note());
+                    ps.setDate(6, Date.valueOf(SettingsController.dueBy(c, sheet, line.personId(), line.date())));
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        keys.next();
+                        ClaimController.writeLog(c, sheet, user, keys.getLong(1));
+                    }
+                }
+                entries.add(Audit.line("CLAIM_ADDED", sheet, user, "person", line.person(),
+                        "amount", line.amount().toPlainString(), "date", line.date().toString()));
+            }
+            List<PersonController.Person> people = new ArrayList<>();
+            for (long personId : lines.stream().map(Line::personId).distinct().toList()) {
+                people.add(PersonController.find(c, sheet, personId));
+            }
+            Audit.commitSteps(c, sheet, user, before, entries);
+            ctx.json(new Pasted(lines.size(), people));
+        }
+    }
+
+    /** Body of a paste: the pasted lines. */
+    public record PasteRequest(String text) {
+    }
+
+    /** The result of a paste: how many claims were added, and each person they went to as stored. */
+    public record Pasted(int added, List<PersonController.Person> people) {
+    }
+}
