@@ -237,11 +237,43 @@ export const people = $state({
   settings: { history: {}, clerkLimit: null, cap: null, pot: null, parent: '', parentRates: [], proofThreshold: null, gradeProof: {}, noteThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 
+/** The keys the people list can be sorted by on this screen. */
+export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+
 /**
- * How this screen shows the list: `showRetired` lists retired people too. Off when the screen is
- * first opened; loading a sheet leaves it as it is.
+ * How this screen shows the list: `showRetired` lists retired people too, and `sortBy` the key the
+ * rows are shown in (`added` is list order). Off and `added` when the screen is first opened;
+ * loading a sheet leaves them as they are. Sorting only changes what this screen shows.
  */
-export const view = $state({ showRetired: false });
+export const view = $state({ showRetired: false, sortBy: 'added' as SortKey });
+
+/**
+ * The people in the order this screen shows them under `key`: by name as names are compared, by
+ * grade on the sheet's today (none last), or by due-total ascending with n/a last. Equal keys keep
+ * list order (the sort is stable). The list itself is not reordered.
+ */
+export function sortedPeople(list: Person[], key: SortKey): Person[] {
+  if (key === 'added') return list;
+  const keyed = list.map((p, i) => ({ p, i, k: sortKeyOf(p, key) }));
+  keyed.sort((a, b) => {
+    if (a.k !== b.k) {
+      if (a.k === null) return 1;
+      if (b.k === null) return -1;
+      return a.k < b.k ? -1 : 1;
+    }
+    return a.i - b.i;
+  });
+  return keyed.map((x) => x.p);
+}
+
+function sortKeyOf(p: Person, key: SortKey): string | number | null {
+  switch (key) {
+    case 'name': return nameKey(p.name);
+    case 'grade': return gradeOn(p, session.today) ?? null;
+    case 'due-total': return personDueCents(p);
+    default: return null;
+  }
+}
 
 /**
  * The claims and the people selected for a bulk action, by id. Cleared when a sheet is loaded and

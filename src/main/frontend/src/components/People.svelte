@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -34,7 +34,9 @@
   const overdueTotal = $derived(money(sheetOverdueCents()));
 
   // Retired people are left out of the list unless show retired is on; their claims still count.
-  const shown = $derived(view.showRetired ? people.list : people.list.filter((p) => !retired(p)));
+  // Shown in the order picked by sort-by; the list order itself (and so positions, rollups and
+  // every action in list order) is not changed by it.
+  const shown = $derived(sortedPeople(view.showRetired ? people.list : people.list.filter((p) => !retired(p)), view.sortBy));
 
   /** A CSV value, quoted when it holds a comma, a quote or a line break (quotes inside doubled). */
   function csvValue(v: string): string {
@@ -660,6 +662,16 @@
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} />
     Show retired
+  </label>
+
+  <label>
+    Sort by
+    <select data-testid="sort-by" bind:value={view.sortBy}>
+      <option value="added">added</option>
+      <option value="name">name</option>
+      <option value="grade">grade</option>
+      <option value="due-total">due-total</option>
+    </select>
   </label>
 
   {#if shown.length === 0}
