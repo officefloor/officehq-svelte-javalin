@@ -838,6 +838,86 @@ public final class PersonController {
         }
     }
 
+    /** The body of a bulk retire: the ticked people and the date they are retired from (blank: today). */
+    public record BulkRetireRequest(List<Long> personIds, String date) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/retire — body {@code {"personIds": [...], "date": ...}}: retires
+     * each selected person, in list order, from the date (blank: the sheet's today) exactly as the
+     * row's retire would. Each is its own change, followed by the figures it moved. A date the row
+     * would refuse refuses the whole request (400); a viewer's, or an archived sheet's, retires no
+     * one. Answers how many were retired.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Audit.user(ctx);
+        BulkRetireRequest body = ctx.bodyAsClass(BulkRetireRequest.class);
+        java.util.Set<Long> selected = new java.util.HashSet<>(
+                body == null || body.personIds() == null ? List.of() : body.personIds());
+        if (selected.isEmpty()) {
+            throw new BadRequestResponse("Tick the people to retire.");
+        }
+        String raw = body.date() == null ? "" : body.date().trim();
+        LocalDate given = null;
+        if (!raw.isEmpty()) {
+            try {
+                given = LocalDate.parse(raw);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BadRequestResponse("Enter the retirement date as YYYY-MM-DD.");
+            }
+        }
+        if (Viewer.is(ctx) || Archive.is(ctx)) {
+            ctx.json(Map.of("retired", 0)); // a viewer's, or an archived sheet's, bulk action does nothing
+            return;
+        }
+        int retired = 0;
+        // Its own lock and snapshots (not Rollup.tracked), so each person's figures follow them.
+        synchronized (Rollup.lock(sheet)) {
+            List<Long> ordered = new ArrayList<>();
+            try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (selected.contains(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+            for (long personId : ordered) {
+                Rollup.Snapshot before = Rollup.snapshot(sheet);
+                String name;
+                LocalDate from;
+                try (Connection c = Database.dataSource().getConnection()) {
+                    from = given != null ? given : SheetController.today(c, sheet);
+                    try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, personId);
+                        ps.setString(2, sheet);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next()) {
+                                continue;
+                            }
+                            name = rs.getString(1);
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                        ps.setDate(1, Date.valueOf(from));
+                        ps.setLong(2, personId);
+                        ps.setString(3, sheet);
+                        ps.executeUpdate();
+                    }
+                }
+                retired++;
+                Audit.change("PERSON_RETIRED", sheet, user, "name=" + name, "from=" + from);
+                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+            }
+        }
+        ctx.json(Map.of("retired", retired));
+    }
+
     /** The body of a move: {@code "up"} or {@code "down"}. */
     public record MoveRequest(String direction) {
     }

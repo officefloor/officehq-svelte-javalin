@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -117,6 +117,29 @@
       bulkGradeError = (e as Error).message;
     } finally {
       bulkGrading = false;
+    }
+  }
+
+  // Bulk retire: the date (blank: the sheet's today) the ticked people are retired from, and how
+  // many the last press retired, cleared while the next one runs.
+  let bulkRetireDate = $state('');
+  let retiredCount = $state<number | null>(null);
+  let bulkRetireError = $state('');
+  let bulkRetiring = $state(false);
+
+  async function retireSelected(): Promise<void> {
+    if (bulkRetiring) return; // the last press has not answered yet
+    retiredCount = null;
+    bulkRetireError = '';
+    personErrors = {}; // the press is the next action on every row
+    bulkRetiring = true;
+    try {
+      retiredCount = await bulkRetire(sheet, bulkRetireDate);
+      bulkRetireDate = '';
+    } catch (e) {
+      bulkRetireError = (e as Error).message;
+    } finally {
+      bulkRetiring = false;
     }
   }
 
@@ -519,6 +542,19 @@
     </button>
     {#if gradedCount !== null}<span>changed <span data-testid="bulk-graded">{gradedCount}</span></span>{/if}
     {#if bulkGradeError}<p role="alert" data-testid="person-error">{bulkGradeError}</p>{/if}
+  </div>
+
+  <div>
+    <label>
+      Retire selected from
+      <input data-testid="bulk-retire-date" bind:value={bulkRetireDate} placeholder="YYYY-MM-DD (blank: today)"
+        oninput={() => (bulkRetireError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-retire" disabled={bulkRetiring} onclick={retireSelected}>
+      Retire selected ({selection.people.length})
+    </button>
+    {#if retiredCount !== null}<span>retired <span data-testid="bulk-retired">{retiredCount}</span></span>{/if}
+    {#if bulkRetireError}<p role="alert" data-testid="person-error">{bulkRetireError}</p>{/if}
   </div>
 
   <ul data-testid="person-list">

@@ -573,6 +573,20 @@ export async function bulkGrade(sheet: string, grade: string, gradeFrom: string)
   return graded;
 }
 
+/** Retire the ticked people together from `date` (blank: the sheet's today): the server retires
+ *  each, in list order, as the row's retire would. Re-reads the people and unticks every person.
+ *  Answers how many were retired. */
+export async function bulkRetire(sheet: string, date: string): Promise<number> {
+  if (selection.people.length === 0) throw new Error('Tick the people to retire.');
+  const d = date.trim();
+  if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Enter the retirement date as YYYY-MM-DD.');
+  const { retired } = await postJson<{ retired: number }>(`/api/sheets/${encodeURIComponent(sheet)}/people/retire`,
+    { personIds: selection.people, date: d });
+  selection.people = [];
+  await loadPeople(sheet);
+  return retired;
+}
+
 /** Quick-add: a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`
  *  (added first with grade A when not on the sheet). The server answers the person as they are now. */
 export async function quickAdd(sheet: string, name: string, amount: string): Promise<void> {
