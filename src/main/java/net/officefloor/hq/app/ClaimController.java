@@ -70,7 +70,7 @@ public final class ClaimController {
         {
             LocalDate date = date(c, sheet, req);
             String person = personName(c, sheet, personId);
-            refuseUnlessCorrectable(c, sheet, personId, corrects);
+            refuseUnlessCorrectable(c, sheet, personId, corrects, amount, null);
             String note = note(req);
             String ref = ref(req);
             String tags = tags(req);
@@ -177,7 +177,7 @@ public final class ClaimController {
             }
             // Its due-by (and so its period) stays as fixed at creation, whatever the new date.
             PersonController.refuseIfRetired(c, sheet, personId, date);
-            refuseUnlessCorrectable(c, sheet, personId, corrects);
+            refuseUnlessCorrectable(c, sheet, personId, corrects, amount, claimId);
             refuseIfRefUsed(c, sheet, ref, claimId);
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
@@ -634,6 +634,11 @@ public final class ClaimController {
                     c.rollback();
                     throw new ConflictResponse("a deleted claim can be restored only on the day it was deleted");
                 }
+                // A restored correction may not exceed what remains of the claim it corrects.
+                if (claim.corrects() != null) {
+                    refuseUnlessCorrectable(c, sheet, claim.personId(), claim.corrects(),
+                            new BigDecimal(claim.amount()), claim.id());
+                }
             }
             boolean steward = SettingsController.role(c, sheet, user).equals("steward");
             // Only a steward voids a SETTLED claim, and only within days of its settlement.
@@ -893,7 +898,7 @@ public final class ClaimController {
             LocalDate date = LocalDate.parse(claim.date());
             refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
             PersonController.refuseIfRetired(c, sheet, toId, date);
-            refuseUnlessCorrectable(c, sheet, toId, claim.corrects());
+            refuseUnlessCorrectable(c, sheet, toId, claim.corrects(), new BigDecimal(claim.amount()), claim.id());
             Rollup.Snapshot before = Rollup.take(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq "
@@ -1830,8 +1835,46 @@ public final class ClaimController {
 
     /**
      * A 409 (writing nothing) when {@code corrects} is given but is not the number of a SETTLED
-     * claim of the same person on the sheet.
+     * claim of the same person on the sheet, or when the correction's {@code amount} exceeds what
+     * remains of it: its amount less the corrections already made against it (VOID and DELETED ones,
+     * and the claim {@code self} being saved, left out).
      */
+    private static void refuseUnlessCorrectable(Connection c, String sheet, long personId, String corrects,
+            BigDecimal amount, Long self) throws SQLException {
+        refuseUnlessCorrectable(c, sheet, personId, corrects);
+        if (corrects == null) {
+            return;
+        }
+        BigDecimal target;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT amount FROM claim WHERE sheet_id = ? AND claim_number = ? AND status = 'SETTLED'")) {
+            ps.setString(1, sheet);
+            ps.setString(2, corrects);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                target = rs.getBigDecimal(1);
+            }
+        }
+        BigDecimal corrected;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(SUM(-amount), 0) FROM claim WHERE sheet_id = ? AND corrects = ? "
+                        + "AND status NOT IN ('VOID', 'DELETED') AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, corrects);
+            ps.setLong(3, self == null ? -1 : self);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                corrected = rs.getBigDecimal(1);
+            }
+        }
+        BigDecimal remaining = target.subtract(corrected);
+        if (amount.negate().compareTo(remaining) > 0) {
+            c.rollback();
+            throw new ConflictResponse("a correction of " + corrects + " may not exceed what remains of it ("
+                    + money(remaining) + ")");
+        }
+    }
+
     private static void refuseUnlessCorrectable(Connection c, String sheet, long personId, String corrects)
             throws SQLException {
         if (corrects == null) {

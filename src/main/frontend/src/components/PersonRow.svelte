@@ -975,7 +975,7 @@
         : e instanceof HttpError && e.status === 403
         ? 'Your role may not edit a claim on this sheet.'
         : e instanceof HttpError && e.status === 409
-        ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, its reference is already used on the sheet, or is no longer a draft."
+        ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, exceeds what remains of the claim it corrects, its reference is already used on the sheet, or is no longer a draft."
         : e instanceof HttpError && e.status === 400
         ? 'Type an amount with up to two decimals (negative for a correction).'
         : 'The claim could not be saved.';
@@ -1066,8 +1066,8 @@
       formError = e instanceof HttpError && e.status === 423
         ? 'Someone else is editing this claim: try again once they save or cancel.'
         : e instanceof HttpError && e.status === 409
-        ? id === null ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, or its reference is already used on the sheet."
-          : "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, its reference is already used on the sheet, or is no longer a draft."
+        ? id === null ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, exceeds what remains of the claim it corrects, or its reference is already used on the sheet."
+          : "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, exceeds what remains of the claim it corrects, its reference is already used on the sheet, or is no longer a draft."
         : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;
