@@ -1,0 +1,64 @@
+{
+  "checkpoint": 130,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp130_period-comparison",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The summary shows, for each period, the change of its due-total from the period before it by\nstart date (this period's due-total minus the previous one's, two decimals, a minus sign when lower);\nthe earliest period shows nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe summary shows, for each period, the change of its due-total from the period before it by\nstart date (this period's due-total minus the previous one's, two decimals, a minus sign when lower);\nthe earliest period shows nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3f0dc2c4201e92163da5516e2b1b3543c1181705",
+  "reset_sha": "",
+  "preagent_sha": "5a12170b54f4e4290625fdde86153424ef5e37da",
+  "prev_sha": "5a12170b54f4e4290625fdde86153424ef5e37da",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.20480359999999997,
+    "input_tokens": 14,
+    "output_tokens": 1622,
+    "cache_read_tokens": 153498,
+    "cache_creation_tokens": 17701,
+    "num_turns": 7,
+    "duration_ms": 142986,
+    "duration_api_ms": 22719,
+    "model": "claude-opus-5-5",
+    "session_id": "aaa08a2e-7b27-4e60-9549-b38c9ab67d92",
+    "stop_reason": "success",
+    "result_text": "The summary's period table now has a Change column, and all 4 acceptance tests pass when I run `bin/e2e`.\n\nEach period shows its due-total minus the due-total of the period before it by start date, to two decimals. A lower total gets a minus sign, and the earliest period's cell is empty. The test data never makes a total go down, so the minus-sign case isn't exercised by the test. It uses the same money formatter that already handles negative amounts.\n\nThis was a front-end-only change in `src/main/frontend/src/components/Summary.svelte`. The periods list is already sorted by start date and each period's due-total was already calculated there, so the server, the stored data and the audit file are unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.20480359999999997,
+        "num_turns": 7,
+        "duration_ms": 142986,
+        "duration_api_ms": 22719,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp130.agent.jsonl",
+  "agent_diff_file": "cp130.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

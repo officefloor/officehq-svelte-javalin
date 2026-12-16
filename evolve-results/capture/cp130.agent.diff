@@ -1,0 +1,32 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 5c830271..ff5ceaee 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -16,8 +16,12 @@
+     }),
+   );
+ 
+-  // Per period: its due-total, as the period list shows it.
+-  let byPeriod = $derived(periods.list.map((p) => ({ name: p.name, due: periodDue(p, people.list) })));
++  // Per period (by from-date): its due-total, as the period list shows it, and its change from the
++  // period before it — none for the earliest.
++  let byPeriod = $derived.by(() => {
++    const dues = periods.list.map((p) => ({ name: p.name, due: periodDue(p, people.list) }));
++    return dues.map((p, i) => ({ ...p, change: i === 0 ? null : p.due - dues[i - 1].due }));
++  });
+ 
+   // Per tag ever used on the sheet: the dues of the counted claims carrying it.
+   let byTag = $derived(tags.list.map((t) => ({ tag: t, due: tagDueCents(t, people.list) })));
+@@ -55,10 +59,10 @@
+     </tbody>
+   </table>
+   <table>
+-    <thead><tr><th>Period</th><th>Due</th></tr></thead>
++    <thead><tr><th>Period</th><th>Due</th><th>Change</th></tr></thead>
+     <tbody>
+       {#each byPeriod as p (p.name)}
+-        <tr><td>{p.name}</td><td data-testid="summary-period-{p.name}-due-total">{money(p.due)}</td></tr>
++        <tr><td>{p.name}</td><td data-testid="summary-period-{p.name}-due-total">{money(p.due)}</td><td data-testid="summary-period-{p.name}-change">{p.change === null ? '' : money(p.change)}</td></tr>
+       {/each}
+     </tbody>
+   </table>
