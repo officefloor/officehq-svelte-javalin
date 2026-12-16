@@ -1,0 +1,64 @@
+{
+  "checkpoint": 97,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp97_monthly-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a due-total per calendar month: for every month (yyyy-mm) that any claim on the sheet is\ndated in, the due of the claims dated in that month that count.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a due-total per calendar month: for every month (yyyy-mm) that any claim on the sheet is\ndated in, the due of the claims dated in that month that count.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c2f7687acfdbc23a258ba5244682b0d2c6783153",
+  "reset_sha": "",
+  "preagent_sha": "49cda2a6ff1266b7acfbf64206e183b275916598",
+  "prev_sha": "49cda2a6ff1266b7acfbf64206e183b275916598",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3065126,
+    "input_tokens": 12,
+    "output_tokens": 2252,
+    "cache_read_tokens": 149603,
+    "cache_creation_tokens": 28938,
+    "num_turns": 6,
+    "duration_ms": 111847,
+    "duration_api_ms": 25714,
+    "model": "claude-opus-5-5",
+    "session_id": "9e4da902-666b-4fe3-a4d9-f3c7df266ad3",
+    "stop_reason": "success",
+    "result_text": "The Summary panel now shows a due-total for each calendar month, and all 4 tests in `bin/e2e` pass.\n\n- **Which months:** every month (`yyyy-mm`) that any claim on the sheet is dated in, sorted. That includes months where every claim is a draft or void, which then show `0.00`.\n- **The figure:** the sum of the dues of the claims dated in that month that count toward the sheet's totals. That means the same claims as the sheet's due-total: open, pending and settled. Draft, void and held claims are left out, and a due of n/a adds nothing.\n- **Not trimmed or capped:** unlike the sheet's due-total, it doesn't drop the highest and lowest figures or apply the cap. It adds up claim by claim, the same way the existing per-tag due-totals do.\n- **Where it shows:** each value carries `data-testid=\"month-<yyyy-mm>-due-total\"`.\n\nThe change is front end only. The figure is worked out from claim data the screen already loads, so the stored data, the server and the audit file are unchanged:\n- `src/main/frontend/src/tags.svelte.ts` gets two new functions, `claimMonths` (the list of months) and `monthDueCents` (each month's total).\n- `src/main/frontend/src/components/Summary.svelte` gets a new Month / Due table.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3065126,
+        "num_turns": 6,
+        "duration_ms": 111847,
+        "duration_api_ms": 25714,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp97.agent.jsonl",
+  "agent_diff_file": "cp97.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
