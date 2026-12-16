@@ -10,7 +10,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   openedBy: string | null;
   /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a). */
   stated: boolean;
-  statedDue: string | null };
+  statedDue: string | null;
+  /** A correction (a negative amount): the number of the settled claim it corrects; null otherwise. */
+  corrects: number | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** Only OPEN and SETTLED claims count toward claimed, due-total and every total, and the OPEN
@@ -128,27 +130,39 @@ export function patronsOf(p: Person): Person[] {
   return p.patrons.map((id) => people.list.find((x) => x.id === id)).filter((x): x is Person => x !== undefined);
 }
 
-const AMOUNT = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+const AMOUNT = /^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+const NUMBER = /^\d{1,9}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function checkedClaim(amount: string, date: string, note: string): { amount: string; date: string; note: string } {
+/** A claim's fields as sent. A negative amount is a correction and must name the number of the
+ *  settled claim it corrects (the server checks that claim); any other claim names none. */
+function checkedClaim(amount: string, date: string, note: string, corrects = ''):
+    { amount: string; date: string; note: string; corrects: string } {
   const a = amount.trim();
   const d = date.trim();
+  const k = corrects.trim();
   if (!a) throw new Error('Enter an amount.');
-  if (!AMOUNT.test(a)) throw new Error('Enter an amount of 0.00 or more, with up to two decimals.');
+  if (!AMOUNT.test(a)) throw new Error('Enter an amount with up to two decimals.');
   if (d && !DATE.test(d)) throw new Error('Enter the date as YYYY-MM-DD.');
-  return { amount: a, date: d, note: note.trim() };
+  if (k && !NUMBER.test(k)) throw new Error('Enter the number of the claim it corrects.');
+  const negative = cents(a) < 0;
+  if (negative && !k) throw new Error('A negative amount is a correction: enter the number of the settled claim it corrects.');
+  if (!negative && k) throw new Error('Only a correction (a negative amount) corrects a claim.');
+  return { amount: a, date: d, note: note.trim(), corrects: k };
 }
 
 /** An amount in whole cents, so sums are exact. */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.split('.');
-  return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  const negative = amount.startsWith('-');
+  const [whole, frac = ''] = (negative ? amount.slice(1) : amount).split('.');
+  const value = Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -value : value;
 }
 
 /** Whole cents shown with two decimals. */
 export function money(total: number): string {
-  return `${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
+  const abs = Math.abs(total);
+  return `${total < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
 /** The sum of a person's counted (OPEN and SETTLED) claims' amounts, in cents. */
@@ -156,16 +170,16 @@ export function claimedCents(p: Person): number {
   return counted(p).reduce((sum, c) => sum + cents(c.amount), 0);
 }
 
-export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string): Promise<void> {
-  const created = await postJson<Claim>(`${base(sheet)}/${personId}/claims`, checkedClaim(amount, date, note));
+export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string, corrects: string): Promise<void> {
+  const created = await postJson<Claim>(`${base(sheet)}/${personId}/claims`, checkedClaim(amount, date, note, corrects));
   const p = people.list.find((x) => x.id === personId);
   if (p) p.claims.unshift(created);
 }
 
-export async function updateClaim(sheet: string, claimId: number, amount: string, date: string, note: string): Promise<void> {
+export async function updateClaim(sheet: string, claimId: number, amount: string, date: string, note: string, corrects: string): Promise<void> {
   const saved = await postJson<Claim>(
     `/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}`,
-    checkedClaim(amount, date, note),
+    checkedClaim(amount, date, note, corrects),
   );
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));

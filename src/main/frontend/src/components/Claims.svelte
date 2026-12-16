@@ -10,6 +10,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let error = $state('');
   let saving = $state(false);
   // A refused action on a claim, shown on that claim's row until its next action is taken.
@@ -34,6 +35,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
     error = '';
   }
 
@@ -49,6 +51,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
+    corrects = c.corrects === null ? '' : String(c.corrects);
     error = '';
   }
 
@@ -58,8 +61,8 @@
     error = '';
     saving = true;
     try {
-      if (editingId === null) await addClaim(sheet, person.id, amount, date, note);
-      else await updateClaim(sheet, editingId, amount, date, note);
+      if (editingId === null) await addClaim(sheet, person.id, amount, date, note, corrects);
+      else await updateClaim(sheet, editingId, amount, date, note, corrects);
       reset();
     } catch (e) {
       error = (e as Error).message;
@@ -73,6 +76,7 @@
   <label>Amount <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} /></label>
   <label>Date <input data-testid="claim-form-date" placeholder="YYYY-MM-DD" bind:value={date} oninput={() => (error = '')} /></label>
   <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} /></label>
+  <label>Corrects # <input data-testid="claim-form-corrects" inputmode="numeric" placeholder="for a negative amount" bind:value={corrects} oninput={() => (error = '')} /></label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -87,6 +91,7 @@
       <span data-testid="claim-amount">{c.amount}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note">{c.note}</span>
+      <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{c.status}</span>
       <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
       <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>

@@ -44,7 +44,7 @@ public final class QuickAddController {
                 c.setAutoCommit(false);
                 try {
                     v = ClaimController.valid(c, sheet,
-                            new ClaimController.ClaimRequest(body == null ? null : body.amount(), "", ""));
+                            new ClaimController.ClaimRequest(body == null ? null : body.amount(), "", "", null));
                     PeriodController.refuseIfClosed(c, sheet, v.date());
                     Long personId = null;
                     String found = null;

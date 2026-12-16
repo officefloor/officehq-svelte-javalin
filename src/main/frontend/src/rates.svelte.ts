@@ -52,11 +52,17 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
 }
 
 /** An amount (in cents) times a rate, divided by 100, rounded half to even, in cents, and at least
- *  the sheet's floor; null with no rate. */
+ *  the sheet's floor (a correction, a negative amount, has no floor); null with no rate. */
 function dueCents(amountCents: number, pct: string | undefined): number | null {
   if (pct === undefined) return null;
-  // cents × hundredths of a percent = 1/10000 of a cent; amounts are never negative.
-  return Math.max(roundedHundredth(BigInt(amountCents) * BigInt(cents(pct))), cents(settings.floor));
+  // cents × hundredths of a percent = 1/10000 of a cent.
+  const due = roundedHundredth(BigInt(amountCents) * BigInt(cents(pct)));
+  return amountCents < 0 ? due : Math.max(due, cents(settings.floor));
+}
+
+/** A correction is a claim with a negative amount. */
+export function isCorrection(c: Claim): boolean {
+  return cents(c.amount) < 0;
 }
 
 /**
@@ -81,14 +87,15 @@ function daysBetween(from: string, to: string): number {
  * even. Never bound by a statement; frozen into the due when the claim is settled.
  */
 export function lateCents(c: Claim, figureCents: number, today: string | null): number {
-  if (!overdue(c, today) || today === null) return 0;
+  if (!overdue(c, today) || today === null || isCorrection(c)) return 0;
   const periods = Math.floor(daysBetween(dueBy(c), today) / 30);
   if (periods <= 0) return 0;
   return roundedHundredth(BigInt(figureCents) * BigInt(cents(settings.latePct)) * BigInt(periods));
 }
 
-/** A product in 1/10000 of a cent, rounded half to even to the cent. */
+/** A product in 1/10000 of a cent, rounded half to even to the cent (symmetric about zero). */
 function roundedHundredth(exact: bigint): number {
+  if (exact < 0n) return -roundedHundredth(-exact);
   const whole = exact / 10000n;
   const rest = exact % 10000n;
   const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
