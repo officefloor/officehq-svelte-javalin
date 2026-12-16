@@ -17,7 +17,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   /** The due-by, fixed when the claim was created: its date plus the terms of its person's grade then. */
   dueBy: string;
   /** A correction (a negative amount): the number of the settled claim it corrects; null otherwise. */
-  corrects: string | null };
+  corrects: string | null;
+  /** The status log, oldest first: one line per status it has had, as
+   *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and the due at that moment). */
+  log: string[] };
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and the

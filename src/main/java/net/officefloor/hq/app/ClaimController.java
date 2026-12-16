@@ -108,13 +108,16 @@ public final class ClaimController {
                 ps.setString(6, v.corrects());
                 ps.setDate(7, Date.valueOf(dueBy));
                 ps.executeUpdate();
-                audit("CLAIM_ADDED", sheet, Audit.user(ctx), person, v, null);
+                long claimId;
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Claim(keys.getLong(1), personId,
-                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
-                            false, null, v.corrects(), dueBy.toString()));
+                    claimId = keys.getLong(1);
                 }
+                logStatus(c, sheet, claimId, Audit.user(ctx));
+                audit("CLAIM_ADDED", sheet, Audit.user(ctx), person, v, null);
+                ctx.status(201).json(new Claim(claimId, personId,
+                        v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
+                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId)));
             }
         }
     }
@@ -172,7 +175,7 @@ public final class ClaimController {
                     ctx.json(new Claim(claimId, rs.getLong(1),
                             v.amount().toPlainString(), v.date().toString(), v.note(), rs.getString(3), number,
                             money(rs.getBigDecimal(5)), rs.getString(6), rs.getBoolean(7), money(rs.getBigDecimal(8)),
-                            v.corrects(), rs.getDate(9).toLocalDate().toString()));
+                            v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId)));
                 }
             }
         }
@@ -356,6 +359,7 @@ public final class ClaimController {
             ps.setLong(5, claimId);
             ps.executeUpdate();
         }
+        logStatus(c, sheet, claimId, user);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number, c.due, c.opened_by,"
                         + " c.stated, c.stated_due, c.corrects, c.due_by FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
@@ -375,7 +379,8 @@ public final class ClaimController {
                 return new Claim(claimId, rs.getLong(1), v.amount().toPlainString(),
                         v.date().toString(), v.note(), rs.getString(6), rs.getString(7),
                         money(rs.getBigDecimal(8)), rs.getString(9), rs.getBoolean(10),
-                        money(rs.getBigDecimal(11)), v.corrects(), rs.getDate(13).toLocalDate().toString());
+                        money(rs.getBigDecimal(11)), v.corrects(), rs.getDate(13).toLocalDate().toString(),
+                        logOf(c, claimId));
             }
         }
     }
@@ -464,7 +469,8 @@ public final class ClaimController {
                         out = new Claim(claimId, toId, rs.getBigDecimal(1).setScale(2).toPlainString(),
                                 rs.getDate(2).toLocalDate().toString(), rs.getString(3), rs.getString(4),
                                 rs.getString(5), money(rs.getBigDecimal(6)), rs.getString(7), rs.getBoolean(8),
-                                money(rs.getBigDecimal(9)), rs.getString(10), rs.getDate(11).toLocalDate().toString());
+                                money(rs.getBigDecimal(9)), rs.getString(10), rs.getDate(11).toLocalDate().toString(),
+                                logOf(c, claimId));
                     }
                 }
                 c.commit();
@@ -715,23 +721,92 @@ public final class ClaimController {
     }
 
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
-        Map<Long, List<Claim>> out = new HashMap<>();
+        Map<Long, List<String>> logs = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by FROM claim WHERE sheet_id = ? ORDER BY listed DESC")) {
+                "SELECT claim_id, status, by_user, log_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Claim claim = new Claim(rs.getLong(1), rs.getLong(2),
-                            rs.getBigDecimal(3).setScale(2).toPlainString(),
-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                            rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
-                            rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
-                            rs.getDate(13).toLocalDate().toString());
+                    logs.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(logLine(rs, 2));
+                }
+            }
+        }
+        Map<Long, List<Claim>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Claim claim = claimOf(rs, logs.getOrDefault(rs.getLong(1), List.of()));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
         }
         return out;
+    }
+
+    private static final String CLAIM_COLUMNS =
+            "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by";
+
+    private static Claim claimOf(ResultSet rs, List<String> log) throws SQLException {
+        return new Claim(rs.getLong(1), rs.getLong(2),
+                rs.getBigDecimal(3).setScale(2).toPlainString(),
+                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+                rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
+                rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
+                rs.getDate(13).toLocalDate().toString(), log);
+    }
+
+    /**
+     * Writes the claim's status as it is now to its status log: by the user, on the sheet's today,
+     * with the due as it is computed at this moment (its settled due, else its bound or live figure,
+     * with any late charge it has now; n/a when no rate applies). Called once the change is made,
+     * in the same transaction, so a refused change logs nothing.
+     */
+    static void logStatus(Connection c, String sheet, long claimId, String user) throws SQLException {
+        Claim claim;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                claim = claimOf(rs, List.of());
+            }
+        }
+        Late late = late(c, sheet);
+        BigDecimal due = withLate(figureOf(c, sheet, claim), late, claim);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, claim.status());
+            ps.setString(4, user);
+            ps.setDate(5, Date.valueOf(late.today()));
+            ps.setString(6, due == null ? "n/a" : money(due));
+            ps.executeUpdate();
+        }
+    }
+
+    /** The claim's status log, oldest first. */
+    static List<String> logOf(Connection c, long claimId) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT status, by_user, log_date, due FROM claim_log WHERE claim_id = ? ORDER BY id")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(logLine(rs, 1));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** {@code <STATUS> by <user> on <date> due=<due>}, from the log columns starting at {@code from}. */
+    private static String logLine(ResultSet rs, int from) throws SQLException {
+        return rs.getString(from) + " by " + rs.getString(from + 1) + " on "
+                + rs.getDate(from + 2).toLocalDate() + " due=" + rs.getString(from + 3);
     }
 
     static Valid valid(Connection c, String sheet, ClaimRequest body) throws SQLException {
@@ -809,6 +884,6 @@ public final class ClaimController {
 
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
-            String dueBy) {
+            String dueBy, List<String> log) {
     }
 }

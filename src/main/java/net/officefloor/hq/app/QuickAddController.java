@@ -78,7 +78,8 @@ public final class QuickAddController {
                     personName = found;
                     PersonController.refuseIfRetired(c, sheet, personId, v.date());
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)")) {
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                            Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setLong(2, personId);
                         ps.setBigDecimal(3, v.amount());
@@ -86,6 +87,10 @@ public final class QuickAddController {
                         ps.setString(5, v.note());
                         ps.setDate(6, Date.valueOf(ClaimController.dueByFor(c, sheet, personId, v.date())));
                         ps.executeUpdate();
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            keys.next();
+                            ClaimController.logStatus(c, sheet, keys.getLong(1), user);
+                        }
                     }
                     out = PersonController.person(c, sheet, personId);
                     c.commit();

@@ -140,6 +140,9 @@
       </label>
       <button type="button" data-testid="claim-reassign" disabled={acting === c.id} onclick={() => reassign(c)}>Move</button>
       {#if claimErrors[c.id]}<p role="alert" data-testid="claim-error">{claimErrors[c.id]}</p>{/if}
+      <ol data-testid="claim-log" aria-label="Status log">
+        {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+      </ol>
     </li>
   {/each}
 </ul>
