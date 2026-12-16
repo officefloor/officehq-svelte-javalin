@@ -124,7 +124,7 @@ public final class ClaimController {
                 }
                 ctx.status(201).json(new Claim(claimId, personId,
                         v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
-                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry));
+                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null));
             }
         }
     }
@@ -175,7 +175,7 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by, c.stated, c.stated_due, c.due_by, c.deferred_until, c.proofs, c.split_from, c.late_entry FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by, c.stated, c.stated_due, c.due_by, c.deferred_until, c.proofs, c.split_from, c.late_entry, c.reminded FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
                 ps.setLong(1, claimId);
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
@@ -186,7 +186,8 @@ public final class ClaimController {
                             money(rs.getBigDecimal(5)), rs.getString(6), rs.getBoolean(7), money(rs.getBigDecimal(8)),
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
-                            rs.getString(12), null, rs.getBoolean(13)));
+                            rs.getString(12), null, rs.getBoolean(13),
+                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString()));
                 }
             }
         }
@@ -680,6 +681,63 @@ public final class ClaimController {
                 audit("CLAIM_PROOF_ADDED", sheet, user, person,
                         new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number,
                         "proofs=" + out.proofs());
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/remind — writes a reminder for an OPEN or PENDING claim
+     * and records the sheet's today as its reminded date. A claim in any other status, or one already
+     * reminded on the sheet's today, is refused (409) and writes nothing.
+     */
+    public static void remind(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String status;
+                String number;
+                LocalDate claimDate;
+                LocalDate reminded;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT status, number, claim_date, reminded FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such claim");
+                        }
+                        status = rs.getString(1);
+                        number = rs.getString(2);
+                        claimDate = rs.getDate(3).toLocalDate();
+                        reminded = rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate();
+                    }
+                }
+                if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+                    throw new ConflictResponse("Only an open or pending claim can be reminded.");
+                }
+                LocalDate today = SheetController.today(c, sheet);
+                if (today.equals(reminded)) {
+                    throw new ConflictResponse("The claim has already been reminded today.");
+                }
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET reminded = ? WHERE id = ?")) {
+                    ps.setDate(1, Date.valueOf(today));
+                    ps.setLong(2, claimId);
+                    ps.executeUpdate();
+                }
+                Claim out = claimById(c, claimId);
+                String person = nameOf(c, sheet, out.personId());
+                c.commit();
+                audit("REMIND", sheet, user, person,
+                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number);
                 ctx.json(out);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -1381,7 +1439,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -1402,7 +1460,8 @@ public final class ClaimController {
                 rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12),
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getBoolean(15),
-                rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19));
+                rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
+                rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString());
     }
 
     /**
@@ -1544,6 +1603,6 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry) {
+            String lockedBy, boolean lateEntry, String reminded) {
     }
 }

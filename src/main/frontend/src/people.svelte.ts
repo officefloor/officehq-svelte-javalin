@@ -31,6 +31,8 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   splitFrom: string | null;
   /** Added while its period was soft-closed. */
   lateEntry: boolean;
+  /** The last sheet's today a reminder was written for the claim; null when never reminded. */
+  reminded: string | null;
   /** The user whose open editor locks the claim for everyone else; null when no one is editing it. */
   lockedBy: string | null };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
@@ -362,6 +364,14 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
  *  closed period. */
 export async function addClaimProof(sheet: string, claimId: number): Promise<void> {
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/proof`, {});
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Remind an OPEN or PENDING claim, once per sheet's today; the server refuses any other status and a
+ *  second reminder on the same day. */
+export async function remindClaim(sheet: string, claimId: number): Promise<void> {
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/remind`, {});
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

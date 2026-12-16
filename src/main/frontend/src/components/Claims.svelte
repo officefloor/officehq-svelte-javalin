@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -98,6 +98,19 @@
     try {
       await splitClaim(sheet, c.id, splitAmounts[c.id] ?? '');
       delete splitAmounts[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  async function remind(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await remindClaim(sheet, c.id);
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -249,6 +262,7 @@
       <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
       <span>late entry <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span></span>
       <span>proofs <span data-testid="claim-proofs">{c.proofs ?? 0}</span></span>
+      <span>reminded <span data-testid="claim-reminded">{c.reminded ?? ''}</span></span>
       <button type="button" data-testid="claim-edit" disabled={acting === c.id} onclick={() => openEditor(c)}>Edit</button>
       {#if editingId === c.id}
         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
@@ -267,6 +281,7 @@
       <label>Split off <input data-testid="claim-split-amount" inputmode="decimal" bind:value={splitAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-split" disabled={acting === c.id} onclick={() => split(c)}>Split</button>
       <button type="button" data-testid="claim-proof" disabled={acting === c.id} onclick={() => addProof(c)}>Add proof</button>
+      <button type="button" data-testid="claim-remind" disabled={acting === c.id} onclick={() => remind(c)}>Remind</button>
       <label>Move to
         <select data-testid="claim-reassign-to" bind:value={reassignTo[c.id]} onchange={() => delete claimErrors[c.id]}>
           <option value={null}>—</option>
