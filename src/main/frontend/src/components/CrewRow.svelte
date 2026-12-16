@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { crewDueCents, money, people, type Crew } from '../people.svelte';
+  import { crewDueCents, money, people, shownName, type Crew } from '../people.svelte';
   import { postJson } from '../api/http';
 
   let { crew }: { crew: Crew } = $props();
@@ -12,6 +12,11 @@
   let saving = $state(false);
 
   const dueTotal = $derived(money(crewDueCents(crew)));
+  /** The lead as the screen shows a name (with their grade in force today); the stored name if not found. */
+  const lead = $derived.by(() => {
+    const p = crew.leadId === null ? undefined : people.list.find((x) => x.id === crew.leadId);
+    return p === undefined ? crew.lead : shownName(p);
+  });
 
   async function add(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -47,7 +52,7 @@
 
 <tr data-testid="crew-row-{crew.name}">
   <td data-testid="crew-name">{crew.name}</td>
-  <td data-testid="crew-lead">{crew.lead}</td>
+  <td data-testid="crew-lead">{lead}</td>
   <td>
     <ul>
       {#each crew.members as m (m.personId)}

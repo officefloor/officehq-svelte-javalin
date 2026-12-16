@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, reviewLate, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, reviewLate, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
   import { HttpError, getJson, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -998,7 +998,7 @@
     }
   }
 
-  const patronNames = $derived(patronsOf(person).map((x) => `${x.patron.name} ${money(x.share)}`).join(', '));
+  const patronNames = $derived(patronsOf(person).map((x) => `${shownName(x.patron)} ${money(x.share)}`).join(', '));
   const backing = $derived(money(backingCents(person)));
   const claimed = $derived(money(claimedCents(person)));
   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
@@ -1256,7 +1256,7 @@
         onchange={(e) => togglePersonSelected(e.currentTarget.checked)}
       />
     </td>
-    <td data-testid="person-name">{person.name}</td>
+    <td data-testid="person-name">{shownName(person)}</td>
     <td>
       <button type="button" data-testid="person-move-up" disabled={moving} onclick={() => move('up')} aria-label="Move up">↑</button>
       <button type="button" data-testid="person-move-down" disabled={moving} onclick={() => move('down')} aria-label="Move down">↓</button>

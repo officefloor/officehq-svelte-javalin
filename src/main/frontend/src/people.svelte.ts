@@ -667,6 +667,15 @@ export function gradeOn(p: Person, date: string): Grade | undefined {
 }
 
 /**
+ * How the screen shows a person's name: "<name> (<grade in force on the sheet's today>)", or the
+ * plain name when no grade is in force. Exports, audit lines, imports and selects use the plain name.
+ */
+export function shownName(p: Person): string {
+  const g = gradeOn(p, session.today);
+  return g === undefined ? p.name : `${p.name} (${g})`;
+}
+
+/**
  * The grade's percent in force on `date` (yyyy-MM-dd): the rate whose from-date is the latest one
  * on or before it, a rate with no from-date applying from the beginning of time; undefined when none
  * applies, or when that rate's to-date is before `date`. A grade with no rate in force on the

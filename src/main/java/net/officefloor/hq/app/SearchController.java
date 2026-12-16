@@ -12,7 +12,7 @@ import java.util.TreeSet;
 /**
  * The tree search: every person, on the sheet and on every other sheet of its tree (its ancestors
  * and descendants), whose name or an alias contains the typed text, case ignored. One line per
- * person as {@code <sheet id> <name> <due-total>}: the sheet's own people first in list order, then
+ * person as {@code <sheet id> <name> (<grade in force on its today>) <due-total>}: the sheet's own people first in list order, then
  * the other sheets' (by sheet id), each in its list order, with the due-total its sheet shows.
  */
 public final class SearchController {
@@ -33,10 +33,14 @@ public final class SearchController {
             sheets.addAll(new TreeSet<>(PersonController.treeSheets(c, sheet)));
             for (String s : sheets) {
                 Map<Long, List<String>> aliases = PersonController.aliasesBySheet(c, s);
-                for (Map.Entry<Long, Rollup.Figures> e : Rollup.take(c, s).people().entrySet()) {
+                Map<Long, List<PersonController.DatedGrade>> grades = PersonController.gradesBySheet(c, s);
+                Rollup.Snapshot snap = Rollup.take(c, s);
+                for (Map.Entry<Long, Rollup.Figures> e : snap.people().entrySet()) {
                     Rollup.Figures f = e.getValue();
                     if (matches(f.name(), aliases.getOrDefault(e.getKey(), List.of()), key)) {
-                        lines.add(s + " " + f.name() + " " + f.dueTotal());
+                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), snap.today());
+                        String shown = grade == null ? f.name() : f.name() + " (" + grade + ")";
+                        lines.add(s + " " + shown + " " + f.dueTotal());
                     }
                 }
             }
