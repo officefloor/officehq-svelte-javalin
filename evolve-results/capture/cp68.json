@@ -1,0 +1,97 @@
+{
+  "checkpoint": 68,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp68_backing-recent-settled",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    27,
+    29,
+    32,
+    39,
+    43,
+    45,
+    47,
+    49,
+    50,
+    53,
+    54,
+    58,
+    59,
+    60,
+    61
+  ],
+  "replaced_tests": [
+    "cp27_patrons-and-backing.spec.ts::patrons and backing",
+    "cp29_reopen-period.spec.ts::reopen period scenario 1",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date scenario 1",
+    "cp39_claim-log.spec.ts::claim log scenario 2",
+    "cp43_cap.spec.ts::cap",
+    "cp45_bulk-settle.spec.ts::bulk settle scenario 2",
+    "cp47_person-period-figures.spec.ts::person period figures scenario 2",
+    "cp47_person-period-figures.spec.ts::person period figures scenario 3",
+    "cp49_paste-claims.spec.ts::paste claims scenario 3",
+    "cp50_deferred-claims.spec.ts::deferred claims scenario 1",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 2",
+    "cp54_viewer-role.spec.ts::viewer role scenario 3",
+    "cp58_watch-and-notify.spec.ts::watch and notify scenario 2",
+    "cp59_period-templates.spec.ts::period templates scenario 2",
+    "cp60_trimmed-totals.spec.ts::trimmed totals scenario 3",
+    "cp61_delegation.spec.ts::delegation scenario 1"
+  ],
+  "request": {
+    "spec": "Backing is now the sum of the patrons' settled figures over their SETTLED claims dated within the\n90 days up to and including the sheet's today (each at its frozen figure), 0.00 with none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nBacking is now the sum of the patrons' settled figures over their SETTLED claims dated within the\n90 days up to and including the sheet's today (each at its frozen figure), 0.00 with none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3e73ef80b325c4aed118593de120ec919c1ac415",
+  "reset_sha": "",
+  "preagent_sha": "7fd5e9285027d211db2160612eb998bc92bb9ef2",
+  "prev_sha": "7fd5e9285027d211db2160612eb998bc92bb9ef2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2142984,
+    "input_tokens": 12,
+    "output_tokens": 1911,
+    "cache_read_tokens": 128152,
+    "cache_creation_tokens": 18800,
+    "num_turns": 6,
+    "duration_ms": 90517,
+    "duration_api_ms": 22578,
+    "model": "claude-opus-5-5",
+    "session_id": "2b054864-639a-4a25-b34b-a004c5cd2504",
+    "stop_reason": "success",
+    "result_text": "Backing now adds up only the patrons' settled claims dated in the last 90 days up to and including the sheet's today, each at the figure it was frozen at when settled. With no such claims it shows 0.00. `bin/e2e` passes all 4 acceptance tests.\n\nThe only file that changed is `src/main/frontend/src/people.svelte.ts`, because backing was already calculated only in the front end. I rewrote `backingCents` to use the new rule and added a `BACKING_DAYS = 90` constant next to the existing `ACTIVE_DAYS`.\n\n- **The window:** the 90 days include today, so it starts 89 days back. For today 2026-03-10 that is 2025-12-11 through 2026-03-10.\n- **What no longer affects backing:**\n  - patrons' open claims\n  - later rate changes, since settled claims keep their frozen figure\n  - claims that are voided after settling, which drop out of the sum\n\nThe server, database and audit records needed no changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2142984,
+        "num_turns": 6,
+        "duration_ms": 90517,
+        "duration_api_ms": 22578,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp68.agent.jsonl",
+  "agent_diff_file": "cp68.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
