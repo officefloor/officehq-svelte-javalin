@@ -222,6 +222,16 @@ public final class ClaimController {
         // Settling fixes the claim's due at the figure it has then: the one a statement bound it
         // to, else the rate its person's grade has for the claim's date (none when no rate applies).
         BigDecimal due = t == Transition.SETTLE ? figure(c, sheet, claimId) : null;
+        // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
+        // n/a is within any limit); a steward settles any.
+        if (t == Transition.SETTLE && due != null) {
+            BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+            if (limit != null && due.compareTo(limit) > 0
+                    && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new ConflictResponse("A clerk cannot settle a claim whose due is above the clerk limit ("
+                        + limit.setScale(2).toPlainString() + ").");
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ? WHERE id = ?")) {
             ps.setString(1, t.to);

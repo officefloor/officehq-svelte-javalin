@@ -3,6 +3,7 @@
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
+  import Settings from '../components/Settings.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -81,6 +82,7 @@
 
     {#key session.sheet}
       <Rates sheet={session.sheet} />
+      <Settings sheet={session.sheet} />
       <Periods sheet={session.sheet} />
       <People sheet={session.sheet} />
     {/key}

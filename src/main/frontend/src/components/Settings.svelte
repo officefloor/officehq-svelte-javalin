@@ -1,0 +1,75 @@
+<script lang="ts">
+  import { settings, saveClerkLimit, setRole } from '../settings.svelte';
+
+  let { sheet }: { sheet: string } = $props();
+
+  let limit = $state('');
+  let error = $state('');
+  let saving = $state(false);
+
+  let roleUser = $state('');
+  let roleValue = $state('');
+  let roleError = $state('');
+  let savingRole = $state(false);
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
+    error = '';
+    saving = true;
+    try {
+      await saveClerkLimit(sheet, limit);
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function submitRole(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingRole) return;
+    roleError = '';
+    savingRole = true;
+    try {
+      await setRole(sheet, roleUser, roleValue);
+      roleUser = '';
+      roleValue = '';
+    } catch (e) {
+      roleError = (e as Error).message;
+    } finally {
+      savingRole = false;
+    }
+  }
+</script>
+
+<section data-testid="settings">
+  <h2>Settings</h2>
+  <form data-testid="settings-form" onsubmit={submit}>
+    <label>
+      Clerk limit
+      <input data-testid="setting-clerk-limit" inputmode="decimal" placeholder="blank: no limit" bind:value={limit} oninput={() => (error = '')} />
+    </label>
+    <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
+    {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
+  </form>
+  <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
+
+  <h3>Roles</h3>
+  <form data-testid="role-form" onsubmit={submitRole}>
+    <label>User <input data-testid="role-form-user" bind:value={roleUser} oninput={() => (roleError = '')} /></label>
+    <label>
+      Role
+      <input data-testid="role-form-role" list="role-options" placeholder="clerk or steward" bind:value={roleValue} oninput={() => (roleError = '')} />
+      <datalist id="role-options"><option value="clerk"></option><option value="steward"></option></datalist>
+    </label>
+    <button type="submit" data-testid="role-form-submit" disabled={savingRole}>Set role</button>
+    {#if roleError}<p role="alert" data-testid="role-form-error">{roleError}</p>{/if}
+  </form>
+  <ul data-testid="role-list">
+    {#each settings.roles as r (r.user)}
+      <li data-testid="role-row-{r.user}"><span data-testid="role-user">{r.user}</span>: <span data-testid="role-value">{r.role}</span></li>
+    {/each}
+  </ul>
+  <p>Anyone not listed is a clerk.</p>
+</section>
