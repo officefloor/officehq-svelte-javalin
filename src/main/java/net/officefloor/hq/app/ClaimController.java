@@ -425,6 +425,59 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/resettle: a steward re-freezes a SETTLED claim at the
+     * figure it would have today as an open claim bound by no statement (today's rates, grades,
+     * floor and late charge). Its status log gains a SETTLED line and CLAIM_RESETTLED is written,
+     * ending old=&lt;previous figure&gt; new=&lt;new figure&gt;. Refused (403) for a non-steward;
+     * refused (409) for a claim not SETTLED, or one dated inside a closed period.
+     */
+    public static void resettle(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            if (!SettingsController.role(c, sheet, user).equals("steward")) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can re-settle a claim");
+            }
+            Claim claim = find(c, sheet, claimId);
+            if (!claim.status().equals("SETTLED")) {
+                c.rollback();
+                throw new ConflictResponse("a " + claim.status() + " claim cannot be re-settled");
+            }
+            refuseIfClosed(c, sheet, LocalDate.parse(claim.date()));
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            BigDecimal old = dueNow(c, sheet, claim);
+            // The figure it would have today as an open claim bound by no statement.
+            Claim live = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+                    claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.dueBy(), claim.log());
+            BigDecimal fresh = withLateCharge(c, sheet, live, liveOrBoundDue(c, sheet, live));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+                ps.setBigDecimal(1, fresh);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                if (ps.executeUpdate() == 0) {
+                    c.rollback();
+                    throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            writeLog(c, sheet, user, claimId);
+            String[] fields = withNumber(claim.number(),
+                    "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
+                    "date", claim.date());
+            fields = java.util.Arrays.copyOf(fields, fields.length + 4);
+            fields[fields.length - 4] = "old";
+            fields[fields.length - 3] = old == null ? "n/a" : money(old);
+            fields[fields.length - 2] = "new";
+            fields[fields.length - 1] = fresh == null ? "n/a" : money(fresh);
+            Audit.commit(c, sheet, user, before, Audit.line("CLAIM_RESETTLED", sheet, user, fields));
+            ctx.json(find(c, sheet, claimId));
+        }
+    }
+
     /** Body of a reassignment: the id of the person the claim moves to. */
     public record ReassignRequest(Long personId) {
     }

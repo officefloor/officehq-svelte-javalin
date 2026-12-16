@@ -59,6 +59,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/approve", ClaimController::approve);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reject", ClaimController::reject);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
         }).start(port);
     }
 

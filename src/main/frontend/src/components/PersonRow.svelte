@@ -67,6 +67,29 @@
     }
   }
 
+  /** Re-settles a settled claim at the figure it would have today as an open, unbound claim. */
+  async function resettle(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/resettle`, {});
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can re-settle a claim.'
+        : e instanceof HttpError && e.status === 409
+        ? `This claim cannot be re-settled now (it is ${c.status}, its period is closed, or it was changed by someone else).`
+        : 'The claim could not be re-settled.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The person chosen to move each claim to (an id, '' for none), by claim id. */
   let reassignTo = $state<Record<number, string>>({});
 
@@ -407,6 +430,7 @@
       <td>
         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" disabled={changing === c.id} onclick={() => changeStatus(c, 'settle')}>Settle</button>
+        <button type="button" data-testid="claim-resettle" disabled={changing === c.id} onclick={() => resettle(c)}>Re-settle</button>
         <button type="button" data-testid="claim-approve" disabled={changing === c.id} onclick={() => changeStatus(c, 'approve')}>Approve</button>
         <input
           data-testid="claim-reject-reason"
