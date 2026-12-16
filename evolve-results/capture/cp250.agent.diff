@@ -1,0 +1,68 @@
+diff --git a/src/main/frontend/src/components/SheetSettings.svelte b/src/main/frontend/src/components/SheetSettings.svelte
+index e47a5b34..c45eb45c 100644
+--- a/src/main/frontend/src/components/SheetSettings.svelte
++++ b/src/main/frontend/src/components/SheetSettings.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { session } from '../session.svelte';
+-  import { people, PERM_ACTIONS, policyClaimCount, policyVersion, type PermAction, type Settings } from '../people.svelte';
++  import { money, people, PERM_ACTIONS, policyClaimCount, policyDueCents, policyVersion, type PermAction, type Settings } from '../people.svelte';
+   import { postJson } from '../api/http';
+ 
+   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
+@@ -613,6 +613,26 @@
+       delegating = false;
+     }
+   }
++
++  /** A CSV value, quoted when it holds a comma, a quote or a line break (quotes inside doubled). */
++  function csvValue(v: string): string {
++    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
++  }
++
++  /** Downloads the policy versions, in the order made, as CSV: each with its claims' count and the due of those that count, added up. */
++  function exportPolicy(): void {
++    const lines = ['version,from,key,value,claims,due-total'];
++    for (const v of people.settings.policyHistory ?? []) {
++      lines.push([String(v.version), v.from ?? '', v.key, v.value ?? '', String(policyClaimCount(v.version)),
++        money(policyDueCents(v.version))].map(csvValue).join(','));
++    }
++    const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
++    const a = document.createElement('a');
++    a.href = url;
++    a.download = `policy-${session.sheet}.csv`;
++    a.click();
++    setTimeout(() => URL.revokeObjectURL(url), 0);
++  }
+ </script>
+ 
+ <section data-testid="settings">
+@@ -620,6 +640,7 @@
+   <p>Policy version <strong data-testid="policy-version">{policyVersion()}</strong></p>
+   <p>
+     <button type="button" data-testid="policy-show" onclick={() => (policyShown = true)}>Show policy versions</button>
++    <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy versions (CSV)</button>
+     {#if policyShown}<button type="button" data-testid="policy-hide" onclick={() => (policyShown = false)}>Hide</button>{/if}
+   </p>
+   {#if policyShown}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 40d4f284..4713458f 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -1135,6 +1135,15 @@ export function policyClaimCount(version: number): number {
+   return n;
+ }
+ 
++/** The due, in cents, of the sheet's claims that count (`counts`) and have `version` as their policy version, added up (n/a skipped). */
++export function policyDueCents(version: number): number {
++  let sum = 0;
++  for (const p of people.list) {
++    for (const c of p.claims) if (counts(c) && policyVersionOn(c.date) === version) sum += dueCents(c, p) ?? 0;
++  }
++  return sum;
++}
++
+ /** A person's excess, in cents: how far the sum of their figures is above the cap less their cut total; 0 otherwise. */
+ export function excessCents(p: Person): number {
+   const sum = figuresCents(p);
