@@ -1,0 +1,93 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 36e395af..9f7274ee 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -19,8 +19,8 @@ export type Grade = 'A' | 'B' | 'C';
+ /**
+  * A claim's status: DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. A clerk settling a claim
+  * whose due is above the clerk limit makes it PENDING instead: a steward then approves it (SETTLED)
+- * or rejects it (OPEN again); it can be voided too. A PENDING claim is open (see `isOpen`), but is
+- * not bound by a statement: it shows and totals its live figure while pending. A claim whose due
++ * or rejects it (OPEN again); it can be voided too. A PENDING claim is open (see `isOpen`) and is
++ * bound by a statement like any other claim that counts: while one binds it, it shows and totals the bound figure. A claim whose due
+  * is above the review threshold in force on its date goes to REVIEW when opened: unnumbered and
+  * counted in no total until a steward reviews it (OPEN, numbered then); it can be voided too.
+  */
+@@ -790,11 +790,11 @@ export function dueCents(c: Claim, p: Person): number | null {
+ }
+ 
+ /**
+- * A claim's figure before any late charge and floor: bound by its statement (unless PENDING),
++ * A claim's figure before any late charge and floor: bound by its statement (a PENDING claim too),
+  * otherwise its amount times its rate.
+  */
+ function figureCents(c: Claim, grade: Grade | undefined): number | null {
+-  if (c.stated && c.status !== 'PENDING') return c.statedDue == null ? null : cents(c.statedDue);
++  if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
+   const pct = rateOn(grade, c.date, c.added);
+   return pct === undefined ? null : applyRate(cents(c.amount), pct, roundsHalfUp(c));
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index 1f828c60..3743a0be 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -13,7 +13,8 @@ import java.util.Set;
+ 
+ /**
+  * A sheet as it stood at the end of a past date. When a sheet's today moves on from a date, every
+- * row the sheet holds is copied into a schema of its own, with the same tables and ids (see the
++ * row the sheet holds, and every row of its ancestor sheets (whose rates it falls back on), is
++ * copied into a schema of its own, with the same tables and ids (see the
+  * as_of_snapshot migration). Reading a copy runs the app's own figure code against it, with the
+  * asked date standing in for the sheet's today, so every figure is as it stood then.
+  */
+@@ -45,18 +46,24 @@ public final class AsOf {
+                 rs.next();
+                 schema = "ASOF_" + rs.getLong(1);
+             }
+-            String key = literal(sheet);
++            // The sheet's own rows, and its ancestor sheets' (whose rates it falls back on), as they stand now.
++            List<String> keys = new ArrayList<>();
++            keys.add(literal(sheet));
++            for (String ancestor : RateController.ancestors(c, sheet)) {
++                keys.add(literal(ancestor));
++            }
++            String key = String.join(", ", keys);
+             try (Statement st = c.createStatement()) {
+                 st.execute("CREATE SCHEMA " + schema);
+                 for (String[] table : tables(c)) {
+                     String name = table[0];
+                     String where;
+                     if (name.equals("SHEET")) {
+-                        where = "id = " + key;
++                        where = "id IN (" + key + ")";
+                     } else if (table[1] != null) {
+-                        where = "sheet_id = " + key;
++                        where = "sheet_id IN (" + key + ")";
+                     } else if (name.equals("PERIOD_PERSON_TOTAL")) {
+-                        where = "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = " + key + ")";
++                        where = "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id IN (" + key + "))";
+                     } else {
+                         where = "1 = 0";
+                     }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d877ce8a..a9666588 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1605,14 +1605,14 @@ public final class ClaimController {
+ 
+     /**
+      * The bound figure of a stated claim, otherwise its rate figure (before late charge and floor); null (n/a) when there is none. A
+-     * PENDING claim is not bound: it has its live due while pending.
++     * PENDING claim is bound like any other: it has its bound figure while a statement binds it.
+      */
+     private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim) throws SQLException {
+         return liveOrBoundDue(c, sheet, claim, null);
+     }
+ 
+     private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
+-        if (claim.stated() && !claim.status().equals("PENDING")) {
++        if (claim.stated()) {
+             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+         }
+         BigDecimal pct = ratePct != null ? ratePct
