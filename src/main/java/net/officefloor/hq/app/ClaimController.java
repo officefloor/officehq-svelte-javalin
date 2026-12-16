@@ -166,7 +166,7 @@ public final class ClaimController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, tags = ?, locked_by = NULL"
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, tags = ?, locked_by = NULL, edited_by = ?"
                             + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)")) {
                 ps.setBigDecimal(1, v.amount());
                 ps.setDate(2, Date.valueOf(v.date()));
@@ -175,9 +175,10 @@ public final class ClaimController {
                 ps.setString(5, v.ref());
                 ps.setString(6, refKey(v.ref()));
                 ps.setString(7, v.tags());
-                ps.setLong(8, claimId);
-                ps.setString(9, sheet);
-                ps.setString(10, Audit.user(ctx));
+                ps.setString(8, Audit.user(ctx));
+                ps.setLong(9, claimId);
+                ps.setString(10, sheet);
+                ps.setString(11, Audit.user(ctx));
                 if (ps.executeUpdate() == 0) {
                     // Opened, voided or locked by someone else since the check above.
                     throw new ConflictResponse(EDIT_REFUSAL);
@@ -416,6 +417,7 @@ public final class ClaimController {
         String status;
         String number;
         String openedBy;
+        String editedBy;
         LocalDate claimDate;
         LocalDate dueBy;
         boolean correction;
@@ -424,7 +426,7 @@ public final class ClaimController {
         BigDecimal frozen;
         String note;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note, edited_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -442,6 +444,7 @@ public final class ClaimController {
                 proofs = rs.getInt(8);
                 frozen = rs.getBigDecimal(9);
                 note = rs.getString(10);
+                editedBy = rs.getString(11);
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
             }
         }
@@ -488,6 +491,10 @@ public final class ClaimController {
         if (t == Transition.SETTLE && user.equals(openedBy)) {
             throw new ConflictResponse("The user who opened a claim cannot settle it.");
         }
+        // Nor can whoever last edited it.
+        if (t == Transition.SETTLE && user.equals(editedBy)) {
+            throw new ConflictResponse("The user who last edited a claim cannot settle it.");
+        }
         // Approving and rejecting are a steward's; the opener cannot approve their own claim.
         if ((t == Transition.APPROVE || t == Transition.REJECT)
                 && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
@@ -495,6 +502,9 @@ public final class ClaimController {
         }
         if (t == Transition.APPROVE && user.equals(openedBy)) {
             throw new ConflictResponse("The user who opened a claim cannot approve it.");
+        }
+        if (t == Transition.APPROVE && user.equals(editedBy)) {
+            throw new ConflictResponse("The user who last edited a claim cannot approve it.");
         }
         // A claim whose live due is above the note threshold in force on its date cannot be
         // opened while its note is empty.
