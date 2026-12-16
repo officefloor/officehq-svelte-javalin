@@ -145,6 +145,20 @@ public final class Audit {
     }
 
     /**
+     * As {@link #commitGroups}, then the ROLLUP and TOTALS lines for the figures the whole change
+     * moved from {@code whole}, the snapshot taken before its first step wrote anything.
+     */
+    public static synchronized void commitGroupsThenWhole(java.sql.Connection c, String sheet, String user,
+            Rollup.Snapshot whole, java.util.List<Rollup.Snapshot> before,
+            java.util.List<java.util.List<String>> entries) throws java.sql.SQLException {
+        Rollup.Snapshot after = Rollup.take(c, sheet);
+        commitGroups(c, sheet, user, before, entries);
+        for (String line : Rollup.lines(sheet, user, whole, after)) {
+            record(line);
+        }
+    }
+
+    /**
      * As {@link #commitSteps}, each step writing several records (in order) before its figures.
      */
     public static synchronized void commitGroups(java.sql.Connection c, String sheet, String user,

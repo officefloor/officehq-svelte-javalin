@@ -614,7 +614,7 @@ public final class PersonController {
      * moves on (an editor opened on them before is refused), and a grade left as it is in force
      * with a blank from-date records nothing. Returns the person as stored.
      */
-    private static Person regrade(Connection c, String sheet, Person current, String grade,
+    static Person regrade(Connection c, String sheet, Person current, String grade,
             boolean blankFrom, LocalDate from) throws SQLException {
         if (!(blankFrom && grade.equals(current.grade())) && GradeController.isRetired(c, sheet, grade)) {
             c.rollback();

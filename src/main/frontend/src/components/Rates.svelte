@@ -1,8 +1,8 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { people, rateOn, type Grade, type Rate } from '../people.svelte';
-  import { getJson, postJson } from '../api/http';
+  import { people, rateOn, type Grade, type Person, type Rate } from '../people.svelte';
+  import { getJson, HttpError, postJson } from '../api/http';
 
   const grades: Grade[] = ['A', 'B', 'C'];
   const PCT = /^\d{1,7}(\.\d{1,2})?$/;
@@ -102,6 +102,49 @@
       gradeError = `Grade ${retireGrade} could not be retired.`;
     } finally {
       retiring = false;
+    }
+  }
+
+  let mergeFrom = $state<Grade>('A');
+  let mergeInto = $state<Grade>('B');
+  /** The last merge done, as "<from> into <into>: <people regraded>" (blank while none, or while one runs). */
+  let merged = $state('');
+  let merging = $state(false);
+
+  function mergeChanged(): void {
+    gradeError = '';
+  }
+
+  /** Merges a grade into another: everyone on it today is given the other from the sheet's today. */
+  async function merge(): Promise<void> {
+    if (merging) return;
+    gradeError = '';
+    merged = '';
+    if (mergeFrom === mergeInto) {
+      gradeError = 'Choose two different grades to merge.';
+      return;
+    }
+    merging = true;
+    const from = mergeFrom;
+    const into = mergeInto;
+    try {
+      const res = await postJson<{ changed: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/grades/merge`, { from, into });
+      for (const saved of res.people) {
+        const p = people.list.find((x) => x.id === saved.id);
+        if (p) {
+          p.grade = saved.grade;
+          p.grades = saved.grades;
+          p.version = saved.version;
+        }
+      }
+      merged = `${from} into ${into}: ${res.changed}`;
+    } catch (e) {
+      gradeError = e instanceof HttpError && e.status === 403
+        ? 'Only a steward can merge grades.'
+        : `Grade ${from} could not be merged into ${into}.`;
+    } finally {
+      merging = false;
     }
   }
 
@@ -230,6 +273,20 @@
       </select>
     </label>
     <button type="button" data-testid="grade-retire" disabled={retiring} onclick={retire}>Retire grade</button>
+    <label>
+      Merge
+      <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={mergeChanged}>
+        {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      into
+      <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={mergeChanged}>
+        {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <button type="button" data-testid="grade-merge" disabled={merging} onclick={merge}>Merge grade</button>
+    <span data-testid="grade-merged">{merged}</span>
     {#if gradeError}<p data-testid="grade-error">{gradeError}</p>{/if}
   </div>
 

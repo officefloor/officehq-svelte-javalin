@@ -3,12 +3,15 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -56,6 +59,77 @@ public final class GradeController {
             Audit.commit(c, Audit.line("GRADE_RETIRED", sheet, user, "grade", grade));
             ctx.json(retired(c, sheet));
         }
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades/merge with body {"from", "into"}: a steward merges a grade into
+     * another. Every person whose grade in force on the sheet's today is the merged grade is given
+     * the other from the sheet's today, in list order, exactly as the person form would. Writes
+     * GRADE_MERGED, then each person's PERSON_EDITED line followed by the ROLLUP and TOTALS lines
+     * for the figures their regrade moved, then the ROLLUP and TOTALS lines for the figures the
+     * whole merge moved, all in one change. Refused (400) for a grade other than
+     * A, B or C or the same grade twice, (403) for anyone but a steward. Returns how many people
+     * were regraded and those people as stored.
+     */
+    public static void merge(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        MergeRequest req = ctx.bodyAsClass(MergeRequest.class);
+        String from = req == null || req.from() == null ? "" : req.from().strip();
+        String into = req == null || req.into() == null ? "" : req.into().strip();
+        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        if (from.equals(into)) {
+            throw new BadRequestResponse("choose two different grades");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.executeQuery().close();
+            }
+            if (!"steward".equals(SettingsController.role(c, sheet, user))) {
+                c.rollback();
+                throw new ForbiddenResponse("only a steward can merge grades");
+            }
+            Map<Long, List<PersonController.DatedGrade>> grades = PersonController.gradesBySheet(c, sheet);
+            Rollup.Snapshot whole = Rollup.take(c, sheet);
+            List<Rollup.Snapshot> befores = new ArrayList<>();
+            List<List<String>> groups = new ArrayList<>();
+            List<PersonController.Person> saved = new ArrayList<>();
+            String merged = Audit.line("GRADE_MERGED", sheet, user, "from", from, "into", into);
+            for (PersonController.Person current : PersonController.list(c, sheet)) {
+                String inForce = PersonController.gradeOn(grades.getOrDefault(current.id(), List.of()), today);
+                if (!from.equals(inForce)) {
+                    continue;
+                }
+                befores.add(Rollup.take(c, sheet));
+                PersonController.Person after = PersonController.regrade(c, sheet, current, into, false, today);
+                saved.add(after);
+                List<String> group = new ArrayList<>();
+                if (groups.isEmpty()) {
+                    group.add(merged);
+                }
+                group.add(Audit.line("PERSON_EDITED", sheet, user, "name", after.name(), "grade", after.grade()));
+                groups.add(group);
+            }
+            if (groups.isEmpty()) {
+                Audit.commit(c, merged);
+            } else {
+                Audit.commitGroupsThenWhole(c, sheet, user, whole, befores, groups);
+            }
+            ctx.json(new Merged(saved.size(), saved));
+        }
+    }
+
+    /** Body of a grade merge. */
+    public record MergeRequest(String from, String into) {
+    }
+
+    /** A grade merge's result: how many people were given the other grade. */
+    public record Merged(int changed, List<PersonController.Person> people) {
     }
 
     /** The sheet's retired grades, in grade order. */
