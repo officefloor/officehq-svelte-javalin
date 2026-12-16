@@ -587,3 +587,13 @@ export async function pasteClaims(sheet: string, text: string): Promise<number> 
   await loadPeople(sheet);
   return added;
 }
+
+/** Import people from lines of name,grade,terms,contact (the last two may be absent or blank): every
+ *  line is checked first as the person form checks it, and one failing line refuses the whole import.
+ *  Answers how many were added. */
+export async function importPeople(sheet: string, text: string): Promise<number> {
+  if (!text.trim()) throw new Error('Paste at least one line of name,grade,terms,contact.');
+  const { added } = await postJson<{ added: number }>(`/api/sheets/${encodeURIComponent(sheet)}/people/import`, { text });
+  await loadPeople(sheet);
+  return added;
+}

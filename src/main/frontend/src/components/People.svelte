@@ -7,6 +7,7 @@
   import Claims from './Claims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
+  import ImportPeople from './ImportPeople.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -435,6 +436,7 @@
   <QuickAdd {sheet} />
 
   <PasteClaims {sheet} />
+  <ImportPeople {sheet} />
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
 
