@@ -96,6 +96,8 @@ public final class SettingsController {
         boolean setPot = req != null && req.pot() != null;
         boolean setAlert = req != null && req.alertThreshold() != null;
         boolean setEscalate = req != null && req.escalateAfter() != null;
+        boolean setScoreMid = req != null && req.scoreMid() != null;
+        boolean setScoreHigh = req != null && req.scoreHigh() != null;
         boolean setReviewSla = req != null && req.reviewSla() != null;
         boolean setProofKinds = req != null && req.proofKinds() != null;
         boolean setDefaultGrade = req != null && req.defaultGrade() != null;
@@ -125,7 +127,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setGradeLimit && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setGradeLimit && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setScoreMid && !setScoreHigh && !setReviewSla && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -371,6 +373,8 @@ public final class SettingsController {
                 escalateAfter = Integer.parseInt(text);
             }
         }
+        Integer scoreMid = setScoreMid ? scoreThreshold(req.scoreMid(), "mid") : null;
+        Integer scoreHigh = setScoreHigh ? scoreThreshold(req.scoreHigh(), "high") : null;
         Integer reviewSla = null;
         if (setReviewSla) {
             String text = req.reviewSla().trim();
@@ -568,6 +572,18 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "escalate-after", "value", escalateAfter == null ? "" : escalateAfter.toString()));
             }
+            if (setScoreMid) {
+                before.add(Rollup.take(c, sheet));
+                setScoreColumn(c, sheet, "score_mid", scoreMid);
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "score-mid", "value", scoreMid == null ? "" : scoreMid.toString()));
+            }
+            if (setScoreHigh) {
+                before.add(Rollup.take(c, sheet));
+                setScoreColumn(c, sheet, "score_high", scoreHigh);
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "score-high", "value", scoreHigh == null ? "" : scoreHigh.toString()));
+            }
             if (setReviewSla) {
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
@@ -737,6 +753,10 @@ public final class SettingsController {
         out.put("alertThreshold", alert == null ? null : alert.toPlainString());
         Integer escalate = escalateAfter(c, sheet);
         out.put("escalateAfter", escalate == null ? "" : escalate.toString());
+        Integer mid = scoreSetting(c, sheet, "score_mid");
+        out.put("scoreMid", mid == null ? "" : mid.toString());
+        Integer high = scoreSetting(c, sheet, "score_high");
+        out.put("scoreHigh", high == null ? "" : high.toString());
         Integer sla = reviewSla(c, sheet);
         out.put("reviewSla", sla == null ? "" : sla.toString());
         String storedGrade = storedDefaultGrade(c, sheet);
@@ -1179,6 +1199,48 @@ public final class SettingsController {
         }
     }
 
+    private static final Pattern SCORE = Pattern.compile("-?\\d{1,6}");
+
+    /** A score threshold typed into the settings: a whole number, or null when blank. */
+    private static Integer scoreThreshold(String raw, String which) {
+        String text = raw.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (!SCORE.matcher(text).matches()) {
+            throw new BadRequestResponse("the " + which + " score threshold must be a whole number, or blank");
+        }
+        int n = Integer.parseInt(text);
+        return n == 0 ? 0 : n;
+    }
+
+    /** Stores a score threshold column (score_mid or score_high); null blanks it. */
+    private static void setScoreColumn(Connection c, String sheet, String column, Integer value) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
+            if (value == null) {
+                ps.setNull(1, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(1, value);
+            }
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** A score threshold of the sheet (score_mid or score_high): null when blank. */
+    static Integer scoreSetting(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int n = rs.getInt(1);
+                return rs.wasNull() ? null : n;
+            }
+        }
+    }
+
     /** The sheet's escalation gap in days: null when blank (off). */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
@@ -1378,7 +1440,7 @@ public final class SettingsController {
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeProof, Map<String, String> gradeLimit, String pot, String parent, String fiscalStartMonth,
-            String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+            String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */

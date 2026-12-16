@@ -227,7 +227,7 @@ export type Dated = { from: string; value: string | null };
  */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; reviewSla: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; reviewSla: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
 
 /** A reason on the sheet's void list and how many VOID claims were voided with it. */
 export type VoidReason = { reason: string; count: number };
@@ -359,7 +359,7 @@ export const people = $state({
   lastBatch: null as number | null,
   /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
   descendants: { people: 0, dueTotal: '0.00', overdueTotal: '0.00' } as Descendants,
-  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', reviewSla: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', scoreMid: '', scoreHigh: '', reviewSla: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 
 /** The keys the people list can be sorted by on this screen. */
@@ -1070,6 +1070,20 @@ export function personScore(p: Person): number {
   const r = scaled - q * 10000;
   const n = r > 5000 || (r === 5000 && q % 2 !== 0) ? q + 1 : q;
   return n === 0 ? 0 : n;
+}
+
+/**
+ * A person's score band while both score thresholds are set: HIGH at or above the high one, MID
+ * at or above the mid one, else LOW; '' while either is blank.
+ */
+export function personBand(p: Person): '' | 'HIGH' | 'MID' | 'LOW' {
+  const mid = people.settings.scoreMid ?? '';
+  const high = people.settings.scoreHigh ?? '';
+  if (mid === '' || high === '') return '';
+  const score = personScore(p);
+  if (score >= Number(high)) return 'HIGH';
+  if (score >= Number(mid)) return 'MID';
+  return 'LOW';
 }
 
 /** The age buckets a person's open dues are split into, by the claim's age in days on the sheet's today. */
