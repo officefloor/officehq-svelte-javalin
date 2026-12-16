@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { money, people, periodDueCents, type Period } from '../people.svelte';
+  import { fiscalYear, money, people, periodDueCents, type Period } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
 
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -93,6 +93,35 @@
     }
   }
 
+  let fyYear = $state('');
+
+  async function generateFy(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return; // a second press before the first has answered
+    genError = '';
+    generated = null;
+    const y = fyYear.trim();
+    if (!/^\d{4}$/.test(y)) {
+      genError = 'Type the fiscal year as a four-digit year, yyyy.';
+      return;
+    }
+    generating = true;
+    try {
+      const res = await postJson<{ made: number; periods: Period[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/periods/generate-fy`, { year: y });
+      people.periods = res.periods;
+      generated = res.made;
+    } catch (e) {
+      genError = e instanceof HttpError && e.status === 403
+        ? 'Your role may not add periods on this sheet.'
+        : e instanceof HttpError && e.status === 400
+        ? 'Type the fiscal year as a four-digit year, yyyy.'
+        : 'The periods could not be generated.';
+    } finally {
+      generating = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -134,13 +163,14 @@
 <section data-testid="periods">
   <h2>Periods</h2>
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Due total</th><th>Closed</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Closed</th><th></th></tr></thead>
     <tbody>
       {#each people.periods as p (p.name)}
         <tr data-testid="period-row-{p.name}">
           <td data-testid="period-name">{p.name}</td>
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
+          <td data-testid="period-fy">{fiscalYear(p.from)}</td>
           <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
           <td>
@@ -185,5 +215,13 @@
     <button type="submit" data-testid="period-generate" disabled={generating}>Generate monthly periods</button>
     {#if generated !== null}<span>Made <strong data-testid="period-generated">{generated}</strong></span>{/if}
     {#if genError}<p data-testid="period-generate-error">{genError}</p>{/if}
+  </form>
+
+  <form data-testid="period-generate-fy-form" onsubmit={generateFy}>
+    <label>
+      Fiscal year (yyyy)
+      <input data-testid="period-generate-fy-year" bind:value={fyYear} oninput={() => (genError = '')} />
+    </label>
+    <button type="submit" data-testid="period-generate-fy" disabled={generating}>Generate fiscal year</button>
   </form>
 </section>

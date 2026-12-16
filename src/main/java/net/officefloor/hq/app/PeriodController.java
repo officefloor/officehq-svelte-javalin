@@ -117,48 +117,80 @@ public final class PeriodController {
                 c.rollback();
                 throw new BadRequestResponse("the to-date must be on or after the from-date");
             }
-            // Lock the sheet's row so periods added meanwhile cannot overlap the generated ones.
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+            generateMonths(ctx, c, sheet, user, YearMonth.from(from), YearMonth.from(to));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-fy with body {"year"}: generates the twelve monthly
+     * periods of fiscal year FY&lt;year&gt; (from the sheet's fiscal start month of that calendar year)
+     * exactly as {@link #generate} does. Refused (400, writing nothing) when the year is not a
+     * four-digit year. Returns how many were made and all periods.
+     */
+    public static void generateFy(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        FyRequest req = ctx.bodyAsClass(FyRequest.class);
+        String text = req == null || req.year() == null ? "" : req.year().trim();
+        if (!text.matches("[0-9]{4}")) {
+            throw new BadRequestResponse("the fiscal year must be a four-digit year");
+        }
+        int year = Integer.parseInt(text);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            YearMonth first = YearMonth.of(year, SettingsController.fiscalStartMonth(c, sheet));
+            generateMonths(ctx, c, sheet, user, first, first.plusMonths(11));
+        }
+    }
+
+    /**
+     * Adds one monthly period per month from {@code first} to {@code last}, leaving out a month whose
+     * name is already a period or whose days overlap one, commits with a PERIOD_ADDED line for each
+     * and answers how many were made and all periods.
+     */
+    private static void generateMonths(Context ctx, Connection c, String sheet, String user, YearMonth first, YearMonth last)
+            throws SQLException {
+        // Lock the sheet's row so periods added meanwhile cannot overlap the generated ones.
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.executeQuery().close();
+        }
+        List<String> lines = new ArrayList<>();
+        for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
+            String name = m.toString(); // yyyy-MM
+            LocalDate start = m.atDay(1);
+            LocalDate end = m.atEndOfMonth();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
                 ps.setString(1, sheet);
-                ps.executeQuery().close();
-            }
-            List<String> lines = new ArrayList<>();
-            YearMonth last = YearMonth.from(to);
-            for (YearMonth m = YearMonth.from(from); !m.isAfter(last); m = m.plusMonths(1)) {
-                String name = m.toString(); // yyyy-MM
-                LocalDate start = m.atDay(1);
-                LocalDate end = m.atEndOfMonth();
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, name);
-                    ps.setDate(3, Date.valueOf(end));
-                    ps.setDate(4, Date.valueOf(start));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            continue;
-                        }
+                ps.setString(2, name);
+                ps.setDate(3, Date.valueOf(end));
+                ps.setDate(4, Date.valueOf(start));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        continue;
                     }
                 }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, name);
-                    ps.setDate(3, Date.valueOf(start));
-                    ps.setDate(4, Date.valueOf(end));
-                    ps.executeUpdate();
-                }
-                lines.add(Audit.line("PERIOD_ADDED", sheet, user,
-                        "period", name, "from", start.toString(), "to", end.toString()));
             }
-            synchronized (Audit.class) {
-                c.commit();
-                for (String line : lines) {
-                    Audit.record(line);
-                }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, name);
+                ps.setDate(3, Date.valueOf(start));
+                ps.setDate(4, Date.valueOf(end));
+                ps.executeUpdate();
             }
-            ctx.json(new Generated(lines.size(), bySheet(c, sheet)));
+            lines.add(Audit.line("PERIOD_ADDED", sheet, user,
+                    "period", name, "from", start.toString(), "to", end.toString()));
         }
+        synchronized (Audit.class) {
+            c.commit();
+            for (String line : lines) {
+                Audit.record(line);
+            }
+        }
+        ctx.json(new Generated(lines.size(), bySheet(c, sheet)));
     }
 
     /**
@@ -462,6 +494,10 @@ public final class PeriodController {
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
             Map<String, String> personTotals, boolean softClosed) {
+    }
+
+    /** Body of a fiscal year generate: the calendar year its first day falls in. */
+    public record FyRequest(String year) {
     }
 
     /** Body of a period generate; {@code from} blank is the sheet's today. */

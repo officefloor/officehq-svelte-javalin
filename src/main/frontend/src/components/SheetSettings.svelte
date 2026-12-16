@@ -15,6 +15,9 @@
   // The pot (blank for none; not dated): shared out as cuts among each balanced pool's members.
   let pot = $state('');
   let potTouched = $state(false);
+  // The fiscal year start month (1 to 12; not dated): each fiscal year runs twelve months from it.
+  let fiscalStartMonth = $state('');
+  let fiscalTouched = $state(false);
   // The parent sheet's id (blank for none; not dated): its rates stand in for a grade with none here.
   let parent = $state('');
   let parentTouched = $state(false);
@@ -58,7 +61,7 @@
   let entryTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | 'entry' | 'pot' | 'parent' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | 'note' | 'grace' | 'entry' | 'pot' | 'parent' | 'fiscal' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
   let froms = $state<Record<DatedKey, string>>({
@@ -122,7 +125,9 @@
     const potChanged = potTouched || lastFocused === 'pot';
     // The parent sheet likewise.
     const parentChanged = parentTouched || lastFocused === 'parent';
-    const othersTouched = parentChanged || potChanged || limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
+    // The fiscal year start month likewise.
+    const fiscalChanged = fiscalTouched || lastFocused === 'fiscal';
+    const othersTouched = fiscalChanged || parentChanged || potChanged || limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
     // The grace days are saved when typed into, or when they were the field last focused while no
     // other setting was typed into (blanking an already blank field types nothing).
     const graceChanged = graceTouched || (!othersTouched && !capTouched && !proofTouched && !noteTouched && !policyTouched
@@ -131,7 +136,7 @@
     // other setting was typed into.
     const entryChanged = entryTouched || (!othersTouched && !graceChanged && !capTouched && !proofTouched && !noteTouched
       && !policyTouched && !numberingTouched && !PERM_ACTIONS.some((a) => permTouched[a]) && lastFocused === 'entry');
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; parent?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; graceDays?: string; entryDate?: string; cap?: string; pot?: string; parent?: string; fiscalStartMonth?: string; proofThreshold?: string; noteThreshold?: string; gradeTerms?: Partial<Record<Grade, string>>; gradeGrace?: Partial<Record<Grade, string>>; gradeProof?: Partial<Record<Grade, string>>; permissions?: Partial<Record<PermAction, string>> } = {};
     const anyPermTouched = PERM_ACTIONS.some((a) => permTouched[a]);
     for (const a of PERM_ACTIONS) {
       if (!permTouched[a] && !(permFocused === a && lastFocused === null && !anyPermTouched && !othersTouched
@@ -234,6 +239,14 @@
     if (parentChanged) {
       body.parent = parent.trim();
     }
+    if (fiscalChanged) {
+      const month = fiscalStartMonth.trim();
+      if (!/^\d{1,2}$/.test(month) || Number(month) < 1 || Number(month) > 12) {
+        settingsError = 'Type the fiscal year start month as a whole number from 1 to 12.';
+        return;
+      }
+      body.fiscalStartMonth = month;
+    }
     if (proofChanged) {
       const most = proofThreshold.trim();
       if (most !== '' && !LIMIT.test(most)) {
@@ -314,6 +327,7 @@
       capTouched = false;
       potTouched = false;
       parentTouched = false;
+      fiscalTouched = false;
       proofTouched = false;
       noteTouched = false;
       policyTouched = false;
@@ -493,6 +507,13 @@
       <input data-testid="setting-pot" bind:value={pot}
         onfocus={() => (lastFocused = 'pot')}
         oninput={() => { settingsError = ''; potTouched = true; }} />
+    </label>
+    <p>Fiscal year start month <strong data-testid="setting-fiscal-start-month-current">{people.settings.fiscalStartMonth}</strong></p>
+    <label>
+      Fiscal year start month (1 to 12)
+      <input data-testid="setting-fiscal-start-month" bind:value={fiscalStartMonth}
+        onfocus={() => (lastFocused = 'fiscal')}
+        oninput={() => { settingsError = ''; fiscalTouched = true; }} />
     </label>
     <p>Parent sheet <strong data-testid="setting-parent-current">{people.settings.parent}</strong></p>
     <label>

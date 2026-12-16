@@ -90,6 +90,7 @@ public final class SettingsController {
         boolean setCap = req != null && req.cap() != null;
         boolean setPot = req != null && req.pot() != null;
         boolean setParent = req != null && req.parent() != null;
+        boolean setFiscal = req != null && req.fiscalStartMonth() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
         boolean setNote = req != null && req.noteThreshold() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
@@ -112,7 +113,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot && !setParent) {
+        if (!setPerms && !setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setPot && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -248,6 +249,14 @@ public final class SettingsController {
                 }
                 pot = new BigDecimal(text).setScale(2);
             }
+        }
+        Integer fiscalStartMonth = null;
+        if (setFiscal) {
+            String text = req.fiscalStartMonth().trim();
+            if (!text.matches("[0-9]{1,2}") || Integer.parseInt(text) < 1 || Integer.parseInt(text) > 12) {
+                throw new BadRequestResponse("the fiscal year start month must be a whole number from 1 to 12");
+            }
+            fiscalStartMonth = Integer.parseInt(text);
         }
         if (setLate) {
             String text = req.latePct().trim();
@@ -407,6 +416,16 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "pot", "value", pot == null ? "" : pot.toPlainString()));
             }
+            if (setFiscal) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                    ps.setInt(1, fiscalStartMonth);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "fiscal-start-month", "value", Integer.toString(fiscalStartMonth)));
+            }
             if (setParent) {
                 String parent = req.parent().trim();
                 if (!parent.isEmpty()) {
@@ -523,6 +542,7 @@ public final class SettingsController {
         out.put("pot", pot == null ? null : pot.toPlainString());
         String parent = parent(c, sheet);
         out.put("parent", parent == null ? "" : parent);
+        out.put("fiscalStartMonth", Integer.toString(fiscalStartMonth(c, sheet)));
         out.put("parentRates", RateController.ancestorRates(c, sheet));
         BigDecimal proof = proofThreshold(c, sheet, today);
         out.put("proofThreshold", proof == null ? null : proof.toPlainString());
@@ -790,6 +810,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's fiscal year start month, 1 to 12 (1 unless set). */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 1;
+            }
+        }
+    }
+
     /** The sheet's pot: null when it is blank (none). */
     static BigDecimal pot(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
@@ -1005,7 +1035,7 @@ public final class SettingsController {
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
-            Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent) {
+            Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */
