@@ -1,0 +1,211 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 7d63dd4c..43cf7a32 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -71,7 +71,7 @@
+ 
+ <ul data-testid="claim-list">
+   {#each person.claims as c (c.id)}
+-    {@const due = claimDue(c.amount, person.grade)}
++    {@const due = claimDue(c, person.grade)}
+     <li data-testid="claim-row-{c.id}">
+       <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
+       <span data-testid="claim-amount">{c.amount}</span>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index fbd3564a..58721bfd 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -3,7 +3,9 @@ import { getJson, postJson } from './api/http';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+-export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null };
++export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null;
++  /** The due fixed when the claim was settled; null while it is live (not settled, or settled with no rate). */
++  due: string | null };
+ export type ClaimAction = 'open' | 'settle' | 'void';
+ 
+ /** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index bdaeb113..b77497b5 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -1,6 +1,6 @@
+ // The active sheet's rate for each grade (a percent with two decimals), and the dues they give.
+ import { getJson, postJson } from './api/http';
+-import { GRADES, cents, claimedCents, type Grade, type Person } from './people.svelte';
++import { GRADES, cents, claimedCents, type Claim, type Grade, type Person } from './people.svelte';
+ 
+ export type Rate = { grade: Grade; pct: string };
+ 
+@@ -36,9 +36,9 @@ function dueCents(amountCents: number, grade: Grade): number | null {
+   return Number((exact + 5000n) / 10000n);
+ }
+ 
+-/** A claim's due for its person's grade, in cents; null when the grade has no rate. */
+-export function claimDue(amount: string, grade: Grade): number | null {
+-  return dueCents(cents(amount), grade);
++/** A claim's due, in cents: the figure fixed when it was settled, else live at its person's grade's rate; null with neither. */
++export function claimDue(c: Claim, grade: Grade): number | null {
++  return c.due !== null ? cents(c.due) : dueCents(cents(c.amount), grade);
+ }
+ 
+ /** A person's due-total: their claimed times their grade's rate, in cents; null with no rate. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 1286988c..bdd0bdf6 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -5,6 +5,7 @@ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
++import java.math.RoundingMode;
+ import java.sql.Connection;
+ import java.sql.Date;
+ import java.sql.PreparedStatement;
+@@ -94,7 +95,7 @@ public final class ClaimController {
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     ctx.status(201).json(new Claim(keys.getLong(1), personId,
+-                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null));
++                            v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null));
+                 }
+             }
+         }
+@@ -119,14 +120,15 @@ public final class ClaimController {
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT c.person_id, p.name, c.status, c.number FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
++                    "SELECT c.person_id, p.name, c.status, c.number, c.due FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                 ps.setLong(1, claimId);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     rs.next();
+                     Integer number = (Integer) rs.getObject(4);
+                     audit("CLAIM_EDITED", sheet, Audit.user(ctx), rs.getString(2), v, number);
+                     ctx.json(new Claim(claimId, rs.getLong(1),
+-                            v.amount().toPlainString(), v.date().toString(), v.note(), rs.getString(3), number));
++                            v.amount().toPlainString(), v.date().toString(), v.note(), rs.getString(3), number,
++                            money(rs.getBigDecimal(5))));
+                 }
+             }
+         }
+@@ -184,26 +186,62 @@ public final class ClaimController {
+         } else if (t == Transition.VOID) {
+             number = null;
+         }
+-        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET status = ?, number = ? WHERE id = ?")) {
++        // Settling fixes the claim's due at the rate its person's grade has now (none without a rate).
++        BigDecimal due = t == Transition.SETTLE ? currentDue(c, sheet, claimId) : null;
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE claim SET status = ?, number = ?, due = ? WHERE id = ?")) {
+             ps.setString(1, t.to);
+             ps.setObject(2, number, java.sql.Types.INTEGER);
+-            ps.setLong(3, claimId);
++            ps.setBigDecimal(3, due);
++            ps.setLong(4, claimId);
+             ps.executeUpdate();
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number"
++                "SELECT c.person_id, p.name, c.amount, c.claim_date, c.note, c.status, c.number, c.due"
+                         + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+             ps.setLong(1, claimId);
+             try (ResultSet rs = ps.executeQuery()) {
+                 rs.next();
+                 Valid v = new Valid(rs.getBigDecimal(3).setScale(2), rs.getDate(4).toLocalDate(), rs.getString(5));
+-                audit(t.event, sheet, user, rs.getString(2), v, audited);
++                if (t == Transition.SETTLE) {
++                    String shown = due == null ? "n/a" : money(due);
++                    audit(t.event, sheet, user, rs.getString(2), v, audited, "due=" + shown);
++                } else {
++                    audit(t.event, sheet, user, rs.getString(2), v, audited);
++                }
+                 return new Claim(claimId, rs.getLong(1), v.amount().toPlainString(),
+-                        v.date().toString(), v.note(), rs.getString(6), (Integer) rs.getObject(7));
++                        v.date().toString(), v.note(), rs.getString(6), (Integer) rs.getObject(7),
++                        money(rs.getBigDecimal(8)));
++            }
++        }
++    }
++
++    /**
++     * The claim's due at its person's grade's current rate: amount × rate ÷ 100, rounded half up to
++     * the cent; null when the grade has no rate.
++     */
++    private static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT c.amount, r.pct FROM claim c JOIN person p ON p.id = c.person_id"
++                        + " LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade"
++                        + " WHERE c.id = ? AND c.sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                BigDecimal pct = rs.getBigDecimal(2);
++                if (pct == null) {
++                    return null;
++                }
++                return rs.getBigDecimal(1).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
+             }
+         }
+     }
+ 
++    private static String money(BigDecimal value) {
++        return value == null ? null : value.setScale(2).toPlainString();
++    }
++
+     /**
+      * Takes the sheet's next claim number. The sheet's row stays locked until the transaction ends,
+      * so claims opened at the same moment get consecutive numbers; a rollback gives the number back.
+@@ -229,14 +267,14 @@ public final class ClaimController {
+     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Claim>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
++                "SELECT id, person_id, amount, claim_date, note, status, number, due FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Claim claim = new Claim(rs.getLong(1), rs.getLong(2),
+                             rs.getBigDecimal(3).setScale(2).toPlainString(),
+                             rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+-                            (Integer) rs.getObject(7));
++                            (Integer) rs.getObject(7), money(rs.getBigDecimal(8)));
+                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
+                 }
+             }
+@@ -269,12 +307,14 @@ public final class ClaimController {
+ 
+     /** Records a claim change: amounts with two decimals, as the screen shows them; dates yyyy-mm-dd. */
+     /** A claim that has a number carries it at the end of the line. */
+-    private static void audit(String event, String sheet, String user, String person, Valid v, Integer number) {
++    private static void audit(String event, String sheet, String user, String person, Valid v, Integer number,
++            String... extra) {
+         List<String> fields = new ArrayList<>(List.of("person=" + person,
+                 "amount=" + v.amount().setScale(2).toPlainString(), "date=" + v.date()));
+         if (number != null) {
+             fields.add("number=" + number);
+         }
++        fields.addAll(List.of(extra));
+         Audit.change(event, sheet, user, fields.toArray(String[]::new));
+     }
+ 
+@@ -285,6 +325,6 @@ public final class ClaimController {
+     }
+ 
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+-            Integer number) {
++            Integer number, String due) {
+     }
+ }
+diff --git a/src/main/resources/db/migration/V9__claim_frozen_due.sql b/src/main/resources/db/migration/V9__claim_frozen_due.sql
+new file mode 100644
+index 00000000..e19c1734
+--- /dev/null
++++ b/src/main/resources/db/migration/V9__claim_frozen_due.sql
+@@ -0,0 +1,4 @@
++-- A settled claim's due, fixed at the moment it was settled: its amount times its person's grade's
++-- rate then, rounded half up to the cent. Later rate or grade changes do not alter it. Null while
++-- the claim is not settled, or when its grade had no rate at settling; then the due stays live.
++ALTER TABLE claim ADD COLUMN due DECIMAL(19, 2);
