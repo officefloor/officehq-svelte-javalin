@@ -40,7 +40,7 @@ public class V59__claim_terms extends BaseJavaMigration {
         try (PreparedStatement up = c.prepareStatement("UPDATE claim SET terms = ? WHERE id = ?")) {
             for (Row r : rows) {
                 Set<LocalDate> holidays = HolidayController.dates(c, r.sheet());
-                int terms = SettingsController.termsFor(c, r.sheet(), r.personId(), r.date());
+                int terms = SettingsController.termsOn(c, r.sheet(), r.personId(), r.date());
                 if (!HolidayController.businessDaysAfter(holidays, r.date(), terms).equals(r.dueBy())) {
                     terms = 0;
                     for (LocalDate d = r.date().plusDays(1); !d.isAfter(r.dueBy()); d = d.plusDays(1)) {

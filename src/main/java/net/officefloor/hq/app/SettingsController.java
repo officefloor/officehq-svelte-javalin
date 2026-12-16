@@ -853,10 +853,9 @@ public final class SettingsController {
     }
 
     /**
-     * The due-by of a claim of a person dated {@code date}: the terms-th business day after the date
-     * (see {@link HolidayController#businessDaysAfter}), for the person's own terms, or else the
-     * terms of the person's grade in force on that date, or else the sheet's terms in force then
-     * (when that grade has none of its own, or the person has no grade then).
+     * The due-by of a claim of a person dated {@code date} created now: the terms-th business day after
+     * the date (see {@link HolidayController#businessDaysAfter}), for the terms in force on the day the
+     * claim is created (the sheet's today, see {@link #termsFor}).
      */
     static java.time.LocalDate dueBy(Connection c, String sheet, long personId, java.time.LocalDate date)
             throws SQLException {
@@ -864,8 +863,21 @@ public final class SettingsController {
                 termsFor(c, sheet, personId, date));
     }
 
-    /** The terms in days a claim of the person dated {@code date} gets (see {@link #dueBy}). */
+    /**
+     * The terms in days a claim of the person dated {@code date} created now gets (see {@link #dueBy}):
+     * those in force on the day it is created, the sheet's today, whatever its date.
+     */
     public static int termsFor(Connection c, String sheet, long personId, java.time.LocalDate date)
+            throws SQLException {
+        return termsOn(c, sheet, personId, SheetController.today(c, sheet));
+    }
+
+    /**
+     * The terms in days in force on {@code date} for the person: the person's own terms then, or else
+     * the terms then of the grade they had that day, or else the sheet's terms then (when that grade
+     * has none of its own, or the person had no grade then).
+     */
+    public static int termsOn(Connection c, String sheet, long personId, java.time.LocalDate date)
             throws SQLException {
         Integer person = PersonController.ownTerms(c, sheet, personId, date);
         if (person != null) {

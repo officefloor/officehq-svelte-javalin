@@ -49,7 +49,7 @@ export type Claim = {
   statedDue: string | null;
   /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
   /** Its due-by (yyyy-MM-dd), fixed when it was created: the terms-th business day after its
-   *  date (skipping weekends and the sheet's holidays), for the first of the person's own terms, their grade's terms, the sheet's terms, as in force on that date. */
+   *  date (skipping weekends and the sheet's holidays), for the first of the person's own terms, their grade's terms, the sheet's terms, as in force on the day it was created (the sheet's today then). */
   dueBy: string;
   corrects: string | null;
   /** Its external reference, unique on the sheet without regard to case; null when none. */
@@ -198,7 +198,7 @@ export type Delegation = { user: string; by: string; from: string; to: string };
  * may settle (a due of n/a is within any limit; stewards settle anything), `floor` (two decimals)
  * the least a claim's live due can be, `terms` the days a claim is due within, `gradeTerms` each
  * grade's own terms (a grade left out uses `terms`; a claim's due-by is fixed when it is created,
- * from the terms of its person's grade on its date), `gradeGrace` each grade's grace days (a grade
+ * from the terms in force on the day it is created, the sheet's today), `gradeGrace` each grade's grace days (a grade
  * left out has none; a claim is overdue only once its due-by plus the grace of its person's grade on
  * its date, as in force then, is past), `latePct` (two decimals) the percent of its figure an overdue claim's due
  * gains for every full 30 days it is overdue, `policyDate` (yyyy-MM-dd, or '' for the sheet's today)

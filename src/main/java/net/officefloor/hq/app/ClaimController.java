@@ -2115,7 +2115,7 @@ public final class ClaimController {
      * when never opened), and whether its person's last statement bound it (stated) with the due
      * it was bound to (null when it had none), and for a correction (a negative amount) the
      * number of the settled claim it corrects (null otherwise), and its due-by (yyyy-MM-dd), fixed
-     * when it was created from the terms of its person's grade in force on its date, and its
+     * when it was created from the terms in force on the day it was created (the sheet's today then), and its
      * status log, oldest first (see {@link #log}), and how many proofs it has, and for a claim split
      * off another the original's number (null otherwise), and whether it was added while its period
      * was soft-closed (a late entry), and the last day (yyyy-MM-dd) a reminder was written for it
