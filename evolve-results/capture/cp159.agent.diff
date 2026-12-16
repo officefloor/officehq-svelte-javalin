@@ -1,0 +1,51 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 7614662b..7b0d0ec3 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -2,7 +2,7 @@
+   import { fig } from '../locale.svelte';
+   import { shows } from '../columns.svelte';
+   import { session } from '../session.svelte';
+-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
++  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
+   import { HttpError, postJson } from '../api/http';
+   import { untrack } from 'svelte';
+ 
+@@ -1097,7 +1097,8 @@
+     {#if shows('due-total')}<td data-testid="person-due-total">{fig(dueTotal)}</td>{/if}
+     <td data-testid="person-periods">
+       {#each people.periods as period (period.name)}
+-        <span>{period.name}: <span data-testid="person-period-{period.name}-due-total">{fig(money(personPeriodDueCents(person, period)))}</span></span>
++        <span>{period.name}: <span data-testid="person-period-{period.name}-due-total">{fig(money(personPeriodDueCents(person, period)))}</span>
++          carried <span data-testid="person-period-{period.name}-carried">{fig(money(personPeriodCarriedCents(person, period)))}</span></span>
+       {/each}
+     </td>
+     {#if shows('excess')}<td data-testid="person-excess">{fig(excess)}</td>{/if}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 19e2ad22..9a85f261 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -486,6 +486,23 @@ export function personPeriodDueCents(p: Person, period: Period): number {
+   return sum;
+ }
+ 
++/**
++ * A person's carried figure for a period, in cents: the dues (as shown now) of their claims that
++ * count at the end of its last day (`countsAsOf`) whose due-by falls in a period ending before it
++ * starts, and that were still OPEN or PENDING then (by the status log).
++ */
++export function personPeriodCarriedCents(p: Person, period: Period): number {
++  let sum = 0;
++  for (const c of p.claims) {
++    const from = periodOf(c.dueBy);
++    if (from === undefined || from.to >= period.from) continue;
++    const status = statusAsOf(c, period.to);
++    if (status !== 'OPEN' && status !== 'PENDING') continue;
++    if (countsAsOf(c, p, period.to)) sum += dueCents(c, p) ?? 0;
++  }
++  return sum;
++}
++
+ /** A period's due-total, in cents: the people's figures for it (`personPeriodDueCents`) added up. */
+ export function periodDueCents(period: Period): number {
+   return people.list.reduce((sum, p) => sum + personPeriodDueCents(p, period), 0);

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 159,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp159_carried-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period, a carried figure: the due of their claims that count\nwhich belong to a period ending before this period starts and were still OPEN or\nPENDING at the end of this period (by the status log, as the period figures count). A period with\nnothing carried shows 0.00.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3f4752c4bb37274ac171e4293ba9c06e0b668938",
+  "reset_sha": "",
+  "preagent_sha": "b230a8a07f813acf232edbfc9b87cf515c71e7e4",
+  "prev_sha": "b230a8a07f813acf232edbfc9b87cf515c71e7e4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.42770579999999997,
+    "input_tokens": 26,
+    "output_tokens": 3736,
+    "cache_read_tokens": 421369,
+    "cache_creation_tokens": 33576,
+    "num_turns": 14,
+    "duration_ms": 170616,
+    "duration_api_ms": 49092,
+    "model": "claude-opus-5-5",
+    "session_id": "496a4cbd-6e89-4b93-adf9-688b8cb5d1c7",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows a carried figure for every period, and `bin/e2e` passes all 4 acceptance tests.\n\n**What changed** (front end only, no server or database changes):\n- **`people.svelte.ts`:** a new `personPeriodCarriedCents(person, period)` adds up the due of a person's claims that meet three conditions:\n  - the claim belongs to a period (by its due-by date) that ends before this period starts;\n  - by the status log, it was still OPEN or PENDING at the end of this period;\n  - it counts at that date by the same rule the period figures use, so held and deferred claims are left out.\n  \n  The due used is the one the claim shows now, which for a settled claim is the due fixed when it was settled. A period with nothing carried shows 0.00.\n- **`PersonRow.svelte`:** each period's cell now shows `carried` next to its due figure, under `data-testid=\"person-period-<name>-carried\"`.\n\nThe carried figure is worked out from current data even when a period is closed or soft-closed. It doesn't use the fixed figures a close records, as the period due figure does. The request didn't cover that case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.42770579999999997,
+        "num_turns": 14,
+        "duration_ms": 170616,
+        "duration_api_ms": 49092,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp159.agent.jsonl",
+  "agent_diff_file": "cp159.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
