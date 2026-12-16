@@ -21,7 +21,9 @@ import java.util.regex.Pattern;
  * user name (clerk, the default for any name, or steward). A clerk can settle a claim only when
  * its due is at or below the clerk limit (a due of n/a is within any limit); a steward settles any.
  * The policy date (blank: the sheet's today) decides how a claim's live figures round: a claim
- * dated before it rounds half up, one dated on or after it half to even.
+ * dated before it rounds half up, one dated on or after it half to even. Period numbering from (a
+ * date; blank is off): while set and the sheet's today is on or after it, a claim opened is
+ * numbered within its period.
  */
 public final class SettingsController {
 
@@ -89,6 +91,19 @@ public final class SettingsController {
                 throw new BadRequestResponse(refusal);
             }
         }
+        String rawNumbering = body == null || body.periodNumberingFrom() == null ? null : body.periodNumberingFrom().trim();
+        java.time.LocalDate numberingFrom = null;
+        if (rawNumbering != null && !rawNumbering.isEmpty()) {
+            String refusal = "Enter the period numbering from date as YYYY-MM-DD, or leave it blank for off.";
+            if (!DATE.matcher(rawNumbering).matches()) {
+                throw new BadRequestResponse(refusal);
+            }
+            try {
+                numberingFrom = java.time.LocalDate.parse(rawNumbering);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BadRequestResponse(refusal);
+            }
+        }
         BigDecimal floor = null;
         if (rawFloor != null) {
             if (!MONEY.matcher(rawFloor).matches()) {
@@ -148,6 +163,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=policy-date",
                         "value=" + (policyDate == null ? "" : policyDate.toString()));
+            }
+            if (rawNumbering != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET period_numbering_from = ? WHERE id = ?")) {
+                    ps.setObject(1, numberingFrom == null ? null : java.sql.Date.valueOf(numberingFrom), java.sql.Types.DATE);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=period-numbering-from",
+                        "value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
             }
             ctx.json(settings(c, sheet));
         }
@@ -255,6 +279,17 @@ public final class SettingsController {
         return set != null ? set : SheetController.today(c, sheet);
     }
 
+    /** The sheet's period numbering from date; null when blank (period numbering is off). */
+    static java.time.LocalDate periodNumberingFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         BigDecimal floor = floor(c, sheet);
@@ -269,7 +304,8 @@ public final class SettingsController {
             }
         }
         return new Settings(limit == null ? null : limit.setScale(2).toPlainString(), floor.toPlainString(),
-                terms(c, sheet), latePct(c, sheet).toPlainString(), roles, policyDateSetString(c, sheet));
+                terms(c, sheet), latePct(c, sheet).toPlainString(), roles, policyDateSetString(c, sheet),
+                periodNumberingFromString(c, sheet));
     }
 
     private static String policyDateSetString(Connection c, String sheet) throws SQLException {
@@ -277,7 +313,13 @@ public final class SettingsController {
         return d == null ? "" : d.toString();
     }
 
-    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
+    private static String periodNumberingFromString(Connection c, String sheet) throws SQLException {
+        java.time.LocalDate d = periodNumberingFrom(c, sheet);
+        return d == null ? "" : d.toString();
+    }
+
+    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+            String periodNumberingFrom) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -288,6 +330,6 @@ public final class SettingsController {
 
     /** The sheet's settings; {@code clerkLimit} is null when there is no limit. */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
-            String policyDate) {
+            String policyDate, String periodNumberingFrom) {
     }
 }

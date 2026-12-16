@@ -76,7 +76,7 @@
   <label>Amount <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} oninput={() => (error = '')} /></label>
   <label>Date <input data-testid="claim-form-date" placeholder="YYYY-MM-DD" bind:value={date} oninput={() => (error = '')} /></label>
   <label>Note <input data-testid="claim-form-note" bind:value={note} oninput={() => (error = '')} /></label>
-  <label>Corrects # <input data-testid="claim-form-corrects" inputmode="numeric" placeholder="for a negative amount" bind:value={corrects} oninput={() => (error = '')} /></label>
+  <label>Corrects # <input data-testid="claim-form-corrects" placeholder="for a negative amount" bind:value={corrects} oninput={() => (error = '')} /></label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>

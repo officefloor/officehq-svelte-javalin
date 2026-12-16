@@ -18,6 +18,8 @@
   let latePctChanged = $state(false);
   let policyDate = $state(settings.policyDate);
   let policyDateChanged = $state(false);
+  let numberingFrom = $state(settings.periodNumberingFrom);
+  let numberingFromChanged = $state(false);
   let error = $state('');
   let saving = $state(false);
 
@@ -37,10 +39,12 @@
         floor: floorChanged || (floor.trim() !== '' && floor.trim() !== settings.floor) ? floor : undefined,
         terms: termsChanged || (terms.trim() !== '' && terms.trim() !== String(settings.terms)) ? terms : undefined,
         policyDate: policyDateChanged || policyDate.trim() !== settings.policyDate ? policyDate : undefined,
+        periodNumberingFrom: numberingFromChanged || numberingFrom.trim() !== settings.periodNumberingFrom ? numberingFrom : undefined,
         latePct: latePctChanged || (latePct.trim() !== '' && latePct.trim() !== settings.latePct) ? latePct : undefined,
       });
       latePctChanged = false;
       policyDateChanged = false;
+      numberingFromChanged = false;
       limitChanged = false;
       floorChanged = false;
       termsChanged = false;
@@ -91,6 +95,10 @@
       Policy date
       <input data-testid="setting-policy-date" placeholder="blank: the sheet's today" bind:value={policyDate} oninput={() => { error = ''; policyDateChanged = true; }} onkeydown={() => { error = ''; policyDateChanged = true; }} />
     </label>
+    <label>
+      Period numbering from
+      <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={numberingFrom} oninput={() => { error = ''; numberingFromChanged = true; }} onkeydown={() => { error = ''; numberingFromChanged = true; }} />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
@@ -99,6 +107,8 @@
   <p>Terms in force: <span data-testid="setting-terms-current">{settings.terms}</span> days</p>
   <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span>% per 30 days overdue</p>
   <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate}</span> (blank: the sheet's today; a claim dated before it rounds half up, on or after it half to even)</p>
+
+  <p>Period numbering from: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</span> (blank: off; on or after it, a claim opened is numbered within its period, or X-n in no period)</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole}>

@@ -9,7 +9,9 @@ import { getJson, postJson } from './api/http';
 export type Role = { user: string; role: string };
 export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[];
   /** The policy date set (YYYY-MM-DD); '' when blank, and the sheet's today is the policy date. */
-  policyDate: string };
+  policyDate: string;
+  /** Period numbering from (YYYY-MM-DD); '' when blank (off). */
+  periodNumberingFrom: string };
 
 export const ROLES = ['clerk', 'steward'] as const;
 
@@ -19,7 +21,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '' });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '' });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -36,6 +38,7 @@ function apply(s: Settings): void {
   settings.latePct = s.latePct;
   settings.roles = s.roles;
   settings.policyDate = s.policyDate ?? '';
+  settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
 }
 
 /** Re-read the sheet's settings from the store. */
@@ -45,13 +48,13 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '' });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '' });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<void> {
-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<void> {
+  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -76,6 +79,11 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     const v = changed.policyDate.trim();
     if (v && !DATE.test(v)) throw new Error("Enter the policy date as YYYY-MM-DD, or leave it blank for the sheet's today.");
     body.policyDate = v;
+  }
+  if (changed.periodNumberingFrom !== undefined) {
+    const v = changed.periodNumberingFrom.trim();
+    if (v && !DATE.test(v)) throw new Error('Enter the period numbering from date as YYYY-MM-DD, or leave it blank for off.');
+    body.periodNumberingFrom = v;
   }
   apply(await postJson<Settings>(`${base(sheet)}/settings`, body));
 }

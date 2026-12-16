@@ -3,7 +3,9 @@ import { getJson, postJson } from './api/http';
 
 export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus; number: number | null;
+export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+  /** Given when opened: the sheet-wide number (1, 2, ...), or within its period (P1-1, X-1). */
+  number: string | null;
   /** The due fixed when the claim was settled; null while it is live (not settled, or settled with no rate). */
   due: string | null;
   /** The signed-in user who opened the claim; null until it is opened. */
@@ -12,7 +14,7 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   stated: boolean;
   statedDue: string | null;
   /** A correction (a negative amount): the number of the settled claim it corrects; null otherwise. */
-  corrects: number | null };
+  corrects: string | null };
 export type ClaimAction = 'open' | 'settle' | 'void';
 
 /** Only OPEN and SETTLED claims count toward claimed, due-total and every total, and the OPEN
@@ -141,7 +143,7 @@ export function patronsOf(p: Person): Person[] {
 }
 
 const AMOUNT = /^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/;
-const NUMBER = /^\d{1,9}$/;
+const NUMBER = /^(\d{1,9}|\S.{0,99}-\d{1,9})$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A claim's fields as sent. A negative amount is a correction and must name the number of the
