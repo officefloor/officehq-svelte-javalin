@@ -1284,155 +1284,9 @@ public final class PersonController {
                 if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
                     throw new ForbiddenResponse("Only a steward can merge people.");
                 }
-                String from = lockedName(c, sheet, personId);
-                String into = lockedName(c, sheet, intoId);
-                if (personId == intoId) {
-                    throw new ConflictResponse("A person cannot be merged into themselves.");
-                }
-                if (isRetired(c, personId) || isRetired(c, intoId)) {
-                    throw new ConflictResponse("A retired person cannot be merged, nor merged into.");
-                }
-                // Claims: listed after the other's, in the order they were listed, unbound.
-                List<Long> claimIds = new ArrayList<>();
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM claim WHERE person_id = ? ORDER BY listed, id")) {
-                    ps.setLong(1, personId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            claimIds.add(rs.getLong(1));
-                        }
-                    }
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
-                                + " listed = NEXT VALUE FOR claim_listed_seq WHERE id = ?")) {
-                    for (long claimId : claimIds) {
-                        ps.setLong(1, intoId);
-                        ps.setLong(2, claimId);
-                        ps.executeUpdate();
-                    }
-                }
-                // Name and aliases become the other's aliases.
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person_alias SET person_id = ? WHERE person_id = ?")) {
-                    ps.setLong(1, intoId);
-                    ps.setLong(2, personId);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
-                    ps.setString(1, sheet);
-                    ps.setLong(2, intoId);
-                    ps.setString(3, from);
-                    ps.executeUpdate();
-                }
-                // Patrons: the merged person's are added to the other's.
-                List<Long> patrons = new ArrayList<>();
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT patron_id FROM person_patron WHERE person_id = ? ORDER BY seq")) {
-                    ps.setLong(1, personId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            patrons.add(rs.getLong(1));
-                        }
-                    }
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "DELETE FROM person_patron WHERE person_id = ?")) {
-                    ps.setLong(1, personId);
-                    ps.executeUpdate();
-                }
-                for (long patronId : patrons) {
-                    if (patronId != intoId) {
-                        addPatronOnce(c, intoId, patronId);
-                    }
-                }
-                // Anyone naming the merged person as patron names the other instead.
-                List<Long> naming = new ArrayList<>();
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT person_id FROM person_patron WHERE patron_id = ? ORDER BY seq")) {
-                    ps.setLong(1, personId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            naming.add(rs.getLong(1));
-                        }
-                    }
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "DELETE FROM person_patron WHERE patron_id = ?")) {
-                    ps.setLong(1, personId);
-                    ps.executeUpdate();
-                }
-                for (long namer : naming) {
-                    if (namer != intoId) {
-                        addPatronOnce(c, namer, intoId);
-                    }
-                }
-                // Pool memberships move; shares are added where the other is already a member.
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE pool_member m SET share = share + (SELECT x.share FROM pool_member x"
-                                + " WHERE x.pool_id = m.pool_id AND x.person_id = ?)"
-                                + " WHERE m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member x"
-                                + " WHERE x.pool_id = m.pool_id AND x.person_id = ?)")) {
-                    ps.setLong(1, personId);
-                    ps.setLong(2, intoId);
-                    ps.setLong(3, personId);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "DELETE FROM pool_member m WHERE m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member x"
-                                + " WHERE x.pool_id = m.pool_id AND x.person_id = ?)")) {
-                    ps.setLong(1, personId);
-                    ps.setLong(2, intoId);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE pool_member SET person_id = ? WHERE person_id = ?")) {
-                    ps.setLong(1, intoId);
-                    ps.setLong(2, personId);
-                    ps.executeUpdate();
-                }
-                // Closed periods' totals follow the claims.
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE period_person_total t SET total = total + (SELECT x.total FROM period_person_total x"
-                                + " WHERE x.period_id = t.period_id AND x.person_id = ?)"
-                                + " WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM period_person_total x"
-                                + " WHERE x.period_id = t.period_id AND x.person_id = ?)")) {
-                    ps.setLong(1, personId);
-                    ps.setLong(2, intoId);
-                    ps.setLong(3, personId);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "DELETE FROM period_person_total t WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM"
-                                + " period_person_total x WHERE x.period_id = t.period_id AND x.person_id = ?)")) {
-                    ps.setLong(1, personId);
-                    ps.setLong(2, intoId);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE period_person_total SET person_id = ? WHERE person_id = ?")) {
-                    ps.setLong(1, intoId);
-                    ps.setLong(2, personId);
-                    ps.executeUpdate();
-                }
-                // Dropped with the person.
-                for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade")) {
-                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
-                        ps.setLong(1, personId);
-                        ps.executeUpdate();
-                    }
-                }
-                try (PreparedStatement ps = c.prepareStatement("DELETE FROM person WHERE id = ? AND sheet_id = ?")) {
-                    ps.setLong(1, personId);
-                    ps.setString(2, sheet);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET version = version + 1 WHERE id = ?")) {
-                    ps.setLong(1, intoId);
-                    ps.executeUpdate();
-                }
+                String[] names = mergeRows(c, sheet, personId, intoId);
+                String from = names[0];
+                String into = names[1];
                 Person out = person(c, sheet, intoId);
                 c.commit();
                 Audit.change("PERSON_MERGED", sheet, user, "from=" + from, "into=" + into);
@@ -1444,6 +1298,164 @@ public final class PersonController {
                 c.setAutoCommit(true);
             }
         }
+    }
+
+    /**
+     * Merges the person into the other on the sheet, as {@link #merge} describes, in the caller's
+     * transaction; refuses (409) merging a person into themselves or when either is retired.
+     * Returns the merged person's name and the other's.
+     */
+    static String[] mergeRows(Connection c, String sheet, long personId, long intoId) throws SQLException {
+        String from = lockedName(c, sheet, personId);
+        String into = lockedName(c, sheet, intoId);
+        if (personId == intoId) {
+            throw new ConflictResponse("A person cannot be merged into themselves.");
+        }
+        if (isRetired(c, personId) || isRetired(c, intoId)) {
+            throw new ConflictResponse("A retired person cannot be merged, nor merged into.");
+        }
+        // Claims: listed after the other's, in the order they were listed, unbound.
+        List<Long> claimIds = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM claim WHERE person_id = ? ORDER BY listed, id")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    claimIds.add(rs.getLong(1));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                        + " listed = NEXT VALUE FOR claim_listed_seq WHERE id = ?")) {
+            for (long claimId : claimIds) {
+                ps.setLong(1, intoId);
+                ps.setLong(2, claimId);
+                ps.executeUpdate();
+            }
+        }
+        // Name and aliases become the other's aliases.
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person_alias SET person_id = ? WHERE person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, intoId);
+            ps.setString(3, from);
+            ps.executeUpdate();
+        }
+        // Patrons: the merged person's are added to the other's.
+        List<Long> patrons = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT patron_id FROM person_patron WHERE person_id = ? ORDER BY seq")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    patrons.add(rs.getLong(1));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM person_patron WHERE person_id = ?")) {
+            ps.setLong(1, personId);
+            ps.executeUpdate();
+        }
+        for (long patronId : patrons) {
+            if (patronId != intoId) {
+                addPatronOnce(c, intoId, patronId);
+            }
+        }
+        // Anyone naming the merged person as patron names the other instead.
+        List<Long> naming = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id FROM person_patron WHERE patron_id = ? ORDER BY seq")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    naming.add(rs.getLong(1));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM person_patron WHERE patron_id = ?")) {
+            ps.setLong(1, personId);
+            ps.executeUpdate();
+        }
+        for (long namer : naming) {
+            if (namer != intoId) {
+                addPatronOnce(c, namer, intoId);
+            }
+        }
+        // Pool memberships move; shares are added where the other is already a member.
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE pool_member m SET share = share + (SELECT x.share FROM pool_member x"
+                        + " WHERE x.pool_id = m.pool_id AND x.person_id = ?)"
+                        + " WHERE m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member x"
+                        + " WHERE x.pool_id = m.pool_id AND x.person_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, personId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM pool_member m WHERE m.person_id = ? AND EXISTS (SELECT 1 FROM pool_member x"
+                        + " WHERE x.pool_id = m.pool_id AND x.person_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE pool_member SET person_id = ? WHERE person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
+        // Closed periods' totals follow the claims.
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period_person_total t SET total = total + (SELECT x.total FROM period_person_total x"
+                        + " WHERE x.period_id = t.period_id AND x.person_id = ?)"
+                        + " WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM period_person_total x"
+                        + " WHERE x.period_id = t.period_id AND x.person_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, personId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM period_person_total t WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM"
+                        + " period_person_total x WHERE x.period_id = t.period_id AND x.person_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period_person_total SET person_id = ? WHERE person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
+        // Dropped with the person.
+        for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade")) {
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
+                ps.setLong(1, personId);
+                ps.executeUpdate();
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET version = version + 1 WHERE id = ?")) {
+            ps.setLong(1, intoId);
+            ps.executeUpdate();
+        }
+        return new String[] {from, into};
     }
 
     /** Names the patron as the person's, unless already named. */
