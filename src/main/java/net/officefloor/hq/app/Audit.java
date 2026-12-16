@@ -115,7 +115,7 @@ public final class Audit {
     }
 
     /** The lines that only report figures: they never carry for=. */
-    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
+    private static final java.util.Set<String> FIGURES = java.util.Set.of("ROLLUP", "TOTALS", "ALERT", "SNAPSHOT");
 
     /**
      * A change's line made by a user acting as a steward by delegation (one covering the sheet's

@@ -83,9 +83,17 @@ public final class SheetController {
                 ps.setString(2, id);
                 ps.executeUpdate();
             }
-            // A today change has no line of its own: the periods it closed (their grace days past),
-            // then the figures it moved.
-            Audit.commit(c, id, user, before, PeriodController.autoClose(c, id, user));
+            // A today change has no line of its own: a SNAPSHOT per person of their due-total on the
+            // day being left (in list order), the periods it closed (their grace days past), then
+            // the figures it moved.
+            java.util.List<String> entries = new java.util.ArrayList<>();
+            if (!today.equals(before.today())) {
+                for (Rollup.Figures f : before.people().values()) {
+                    entries.add(Audit.line("SNAPSHOT", id, user, "name", f.name(), "due-total", f.dueTotal()));
+                }
+            }
+            entries.addAll(PeriodController.autoClose(c, id, user));
+            Audit.commit(c, id, user, before, entries);
         }
         ctx.json(view(id, user));
     }

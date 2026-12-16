@@ -29,7 +29,7 @@ public final class Rollup {
     }
 
     /** Everyone's figures by person id, in the order they were added, and the sheet's totals. */
-    public record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal,
+    public record Snapshot(LocalDate today, Map<Long, Figures> people, String claimedTotal, String dueTotal,
             String overdueTotal) {
     }
 
@@ -83,7 +83,7 @@ public final class Rollup {
                 }
             }
         }
-        return new Snapshot(people, claimedTotal.toPlainString(), trimmedSum(dues).setScale(2).toPlainString(),
+        return new Snapshot(today, people, claimedTotal.toPlainString(), trimmedSum(dues).setScale(2).toPlainString(),
                 trimmedSum(overdues).setScale(2).toPlainString());
     }
 
