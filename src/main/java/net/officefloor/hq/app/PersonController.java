@@ -46,6 +46,8 @@ public final class PersonController {
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
                 executeUnique(ps);
+                Audit.change("PERSON_ADDED", sheet, Audit.user(ctx),
+                        "name=" + body.name(), "grade=" + body.grade());
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), List.of()));
@@ -69,6 +71,8 @@ public final class PersonController {
             if (executeUnique(ps) == 0) {
                 throw new NotFoundResponse("No such person");
             }
+            Audit.change("PERSON_EDITED", sheet, Audit.user(ctx),
+                    "name=" + body.name(), "grade=" + body.grade());
             ctx.json(new Person(personId, body.name(), body.grade(),
                     ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of())));
         }

@@ -1,6 +1,8 @@
 package net.officefloor.hq.app;
 
+import io.javalin.http.Context;
 import java.io.IOException;
+import java.net.URLDecoder;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -37,6 +39,28 @@ public final class Audit {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Append the record of one change to a sheet: the event, then {@code sheet=<id>} and
+     * {@code by=<user>}, then the fields (each {@code "key=value"}) in the order given, separated
+     * by single spaces. Call it only once the change has gone through, so a refused change writes
+     * no line.
+     */
+    public static void change(String event, String sheet, String user, String... fields) {
+        StringBuilder line = new StringBuilder(event)
+                .append(" sheet=").append(sheet)
+                .append(" by=").append(user);
+        for (String field : fields) {
+            line.append(' ').append(field);
+        }
+        record(line.toString());
+    }
+
+    /** The signed-in user making the request: the front end sends it URI-encoded in X-User. */
+    public static String user(Context ctx) {
+        String raw = ctx.header("X-User");
+        return raw == null ? "" : URLDecoder.decode(raw, StandardCharsets.UTF_8).trim();
     }
 
     /** Remove the audit file. */

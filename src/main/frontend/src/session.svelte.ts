@@ -1,5 +1,5 @@
 // Who is signed in and which sheet is active, shared by every component.
-import { postJson } from './api/http';
+import { postJson, setActingUser } from './api/http';
 import { people, loadPeople } from './people.svelte';
 
 export const session = $state<{ user: string | null; sheet: string | null; today: string | null }>({
@@ -15,6 +15,7 @@ export function signIn(name: string): void {
   const user = name.trim();
   if (!user) throw new Error('Enter a name to sign in.');
   session.user = user;
+  setActingUser(user);
   session.sheet = null;
   session.today = null;
   people.list = [];

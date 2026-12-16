@@ -1,7 +1,17 @@
 // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
 // of a silent `if (res.ok)` that leaves the UI showing stale data.
+// Who is acting: sent with every request so the server can attribute what it records (the audit
+// file). URI-encoded, since a header carries only ASCII.
+let actingUser: string | null = null;
+
+export function setActingUser(user: string | null): void {
+  actingUser = user;
+}
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const headers = new Headers(init?.headers);
+  if (actingUser !== null) headers.set('X-User', encodeURIComponent(actingUser));
+  const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     throw new Error((await message(res)) || `${init?.method ?? 'GET'} ${path} -> ${res.status}`);
   }

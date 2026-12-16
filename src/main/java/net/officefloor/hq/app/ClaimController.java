@@ -36,14 +36,16 @@ public final class ClaimController {
         ClaimRequest body = ctx.bodyAsClass(ClaimRequest.class);
         try (Connection c = Database.dataSource().getConnection()) {
             Valid v = valid(c, sheet, body);
+            String person;
             try (PreparedStatement check = c.prepareStatement(
-                    "SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
                 check.setLong(1, personId);
                 check.setString(2, sheet);
                 try (ResultSet rs = check.executeQuery()) {
                     if (!rs.next()) {
                         throw new NotFoundResponse("No such person");
                     }
+                    person = rs.getString(1);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -55,6 +57,7 @@ public final class ClaimController {
                 ps.setDate(4, Date.valueOf(v.date()));
                 ps.setString(5, v.note());
                 ps.executeUpdate();
+                audit("CLAIM_ADDED", sheet, Audit.user(ctx), person, v);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Claim(keys.getLong(1), personId,
@@ -82,10 +85,12 @@ public final class ClaimController {
                     throw new NotFoundResponse("No such claim");
                 }
             }
-            try (PreparedStatement ps = c.prepareStatement("SELECT person_id FROM claim WHERE id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT c.person_id, p.name FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
                 ps.setLong(1, claimId);
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
+                    audit("CLAIM_EDITED", sheet, Audit.user(ctx), rs.getString(2), v);
                     ctx.json(new Claim(claimId, rs.getLong(1),
                             v.amount().toPlainString(), v.date().toString(), v.note()));
                 }
@@ -132,6 +137,12 @@ public final class ClaimController {
             }
         }
         return new Valid(new BigDecimal(amount).setScale(2), day, note);
+    }
+
+    /** Records a claim change: amounts with two decimals, as the screen shows them; dates yyyy-mm-dd. */
+    private static void audit(String event, String sheet, String user, String person, Valid v) {
+        Audit.change(event, sheet, user, "person=" + person,
+                "amount=" + v.amount().setScale(2).toPlainString(), "date=" + v.date());
     }
 
     private record Valid(BigDecimal amount, LocalDate date, String note) {
