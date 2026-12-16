@@ -12,7 +12,7 @@ import type { Grade } from './people.svelte';
 // value in force on a date is the one with the latest from-date on or before it; before every
 // from-date, the sheet's starting value (floor 1.00, late percent 0.00, terms 14; none for the
 // clerk limit, the cap and a grade's own terms). The policy date and period numbering are not dated.
-export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'] as const;
+export const DATED_KEYS = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold'] as const;
 export type DatedKey = (typeof DATED_KEYS)[number];
 /** A value recorded from a date (YYYY-MM-DD); '' is a blank value. */
 export type Dated = { from: string; value: string };
@@ -108,6 +108,12 @@ export function capOn(date: string | null): string {
   return valueOn('cap', date);
 }
 
+/** The proof threshold in force on the date; '' when none. A claim whose due is above the threshold
+ *  in force on its date cannot be settled or approved while it has no proofs. */
+export function proofThresholdOn(date: string | null): string {
+  return valueOn('proof-threshold', date);
+}
+
 /** Re-read the sheet's settings from the store. */
 export async function loadSettings(sheet: string): Promise<void> {
   apply(await getJson<Settings>(`${base(sheet)}/settings`));
@@ -120,9 +126,9 @@ export function clearSettings(): void {
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string },
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string },
   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; from?: Partial<Record<DatedKey, string>> } = {};
+  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; from?: Partial<Record<DatedKey, string>> } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -168,11 +174,17 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     if (v && !MONEY.test(v)) throw new Error('Enter the cap as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
     body.cap = v;
   }
+  if (changed.proofThreshold !== undefined) {
+    const v = changed.proofThreshold.trim();
+    if (v && !MONEY.test(v)) throw new Error('Enter the proof threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
+    body.proofThreshold = v;
+  }
   // The from-date of each dated key saved (blank: the sheet's today).
   const sent: Record<DatedKey, boolean> = {
     'clerk-limit': body.clerkLimit !== undefined, floor: body.floor !== undefined, terms: body.terms !== undefined,
     'terms-A': body.gradeTerms?.A !== undefined, 'terms-B': body.gradeTerms?.B !== undefined, 'terms-C': body.gradeTerms?.C !== undefined,
     'late-pct': body.latePct !== undefined, cap: body.cap !== undefined,
+    'proof-threshold': body.proofThreshold !== undefined,
   };
   const froms: Partial<Record<DatedKey, string>> = {};
   for (const key of DATED_KEYS) {

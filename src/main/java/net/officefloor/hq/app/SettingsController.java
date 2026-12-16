@@ -44,7 +44,7 @@ public final class SettingsController {
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     /** The settings that carry a figure, each recorded from a from-date. */
     static final List<String> DATED_KEYS = List.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C",
-            "late-pct", "cap");
+            "late-pct", "cap", "proof-threshold");
     private static final BigDecimal START_FLOOR = new BigDecimal("1.00");
     private static final BigDecimal START_LATE_PCT = new BigDecimal("0.00");
     private static final int START_TERMS = 14;
@@ -152,6 +152,14 @@ public final class SettingsController {
             }
             cap = new BigDecimal(rawCap).setScale(2);
         }
+        String rawThreshold = body == null || body.proofThreshold() == null ? null : body.proofThreshold().trim();
+        BigDecimal threshold = null;
+        if (rawThreshold != null && !rawThreshold.isEmpty()) {
+            if (!MONEY.matcher(rawThreshold).matches()) {
+                throw new BadRequestResponse("Enter the proof threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.");
+            }
+            threshold = new BigDecimal(rawThreshold).setScale(2);
+        }
         BigDecimal floor = null;
         if (rawFloor != null) {
             if (!MONEY.matcher(rawFloor).matches()) {
@@ -213,6 +221,10 @@ public final class SettingsController {
             }
             if (rawCap != null) {
                 recordDated(ctx, c, sheet, "cap", cap == null ? null : cap.toPlainString(), froms, today);
+            }
+            if (rawThreshold != null) {
+                recordDated(ctx, c, sheet, "proof-threshold", threshold == null ? null : threshold.toPlainString(), froms,
+                        today);
             }
             ctx.json(settings(c, sheet));
         }
@@ -366,6 +378,15 @@ public final class SettingsController {
         return cap != null && due.compareTo(cap) > 0 ? cap : due;
     }
 
+    /**
+     * The proof threshold in force on the date: a claim whose due is above it cannot be settled or
+     * approved while it has no proofs; null when there is none.
+     */
+    static BigDecimal proofThresholdOn(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        String v = valueOn(c, sheet, "proof-threshold", date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
     /** The floor in force on the date: a claim's live due is at least it (1.00 before any is recorded). */
     static BigDecimal floorOn(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
         String v = valueOn(c, sheet, "floor", date);
@@ -466,7 +487,8 @@ public final class SettingsController {
     }
 
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
-            String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from) {
+            String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+            String proofThreshold) {
     }
 
     public record RoleRequest(String user, String role) {

@@ -23,7 +23,10 @@ export type Claim = { id: number; personId: number; amount: string; date: string
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and the due at that moment). */
   log: string[];
   /** The date an OPEN claim was deferred until; null when never deferred. See `deferred`. */
-  deferredUntil: string | null };
+  deferredUntil: string | null;
+  /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
+   *  on its date cannot be settled or approved while it has none. */
+  proofs: number };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
 
@@ -247,6 +250,14 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
   if (action === 'reject' && !r) throw new Error('Enter a reason for the rejection.');
   const body = action === 'reject' ? { reason: r } : {};
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/${action}`, body);
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Raise a claim's proofs count by one; the server refuses a SETTLED or VOID claim and a claim in a
+ *  closed period. */
+export async function addClaimProof(sheet: string, claimId: number): Promise<void> {
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/proof`, {});
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

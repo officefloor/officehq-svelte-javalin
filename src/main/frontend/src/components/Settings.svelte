@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, type DatedKey } from '../settings.svelte';
+    clerkLimitOn, capOn, proofThresholdOn, type DatedKey } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
 
@@ -28,8 +28,10 @@
   let numberingFromChanged = $state(false);
   let cap = $state(capOn(session.today));
   let capChanged = $state(false);
+  let proofThreshold = $state(proofThresholdOn(session.today));
+  let proofThresholdChanged = $state(false);
   const noFroms = (): Record<DatedKey, string> =>
-    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' });
+    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' });
   let froms = $state<Record<DatedKey, string>>(noFroms());
   let error = $state('');
   let saving = $state(false);
@@ -48,10 +50,12 @@
         periodNumberingFrom: numberingFromChanged ? numberingFrom : undefined,
         gradeTerms: Object.fromEntries(GRADES.map((g) => [g, gradeTermsChanged[g] ? gradeTerms[g] : undefined])),
         cap: capChanged ? cap : undefined,
+        proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
         latePct: latePctChanged && latePct.trim() !== '' ? latePct : undefined,
       }, froms);
       latePctChanged = false;
       capChanged = false;
+      proofThresholdChanged = false;
       policyDateChanged = false;
       numberingFromChanged = false;
       limitChanged = false;
@@ -149,6 +153,14 @@
       from
       <input data-testid="setting-cap-from" placeholder="blank: the sheet's today" bind:value={froms['cap']} oninput={() => (error = '')} />
     </label>
+    <label>
+      Proof threshold
+      <input data-testid="setting-proof-threshold" inputmode="decimal" placeholder="blank: none" bind:value={proofThreshold} oninput={() => { error = ''; proofThresholdChanged = true; }} onkeydown={() => { error = ''; proofThresholdChanged = true; }} />
+    </label>
+    <label>
+      from
+      <input data-testid="setting-proof-threshold-from" placeholder="blank: the sheet's today" bind:value={froms['proof-threshold']} oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
@@ -164,6 +176,8 @@
   <p>Period numbering from: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</span> (blank: off; on or after it, a claim opened is numbered within its period, or X-n in no period)</p>
 
   <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
+
+  <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{proofThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a proof to be settled or approved)</p>
 
   <h3>Roles</h3>
   <form data-testid="role-form" onsubmit={submitRole}>
