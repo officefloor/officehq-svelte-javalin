@@ -59,9 +59,10 @@ public final class SheetController {
             try (Connection c = Database.dataSource().getConnection()) {
                 String parent = SettingsController.parent(c, id);
                 settings.put("parent", parent == null ? "" : parent);
-                // The consolidated figures are not dated either: the sheet's own as it stands now,
-                // with every descendant's.
-                view.put("descendants", withSelf(c, id, descendants(c, id)));
+                // The consolidated figures are dated: the sheet's own and every descendant's (the tree
+                // as its parent links stand now), each as it stood at the end of the day, with the
+                // day as its today.
+                view.put("descendants", treeAsOf(c, id, day));
             }
             view.put("settings", settings);
             ctx.json(view);
@@ -232,17 +233,29 @@ public final class SheetController {
     }
 
     /**
-     * The descendants' figures with the sheet's own, as the store holds it now, added in;
-     * {@code withSelf} marks them so the screen does not add the sheet's own again.
+     * The consolidated figures of the sheet and every descendant (by the parent links as they stand
+     * now), each sheet as it stood at the end of {@code day} with {@code day} as its today; marked
+     * {@code withSelf} as the sheet's own are added in.
      */
-    static Map<String, Object> withSelf(Connection c, String id, Map<String, Object> descendants) throws SQLException {
-        Rollup.Snapshot own = Rollup.take(c, id);
-        return Map.of("people", (Integer) descendants.get("people") + own.people().size(),
-                "dueTotal", new java.math.BigDecimal((String) descendants.get("dueTotal"))
-                        .add(new java.math.BigDecimal(own.dueTotal())).toPlainString(),
-                "overdueTotal", new java.math.BigDecimal((String) descendants.get("overdueTotal"))
-                        .add(new java.math.BigDecimal(own.overdueTotal())).toPlainString(),
-                "withSelf", true);
+    static Map<String, Object> treeAsOf(Connection c, String id, LocalDate day) throws SQLException {
+        int peopleCount = 0;
+        java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
+        java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.Deque<String> queue = new java.util.ArrayDeque<>(java.util.List.of(id));
+        while (!queue.isEmpty()) {
+            String at = queue.poll();
+            if (!seen.add(at)) {
+                continue;
+            }
+            Rollup.Snapshot s = AsOf.view(at, day, Rollup::take);
+            peopleCount += s.people().size();
+            due = due.add(new java.math.BigDecimal(s.dueTotal()));
+            overdue = overdue.add(new java.math.BigDecimal(s.overdueTotal()));
+            queue.addAll(children(c, at));
+        }
+        return Map.of("people", peopleCount, "dueTotal", due.toPlainString(), "overdueTotal",
+                overdue.toPlainString(), "withSelf", true);
     }
 
     /** The ids of the sheets naming the sheet as their parent. */

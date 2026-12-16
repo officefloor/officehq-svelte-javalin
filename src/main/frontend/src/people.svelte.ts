@@ -164,6 +164,9 @@ export type Period = {
   softClosed: boolean;
   /** The most OPEN or PENDING claims a person may have in it (claims whose due-by falls in it); null for no cap. */
   cap: number | null;
+  /** Each person's carried figure fixed when it was closed or soft-closed (two decimals), by person
+   *  id; empty while open. A person with none (added after the close) shows 0.00 for it. */
+  personCarried: Record<string, string>;
 };
 
 /** A user name's role on the sheet; any name without one is a clerk. */
@@ -487,11 +490,16 @@ export function personPeriodDueCents(p: Person, period: Period): number {
 }
 
 /**
- * A person's carried figure for a period, in cents: the dues (as shown now) of their claims that
- * count at the end of its last day (`countsAsOf`) whose due-by falls in a period ending before it
- * starts, and that were still OPEN or PENDING then (by the status log).
+ * A person's carried figure for a period, in cents: while it is closed or soft-closed, the figure
+ * fixed for them then (0 for a person added later); otherwise the dues (as shown now) of their
+ * claims that count at the end of its last day (`countsAsOf`) whose due-by falls in a period ending
+ * before it starts, and that were still OPEN or PENDING then (by the status log).
  */
 export function personPeriodCarriedCents(p: Person, period: Period): number {
+  if (period.closed || period.softClosed) {
+    const fixed = period.personCarried?.[String(p.id)];
+    return fixed == null ? 0 : cents(fixed);
+  }
   let sum = 0;
   for (const c of p.claims) {
     const from = periodOf(c.dueBy);

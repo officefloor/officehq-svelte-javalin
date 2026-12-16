@@ -290,6 +290,22 @@ public final class PeriodController {
                 }
             }
         }
+        // Every person's carried figure, fixed now too: the dues of their counted claims due in a
+        // period ending before this one starts and still OPEN or PENDING at the end of its last day.
+        Map<Long, BigDecimal> carried = new LinkedHashMap<>();
+        for (Long person : figures.keySet()) {
+            carried.put(person, BigDecimal.ZERO.setScale(2));
+        }
+        List<LocalDate[]> spans = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    spans.add(new LocalDate[] {rs.getDate(1).toLocalDate(), rs.getDate(2).toLocalDate()});
+                }
+            }
+        }
         Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet);
         for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
             for (ClaimController.Claim claim : e.getValue()) {
@@ -297,12 +313,21 @@ public final class PeriodController {
                     continue;
                 }
                 LocalDate date = LocalDate.parse(claim.dueBy());
-                if (date.isBefore(from) || date.isAfter(to)) {
+                boolean inside = !date.isBefore(from) && !date.isAfter(to);
+                boolean carries = false;
+                if (!inside) {
+                    LocalDate[] span = spans.stream()
+                            .filter(s -> !date.isBefore(s[0]) && !date.isAfter(s[1])).findFirst().orElse(null);
+                    String status = PersonController.statusAsOf(claim, to);
+                    carries = span != null && span[1].isBefore(from)
+                            && ("OPEN".equals(status) || "PENDING".equals(status));
+                }
+                if (!inside && !carries) {
                     continue;
                 }
                 BigDecimal d = ClaimController.dueNow(c, sheet, claim);
                 if (d != null) {
-                    figures.merge(e.getKey(), d, BigDecimal::add);
+                    (inside ? figures : carried).merge(e.getKey(), d, BigDecimal::add);
                 }
             }
         }
@@ -326,11 +351,12 @@ public final class PeriodController {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                "INSERT INTO period_person_total (period_id, person_id, total, carried) VALUES (?, ?, ?, ?)")) {
             for (Map.Entry<Long, BigDecimal> e : figures.entrySet()) {
                 ps.setLong(1, id);
                 ps.setLong(2, e.getKey());
                 ps.setBigDecimal(3, e.getValue().setScale(2));
+                ps.setBigDecimal(4, carried.get(e.getKey()).setScale(2));
                 ps.addBatch();
             }
             ps.executeBatch();
@@ -507,8 +533,8 @@ public final class PeriodController {
                     long id = rs.getLong(1);
                     out.add(new Period(rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
-                            ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id), rs.getBoolean(7),
-                            (Integer) rs.getObject(8)));
+                            ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id, "total"), rs.getBoolean(7),
+                            (Integer) rs.getObject(8), personTotals(c, id, "carried")));
                 }
             }
         }
@@ -516,10 +542,10 @@ public final class PeriodController {
     }
 
     /** The people's figures fixed when the period was closed, by person id (empty while open). */
-    private static Map<String, String> personTotals(Connection c, long period) throws SQLException {
+    private static Map<String, String> personTotals(Connection c, long period, String column) throws SQLException {
         Map<String, String> out = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, total FROM period_person_total WHERE period_id = ? ORDER BY person_id")) {
+                "SELECT person_id, " + column + " FROM period_person_total WHERE period_id = ? ORDER BY person_id")) {
             ps.setLong(1, period);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -534,10 +560,11 @@ public final class PeriodController {
      * A period: its name and inclusive from and to dates, yyyy-MM-dd; whether it is closed, and the
      * due-total fixed when it was closed (two decimals; null while open), and each person's figure
      * fixed then, by person id (empty while open; a person added later has none and shows 0.00),
-     * and whether it is soft-closed (its figures fixed as for a close, its claims still changeable).
+     * and whether it is soft-closed (its figures fixed as for a close, its claims still changeable),
+     * and each person's carried figure fixed then, by person id (empty while open).
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
-            Map<String, String> personTotals, boolean softClosed, Integer cap) {
+            Map<String, String> personTotals, boolean softClosed, Integer cap, Map<String, String> personCarried) {
     }
 
     /** Body of a fiscal year generate: the calendar year its first day falls in. */

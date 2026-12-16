@@ -1330,10 +1330,10 @@ public final class PersonController {
 
             // A closed period's recorded totals: the merged person's go to the other.
             try (PreparedStatement ps = c.prepareStatement(
-                    "MERGE INTO period_person_total t USING (SELECT period_id, total FROM period_person_total WHERE person_id = ?) m "
+                    "MERGE INTO period_person_total t USING (SELECT period_id, total, carried FROM period_person_total WHERE person_id = ?) m "
                             + "ON t.period_id = m.period_id AND t.person_id = ? "
-                            + "WHEN MATCHED THEN UPDATE SET t.total = t.total + m.total "
-                            + "WHEN NOT MATCHED THEN INSERT (period_id, person_id, total) VALUES (m.period_id, ?, m.total)")) {
+                            + "WHEN MATCHED THEN UPDATE SET t.total = t.total + m.total, t.carried = t.carried + m.carried "
+                            + "WHEN NOT MATCHED THEN INSERT (period_id, person_id, total, carried) VALUES (m.period_id, ?, m.total, m.carried)")) {
                 ps.setLong(1, personId);
                 ps.setLong(2, intoId);
                 ps.setLong(3, intoId);
