@@ -1,0 +1,64 @@
+{
+  "checkpoint": 202,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Two snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTwo snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e8811abb0eef6eadb6950af6603372d6b3a23147",
+  "reset_sha": "",
+  "preagent_sha": "037919d789fe395589f52e286ee2a6cdb1d5ce2c",
+  "prev_sha": "037919d789fe395589f52e286ee2a6cdb1d5ce2c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.44341400000000003,
+    "input_tokens": 20,
+    "output_tokens": 5305,
+    "cache_read_tokens": 296450,
+    "cache_creation_tokens": 34743,
+    "num_turns": 10,
+    "duration_ms": 167331,
+    "duration_api_ms": 57757,
+    "model": "claude-opus-5-5",
+    "session_id": "ee6bb4ee-a457-4564-a6a6-6c6d8514f08c",
+    "stop_reason": "success",
+    "result_text": "The snapshot comparison is in, and all 4 acceptance tests pass with `bin/e2e`.\n\nThe app already saves a snapshot of each person's due-total every time the sheet's today changes, so I didn't need a migration. The change has two parts:\n\n- **Server:** a new `SnapshotController` (registered in `Application`) answers `GET /api/sheets/{id}/snapshots/compare?from=&to=`. It returns one line per person in list order: `<name> <then> <now>`.\n  - `then` is the person's due-total from the snapshot taken when the sheet left the from-date. If there's no snapshot for that date, it's left empty.\n  - `now` is the same for the to-date. If the to-date is blank, it's the person's current due-total.\n  - Each line is trimmed, so a missing figure leaves no trailing space.\n- **Front end:** a new `SnapshotCompare.svelte` section on the home screen has the from and to inputs, the Compare button and the result lines (`snapshot-from`, `snapshot-to`, `snapshot-compare`, `snapshot-line`).\n\nSome behaviour the request didn't spell out:\n- **Same date left twice:** if the sheet left a date more than once, so there are two snapshots for it, the comparison uses the later one.\n- **Refusals:** a date that isn't yyyy-mm-dd, or a blank from-date, shows an error (`snapshot-error`). The tests don't check this. The error clears as soon as either field is edited.\n\nNothing is written to the audit file, because the comparison only reads.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.44341400000000003,
+        "num_turns": 10,
+        "duration_ms": 167331,
+        "duration_api_ms": 57757,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp202.agent.jsonl",
+  "agent_diff_file": "cp202.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
