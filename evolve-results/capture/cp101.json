@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "85a9c2072260505d92e790548c2dffb1e01482a2",
+  "reset_sha": "",
+  "preagent_sha": "3fc1638185d5543ad9ba3fae8c834475350d2cf6",
+  "prev_sha": "3fc1638185d5543ad9ba3fae8c834475350d2cf6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.43379960000000006,
+    "input_tokens": 24,
+    "output_tokens": 4950,
+    "cache_read_tokens": 351638,
+    "cache_creation_tokens": 33047,
+    "num_turns": 12,
+    "duration_ms": 169301,
+    "duration_api_ms": 55801,
+    "model": "claude-opus-5-5",
+    "session_id": "0b658d0a-a6f5-406d-b0b9-ccd69cdddf80",
+    "stop_reason": "success",
+    "result_text": "I added the audit viewer, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- The viewer sits at the bottom of the sheet. It has a person filter (`audit-filter`), a Show button (`audit-show`), and the lines it lists (`audit-line`). There is also an error message (`audit-error`) in case the lines can't be read.\n- With the filter blank, it lists every line in the audit file for this sheet, exactly as written, newest first.\n- With a name in the filter, it lists only the lines whose `name=` or `person=` field matches that name. Case and surrounding spaces are ignored, using the same comparison the app already uses for names. A name with spaces in it still matches, because a field's value runs up to the next field.\n- It reads the audit file every time Show is pressed. It doesn't keep a copy of its own or write anything to the file. The list clears as soon as you press Show, so a stale result never stays on screen.\n\n**What changed**\n- `Audit.java` has a new `read()` that returns what the file holds now.\n- The new `AuditController.java` picks out this sheet's lines, applies the filter and reverses the order. It's registered in `Application` as `GET /api/sheets/{id}/audit?name=\u2026`.\n- The new `components/AuditViewer.svelte` is placed in `pages/Home.svelte`.\n\nThe endpoint is read-only, so users with the viewer role can use it too.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.43379960000000006,
+        "num_turns": 12,
+        "duration_ms": 169301,
+        "duration_api_ms": 55801,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

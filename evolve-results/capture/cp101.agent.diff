@@ -1,0 +1,162 @@
+diff --git a/src/main/frontend/src/components/AuditViewer.svelte b/src/main/frontend/src/components/AuditViewer.svelte
+new file mode 100644
+index 00000000..126059f6
+--- /dev/null
++++ b/src/main/frontend/src/components/AuditViewer.svelte
+@@ -0,0 +1,44 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { getJson } from '../api/http';
++
++  let filter = $state('');
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let loading = $state(false);
++
++  async function show(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (loading) return; // a second press before the first has answered
++    error = '';
++    lines = [];
++    loading = true;
++    try {
++      const name = filter.trim();
++      const query = name === '' ? '' : `?name=${encodeURIComponent(name)}`;
++      const res = await getJson<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(session.sheet)}/audit${query}`);
++      lines = res.lines;
++    } catch {
++      error = 'The audit lines could not be read.';
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++<section data-testid="audit-viewer">
++  <h2>Audit</h2>
++  <form onsubmit={show}>
++    <label>
++      Person
++      <input data-testid="audit-filter" bind:value={filter} oninput={() => (error = '')} />
++    </label>
++    <button type="submit" data-testid="audit-show" disabled={loading}>Show</button>
++  </form>
++  {#if error}<p data-testid="audit-error">{error}</p>{/if}
++  <ol>
++    {#each lines as line, i (i)}
++      <li data-testid="audit-line">{line}</li>
++    {/each}
++  </ol>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index b9d5d7b7..cb14323d 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -10,6 +10,7 @@
+   import SheetSettings from '../components/SheetSettings.svelte';
+   import Summary from '../components/Summary.svelte';
+   import Header from '../components/Header.svelte';
++  import AuditViewer from '../components/AuditViewer.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -196,7 +197,7 @@
+       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
+     </form>
+     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
+-    {#key session.sheet}<Header /><Rates /><Holidays /><VoidReasons /><SheetSettings /><Periods /><People /><Summary />{/key}
++    {#key session.sheet}<Header /><Rates /><Holidays /><VoidReasons /><SheetSettings /><Periods /><People /><Summary /><AuditViewer />{/key}
+   {:else}
+     <p data-testid="home-empty">Load a sheet to begin.</p>
+   {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 1073ed4a..c6301d15 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -45,6 +45,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
++            config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 11a5a3c1..307fcc56 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -138,6 +138,18 @@ public final class Audit {
+         }
+     }
+ 
++    /** Every record the file holds now, in file order (none when there is no file yet). */
++    public static synchronized java.util.List<String> read() {
++        try {
++            if (!Files.exists(FILE)) {
++                return java.util.List.of();
++            }
++            return Files.readAllLines(FILE, StandardCharsets.UTF_8).stream().filter(l -> !l.isEmpty()).toList();
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        }
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+new file mode 100644
+index 00000000..f9019cc6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -0,0 +1,50 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Map;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/** The audit viewer: reads the sheet's lines back from the audit file, newest first. */
++public final class AuditController {
++
++    /** A name= or person= field: its value runs up to the next " key=" or the end of the line. */
++    private static final Pattern PERSON_FIELD = Pattern.compile("(?:^| )(?:name|person)=(.*?)(?= [a-z][a-z0-9-]*=|$)");
++
++    private AuditController() {
++    }
++
++    public static void list(Context ctx) {
++        String sheet = ctx.pathParam("id").trim();
++        Session.user(ctx);
++        String filter = ctx.queryParam("name");
++        String key = filter == null || filter.isBlank() ? null : PersonController.nameKey(filter);
++        List<String> lines = new ArrayList<>();
++        for (String line : Audit.read()) {
++            String[] parts = line.split(" ", 3);
++            if (parts.length < 2 || !parts[1].equals("sheet=" + sheet)) {
++                continue;
++            }
++            if (key != null && !about(line, key)) {
++                continue;
++            }
++            lines.add(line);
++        }
++        Collections.reverse(lines);
++        ctx.json(Map.of("lines", lines));
++    }
++
++    private static boolean about(String line, String key) {
++        Matcher m = PERSON_FIELD.matcher(line);
++        while (m.find()) {
++            if (PersonController.nameKey(m.group(1)).equals(key)) {
++                return true;
++            }
++        }
++        return false;
++    }
++}
