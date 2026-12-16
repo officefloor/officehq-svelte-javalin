@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -335,6 +335,30 @@
     }
   }
 
+  let generateError = $state('');
+  /** How many claims the last generate made (null while none has run, or while one runs). */
+  let generated = $state<number | null>(null);
+  let generating = $state(false);
+
+  /** Makes every plan's DRAFT claims due by the sheet's today that it has not made yet. */
+  async function generatePlans(): Promise<void> {
+    if (generating) return; // a second press before the first has answered
+    generateError = '';
+    generated = null;
+    generating = true;
+    try {
+      const res = await postJson<{ made: number; plans: Plan[]; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/plans/generate`, {});
+      for (const saved of res.people) update(saved);
+      people.plans = res.plans;
+      generated = res.made;
+    } catch {
+      generateError = 'The plans\' claims could not be made.';
+    } finally {
+      generating = false;
+    }
+  }
+
   let importText = $state('');
   let importError = $state('');
   /** How many people the last import added (null while none has run, or while one runs). */
@@ -530,6 +554,12 @@
     {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
   </form>
 
+  <p>
+    <button type="button" data-testid="plan-generate" disabled={generating} onclick={generatePlans}>Generate plans' claims</button>
+    {#if generated !== null}Made <strong data-testid="plan-generated-count">{generated}</strong>{/if}
+    {#if generateError}<span data-testid="plan-generate-error">{generateError}</span>{/if}
+  </p>
+
   <form data-testid="import-box" onsubmit={importPeople}>
     <label>
       Import people (name,grade,terms,contact per line; terms and contact may be left out)
@@ -624,7 +654,7 @@
     <p data-testid="home-empty">Nothing here yet.</p>
   {:else}
     <table data-testid="people-list">
-      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th></th><th></th><th></th><th></th><th></th></tr></thead>
+      <thead><tr><th></th><th>Name</th><th>Move</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Aliases</th><th>Came from</th><th>Clashing</th><th></th><th>Claimed</th><th>Due</th><th>By period</th><th>Excess</th><th>Cut total</th><th>Settled</th><th>Open</th><th>Statements</th><th>Last stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Past retirements</th><th>Active</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Plans</th><th></th><th></th><th></th><th></th><th></th></tr></thead>
       {#each shown as p (p.id)}
         <PersonRow person={p} onEdit={openEditor} onSaved={update} />
       {/each}

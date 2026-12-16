@@ -1278,6 +1278,15 @@ public final class PersonController {
                 ps.executeUpdate();
             }
 
+            // Plans: those of the other go on, as the merged person's.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim_plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
+                ps.setLong(1, intoId);
+                ps.setString(2, sheet);
+                ps.setLong(3, personId);
+                ps.executeUpdate();
+            }
+
             // Dropped: statements, holds, watchers, grades, contact; then the person.
             execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);

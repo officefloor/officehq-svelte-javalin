@@ -180,6 +180,14 @@ export type VoidReason = { reason: string; count: number };
 export type Template = { name: string; amount: string; note: string };
 
 /**
+ * A person's plan: an amount (two decimals), a start and an end date (yyyy-MM-dd, the end not
+ * before the start) and every N days. Generating makes a DRAFT claim for each plan date (the start,
+ * then every `every` days) up to the end and the sheet's today that has none yet; `generated` is
+ * how many claims it has made so far.
+ */
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+
+/**
  * A pool member: a person of the sheet (personId, pool null) or another pool of the sheet (pool, its
  * name; personId null), the share percent (two decimals), and the membership's from- and to-date
  * (yyyy-MM-dd, inclusive; null when open).
@@ -211,6 +219,8 @@ export const people = $state({
   voidReasons: [] as VoidReason[],
   /** The sheet's claim templates, in the order first saved. */
   templates: [] as Template[],
+  /** The sheet's plans, in the order added. */
+  plans: [] as Plan[],
   /** The sheet's pools, in the order added. */
   pools: [] as Pool[],
   /** Each claim's comment lines by claim id, oldest first: `<user> on <date>: <text>`. */

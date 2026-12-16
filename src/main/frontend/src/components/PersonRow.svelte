@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, showTags, useTags, type Claim, type Person, type Pool } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -660,6 +660,57 @@
     }
   }
 
+  /** This person's plans, in the order added. */
+  const plans = $derived(people.plans.filter((pl) => pl.personId === person.id));
+  let planAmount = $state('');
+  let planStart = $state('');
+  let planEvery = $state('');
+  let planEnd = $state('');
+  let planError = $state('');
+  let addingPlan = $state(false);
+
+  /** Adds a plan for this person: an amount, a start, every N days and an end. */
+  async function addPlan(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (addingPlan) return; // a second submit before the first has answered
+    planError = '';
+    const a = planAmount.trim();
+    const start = planStart.trim() || session.today;
+    const every = planEvery.trim();
+    const end = planEnd.trim();
+    // The amounts the claim form takes without a claim it corrects: none negative.
+    if (!SIGNED_AMOUNT.test(a) || (a.startsWith('-') && Number(a) !== 0)) {
+      planError = 'Type an amount 0.00 or more with up to two decimals.';
+      return;
+    }
+    if (!/^\d+$/.test(every) || Number(every) < 1) {
+      planError = 'Type every how many days, a whole number of at least 1.';
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+      planError = 'Type the start and end as yyyy-mm-dd.';
+      return;
+    }
+    if (end < start) {
+      planError = 'A plan cannot end before it starts.';
+      return;
+    }
+    addingPlan = true;
+    try {
+      people.plans = await postJson<Plan[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/plans`,
+        { amount: a, start, every, end });
+      planAmount = '';
+      planStart = '';
+      planEvery = '';
+      planEnd = '';
+    } catch {
+      planError = 'The plan could not be added.';
+    } finally {
+      addingPlan = false;
+    }
+  }
+
   const patronNames = $derived(patronsOf(person).map((x) => `${x.patron.name} ${money(x.share)}`).join(', '));
   const backing = $derived(money(backingCents(person)));
   const claimed = $derived(money(claimedCents(person)));
@@ -984,6 +1035,29 @@
       </select>
       <button type="button" data-testid="person-patron-add" disabled={addingPatron} onclick={addPatron}>Add patron</button>
       {#if patronError}<span data-testid="person-patron-error">{patronError}</span>{/if}
+    </td>
+    <td>
+      <table data-testid="plans-list">
+        <tbody>
+          {#each plans as pl (pl.id)}
+            <tr data-testid="plan-row-{pl.id}">
+              <td data-testid="plan-amount-shown">{pl.amount}</td>
+              <td data-testid="plan-start">{pl.start}</td>
+              <td>every <span data-testid="plan-every">{pl.every}</span> days</td>
+              <td data-testid="plan-end">{pl.end}</td>
+              <td>made <span data-testid="plan-generated">{pl.generated}</span></td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      <form data-testid="plan-form" onsubmit={addPlan}>
+        <input data-testid="plan-form-amount" placeholder="Amount" aria-label="Plan amount" bind:value={planAmount} oninput={() => (planError = '')} />
+        <input data-testid="plan-form-start" placeholder={session.today} aria-label="Plan start" bind:value={planStart} oninput={() => (planError = '')} />
+        <input data-testid="plan-form-every" placeholder="Every N days" aria-label="Plan every N days" bind:value={planEvery} oninput={() => (planError = '')} />
+        <input data-testid="plan-form-end" placeholder="End yyyy-mm-dd" aria-label="Plan end" bind:value={planEnd} oninput={() => (planError = '')} />
+        <button type="submit" data-testid="plan-form-submit" disabled={addingPlan}>Add plan</button>
+        {#if planError}<span data-testid="plan-error">{planError}</span>{/if}
+      </form>
     </td>
     <td>
       <select data-testid="person-merge-into" bind:value={mergeInto} onchange={() => (personError = '')}>

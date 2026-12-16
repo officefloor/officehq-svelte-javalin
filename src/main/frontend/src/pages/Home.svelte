@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../session.svelte';
   import { postJson } from '../api/http';
-  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Template, type VoidReason, type Descendants } from '../people.svelte';
+  import { people, selection, type Period, type Person, type Rate, type Settings, type Pool, type Plan, type Template, type VoidReason, type Descendants } from '../people.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Holidays from '../components/Holidays.svelte';
@@ -31,7 +31,7 @@
   let asOfError = $state('');
   let settingAsOf = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; pools: Pool[]; comments: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; comments: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -44,6 +44,7 @@
     people.tags = sheet.tags ?? [];
     people.voidReasons = sheet.voidReasons ?? [];
     people.templates = sheet.templates ?? [];
+    people.plans = sheet.plans ?? [];
     people.pools = sheet.pools ?? [];
     people.comments = sheet.comments ?? {};
     people.periods = sheet.periods;

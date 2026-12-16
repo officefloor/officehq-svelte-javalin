@@ -44,10 +44,28 @@ public final class ClaimController {
      * form does, and answers with the claim as stored.
      */
     static void add(Context ctx, String sheet, String user, long personId, ClaimRequest req) throws SQLException {
-        BigDecimal amount = signedAmount(req);
-        String corrects = corrects(req, amount);
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            ctx.json(add(c, sheet, user, personId, req, null));
+        }
+    }
+
+    /** What a caller adding a claim writes with it, in its transaction, before it is committed. */
+    @FunctionalInterface
+    interface WithClaim {
+        void write(Connection c, long claimId) throws SQLException;
+    }
+
+    /**
+     * Adds a DRAFT claim on the connection (auto-commit off) by every rule of the claim form, runs
+     * {@code with} (when given) on it, then commits and writes CLAIM_ADDED as the form does. A refusal
+     * throws before anything is committed; the caller rolls back. Returns the claim as stored.
+     */
+    static Claim add(Connection c, String sheet, String user, long personId, ClaimRequest req, WithClaim with)
+            throws SQLException {
+        BigDecimal amount = signedAmount(req);
+        String corrects = corrects(req, amount);
+        {
             LocalDate date = date(c, sheet, req);
             String person = personName(c, sheet, personId);
             refuseUnlessCorrectable(c, sheet, personId, corrects);
@@ -87,8 +105,11 @@ public final class ClaimController {
                     if (late) {
                         entries.add(Audit.line("LATE_ENTRY", sheet, user, fields));
                     }
+                    if (with != null) {
+                        with.write(c, id);
+                    }
                     Audit.commit(c, sheet, user, before, entries);
-                    ctx.json(new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0, null, late, null, ref, tags, null));
+                    return new Claim(id, personId, amount.toPlainString(), date.toString(), note, "DRAFT", null, null, null, false, null, corrects, dueBy.toString(), log(c, sheet, id), null, false, 0, null, late, null, ref, tags, null);
                 }
             }
         }
@@ -1576,7 +1597,7 @@ public final class ClaimController {
     }
 
     /** The name of a person on the sheet; a 404 when there is no such person. */
-    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+    static String personName(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
