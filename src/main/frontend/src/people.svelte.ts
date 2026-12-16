@@ -175,9 +175,17 @@ export type Template = { name: string; amount: string; note: string };
 
 /**
  * A pool member: a person of the sheet (personId, pool null) or another pool of the sheet (pool, its
- * name; personId null), and the share percent (two decimals).
+ * name; personId null), the share percent (two decimals), and the membership's from- and to-date
+ * (yyyy-MM-dd, inclusive; null when open).
  */
-export type PoolMember = { personId: number | null; pool: string | null; name: string; share: string };
+export type PoolMember = {
+  personId: number | null;
+  pool: string | null;
+  name: string;
+  share: string;
+  from: string | null;
+  to: string | null;
+};
 /** A pool: a unique name and its members, in the order added. */
 export type Pool = { name: string; members: PoolMember[] };
 
@@ -252,9 +260,17 @@ function memberHeld(m: PoolMember): boolean {
   return p !== undefined && p.holds.some((h) => h.from <= today && (h.to === null || today <= h.to));
 }
 
-/** The total of a pool's shares in cents, a retired member's share as 0.00. */
+/** Whether a pool membership's dates include the sheet's today; one that does not is left out of
+ *  the pool entirely (not in its total share, nor its balance, and no cut). */
+export function memberInDates(m: PoolMember): boolean {
+  const today = session.today;
+  return (m.from == null || m.from <= today) && (m.to == null || today <= m.to);
+}
+
+/** The total of a pool's shares in cents, a retired member's share as 0.00, a member out of its
+ *  dates left out. */
 export function poolTotalCents(pool: Pool): number {
-  return pool.members.reduce((sum, m) => sum + (memberRetired(m) ? 0 : shareCents(m.share)), 0);
+  return pool.members.reduce((sum, m) => sum + (memberRetired(m) || !memberInDates(m) ? 0 : shareCents(m.share)), 0);
 }
 
 /** The pool a pool is a member of, if any. */
@@ -288,18 +304,19 @@ export function poolPotCents(pool: Pool, depth = 0): bigint | null {
  * shares of the members with a cut, rounded half to even; a retired member's is 0, and so is that of
  * a person with a hold in force on the sheet's today (their share is spread over the others). The
  * remainder goes to the member with a cut with the largest share, the earliest added on a tie; when
- * no member has a cut, each shows 0. Null when the pool is unbalanced or has no pot.
+ * no member has a cut, each shows 0. A member out of its dates has no cut at all. Null when the pool is unbalanced or has no pot.
  */
 export function poolCuts(pool: Pool, depth = 0): Map<string, bigint> | null {
   if (poolTotalCents(pool) !== 10000) return null;
   const potCents = poolPotCents(pool, depth);
   if (potCents === null) return null;
   const out = new Map<string, bigint>();
-  const withCut = (m: PoolMember) => !memberRetired(m) && !memberHeld(m);
+  const withCut = (m: PoolMember) => memberInDates(m) && !memberRetired(m) && !memberHeld(m);
   const cutShares = BigInt(pool.members.reduce((t, m) => t + (withCut(m) ? shareCents(m.share) : 0), 0));
   let sum = 0n;
   let top: { key: string; share: number } | null = null;
   for (const m of pool.members) {
+    if (!memberInDates(m)) continue; // left out entirely: no cut
     const key = memberKey(m);
     if (!withCut(m) || cutShares <= 0n) {
       out.set(key, 0n);

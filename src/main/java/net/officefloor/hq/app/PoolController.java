@@ -6,6 +6,7 @@ import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.time.LocalDate;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -62,7 +63,8 @@ public final class PoolController {
 
     /**
      * POST /api/sheets/{id}/pools/{name}/members with body {"personId" or "pool", "share"}: adds the
-     * person, or the named pool, to the pool with the share (more than 0.00, at most 100.00, up to two decimals). Refused (400) for
+     * person, or the named pool, to the pool with the share (more than 0.00, at most 100.00, up to two decimals) and optional
+     * "from" and "to" dates (yyyy-MM-dd; a to-date before the from-date is a 400). Refused (400) for
      * a bad share, (404) for no such pool or person, (409) when the person is in the pool already, or the
      * pool may not be nested there (see {@link #nestRefusal}).
      * Writes POOL_MEMBER_ADDED. Returns the sheet's pools.
@@ -77,6 +79,11 @@ public final class PoolController {
             throw new BadRequestResponse("choose a person or a pool");
         }
         BigDecimal share = share(req.share());
+        LocalDate from = req.from() == null || req.from().isBlank() ? null : SheetController.parseDate(req.from().trim());
+        LocalDate to = req.to() == null || req.to().isBlank() ? null : SheetController.parseDate(req.to().trim());
+        if (from != null && to != null && to.isBefore(from)) {
+            throw new BadRequestResponse("a to-date is not before the from-date");
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             lock(c, sheet);
@@ -126,16 +133,26 @@ public final class PoolController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share) VALUES (?, ?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, from_date, to_date) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, poolId);
                 ps.setObject(3, personId);
                 ps.setObject(4, memberPoolId);
                 ps.setBigDecimal(5, share);
+                ps.setObject(6, from);
+                ps.setObject(7, to);
                 ps.executeUpdate();
             }
-            Audit.commit(c, Audit.line("POOL_MEMBER_ADDED", sheet, user,
-                    "pool", pool, "name", memberName, "share", share.toPlainString()));
+            List<String> fields = new ArrayList<>(List.of("pool", pool, "name", memberName, "share", share.toPlainString()));
+            if (from != null) {
+                fields.add("from");
+                fields.add(from.toString());
+            }
+            if (to != null) {
+                fields.add("to");
+                fields.add(to.toString());
+            }
+            Audit.commit(c, Audit.line("POOL_MEMBER_ADDED", sheet, user, fields.toArray(new String[0])));
             ctx.json(bySheet(c, sheet));
         }
     }
@@ -232,7 +249,7 @@ public final class PoolController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, p.name, m.share, q.name FROM pool_member m "
+                "SELECT m.pool_id, m.person_id, p.name, m.share, q.name, m.from_date, m.to_date FROM pool_member m "
                         + "LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id "
                         + "WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
@@ -243,9 +260,11 @@ public final class PoolController {
                         long personId = rs.getLong(2);
                         boolean isPerson = !rs.wasNull();
                         String share = rs.getBigDecimal(4).toPlainString();
+                        String from = rs.getString(6);
+                        String to = rs.getString(7);
                         pool.members().add(isPerson
-                                ? new Member(personId, null, rs.getString(3), share)
-                                : new Member(null, rs.getString(5), rs.getString(5), share));
+                                ? new Member(personId, null, rs.getString(3), share, from, to)
+                                : new Member(null, rs.getString(5), rs.getString(5), share, from, to));
                     }
                 }
             }
@@ -259,9 +278,10 @@ public final class PoolController {
 
     /**
      * A member: a person (their id and name, pool null) or another pool (pool and name its name,
-     * personId null), and the share (two decimals).
+     * personId null), the share (two decimals), and the membership's from- and to-date (yyyy-MM-dd,
+     * inclusive; null when open).
      */
-    public record Member(Long personId, String pool, String name, String share) {
+    public record Member(Long personId, String pool, String name, String share, String from, String to) {
     }
 
     /** Body of a pool add. */
@@ -269,6 +289,6 @@ public final class PoolController {
     }
 
     /** Body of a member add. */
-    public record MemberRequest(Long personId, String pool, String share) {
+    public record MemberRequest(Long personId, String pool, String share, String from, String to) {
     }
 }

@@ -8,6 +8,8 @@
   /** The chosen member: a person's id, or `pool:<name>` for a pool. */
   let member = $state('');
   let share = $state('');
+  let from = $state('');
+  let to = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -48,14 +50,24 @@
       error = 'Type a share more than 0.00 and at most 100.00, with up to two decimals.';
       return;
     }
+    const f = from.trim();
+    const t = to.trim();
+    if (f !== '' && t !== '' && t < f) {
+      error = 'The to-date may not be before the from-date.';
+      return;
+    }
     saving = true;
     try {
       people.pools = await postJson<Pool[]>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/pools/${encodeURIComponent(pool.name)}/members`,
-        poolName === null ? { personId: Number(member), share: s } : { pool: poolName, share: s },
+        poolName === null
+          ? { personId: Number(member), share: s, from: f || null, to: t || null }
+          : { pool: poolName, share: s, from: f || null, to: t || null },
       );
       member = '';
       share = '';
+      from = '';
+      to = '';
     } catch {
       error = poolName === null
         ? 'The member could not be added: they may be in the pool already.'
@@ -74,6 +86,7 @@
         <li data-testid="pool-member-{pool.name}-{memberKey(m)}">
           <span data-testid="pool-member-name">{m.name}</span>
           <span data-testid="pool-share">{m.share}</span>
+          {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? ''}–{m.to ?? ''}</span>{/if}
           <span data-testid="pool-cut">{cuts?.has(memberKey(m)) ? money(cuts.get(memberKey(m))!) : ''}</span>
         </li>
       {/each}
@@ -93,6 +106,8 @@
         {/each}
       </select>
       <input data-testid="pool-member-share" placeholder="share %" bind:value={share} oninput={() => (error = '')} />
+      <input data-testid="pool-member-from" placeholder="from (yyyy-mm-dd)" bind:value={from} oninput={() => (error = '')} />
+      <input data-testid="pool-member-to" placeholder="to (yyyy-mm-dd)" bind:value={to} oninput={() => (error = '')} />
       <button type="submit" data-testid="pool-member-add" disabled={saving}>Add member</button>
       {#if error}<p data-testid="pool-error">{error}</p>{/if}
     </form>
