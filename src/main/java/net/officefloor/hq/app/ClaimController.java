@@ -1763,8 +1763,8 @@ public final class ClaimController {
     /**
      * A claim's due as it shows now: the figure fixed when it was settled, otherwise the due its
      * last statement bound it to (as shown then, late charge included), otherwise its amount times
-     * its grade's rate in force on its date, plus its late charge, raised to the sheet's floor in
-     * force on its date; null (n/a) when there is none.
+     * its grade's rate in force on its date, raised to the sheet's floor in force on its date, plus
+     * the late charge on that floored figure; null (n/a) when there is none.
      */
     public static BigDecimal dueNow(Connection c, String sheet, Claim claim) throws SQLException {
         if ((claim.status().equals("SETTLED") || claim.status().equals("VOID")) && claim.settledDue() != null) {
@@ -1774,8 +1774,8 @@ public final class ClaimController {
     }
 
     /**
-     * A claim's live due: the due its statement bound it to while bound, otherwise the greater of
-     * the sheet's floor in force on its date and its rate figure plus its late charge. A correction has neither floor nor late charge.
+     * A claim's live due: the due its statement bound it to while bound, otherwise its rate figure
+     * raised to the sheet's floor in force on its date, plus the late charge on that floored figure. A correction has neither floor nor late charge.
      */
     private static BigDecimal liveDue(Connection c, String sheet, Claim claim) throws SQLException {
         return liveDue(c, sheet, claim, null);
@@ -1795,12 +1795,15 @@ public final class ClaimController {
         if (claim.stated()) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        BigDecimal charged = withLateCharge(c, sheet, claim, rateDue(c, sheet, claim, ratePct));
-        if (charged == null || claim.isCorrection()) {
-            return charged;
+        // The floor applies to the rate figure first; the late charge is worked out on the floored figure.
+        BigDecimal figure = rateDue(c, sheet, claim, ratePct);
+        if (figure != null && !claim.isCorrection()) {
+            BigDecimal floor = SettingsController.floor(c, sheet, LocalDate.parse(claim.date()));
+            if (figure.compareTo(floor) < 0) {
+                figure = floor;
+            }
         }
-        BigDecimal floor = SettingsController.floor(c, sheet, LocalDate.parse(claim.date()));
-        return charged.compareTo(floor) < 0 ? floor : charged;
+        return withLateCharge(c, sheet, claim, figure);
     }
 
     /**

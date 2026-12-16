@@ -866,7 +866,7 @@ function frozen(c: Claim): boolean {
 /**
  * A claim's due, in cents: the figure fixed when it was settled, otherwise the due its last
  * statement bound it to (as shown then, late charge included), otherwise its amount times the rate in force on the claim's date of the
- * person's grade in force on that date, plus its late charge, raised to the sheet's floor in force on that date; null when it has no figure (n/a).
+ * person's grade in force on that date, raised to the sheet's floor in force on that date, plus the late charge on that floored figure; null when it has no figure (n/a).
  */
 export function dueCents(c: Claim, p: Person): number | null {
   if (frozen(c)) return cents(c.settledDue!);
@@ -875,9 +875,10 @@ export function dueCents(c: Claim, p: Person): number | null {
   if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const figure = figureCents(c, gradeOn(p, c.date));
   if (figure === null) return null;
-  const charged = figure + lateCents(c, figure);
-  // The floor is applied last; a correction has no floor.
-  return isCorrection(c) ? charged : Math.max(charged, cents(settingOn('floor', c.date, '1.00') ?? '1.00'));
+  // The floor is applied to the rate figure first (a correction has none); the late charge is
+  // worked out on the floored figure.
+  const floored = isCorrection(c) ? figure : Math.max(figure, cents(settingOn('floor', c.date, '1.00') ?? '1.00'));
+  return floored + lateCents(c, floored);
 }
 
 /** A live claim's figure before any late charge and floor: its amount times its rate. */
