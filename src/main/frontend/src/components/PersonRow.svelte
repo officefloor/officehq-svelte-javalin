@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, showTags, useTags, type Claim, type Person } from '../people.svelte';
   import { HttpError, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -16,6 +16,7 @@
   let note = $state('');
   let corrects = $state('');
   let ref = $state('');
+  let tags = $state('');
   let editingId = $state<number | null>(null);
   let formError = $state('');
   let saving = $state(false);
@@ -460,6 +461,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     editingId = null;
   }
 
@@ -471,6 +473,7 @@
     note = c.note;
     corrects = c.corrects ?? '';
     ref = c.ref ?? '';
+    tags = showTags(c);
   }
 
   // Each load (and each today change) says which claims the signed-in user's editors still lock:
@@ -562,7 +565,7 @@
     changing = c.id;
     try {
       const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}`,
-        { amount: amt, date: c.date, note: c.note, corrects: corr, ref: c.ref ?? '' });
+        { amount: amt, date: c.date, note: c.note, corrects: corr, ref: c.ref ?? '', tags: c.tags ?? '' });
       const list = people.list.find((p) => p.id === person.id)?.claims;
       const i = list?.findIndex((x) => x.id === c.id) ?? -1;
       if (list && i >= 0) list[i] = saved;
@@ -611,7 +614,7 @@
       return;
     }
     const sheet = encodeURIComponent(session.sheet);
-    const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim() };
+    const body = { amount: amount.trim(), date: date.trim(), note, corrects: corrects.trim(), ref: ref.trim(), tags };
     const id = editingId;
     saving = true;
     try {
@@ -619,11 +622,13 @@
       if (id === null) {
         const added = await postJson<Claim>(`/api/sheets/${sheet}/people/${person.id}/claims`, body);
         claims()?.unshift(added);
+        useTags(added);
       } else {
         const saved = await postJson<Claim>(`/api/sheets/${sheet}/claims/${id}`, body);
         const list = claims();
         const i = list?.findIndex((c) => c.id === id) ?? -1;
         if (list && i >= 0) list[i] = saved;
+        useTags(saved);
       }
       reset();
     } catch (e) {
@@ -749,6 +754,10 @@
           Reference
           <input data-testid="claim-form-ref" bind:value={ref} oninput={() => (formError = '')} />
         </label>
+        <label>
+          Tags
+          <input data-testid="claim-form-tags" bind:value={tags} placeholder="comma separated" oninput={() => (formError = '')} />
+        </label>
         <button type="submit" data-testid="claim-form-submit" disabled={saving}>
           {editingId === null ? 'Add claim' : 'Save claim'}
         </button>
@@ -777,6 +786,7 @@
       <td data-testid="claim-status">{c.status}</td>
       <td data-testid="claim-corrects">{c.corrects ?? ''}</td>
       <td data-testid="claim-ref">{c.ref ?? ''}</td>
+      <td data-testid="claim-tags">{showTags(c)}</td>
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
       <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { session } from '../session.svelte';
-  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueClaims, people, personDueCents, retired, selection, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
+  import { AMOUNT, claimedCents, gradeOn, money, moneyOrNa, overdueClaims, people, tagDueCents, personDueCents, retired, selection, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person } from '../people.svelte';
   import PersonRow from './PersonRow.svelte';
   import { HttpError, postJson } from '../api/http';
 
@@ -316,6 +316,13 @@
     totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
   <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong>,
     open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
+  {#if people.tags.length > 0}
+    <p data-testid="tag-totals">Due by tag:
+      {#each people.tags as tag (tag)}
+        <span>{tag} <strong data-testid="tag-{tag}-due-total">{money(tagDueCents(tag))}</strong></span>
+      {/each}
+    </p>
+  {/if}
 
   <form data-testid="person-form" onsubmit={submit}>
     <label>

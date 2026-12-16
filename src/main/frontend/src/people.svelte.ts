@@ -51,6 +51,8 @@ export type Claim = {
   corrects: string | null;
   /** Its external reference, unique on the sheet without regard to case; null when none. */
   ref: string | null;
+  /** Its tags, trimmed, lower-cased, without repeats, sorted and joined by commas ("a,b"); null when none. */
+  tags: string | null;
   /** The date (yyyy-MM-dd) it was last deferred until; null when never deferred. See `deferred`. */
   deferredUntil: string | null;
   /** How many proofs it has; see the sheet's proof threshold. */
@@ -160,6 +162,8 @@ export const people = $state({
   rates: [] as Rate[],
   /** The sheet's holidays (yyyy-mm-dd, earliest first): skipped, with weekends, when a due-by is counted. */
   holidays: [] as string[],
+  /** Every tag ever used on the sheet, sorted; each shows a due-total (see `tagDueCents`). */
+  tags: [] as string[],
   periods: [] as Period[],
   watched: [] as number[],
   editing: [] as number[],
@@ -572,6 +576,29 @@ export function backingCents(p: Person): number {
         .reduce((s, c) => s + (dueCents(c, x) ?? 0), 0),
     0
   );
+}
+
+/** A claim's tags as the screen shows them: sorted, comma and space separated ('' when none). */
+export function showTags(c: Claim): string {
+  return c.tags ? c.tags.split(',').join(', ') : '';
+}
+
+/** Adds a saved claim's tags to the sheet's tags ever used, as the store records them. */
+export function useTags(c: Claim): void {
+  if (!c.tags) return;
+  people.tags = [...new Set([...people.tags, ...c.tags.split(',')])].sort();
+}
+
+/** A tag's due-total, in cents: the dues of the claims that count live (`countsLive`) carrying it,
+ *  across the sheet (a claim with two tags counts in both). Neither capped nor trimmed. */
+export function tagDueCents(tag: string): number {
+  let sum = 0;
+  for (const p of people.list) {
+    for (const c of p.claims) {
+      if (c.tags && c.tags.split(',').includes(tag) && countsLive(c, p)) sum += dueCents(c, p) ?? 0;
+    }
+  }
+  return sum;
 }
 
 /** Every claim status, in the order the screen lists them. */

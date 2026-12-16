@@ -175,14 +175,16 @@ public final class SheetController {
     /** The sheet as the connection's tables hold it, with their today. */
     private static Map<String, Object> view(Connection c, String id, String user) throws SQLException {
         {
-            return Map.of("id", id, "today", today(c, id).toString(), "archived", archived(c, id),
+            Map<String, Object> out = new java.util.LinkedHashMap<>(Map.of("id", id, "today", today(c, id).toString(), "archived", archived(c, id),
                     "watched", WatchController.watchedBy(c, id, user),
                     "editing", ClaimController.lockedBy(c, id, user),
                     "people", PersonController.list(c, id),
                     "rates", RateController.bySheet(c, id),
                     "holidays", HolidayController.bySheet(c, id),
                     "periods", PeriodController.bySheet(c, id),
-                    "settings", SettingsController.view(c, id));
+                    "settings", SettingsController.view(c, id)));
+            out.put("tags", ClaimController.tagsBySheet(c, id));
+            return out;
         }
     }
 

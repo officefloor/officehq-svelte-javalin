@@ -23,7 +23,7 @@
   let asOfError = $state('');
   let settingAsOf = $state(false);
 
-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean };
+  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean };
 
   function show(sheet: Sheet): void {
     session.sheet = sheet.id;
@@ -33,6 +33,7 @@
     people.list = sheet.people;
     people.rates = sheet.rates;
     people.holidays = sheet.holidays ?? [];
+    people.tags = sheet.tags ?? [];
     people.periods = sheet.periods;
     people.settings = sheet.settings;
     people.watched = sheet.watched;
