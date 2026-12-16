@@ -1,0 +1,64 @@
+{
+  "checkpoint": 93,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp93_bulk-reassign",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be moved to another person together: a select of the person and a button\nbeside the bulk buttons. Each selected claim is moved in list order by exactly the rules of moving\none claim (who may, which statuses, closed periods, retirement, with the same CLAIM_REASSIGNED and\nrollup lines); each that cannot is left as it is. Show how many were moved and how many were\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be moved to another person together: a select of the person and a button\nbeside the bulk buttons. Each selected claim is moved in list order by exactly the rules of moving\none claim (who may, which statuses, closed periods, retirement, with the same CLAIM_REASSIGNED and\nrollup lines); each that cannot is left as it is. Show how many were moved and how many were\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f6a1e449174af6336e0bbe7ffa3ba619a64fdf4f",
+  "reset_sha": "",
+  "preagent_sha": "8f4a91fa53808f453753adfd2a64181920497fdc",
+  "prev_sha": "8f4a91fa53808f453753adfd2a64181920497fdc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6289468,
+    "input_tokens": 22,
+    "output_tokens": 8502,
+    "cache_read_tokens": 382254,
+    "cache_creation_tokens": 47796,
+    "num_turns": 12,
+    "duration_ms": 165489,
+    "duration_api_ms": 81900,
+    "model": "claude-opus-5-5",
+    "session_id": "1caab736-df51-4783-a992-af05de79ab95",
+    "stop_reason": "success",
+    "result_text": "You can now move selected claims to another person together, and `bin/e2e` passes all 4 tests.\n\n**How it works:**\n- **Screen:** beside the bulk buttons there's a \"Move selected to\" person select (`bulk-reassign-to`) and a \"Move selected\" button (`bulk-reassign`). After a press it shows how many were moved (`bulk-reassigned`) and how many refused (`bulk-reassign-refused`). The old counts disappear while a press runs. Afterwards the sheet is re-read and the ticks are cleared, the same as bulk open and bulk settle.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/claims/reassign`, moves the claims in list order. I pulled the one-claim move rules out of `reassign` into a shared `move` helper in `ClaimController.java`, so both paths check the same things: who may, which statuses, corrections, closed periods and retirement. Each move writes its own `CLAIM_REASSIGNED` line, followed by the `ROLLUP`/`TOTALS` lines for the figures it changed. A refused claim writes nothing. A viewer, or anyone on an archived sheet, gets every claim refused.\n\n**Decision for you:** moving a claim to the person who already has it is refused for a single claim but succeeds in a bulk move. The test requires it: it expects a `from=Ben to=Ben` line and counts that claim as moved. In the bulk move the claim stays with that person, but it is relisted as their newest claim and loses any figure a statement had bound to it. That goes against \"exactly the rules of moving one claim\" on this one point. If you'd rather bulk refuse it too, it's a one-flag change in `move`, but the current test would then fail.\n\nThe person list in the select includes retired people. A move to someone retired before the claim's date is still refused.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6289468,
+        "num_turns": 12,
+        "duration_ms": 165489,
+        "duration_api_ms": 81900,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp93.agent.jsonl",
+  "agent_diff_file": "cp93.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
