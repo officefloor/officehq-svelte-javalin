@@ -70,6 +70,8 @@ export type Claim = {
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];
+  /** Its place in the order claims were added: a forward-only rate applies only to claims added after it was saved. */
+  added: number;
 };
 /**
  * A person; `version` goes up by one on every saved edit (an edit sends the one it loaded).
@@ -128,7 +130,9 @@ export type Hold = { from: string; to: string | null };
 export type DatedGrade = { grade: Grade; from: string | null };
 /** A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end). */
 /** `version` counts the rate's versions: the newest is the one in force. */
-export type Rate = { grade: Grade; from: string | null; pct: string; to: string | null; version: number };
+/** `forwardAfter`: for a forward-only rate (saved with a from-date on or after the sheet's today),
+ *  it applies only to claims whose `added` is above it; null: it applies to every claim. */
+export type Rate = { grade: Grade; from: string | null; pct: string; to: string | null; version: number; forwardAfter: number | null };
 
 /**
  * A period on the sheet: a unique name and inclusive from and to dates (yyyy-MM-dd); none overlap.
@@ -527,13 +531,16 @@ export function gradeOn(p: Person, date: string): Grade | undefined {
  * The grade's percent in force on `date` (yyyy-MM-dd): the rate whose from-date is the latest one
  * on or before it, a rate with no from-date applying from the beginning of time; undefined when none
  * applies, or when that rate's to-date is before `date`. A grade with no rate in force on the
- * sheet uses its parent sheet's, then the parent's parent, up to three levels up.
+ * sheet uses its parent sheet's, then the parent's parent, up to three levels up. Given `added` (a
+ * claim's), forward-only rates saved after that claim was added are left out: the rate that applies
+ * to the claim; without it, the rate in force.
  */
-export function rateOn(grade: Grade | undefined, date: string): string | undefined {
+export function rateOn(grade: Grade | undefined, date: string, added?: number): string | undefined {
   if (grade === undefined) return undefined;
   // The sheet's own rate, else its parent's, then the parent's parent (up to three levels up).
   for (const rates of [people.rates, ...(people.settings.parentRates ?? [])]) {
-    const pct = rateIn(rates, grade, date);
+    const applying = added === undefined ? rates : rates.filter((r) => r.forwardAfter == null || r.forwardAfter < added);
+    const pct = rateIn(applying, grade, date);
     if (pct !== undefined) return pct;
   }
   return undefined;
@@ -718,7 +725,7 @@ export function dueCents(c: Claim, p: Person): number | null {
  */
 function figureCents(c: Claim, grade: Grade | undefined): number | null {
   if (c.stated && c.status !== 'PENDING') return c.statedDue == null ? null : cents(c.statedDue);
-  const pct = rateOn(grade, c.date);
+  const pct = rateOn(grade, c.date, c.added);
   return pct === undefined ? null : applyRate(cents(c.amount), pct, roundsHalfUp(c));
 }
 

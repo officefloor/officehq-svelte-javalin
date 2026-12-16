@@ -18,7 +18,9 @@ import java.util.regex.Pattern;
  * The sheet's rates: per grade, a percent with two decimals, each from a from-date (or from the
  * beginning of time when it has none). A claim uses the rate whose from-date is the latest one on or
  * before the claim's date. A rate may also carry a to-date and applies through it; a claim dated after
- * the to-date of the rate that would apply to it has no rate (n/a).
+ * the to-date of the rate that would apply to it has no rate (n/a). A rate saved with a from-date on or
+ * after the sheet's today is forward-only: only claims added after it was saved use it; the claims
+ * already there keep the rates that applied to them.
  */
 public final class RateController {
 
@@ -127,7 +129,7 @@ public final class RateController {
         Date from = rate.from() == null ? null : Date.valueOf(rate.from());
         int version = 1;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT version, pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                "SELECT version, pct, to_date, forward_after FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
             ps.setString(1, sheet);
             ps.setString(2, rate.grade());
             ps.setDate(3, from);
@@ -135,13 +137,14 @@ public final class RateController {
                 while (rs.next()) {
                     int old = rs.getInt(1);
                     try (PreparedStatement keep = c.prepareStatement(
-                            "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) VALUES (?, ?, ?, ?, ?, ?)")) {
+                            "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, forward_after) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
                         keep.setString(1, sheet);
                         keep.setString(2, rate.grade());
                         keep.setDate(3, from);
                         keep.setInt(4, old);
                         keep.setBigDecimal(5, rs.getBigDecimal(2));
                         keep.setDate(6, rs.getDate(3));
+                        keep.setObject(7, rs.getObject(4), java.sql.Types.BIGINT);
                         keep.executeUpdate();
                     }
                     version = Math.max(version, old + 1);
@@ -156,13 +159,14 @@ public final class RateController {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, ?)")) {
+                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, forward_after) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, sheet);
             ps.setString(2, rate.grade());
             ps.setBigDecimal(3, rate.pct());
             ps.setDate(4, from);
             ps.setDate(5, rate.to() == null ? null : Date.valueOf(rate.to()));
             ps.setInt(6, version);
+            ps.setObject(7, forwardAfter(c, sheet, rate.from()), java.sql.Types.BIGINT);
             ps.executeUpdate();
         }
         List<String> fields = new ArrayList<>(List.of("grade", rate.grade(), "rate", rate.pct().toPlainString()));
@@ -178,13 +182,29 @@ public final class RateController {
     }
 
     /**
+     * The watermark of a rate saved now from {@code from}: when the from-date is on or after the
+     * sheet's today the rate is forward-only, and this is the highest added_seq of any claim (it
+     * applies only to claims added after it); null otherwise (it applies to every claim).
+     */
+    private static Long forwardAfter(Connection c, String sheet, LocalDate from) throws SQLException {
+        if (from == null || from.isBefore(SheetController.today(c, sheet))) {
+            return null;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(MAX(added_seq), 0) FROM claim");
+                ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getLong(1);
+        }
+    }
+
+    /**
      * The sheet's rates, by grade and then from-date (no from-date first), each percent with two
      * decimals.
      */
     public static List<Rate> bySheet(Connection c, String sheet) throws SQLException {
         List<Rate> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, from_date, pct, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+                "SELECT grade, from_date, pct, to_date, version, forward_after FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -192,7 +212,8 @@ public final class RateController {
                     Date to = rs.getDate(4);
                     out.add(new Rate(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
                             rs.getBigDecimal(3).setScale(2).toPlainString(),
-                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
+                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5),
+                            (Long) rs.getObject(6)));
                 }
             }
         }
@@ -208,16 +229,29 @@ public final class RateController {
      * to three levels up.
      */
     public static BigDecimal inForce(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return inForce(c, sheet, personId, date, null);
+    }
+
+    /**
+     * The percent that applies on {@code date} to a claim added at {@code added} (its added_seq): as
+     * {@link #inForce(Connection, String, long, LocalDate)}, but leaving out forward-only rates saved
+     * after the claim was added.
+     */
+    public static BigDecimal forClaim(Connection c, String sheet, long personId, LocalDate date, long added) throws SQLException {
+        return inForce(c, sheet, personId, date, added);
+    }
+
+    private static BigDecimal inForce(Connection c, String sheet, long personId, LocalDate date, Long added) throws SQLException {
         String grade = gradeOn(c, sheet, personId, date);
         if (grade == null) {
             return null;
         }
-        BigDecimal own = ofSheet(c, sheet, grade, date);
+        BigDecimal own = ofSheet(c, sheet, grade, date, added);
         if (own != null) {
             return own;
         }
         for (String ancestor : ancestors(c, sheet)) {
-            BigDecimal pct = ofSheet(c, ancestor, grade, date);
+            BigDecimal pct = ofSheet(c, ancestor, grade, date, added);
             if (pct != null) {
                 return pct;
             }
@@ -254,14 +288,17 @@ public final class RateController {
      * The grade's percent in force on {@code date} on the sheet itself: the rate whose from-date is
      * the latest on or before it; null when none applies, or when that rate's to-date is before it.
      */
-    private static BigDecimal ofSheet(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+    private static BigDecimal ofSheet(Connection c, String sheet, String grade, LocalDate date, Long added) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT r.pct, r.to_date FROM rate r WHERE r.sheet_id = ? AND r.grade = ?"
                         + " AND (r.from_date IS NULL OR r.from_date <= ?)"
+                        + " AND (CAST(? AS BIGINT) IS NULL OR r.forward_after IS NULL OR r.forward_after < ?)"
                         + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setString(2, grade);
             ps.setDate(3, Date.valueOf(date));
+            ps.setObject(4, added, java.sql.Types.BIGINT);
+            ps.setObject(5, added, java.sql.Types.BIGINT);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;
@@ -335,8 +372,12 @@ public final class RateController {
     public record Preview(int count, String diff) {
     }
 
-    /** A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no end). */
-    public record Rate(String grade, String from, String pct, String to, int version) {
+    /**
+     * A grade's rate from a from-date (null: from the beginning of time) through a to-date (null: no
+     * end). {@code forwardAfter}: for a forward-only rate, it applies only to claims whose
+     * {@code added} is above it; null: it applies to every claim.
+     */
+    public record Rate(String grade, String from, String pct, String to, int version, Long forwardAfter) {
     }
 
     /** Body of a rate import: the pasted lines. */
