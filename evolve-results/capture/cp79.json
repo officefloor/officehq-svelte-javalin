@@ -1,0 +1,64 @@
+{
+  "checkpoint": 79,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp79_entry-date",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet may have an entry date (settings, a date, blank means off, not dated; SETTING_CHANGED\nkey=entry-date value=<date>). While it is set, it is the default date of a new claim wherever the\nsheet's today was: the claim form, the quick-add bar, a pasted line with a blank date and a\ncorrection.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "22b5515aeae2a4d358b72efd7920706fc0fe933d",
+  "reset_sha": "",
+  "preagent_sha": "68a47f8381fccc3baf74df26cb2a5d77041e90a3",
+  "prev_sha": "68a47f8381fccc3baf74df26cb2a5d77041e90a3",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.713989,
+    "input_tokens": 28,
+    "output_tokens": 6558,
+    "cache_read_tokens": 612545,
+    "cache_creation_tokens": 57526,
+    "num_turns": 15,
+    "duration_ms": 190741,
+    "duration_api_ms": 71264,
+    "model": "claude-opus-5-5",
+    "session_id": "f1792260-3bd5-4398-a66d-115f065d900d",
+    "stop_reason": "success",
+    "result_text": "I added the entry date setting, and all 4 Playwright tests pass with `bin/e2e`.\n\n**How it behaves**\n- Settings now has an entry date field and shows the value in force. Blank means off, and it isn't dated. Saving it writes `SETTING_CHANGED key=entry-date value=<date>`, or `value=` when cleared. A bad date is refused with the settings error, and a viewer can't change it.\n- While it's set, a new claim with no date gets the entry date instead of the sheet's today. That covers the claim form, the quick-add bar, a pasted line with a blank date and a correction. The usual checks still apply to that date, so a closed period or a retirement still refuses the claim.\n- One extra effect: saving a claim's editor with the date left blank also takes the entry date. The editor goes through the same server check as the other paths, and I changed the default there for all of them. Your request didn't list the editor, so tell me if it should keep using the sheet's today.\n\n**What changed**\n- **Stored data:** a new migration, `V50__sheet_entry_date.sql`, adds an `entry_date` column to the sheet.\n- **Server:** `SettingsController` validates, saves, records and returns the new setting, and adds a helper that gives the entry date or else today. `ClaimController.valid` uses that helper for a blank date. I also updated the doc comments in `QuickAddController` and `PasteController`.\n- **Front end:** `settings.svelte.ts` and `components/Settings.svelte` add the `setting-entry-date` field and its `setting-entry-date-current` display. I modelled both on the existing \"period numbering from\" setting.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.713989,
+        "num_turns": 15,
+        "duration_ms": 190741,
+        "duration_api_ms": 71264,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp79.agent.jsonl",
+  "agent_diff_file": "cp79.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

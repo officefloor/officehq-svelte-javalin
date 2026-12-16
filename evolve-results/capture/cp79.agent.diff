@@ -1,0 +1,266 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index bbc3995a..fbe31cf0 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -26,6 +26,8 @@
+   let policyDateChanged = $state(false);
+   let numberingFrom = $state(settings.periodNumberingFrom);
+   let numberingFromChanged = $state(false);
++  let entryDate = $state(settings.entryDate);
++  let entryDateChanged = $state(false);
+   let graceDays = $state(settings.graceDays);
+   let graceDaysChanged = $state(false);
+   let cap = $state(capOn(session.today));
+@@ -59,6 +61,7 @@
+         gradeTerms: Object.fromEntries(GRADES.map((g) => [g, gradeTermsChanged[g] ? gradeTerms[g] : undefined])),
+         cap: capChanged ? cap : undefined,
+         graceDays: graceDaysChanged ? graceDays : undefined,
++        entryDate: entryDateChanged ? entryDate : undefined,
+         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
+         noteThreshold: noteThresholdChanged ? noteThreshold : undefined,
+         permissions: Object.fromEntries(PERMISSION_ACTIONS.map((a) => [a, permsChanged[a] ? perms[a] : undefined])),
+@@ -67,6 +70,7 @@
+       latePctChanged = false;
+       capChanged = false;
+       graceDaysChanged = false;
++      entryDateChanged = false;
+       proofThresholdChanged = false;
+       noteThresholdChanged = false;
+       policyDateChanged = false;
+@@ -159,6 +163,10 @@
+       Period numbering from
+       <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={numberingFrom} oninput={() => { error = ''; numberingFromChanged = true; }} onkeydown={() => { error = ''; numberingFromChanged = true; }} />
+     </label>
++    <label>
++      Entry date
++      <input data-testid="setting-entry-date" placeholder="blank: off" bind:value={entryDate} oninput={() => { error = ''; entryDateChanged = true; }} onkeydown={() => { error = ''; entryDateChanged = true; }} />
++    </label>
+     <label>
+       Grace days
+       <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => { error = ''; graceDaysChanged = true; }} onkeydown={() => { error = ''; graceDaysChanged = true; }} />
+@@ -212,6 +220,8 @@
+ 
+   <p>Grace days: <span data-testid="setting-grace-days-current">{settings.graceDays}</span> (blank: off; when today is changed, an open period whose to-date plus them is before the new today is closed)</p>
+ 
++  <p>Entry date: <span data-testid="setting-entry-date-current">{settings.entryDate}</span> (blank: off; while set, a new claim with no date takes it in place of the sheet's today)</p>
++
+   <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
+ 
+   <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{proofThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a proof to be settled or approved)</p>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index f302d52f..0fa62ae5 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -44,7 +44,10 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
+   permissions: Record<PermissionAction, string>;
+   /** Grace days (whole days, not dated); '' when blank (off). When the sheet's today is changed, every
+    *  open period whose to-date plus them is before the new today is closed. */
+-  graceDays: string };
++  graceDays: string;
++  /** The entry date (YYYY-MM-DD, not dated); '' when blank (off). While set, it is the default date
++   *  of a new claim in place of the sheet's today. */
++  entryDate: string };
+ 
+ export const ROLES = ['clerk', 'steward'] as const;
+ /** The roles a user name can be given: a viewer sees everything and can change nothing. */
+@@ -56,7 +59,7 @@ export const DEFAULT_TERMS = 14;
+ 
+ export const DEFAULT_LATE_PCT = '0.00';
+ 
+-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '' });
++export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '' });
+ 
+ const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+ const DAYS = /^\d{1,5}$/;
+@@ -79,6 +82,7 @@ function apply(s: Settings): void {
+   settings.history = s.history ?? {};
+   settings.permissions = { ...noPermissions(), ...(s.permissions ?? {}) };
+   settings.graceDays = s.graceDays ?? '';
++  settings.entryDate = s.entryDate ?? '';
+ }
+ 
+ /** The key's value in force on the date; '' when none is recorded on or before it, or it is blank. */
+@@ -147,14 +151,14 @@ export async function loadSettings(sheet: string): Promise<void> {
+ 
+ /** Forget the settings shown (no sheet loaded). */
+ export function clearSettings(): void {
+-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '' });
++  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '' });
+ }
+ 
+ /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
+  *  it; the floor must be an amount; the terms a whole number of days. */
+-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string },
++export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string },
+   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
+-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; from?: Partial<Record<DatedKey, string>> } = {};
++  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; from?: Partial<Record<DatedKey, string>> } = {};
+   if (changed.clerkLimit !== undefined) {
+     const v = changed.clerkLimit.trim();
+     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
+@@ -195,6 +199,11 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
+     if (v && !DATE.test(v)) throw new Error('Enter the period numbering from date as YYYY-MM-DD, or leave it blank for off.');
+     body.periodNumberingFrom = v;
+   }
++  if (changed.entryDate !== undefined) {
++    const v = changed.entryDate.trim();
++    if (v && !DATE.test(v)) throw new Error('Enter the entry date as YYYY-MM-DD, or leave it blank for off.');
++    body.entryDate = v;
++  }
+   if (changed.cap !== undefined) {
+     const v = changed.cap.trim();
+     if (v && !MONEY.test(v)) throw new Error('Enter the cap as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 7890f47b..2aebe309 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1487,7 +1487,7 @@ public final class ClaimController {
+         }
+         LocalDate day;
+         if (date.isEmpty()) {
+-            day = SheetController.today(c, sheet);
++            day = SettingsController.entryDefault(c, sheet);
+         } else {
+             try {
+                 day = LocalDate.parse(date);
+diff --git a/src/main/java/net/officefloor/hq/app/PasteController.java b/src/main/java/net/officefloor/hq/app/PasteController.java
+index 6d3b7985..cf1e392a 100644
+--- a/src/main/java/net/officefloor/hq/app/PasteController.java
++++ b/src/main/java/net/officefloor/hq/app/PasteController.java
+@@ -16,7 +16,7 @@ import java.util.Map;
+ /**
+  * The paste box: lines of {@code name,amount,date,note} each add a DRAFT claim, in order, for the
+  * named person (matched as names are, trimmed and without regard to case). The date may be blank
+- * (the sheet's today); the note may be absent and may hold commas (everything after the third
++ * (the sheet's entry date while set, else its today); the note may be absent and may hold commas (everything after the third
+  * comma). Every line is checked first with the claim form's rules; one failing line refuses the
+  * whole paste, which then adds and writes nothing. Blank lines are skipped.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index ab1d46a9..7be178b3 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -11,7 +11,7 @@ import io.javalin.http.Context;
+ 
+ /**
+  * The quick-add bar: a name and an amount make a DRAFT claim for the named person (matched as
+- * names are, trimmed and without regard to case), dated the sheet's today with an empty note. A
++ * names are, trimmed and without regard to case), dated the sheet's entry date (while set) or else its today, with an empty note. A
+  * name not on the sheet adds the person first, with grade A. The person and claim rules all apply,
+  * and the whole quick-add is one change: a refusal adds no person and writes nothing.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 68bdd300..3afbdc48 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -164,6 +164,19 @@ public final class SettingsController {
+                 throw new BadRequestResponse(refusal);
+             }
+         }
++        String rawEntry = body == null || body.entryDate() == null ? null : body.entryDate().trim();
++        java.time.LocalDate entryDate = null;
++        if (rawEntry != null && !rawEntry.isEmpty()) {
++            String refusal = "Enter the entry date as YYYY-MM-DD, or leave it blank for off.";
++            if (!DATE.matcher(rawEntry).matches()) {
++                throw new BadRequestResponse(refusal);
++            }
++            try {
++                entryDate = java.time.LocalDate.parse(rawEntry);
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new BadRequestResponse(refusal);
++            }
++        }
+         String rawGrace = body == null || body.graceDays() == null ? null : body.graceDays().trim();
+         Integer graceDays = null;
+         if (rawGrace != null && !rawGrace.isEmpty()) {
+@@ -270,6 +283,15 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=period-numbering-from",
+                         "value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
+             }
++            if (rawEntry != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
++                    ps.setObject(1, entryDate == null ? null : java.sql.Date.valueOf(entryDate), java.sql.Types.DATE);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=entry-date",
++                        "value=" + (entryDate == null ? "" : entryDate.toString()));
++            }
+             if (rawGrace != null) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                     ps.setObject(1, graceDays, java.sql.Types.INTEGER);
+@@ -606,6 +628,23 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's entry date; null when blank (off). */
++    static java.time.LocalDate entryDate(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
++                return d == null ? null : d.toLocalDate();
++            }
++        }
++    }
++
++    /** The default date of a new claim: the entry date while set, else the sheet's today. */
++    static java.time.LocalDate entryDefault(Connection c, String sheet) throws SQLException {
++        java.time.LocalDate set = entryDate(c, sheet);
++        return set != null ? set : SheetController.today(c, sheet);
++    }
++
+     /** The sheet's grace days; null when blank (off). */
+     static Integer graceDays(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+@@ -653,7 +692,7 @@ public final class SettingsController {
+         return new Settings(limit, floor == null ? START_FLOOR.toPlainString() : floor,
+                 terms == null ? START_TERMS : Integer.parseInt(terms), latePctOn(history, today).toPlainString(), roles,
+                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
+-                dated, permissionsSet(c, sheet), graceString(c, sheet));
++                dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet));
+     }
+ 
+     private static String graceString(Connection c, String sheet) throws SQLException {
+@@ -666,6 +705,11 @@ public final class SettingsController {
+         return d == null ? "" : d.toString();
+     }
+ 
++    private static String entryDateString(Connection c, String sheet) throws SQLException {
++        java.time.LocalDate d = entryDate(c, sheet);
++        return d == null ? "" : d.toString();
++    }
++
+     private static String periodNumberingFromString(Connection c, String sheet) throws SQLException {
+         java.time.LocalDate d = periodNumberingFrom(c, sheet);
+         return d == null ? "" : d.toString();
+@@ -673,7 +717,8 @@ public final class SettingsController {
+ 
+     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+-            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold) {
++            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
++            String entryDate) {
+     }
+ 
+     public record RoleRequest(String user, String role) {
+@@ -685,7 +730,8 @@ public final class SettingsController {
+     /** The sheet's settings; {@code clerkLimit} is null when there is no limit. */
+     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
+             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
+-            Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays) {
++            Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
++            String entryDate) {
+     }
+ 
+     /** A value recorded from a date; a blank value is "". */
+diff --git a/src/main/resources/db/migration/V50__sheet_entry_date.sql b/src/main/resources/db/migration/V50__sheet_entry_date.sql
+new file mode 100644
+index 00000000..6de5726c
+--- /dev/null
++++ b/src/main/resources/db/migration/V50__sheet_entry_date.sql
+@@ -0,0 +1,4 @@
++-- The sheet's entry date (null: off). While set, it is the default date of a new claim in place
++-- of the sheet's today: the claim form, the quick-add bar, a pasted line with a blank date and a
++-- correction. Not dated.
++ALTER TABLE sheet ADD COLUMN entry_date DATE;
