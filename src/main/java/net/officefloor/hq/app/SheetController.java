@@ -52,6 +52,8 @@ public final class SheetController {
             // The sheet as it stands at the end of the today it is leaving, for a statement as of
             // a date (Snapshot).
             LocalDate leaving = today(c, id);
+            // Each person's due-total as it stood on the day being left.
+            Rollup.Snapshot figures = date.equals(leaving) ? null : Rollup.snapshot(id);
             if (!date.equals(leaving)) {
                 Snapshot.take(id, leaving);
             }
@@ -80,6 +82,11 @@ public final class SheetController {
                 c.setAutoCommit(true);
             }
             String user = Audit.user(ctx);
+            if (figures != null) {
+                for (Rollup.Figures f : figures.people().values()) {
+                    Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.due());
+                }
+            }
             for (PeriodController.Period p : closed) {
                 Audit.change("PERIOD_CLOSED", id, user, "period=" + p.name(), "total=" + p.closedTotal(), "auto=yes");
             }
