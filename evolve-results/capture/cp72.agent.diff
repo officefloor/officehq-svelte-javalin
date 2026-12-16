@@ -1,0 +1,86 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index d2892f48..ef7950a3 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -271,8 +271,10 @@ export function counts(c: Claim): boolean {
+   return isOpen(c) || c.status === 'SETTLED';
+ }
+ 
+-/** Whether a claim is dated within one of its person's holds. */
++/** Whether a claim is dated within one of its person's holds; once the sheet's today reaches the
++ *  person's retirement date, every claim of theirs is (retirement leaves them out as a hold would). */
+ export function withinHold(c: Claim, p: Person): boolean {
++  if (p.retiredFrom != null && p.retiredFrom <= session.today) return true;
+   return p.holds.some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 208a2db7..0662796c 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -254,7 +254,7 @@ public final class PeriodController {
+                 }
+             }
+         }
+-        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
++        Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet);
+         for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
+             for (ClaimController.Claim claim : e.getValue()) {
+                 if (!PersonController.countsAsOf(claim, holds.getOrDefault(e.getKey(), List.of()), to)) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 509ccc49..5194c979 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -296,7 +296,7 @@ public final class PersonController {
+             Rollup.Snapshot before = Rollup.take(c, sheet);
+             // An OPEN claim dated within one of the person's holds counts in no live total, so a
+             // statement neither counts nor binds it (whatever an earlier statement bound).
+-            List<Hold> holds = holdsBySheet(c, sheet).getOrDefault(personId, List.of());
++            List<Hold> holds = countingHoldsBySheet(c, sheet).getOrDefault(personId, List.of());
+             List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
+                     .getOrDefault(personId, List.of()).stream()
+                     .filter(x -> x.status().equals("SETTLED")
+@@ -677,6 +677,30 @@ public final class PersonController {
+         return out;
+     }
+ 
++    /**
++     * Each person's holds as the live totals apply them, by person id: their own holds, plus, for a
++     * person whose retirement date the sheet's today has reached, a hold over every date (their OPEN
++     * and PENDING claims not bound by a statement leave the live totals, as a hold's would).
++     */
++    static Map<Long, List<Hold>> countingHoldsBySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, List<Hold>> out = holdsBySheet(c, sheet);
++        LocalDate today = SheetController.today(c, sheet);
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL AND retired_from <= ?")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, java.sql.Date.valueOf(today));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(RETIRED);
++                }
++            }
++        }
++        return out;
++    }
++
++    /** The hold a reached retirement counts as: over every date. */
++    static final Hold RETIRED = new Hold("0000-01-01", null);
++
+     /** A 409 (writing nothing) when the person is retired from a date before {@code date}. */
+     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 0826776c..cc4a9b9f 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -37,7 +37,7 @@ public final class Rollup {
+     public static Snapshot take(Connection c, String sheet) throws SQLException {
+         LocalDate today = SheetController.today(c, sheet);
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
+-        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
++        Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet);
+         Map<Long, Figures> people = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         List<BigDecimal> dues = new ArrayList<>();
