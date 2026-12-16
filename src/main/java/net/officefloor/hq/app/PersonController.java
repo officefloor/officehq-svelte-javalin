@@ -1115,8 +1115,10 @@ public final class PersonController {
     /**
      * POST /api/sheets/{id}/people/{personId}/merge with body {"intoId"}: a steward merges the
      * person into another. The merged person's claims move to the other (numbers and dates kept,
-     * listed after the other's claims in the order they were added, each losing any figure a
-     * statement bound); their name and aliases become aliases of the other; their patrons are
+     * listed after the other's claims in the order they were added, each keeping any figure a
+     * statement bound); the other's statement count becomes their own plus the merged person's, their
+     * last statement stays theirs (or, having none, becomes the merged person's), and the merged
+     * person's statements go before theirs in the other's history; their name and aliases become aliases of the other; their patrons are
      * added to the other's (not the other themselves, no repeats); anyone naming them as patron
      * names the other instead (no repeats); their pool memberships move to the other (shares added
      * when the other is a member already). Their statements, holds, watchers, contact and grades
@@ -1160,7 +1162,7 @@ public final class PersonController {
                 }
             }
 
-            // Claims: moved in the order they were added, after the other's, unbound.
+            // Claims: moved in the order they were added, after the other's, keeping any figure a statement bound.
             List<Long> claimIds = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed, id")) {
@@ -1173,7 +1175,7 @@ public final class PersonController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, listed = NEXT VALUE FOR claim_listed_seq "
+                    "UPDATE claim SET person_id = ?, listed = NEXT VALUE FOR claim_listed_seq "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 for (long id : claimIds) {
                     ps.setLong(1, intoId);
@@ -1304,7 +1306,10 @@ public final class PersonController {
                 ps.executeUpdate();
             }
 
-            // Dropped: statements, holds, watchers, grades, contact; then the person.
+            // Statements: counted and kept by the other.
+            takeStatements(c, sheet, personId, sheet, intoId);
+
+            // Dropped: holds, watchers, grades, contact; then the person.
             execute(c, "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheet, personId);
             execute(c, "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheet, personId);
@@ -1315,6 +1320,71 @@ public final class PersonController {
             Audit.commit(c, sheet, user, before, Audit.line("PERSON_MERGED", sheet, user,
                     "from", from, "into", into));
             ctx.json(new Merged(list(c, sheet), PoolController.bySheet(c, sheet)));
+        }
+    }
+
+    /**
+     * The person {@code intoId} on {@code toSheet} takes in the statements of {@code fromId} on
+     * {@code fromSheet}: their statement count becomes their own plus the other's, their last statement
+     * stays theirs (or, having none, becomes the other's), and the other's statement history goes
+     * before theirs (their own statements renumbered after it). The other's rows are left in place.
+     */
+    static void takeStatements(Connection c, String fromSheet, long fromId, String toSheet, long intoId)
+            throws SQLException {
+        int count;
+        String total;
+        java.sql.Date date;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT statement_count, stated_total, statement_date FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, fromId);
+            ps.setString(2, fromSheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return;
+                }
+                count = rs.getInt(1);
+                total = rs.getString(2);
+                date = rs.getDate(3);
+            }
+        }
+        if (count == 0) {
+            return;
+        }
+        // The receiver's own history moves after the other's (in two steps, so no seq collides).
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE statement SET seq = -(seq + ?) WHERE person_id = ? AND sheet_id = ?")) {
+            ps.setInt(1, count);
+            ps.setLong(2, intoId);
+            ps.setString(3, toSheet);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE statement SET seq = -seq WHERE person_id = ? AND sheet_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setString(2, toSheet);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO statement (sheet_id, person_id, seq, stated_total, statement_date) "
+                        + "SELECT ?, ?, seq, stated_total, statement_date FROM statement "
+                        + "WHERE person_id = ? AND sheet_id = ? ORDER BY seq")) {
+            ps.setString(1, toSheet);
+            ps.setLong(2, intoId);
+            ps.setLong(3, fromId);
+            ps.setString(4, fromSheet);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET "
+                        + "stated_total = CASE WHEN statement_count = 0 THEN ? ELSE stated_total END, "
+                        + "statement_date = CASE WHEN statement_count = 0 THEN ? ELSE statement_date END, "
+                        + "statement_count = statement_count + ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setString(1, total);
+            ps.setDate(2, date);
+            ps.setInt(3, count);
+            ps.setLong(4, intoId);
+            ps.setString(5, toSheet);
+            ps.executeUpdate();
         }
     }
 

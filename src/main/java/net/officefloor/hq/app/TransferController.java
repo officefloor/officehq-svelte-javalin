@@ -25,7 +25,9 @@ import java.util.Set;
  * (status, dates, notes, tags, frozen settled figures and status logs). Each claim that had a
  * number takes the other sheet's next number, in the order the claims were opened (the sheet's
  * today when each was first opened, then the order they were added). Figures a statement bound are
- * lost, the statement count starts at 0 and references are not carried. The person then leaves this
+ * kept, and the person arrives with their statement count and statements (merged into someone, that
+ * person's count becomes their own plus the arriving one's, and their last statement stays theirs, or,
+ * having none, becomes the arriving one's); references are not carried. The person then leaves this
  * sheet entirely: patron links, pool memberships, watches, holds, statements and claim comments go.
  * Arriving where a person already has their name or an alias, they are merged into that person.
  */
@@ -42,14 +44,15 @@ public final class TransferController {
     private record Carried(long id, long listed, java.math.BigDecimal amount, Date date, String note, String status,
             String number, java.math.BigDecimal settledDue, String openedBy, String corrects, Date dueBy,
             Date deferredUntil, int proofs, String splitFrom, boolean lateEntry, Date remindedOn, String tags,
-            String voidReason, String editedBy, Integer terms, LocalDate openedOn) {
+            String voidReason, String editedBy, Integer terms, LocalDate openedOn, boolean stated,
+            java.math.BigDecimal statedDue) {
     }
 
     /**
      * POST /api/sheets/{id}/people/{personId}/transfer with body {"toSheet"}: a steward transfers
      * the person to the other sheet. When a person there has the same name or alias (as names are
      * compared) the arriving person is merged into them, as a merge does: their claims follow the
-     * other's, their name and aliases become aliases of the other, bound figures are lost and their
+     * other's, their name and aliases become aliases of the other, bound figures are kept and their
      * grades, terms and contact are dropped. Refused (403) for anyone but a steward, (409) for a
      * retired person (either one, when merging), this sheet's own id, names matching more than one
      * person there, a contact already on the other sheet (when not merging), or a name or alias
@@ -203,7 +206,8 @@ public final class TransferController {
                 try (PreparedStatement ins = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, "
                                 + "opened_by, corrects, due_by, deferred_until, proofs, split_from, late_entry, reminded_on, tags, "
-                                + "void_reason, edited_by, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                + "void_reason, edited_by, terms, stated, stated_due) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS);
                         PreparedStatement log = c.prepareStatement(
                                 "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) "
@@ -230,6 +234,8 @@ public final class TransferController {
                         ins.setString(18, cl.voidReason());
                         ins.setString(19, cl.editedBy());
                         ins.setObject(20, cl.terms(), java.sql.Types.INTEGER);
+                        ins.setBoolean(21, cl.stated());
+                        ins.setBigDecimal(22, cl.statedDue());
                         ins.executeUpdate();
                         long newClaim;
                         try (ResultSet keys = ins.getGeneratedKeys()) {
@@ -244,6 +250,9 @@ public final class TransferController {
                         ClaimController.recordTags(c, to, cl.tags());
                     }
                 }
+
+                // Statements: counted and kept by the person on the other sheet.
+                PersonController.takeStatements(c, sheet, personId, to, newId);
 
                 // The person leaves this sheet entirely.
                 execute(c, "DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN "
@@ -317,7 +326,7 @@ public final class TransferController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT cl.id, cl.listed, cl.amount, cl.claim_date, cl.note, cl.status, cl.claim_number, cl.settled_due, "
                         + "cl.opened_by, cl.corrects, cl.due_by, cl.deferred_until, cl.proofs, cl.split_from, cl.late_entry, "
-                        + "cl.reminded_on, cl.tags, cl.void_reason, cl.edited_by, cl.terms, "
+                        + "cl.reminded_on, cl.tags, cl.void_reason, cl.edited_by, cl.terms, cl.stated, cl.stated_due, "
                         + "(SELECT l.log_date FROM claim_log l WHERE l.sheet_id = cl.sheet_id AND l.claim_id = cl.id "
                         + "AND l.status = 'OPEN' ORDER BY l.id LIMIT 1) "
                         + "FROM claim cl WHERE cl.sheet_id = ? AND cl.person_id = ? ORDER BY cl.listed, cl.id")) {
@@ -325,13 +334,14 @@ public final class TransferController {
             ps.setLong(2, personId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Date opened = rs.getDate(21);
+                    Date opened = rs.getDate(23);
                     out.add(new Carried(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getDate(4),
                             rs.getString(5), rs.getString(6), rs.getString(7), rs.getBigDecimal(8), rs.getString(9),
                             rs.getString(10), rs.getDate(11), rs.getDate(12), rs.getInt(13), rs.getString(14),
                             rs.getBoolean(15), rs.getDate(16), rs.getString(17), rs.getString(18), rs.getString(19),
                             (Integer) rs.getObject(20),
-                            opened != null ? opened.toLocalDate() : rs.getDate(4).toLocalDate()));
+                            opened != null ? opened.toLocalDate() : rs.getDate(4).toLocalDate(),
+                            rs.getBoolean(21), rs.getBigDecimal(22)));
                 }
             }
         }
