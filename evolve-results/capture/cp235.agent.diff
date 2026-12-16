@@ -1,0 +1,174 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8e901fb8..b029e3e3 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -392,6 +392,48 @@
+     }
+   }
+ 
++  /** The from-date (blank: the sheet's today) and to-date (blank: no end) of the bulk hold. */
++  let bulkHoldFrom = $state('');
++  let bulkHoldTo = $state('');
++  /** How many people the last bulk hold held (null while none has run, or while one runs). */
++  let bulkHeld = $state<number | null>(null);
++  let bulkHoldError = $state('');
++  let bulkHolding = $state(false);
++
++  /** Holds every selected person, in list order, from the from-date to the to-date, as the row's hold would. */
++  async function bulkHold(): Promise<void> {
++    if (bulkHolding) return; // a second press before the first has answered
++    bulkHeld = null;
++    bulkHoldError = '';
++    if (selection.people.length === 0) {
++      bulkHoldError = 'Select at least one person.';
++      return;
++    }
++    const from = bulkHoldFrom.trim();
++    const to = bulkHoldTo.trim();
++    if ((from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
++      bulkHoldError = 'Type a date as yyyy-mm-dd.';
++      return;
++    }
++    bulkHolding = true;
++    try {
++      const res = await postJson<{ held: number; people: Person[] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/people/bulk-hold`,
++        { ids: selection.people, from, to });
++      for (const saved of res.people) update(saved);
++      selection.people = [];
++      bulkHoldFrom = '';
++      bulkHoldTo = '';
++      bulkHeld = res.held;
++    } catch (e) {
++      bulkHoldError = e instanceof HttpError && e.status === 400
++        ? 'The selected people could not be held (check the dates).'
++        : 'The selected people could not be held.';
++    } finally {
++      bulkHolding = false;
++    }
++  }
++
+   let quickName = $state('');
+   let quickAmount = $state('');
+   let quickError = $state('');
+@@ -828,6 +870,22 @@
+     {#if bulkRetireError}<span data-testid="person-error">{bulkRetireError}</span>{/if}
+   </div>
+ 
++  <div>
++    <label>
++      Hold selected people from
++      <input type="date" data-testid="bulk-hold-from" bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} />
++    </label>
++    <label>
++      to
++      <input type="date" data-testid="bulk-hold-to" bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} />
++    </label>
++    <button type="button" data-testid="bulk-hold" disabled={bulkHolding} onclick={bulkHold}>
++      Hold selected ({selection.people.length})
++    </button>
++    {#if bulkHeld !== null}Held <strong data-testid="bulk-held">{bulkHeld}</strong>{/if}
++    {#if bulkHoldError}<span data-testid="person-error">{bulkHoldError}</span>{/if}
++  </div>
++
+   <label>
+     <input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} />
+     Show retired
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 72a3e14d..bbe78505 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -84,6 +84,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.post("/api/sheets/{id}/people/bulk-grade", PersonController::bulkGrade);
+             config.routes.post("/api/sheets/{id}/people/bulk-retire", PersonController::bulkRetire);
++            config.routes.post("/api/sheets/{id}/people/bulk-hold", PersonController::bulkHold);
+             config.routes.post("/api/sheets/{id}/people/import", PersonController::importPeople);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", PersonController::statement);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 7b97138f..d4f1b36a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1201,6 +1201,64 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/bulk-hold with body {"ids", "from", "to"}: adds the hold from the
++     * from-date (blank: the sheet's today) to the optional to-date (blank: no end) to each selected
++     * person, in list order, exactly as the row's hold does. All in one change, with each person's
++     * PERSON_HELD line followed by the ROLLUP and TOTALS lines for the figures their hold moved.
++     * Refused (400) with nothing selected, a bad date or a to-date before the from-date; a selected
++     * person no longer on the sheet is skipped. Returns how many were held and the people as stored.
++     */
++    public static void bulkHold(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        BulkHoldRequest req = ctx.bodyAsClass(BulkHoldRequest.class);
++        if (req == null || req.ids() == null || req.ids().isEmpty()) {
++            throw new BadRequestResponse("select at least one person");
++        }
++        boolean blankFrom = req.from() == null || req.from().isBlank();
++        LocalDate given = blankFrom ? null : SheetController.parseDate(req.from());
++        LocalDate to = req.to() == null || req.to().isBlank() ? null : SheetController.parseDate(req.to());
++        Set<Long> ids = new java.util.HashSet<>(req.ids());
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            LocalDate from = blankFrom ? SheetController.today(c, sheet) : given;
++            if (to != null && to.isBefore(from)) {
++                throw new BadRequestResponse("the to-date is before the from-date");
++            }
++            List<Rollup.Snapshot> befores = new ArrayList<>();
++            List<String> lines = new ArrayList<>();
++            List<Person> saved = new ArrayList<>();
++            for (Person current : list(c, sheet)) {
++                if (!ids.contains(current.id())) {
++                    continue;
++                }
++                String name = lockName(c, sheet, current.id());
++                befores.add(Rollup.take(c, sheet));
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, current.id());
++                    ps.setDate(3, java.sql.Date.valueOf(from));
++                    ps.setDate(4, to == null ? null : java.sql.Date.valueOf(to));
++                    ps.executeUpdate();
++                }
++                saved.add(find(c, sheet, current.id()));
++                lines.add(Audit.line("PERSON_HELD", sheet, user, "name", name, "from", from.toString()));
++            }
++            Audit.commitSteps(c, sheet, user, befores, lines);
++            ctx.json(new BulkHeld(saved.size(), saved));
++        }
++    }
++
++    /** Body of a bulk hold: the selected people's ids, the from-date (blank: today) and to-date (blank: no end). */
++    public record BulkHoldRequest(List<Long> ids, String from, String to) {
++    }
++
++    /** The result of a bulk hold: how many people were held, and those people as stored. */
++    public record BulkHeld(int held, List<Person> people) {
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/patrons with body {"patronId"}: names another person
+      * on the sheet as the person's patron. Refused (409) for the person themselves or a patron they
+diff --git a/src/main/java/net/officefloor/hq/app/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+index 167bff38..8d2ece1e 100644
+--- a/src/main/java/net/officefloor/hq/app/ViewerGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+@@ -45,6 +45,12 @@ public final class ViewerGuard {
+             ctx.skipRemainingHandlers();
+             return;
+         }
++        if ("bulk-hold".equals(last)) {
++            // The bulk hold goes through with no one held.
++            ctx.json(Map.of("held", 0, "people", List.of()));
++            ctx.skipRemainingHandlers();
++            return;
++        }
+         if (path.endsWith("/plans/generate")) {
+             // Generating the plans' claims goes through with none made.
+             try (Connection c = Database.dataSource().getConnection()) {
