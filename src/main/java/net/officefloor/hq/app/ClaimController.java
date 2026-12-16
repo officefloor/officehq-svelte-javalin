@@ -483,10 +483,11 @@ public final class ClaimController {
                 c.rollback();
                 throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
             }
-            // A claim whose due is above the proof threshold in force on its date is not settled or
+            // A claim whose due is above the proof threshold in force on its date (its person's grade's
+            // when that grade has one then, else the sheet's) is not settled or
             // approved while it has no proof (a due of n/a is within any threshold).
             if (to.equals("SETTLED") && claim.proofs() == 0) {
-                BigDecimal threshold = SettingsController.proofThreshold(c, sheet, LocalDate.parse(claim.date()));
+                BigDecimal threshold = SettingsController.proofThresholdFor(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
                 BigDecimal due = dueNow(c, sheet, claim);
                 if (threshold != null && due != null && due.compareTo(threshold) > 0) {
                     c.rollback();
