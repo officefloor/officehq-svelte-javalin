@@ -1,0 +1,35 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4475c76f..10b6606a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1131,8 +1131,10 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/reassign — body {@code {"personId": n}}: a user whose role may reassign (the permission matrix; by default a steward)
+-     * moves a DRAFT, OPEN or PENDING claim to another person on the sheet. It keeps its number and
+-     * date, loses any figure a statement bound it to (live again until its new person's next
++     * moves a DRAFT, OPEN or PENDING claim to another person on the sheet. A numbered claim takes the
++     * next number in the sequence it would be numbered in (the sheet's, or its period's while period
++     * numbering is in force) and its old number is never given out again; a draft stays unnumbered.
++     * It keeps its date, loses any figure a statement bound it to (live again until its new person's next
+      * statement) and is listed as its new person's newest claim. A settled or voided claim, a
+      * correction, a claim in a closed period, or a move to a person retired before its date, is
+      * refused (409) and writes nothing.
+@@ -1211,11 +1213,15 @@ public final class ClaimController {
+         String to = nameOf(c, sheet, toId);
+         PeriodController.refuseIfClosed(c, sheet, dueBy);
+         PersonController.refuseIfRetired(c, sheet, toId, claimDate);
++        if (number != null) {
++            number = nextNumber(c, sheet, dueBy);
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
++                "UPDATE claim SET person_id = ?, number = ?, stated = FALSE, stated_due = NULL,"
+                         + " listed = NEXT VALUE FOR claim_listed_seq WHERE id = ?")) {
+             ps.setLong(1, toId);
+-            ps.setLong(2, claimId);
++            ps.setString(2, number);
++            ps.setLong(3, claimId);
+             ps.executeUpdate();
+         }
+         Claim out = claimById(c, claimId);
