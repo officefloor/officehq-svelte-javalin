@@ -567,7 +567,7 @@
     }
   }
 
-  const patronNames = $derived(patronsOf(person).map((p) => p.name).join(', '));
+  const patronNames = $derived(patronsOf(person).map((x) => `${x.patron.name} ${money(x.share)}`).join(', '));
   const backing = $derived(money(backingCents(person)));
   const claimed = $derived(money(claimedCents(person)));
   const dueTotal = $derived(moneyOrNa(personDueCents(person)));
