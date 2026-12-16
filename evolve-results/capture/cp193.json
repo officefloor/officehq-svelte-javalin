@@ -1,0 +1,64 @@
+{
+  "checkpoint": 193,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp193_sheet-age-buckets",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show for the sheet the due of OPEN and PENDING claims that count by age, as the people's age\nbuckets added up (0 to 30, 31 to 60, 61 or more days), not trimmed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow for the sheet the due of OPEN and PENDING claims that count by age, as the people's age\nbuckets added up (0 to 30, 31 to 60, 61 or more days), not trimmed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2cc041cb0f8ed8a00b7ba695d8267022e268a7a4",
+  "reset_sha": "",
+  "preagent_sha": "dc34d6947a9fefaf9ae7720eef9a40944c95220c",
+  "prev_sha": "dc34d6947a9fefaf9ae7720eef9a40944c95220c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2922456,
+    "input_tokens": 18,
+    "output_tokens": 2468,
+    "cache_read_tokens": 227748,
+    "cache_creation_tokens": 24658,
+    "num_turns": 9,
+    "duration_ms": 148105,
+    "duration_api_ms": 31504,
+    "model": "claude-opus-5-5",
+    "session_id": "a8521922-869b-4afd-a138-0fddaa1417d6",
+    "stop_reason": "success",
+    "result_text": "The sheet now shows its age buckets, and all 4 Playwright scenarios pass under `bin/e2e`.\n\n- **The figure:** a new `sheetAgedCents()` in `src/main/frontend/src/people.svelte.ts` adds up every person's 0\u201330, 31\u201360 and 61+ day buckets. It reuses the per-person calculation, so it counts the same claims the person rows do: OPEN and PENDING claims that count live. It isn't trimmed and isn't capped, the same as the sheet's settled and open totals.\n- **On screen:** `src/main/frontend/src/components/People.svelte` shows the three buckets under the cut total in the People header, as `rollup-aged-0-30`, `rollup-aged-31-60` and `rollup-aged-61`.\n\nThe server and the stored data didn't need to change, because the front end already had the per-person buckets to add up.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2922456,
+        "num_turns": 9,
+        "duration_ms": 148105,
+        "duration_api_ms": 31504,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp193.agent.jsonl",
+  "agent_diff_file": "cp193.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

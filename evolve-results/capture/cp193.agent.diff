@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d4a7fd09..261f6412 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { session } from '../session.svelte';
+-  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
++  import { AMOUNT, claimMonths, dueCents, periodOf, claimedCents, monthDueCents, gradeOn, money, moneyOrNa, overdueClaims, people, showTags, tagDueCents, useTags, personDueCents, retired, selection, sortedPeople, sheetAgedCents, sheetCutCents, sheetDueCents, sheetOpenCents, sheetOverdueCents, sheetSettledCents, view, type Claim, type Grade, type Person, type Plan } from '../people.svelte';
+   import PersonRow from './PersonRow.svelte';
+   import ColumnChooser from './ColumnChooser.svelte';
+   import { HttpError, postJson } from '../api/http';
+@@ -33,6 +33,7 @@
+   const settledTotal = $derived(money(sheetSettledCents()));
+   const openTotal = $derived(money(sheetOpenCents()));
+   const cutTotal = $derived(money(sheetCutCents()));
++  const aged = $derived(sheetAgedCents());
+ 
+   const overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p).length, 0));
+   const overdueTotal = $derived(money(sheetOverdueCents()));
+@@ -580,6 +581,9 @@
+   <p>Settled total <strong data-testid="rollup-settled-total">{fig(settledTotal)}</strong>,
+     open total <strong data-testid="rollup-open-total">{fig(openTotal)}</strong></p>
+   <p>Cut total <strong data-testid="rollup-cut-total">{fig(cutTotal)}</strong></p>
++  <p>Open dues by age: 0 to 30 days <strong data-testid="rollup-aged-0-30">{fig(money(aged.d0to30))}</strong>,
++    31 to 60 days <strong data-testid="rollup-aged-31-60">{fig(money(aged.d31to60))}</strong>,
++    61 days or more <strong data-testid="rollup-aged-61">{fig(money(aged.d61))}</strong></p>
+   {#if claimMonths().length > 0}
+     <p data-testid="month-totals">Due by month:
+       {#each claimMonths() as month (month)}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index de5c6656..fef40f8d 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -1183,6 +1183,18 @@ export function sheetOpenCents(): number {
+   return people.list.reduce((sum, p) => sum + openTotalCents(p), 0);
+ }
+ 
++/** The sheet's age buckets in cents: every person's age buckets added up (not trimmed). */
++export function sheetAgedCents(): AgedCents {
++  const total: AgedCents = { d0to30: 0, d31to60: 0, d61: 0 };
++  for (const p of people.list) {
++    const a = agedCents(p);
++    total.d0to30 += a.d0to30;
++    total.d31to60 += a.d31to60;
++    total.d61 += a.d61;
++  }
++  return total;
++}
++
+ /** The sheet's overdue-total in cents: every person's overdue claims' dues added up, trimmed. */
+ export function sheetOverdueCents(): number {
+   return trimmedSum(people.list.map(overdueCents));
