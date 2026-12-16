@@ -264,11 +264,13 @@
     patronError = '';
     personError = '';
     stating = true;
+    const asOf = statementAsOf.trim() || null;
+    // The date goes with this submission only: the next statement is now unless one is typed again.
+    statementAsOf = '';
     try {
       onSaved(await postJson<Person>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/statement`,
-        { asOf: statementAsOf.trim() || null }));
-      statementAsOf = '';
+        { asOf }));
     } catch (e) {
       personError = e instanceof HttpError && e.status === 409
         ? 'A statement cannot be taken as of that date (after the sheet\'s today, or before the person was on the sheet).'

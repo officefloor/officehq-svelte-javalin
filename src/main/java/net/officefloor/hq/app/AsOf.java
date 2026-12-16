@@ -138,6 +138,58 @@ public final class AsOf {
         }
     }
 
+    /** A reading of a sheet, by the id its rows carry on the connection given. */
+    @FunctionalInterface
+    public interface SheetReading<T> {
+        T read(Connection c, String sheetId) throws SQLException;
+    }
+
+    /**
+     * Reads the sheet as it stood at the end of {@code day}, with {@code day} as its today: from the
+     * store as it is now when its today is on or before that date (every change so far counts), from
+     * the latest copy taken from that date or before it otherwise, and as an empty sheet when no copy
+     * is that old. Nothing read is written.
+     */
+    public static <T> T view(String sheet, LocalDate day, SheetReading<T> reading) throws SQLException {
+        LocalDate today;
+        try (Connection c = Database.dataSource().getConnection()) {
+            today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
+        }
+        if (today.isAfter(day)) {
+            T copy = read(sheet, day, c -> reading.read(c, sheet));
+            if (copy != null) {
+                return copy;
+            }
+            // The sheet held nothing then: a fresh sheet, never written, stands in for it.
+            return rolledBack(java.util.UUID.randomUUID().toString(), day, true, reading);
+        }
+        return rolledBack(sheet, day, false, reading);
+    }
+
+    /**
+     * Runs the reading on the store as it is now, in a transaction that is rolled back, with the
+     * sheet's today set to {@code day}; {@code fresh}: the sheet is first created, holding nothing.
+     */
+    private static <T> T rolledBack(String sheet, LocalDate day, boolean fresh, SheetReading<T> reading)
+            throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement(fresh
+                        ? "INSERT INTO sheet (today, id, created_by) VALUES (?, ?, 'as-of')"
+                        : "UPDATE sheet SET today = ? WHERE id = ?")) {
+                    ps.setDate(1, java.sql.Date.valueOf(day));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                return reading.read(c, sheet);
+            } finally {
+                c.rollback();
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The app's tables: each one's name and, when it has one, its sheet_id column. */
     private static List<String[]> tables(Connection c) throws SQLException {
         List<String[]> out = new ArrayList<>();

@@ -39,7 +39,15 @@ public final class SheetController {
             ps.setString(4, id);
             ps.executeUpdate();
         }
-        ctx.json(view(id, user));
+        String asOf = ctx.header(AsOfGuard.HEADER);
+        if (asOf == null || asOf.isBlank()) {
+            ctx.json(view(id, user));
+        } else {
+            LocalDate day = parseDate(asOf);
+            Map<String, Object> view = new java.util.HashMap<>(AsOf.view(id, day, (c, rows) -> view(c, rows, user)));
+            view.put("id", id);
+            ctx.json(view);
+        }
     }
 
     /**
@@ -152,6 +160,13 @@ public final class SheetController {
 
     private static Map<String, Object> view(String id, String user) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
+            return view(c, id, user);
+        }
+    }
+
+    /** The sheet as the connection's tables hold it, with their today. */
+    private static Map<String, Object> view(Connection c, String id, String user) throws SQLException {
+        {
             return Map.of("id", id, "today", today(c, id).toString(), "archived", archived(c, id),
                     "watched", WatchController.watchedBy(c, id, user),
                     "editing", ClaimController.lockedBy(c, id, user),

@@ -33,6 +33,8 @@ public class Application {
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
 
+            // A screen showing the sheet as of a date changes nothing: checked first.
+            config.routes.before("/api/sheets/{id}/*", AsOfGuard::check);
             // A viewer changes nothing: checked before every POST under a sheet but its load.
             config.routes.before("/api/sheets/{id}/*", ViewerGuard::check);
             // An archived sheet changes nothing: checked the same way.
