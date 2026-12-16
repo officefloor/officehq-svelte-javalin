@@ -472,12 +472,19 @@ export function statusCount(s: ClaimStatus): number {
   return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0);
 }
 
-/** The sheet's due-total in cents: every person's due-total added up, n/a skipped. */
+/** The sheet's due-total in cents: every person's due-total added up, n/a skipped, trimmed. */
 export function sheetDueCents(): number {
-  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
+  return trimmedSum(people.list.map(personDueCents).filter((c): c is number => c !== null && c !== undefined));
 }
 
-/** The sheet's overdue-total in cents: every person's overdue claims' dues added up. */
+/** The sheet's overdue-total in cents: every person's overdue claims' dues added up, trimmed. */
 export function sheetOverdueCents(): number {
-  return people.list.reduce((sum, p) => sum + overdueCents(p), 0);
+  return trimmedSum(people.list.map(overdueCents));
+}
+
+/** A sheet total of per-person figures: with three or more, the single highest and lowest are left out. */
+export function trimmedSum(figures: number[]): number {
+  const sum = figures.reduce((a, b) => a + b, 0);
+  if (figures.length < 3) return sum;
+  return sum - Math.max(...figures) - Math.min(...figures);
 }

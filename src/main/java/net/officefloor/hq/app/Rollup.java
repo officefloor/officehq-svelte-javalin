@@ -40,8 +40,8 @@ public final class Rollup {
         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+        List<BigDecimal> dues = new ArrayList<>();
+        List<BigDecimal> overdues = new ArrayList<>();
         BigDecimal cap = SettingsController.cap(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -74,17 +74,29 @@ public final class Rollup {
                     boolean na = RateController.inForce(c, sheet, id, today) == null && !figured;
                     due = SettingsController.capped(due, cap);
                     claimedTotal = claimedTotal.add(claimed);
-                    overdueTotal = overdueTotal.add(overdue);
+                    overdues.add(overdue);
                     if (!na) {
-                        dueTotal = dueTotal.add(due);
+                        dues.add(due);
                     }
                     people.put(id, new Figures(rs.getString(2), claimed.toPlainString(),
                             na ? "n/a" : due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString()));
                 }
             }
         }
-        return new Snapshot(people, claimedTotal.toPlainString(), dueTotal.setScale(2).toPlainString(),
-                overdueTotal.setScale(2).toPlainString());
+        return new Snapshot(people, claimedTotal.toPlainString(), trimmedSum(dues).setScale(2).toPlainString(),
+                trimmedSum(overdues).setScale(2).toPlainString());
+    }
+
+    /** A sheet total of per-person figures: with three or more, the single highest and lowest are left out. */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal f : figures) {
+            sum = sum.add(f);
+        }
+        if (figures.size() < 3) {
+            return sum;
+        }
+        return sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
     }
 
     /**
