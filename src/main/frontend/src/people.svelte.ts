@@ -603,6 +603,20 @@ export async function bulkReassign(sheet: string, personId: number | null): Prom
   return result;
 }
 
+/** Re-date the ticked claims together to `date` (blank: the sheet's today): the server re-dates, in
+ *  list order and by the rules of re-dating one claim, each that can be re-dated and leaves the
+ *  rest as they are. Re-reads the people and unticks every claim. */
+export async function bulkRedate(sheet: string, date: string): Promise<{ redated: number; refused: number }> {
+  if (selection.claims.length === 0) throw new Error('Tick the claims to re-date.');
+  const d = date.trim();
+  if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Enter the new date as YYYY-MM-DD.');
+  const result = await postJson<{ redated: number; refused: number }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/redate`, { claimIds: selection.claims, date: d });
+  selection.claims = [];
+  await loadPeople(sheet);
+  return result;
+}
+
 /** Grade the ticked people together: the server gives each, in list order, the grade from the
  *  from-date (blank: the sheet's today) as the person form would. Re-reads the people and unticks
  *  every person. Answers how many were changed. */

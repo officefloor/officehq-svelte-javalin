@@ -1429,58 +1429,8 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                LocalDate date;
-                if (raw.isEmpty()) {
-                    date = SheetController.today(c, sheet);
-                } else {
-                    try {
-                        date = LocalDate.parse(raw);
-                    } catch (DateTimeParseException e) {
-                        throw new BadRequestResponse("Enter the new date as YYYY-MM-DD.");
-                    }
-                }
-                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-                    throw new ConflictResponse("Only a steward can re-date a claim.");
-                }
-                long personId;
-                String status;
-                String number;
-                LocalDate old;
-                LocalDate dueBy;
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT person_id, status, number, claim_date, due_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
-                    ps.setLong(1, claimId);
-                    ps.setString(2, sheet);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new NotFoundResponse("No such claim");
-                        }
-                        personId = rs.getLong(1);
-                        status = rs.getString(2);
-                        number = rs.getString(3);
-                        old = rs.getDate(4).toLocalDate();
-                        dueBy = rs.getDate(5).toLocalDate();
-                    }
-                }
-                if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
-                    throw new ConflictResponse("Only an open or pending claim can be re-dated.");
-                }
-                PeriodController.refuseIfClosed(c, sheet, dueBy);
-                PersonController.refuseIfRetired(c, sheet, personId, date);
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET claim_date = ?, number = ? WHERE id = ?")) {
-                    ps.setDate(1, Date.valueOf(date));
-                    ps.setString(2, number);
-                    ps.setLong(3, claimId);
-                    ps.executeUpdate();
-                }
-                Claim out = claimById(c, claimId);
-                String person = nameOf(c, sheet, personId);
-                c.commit();
-                audit("CLAIM_REDATED", sheet, user, person,
-                        new Valid(new BigDecimal(out.amount()), date, out.note(), out.corrects()), number,
-                        "old=" + old, "new=" + date);
-                ctx.json(out);
+                LocalDate date = redateDate(c, sheet, raw);
+                ctx.json(redateOne(c, sheet, claimId, date, user));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -1488,6 +1438,135 @@ public final class ClaimController {
                 c.setAutoCommit(true);
             }
         }
+    }
+
+    /** The date a re-dating gives: the one entered (YYYY-MM-DD), or the sheet's today when blank. */
+    private static LocalDate redateDate(Connection c, String sheet, String raw) throws SQLException {
+        if (raw.isEmpty()) {
+            return SheetController.today(c, sheet);
+        }
+        try {
+            return LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("Enter the new date as YYYY-MM-DD.");
+        }
+    }
+
+    /**
+     * Re-dates one claim by the rules of {@link #redate} on a connection not auto-committing:
+     * commits and writes CLAIM_REDATED when it goes through; throws (writing nothing) when refused.
+     */
+    private static Claim redateOne(Connection c, String sheet, long claimId, LocalDate date, String user)
+            throws SQLException {
+        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ConflictResponse("Only a steward can re-date a claim.");
+        }
+        long personId;
+        String status;
+        String number;
+        LocalDate old;
+        LocalDate dueBy;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, status, number, claim_date, due_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("No such claim");
+                }
+                personId = rs.getLong(1);
+                status = rs.getString(2);
+                number = rs.getString(3);
+                old = rs.getDate(4).toLocalDate();
+                dueBy = rs.getDate(5).toLocalDate();
+            }
+        }
+        if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+            throw new ConflictResponse("Only an open or pending claim can be re-dated.");
+        }
+        PeriodController.refuseIfClosed(c, sheet, dueBy);
+        PersonController.refuseIfRetired(c, sheet, personId, date);
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET claim_date = ?, number = ? WHERE id = ?")) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.setString(2, number);
+            ps.setLong(3, claimId);
+            ps.executeUpdate();
+        }
+        Claim out = claimById(c, claimId);
+        String person = nameOf(c, sheet, personId);
+        c.commit();
+        audit("CLAIM_REDATED", sheet, user, person,
+                new Valid(new BigDecimal(out.amount()), date, out.note(), out.corrects()), number,
+                "old=" + old, "new=" + date);
+        return out;
+    }
+
+    /** The body of a bulk re-dating: the ticked claims and their new date (blank: the sheet's today). */
+    public record BulkRedateRequest(List<Long> claimIds, String date) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/redate — body {@code {"claimIds": [...], "date": "YYYY-MM-DD"}}:
+     * re-dates each selected claim, in list order, by exactly the rules of re-dating one claim; each
+     * that cannot be re-dated (or is not on the sheet) is left as it is. Each re-dating is its own
+     * change, followed by the figures it moved. Answers how many were re-dated and how many refused.
+     */
+    public static void bulkRedate(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Audit.user(ctx);
+        BulkRedateRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkRedateRequest.class);
+        String raw = body == null || body.date() == null ? "" : body.date().trim();
+        java.util.Set<Long> selected = new java.util.HashSet<>(
+                body == null || body.claimIds() == null ? List.of() : body.claimIds());
+        LocalDate date;
+        try (Connection c = Database.dataSource().getConnection()) {
+            date = redateDate(c, sheet, raw);
+        }
+        int redated = 0;
+        int refused = 0;
+        if (Viewer.is(ctx) || Archive.is(ctx)) {
+            ctx.json(Map.of("redated", 0, "refused", selected.size()));
+            return;
+        }
+        synchronized (Rollup.lock(sheet)) {
+            List<Long> ordered = new ArrayList<>();
+            try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+                         "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id"
+                                 + " WHERE c.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id), c.listed DESC")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (selected.remove(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+            refused += selected.size(); // not claims of this sheet
+            for (long claimId : ordered) {
+                Rollup.Snapshot before = Rollup.snapshot(sheet);
+                try (Connection c = Database.dataSource().getConnection()) {
+                    c.setAutoCommit(false);
+                    try {
+                        redateOne(c, sheet, claimId, date, user);
+                        redated++;
+                    } catch (io.javalin.http.HttpResponseException e) {
+                        c.rollback();
+                        refused++;
+                        continue;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+            }
+        }
+        ctx.json(Map.of("redated", redated, "refused", refused));
     }
 
     private static String nameOf(Connection c, String sheet, long personId) throws SQLException {

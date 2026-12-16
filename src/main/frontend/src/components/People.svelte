@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue, periodOf } from '../periods.svelte';
@@ -98,6 +98,27 @@
       reassignError = (e as Error).message;
     } finally {
       bulkReassigning = false;
+    }
+  }
+
+  // Bulk re-date: the date the ticked claims take (blank: the sheet's today), and the counts of
+  // the last press, cleared while the next one runs.
+  let redateDate = $state('');
+  let redateResult = $state<{ redated: number; refused: number } | null>(null);
+  let redateError = $state('');
+  let bulkRedating = $state(false);
+
+  async function redateSelected(): Promise<void> {
+    if (bulkRedating) return; // the last press has not answered yet
+    redateResult = null;
+    redateError = '';
+    bulkRedating = true;
+    try {
+      redateResult = await bulkRedate(sheet, redateDate);
+    } catch (e) {
+      redateError = (e as Error).message;
+    } finally {
+      bulkRedating = false;
     }
   }
 
@@ -600,6 +621,22 @@
       <span>refused <span data-testid="bulk-reassign-refused">{reassignResult.refused}</span></span>
     {/if}
     {#if reassignError}<p role="alert" data-testid="bulk-reassign-error">{reassignError}</p>{/if}
+  </div>
+
+  <div>
+    <label>
+      Re-date selected to
+      <input type="text" data-testid="bulk-redate-date" placeholder="YYYY-MM-DD" bind:value={redateDate}
+        oninput={() => (redateError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-redate" disabled={bulkRedating} onclick={redateSelected}>
+      Re-date selected ({selection.claims.length})
+    </button>
+    {#if redateResult}
+      <span>re-dated <span data-testid="bulk-redated">{redateResult.redated}</span></span>
+      <span>refused <span data-testid="bulk-redate-refused">{redateResult.refused}</span></span>
+    {/if}
+    {#if redateError}<p role="alert" data-testid="bulk-redate-error">{redateError}</p>{/if}
   </div>
 
   <div>
