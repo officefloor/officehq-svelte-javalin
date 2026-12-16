@@ -66,6 +66,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", ClaimController::resettle);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
         }).start(port);
     }
 

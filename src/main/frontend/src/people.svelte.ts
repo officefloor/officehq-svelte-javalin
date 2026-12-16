@@ -50,6 +50,8 @@ export type Claim = {
   deferredUntil: string | null;
   /** How many proofs it has; see the sheet's proof threshold. */
   proofs: number;
+  /** For a claim split off another: the original's number; null otherwise. */
+  splitFrom: string | null;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];

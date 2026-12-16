@@ -103,6 +103,43 @@
     }
   }
 
+  /** The amount typed to split off each claim, by claim id. */
+  let splitAmounts = $state<Record<number, string>>({});
+
+  /** Splits the amount typed off an open claim: it keeps the rest, the new claim is listed first. */
+  async function split(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    const amt = (splitAmounts[c.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amt)) {
+      claimErrors[c.id] = 'Type the amount to split off, with up to two decimals.';
+      return;
+    }
+    changing = c.id;
+    try {
+      const res = await postJson<{ original: Claim; created: Claim }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/split`, { amount: amt });
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      if (list) {
+        const i = list.findIndex((x) => x.id === c.id);
+        if (i >= 0) list[i] = res.original;
+        list.unshift(res.created);
+      }
+      delete splitAmounts[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'Your role may not open a claim, so it may not split one.'
+        : e instanceof HttpError && e.status === 409
+        ? `This claim cannot be split (it must be OPEN, not deferred, outside a closed period, and the amount more than 0.00 and less than its own).`
+        : e instanceof HttpError && e.status === 400
+        ? 'Type the amount to split off, with up to two decimals.'
+        : 'The claim could not be split.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** Raises a claim's proofs count by one. */
   async function addProof(c: Claim): Promise<void> {
     if (changing !== null) return; // a second press before the first has answered
@@ -487,6 +524,7 @@
       <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
       <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
       <td data-testid="claim-proofs">{c.proofs}</td>
+      <td data-testid="claim-split-from">{c.splitFrom ?? ''}</td>
       <td>
         <ol class="claim-log">
           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
@@ -512,6 +550,13 @@
         />
         <button type="button" data-testid="claim-defer" disabled={changing === c.id} onclick={() => defer(c)}>Defer</button>
         <button type="button" data-testid="claim-proof" disabled={changing === c.id} onclick={() => addProof(c)}>Add proof</button>
+        <input
+          data-testid="claim-split-amount"
+          placeholder="Split off"
+          value={splitAmounts[c.id] ?? ''}
+          oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-split" disabled={changing === c.id} onclick={() => split(c)}>Split</button>
         <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
         <select
           data-testid="claim-reassign-to"
