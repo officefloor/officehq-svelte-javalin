@@ -1300,7 +1300,8 @@ public final class ClaimController {
      * The figure with its late charge on top: an OPEN or PENDING claim overdue ({@code dueBy} here
      * is the day lateness counts from: the due-by plus any grace, see {@link Late#overdueFrom}, before
      * today) gains, for each full 30 days it is overdue, the late percent in force on that boundary
-     * date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded to the cent by the policy
+     * date (its due-by plus 30, 60, 90 ... days) of the figure plus the charges of the boundaries
+     * before it (compounding), each rounded to the cent by the policy
      * date ({@link #rounding}), the charges added up; a boundary whose percent is 0.00 adds nothing.
      * The floor is applied last: the result is the greater of the floor in force on the claim's
      * date and the figure plus its late charge. A SETTLED claim's figure is its frozen due, left as
@@ -1329,7 +1330,8 @@ public final class ClaimController {
             if (pct.signum() == 0) {
                 continue;
             }
-            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+            // Compounding: the percent is of the figure plus the charges of the boundaries before it.
+            total = total.add(total.multiply(pct).movePointLeft(2).setScale(2, mode));
         }
         return total;
     }
