@@ -28,6 +28,29 @@
     return due === null ? 'n/a' : money(due);
   }
 
+  // A CSV value, wrapped in double quotes (any quote inside doubled) when it holds a comma, a
+  // quote or a line break.
+  function csvValue(v: string): string {
+    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+  }
+
+  // Download every person, retired included, in list order, with the grade in force today and
+  // the due-total as shown.
+  function exportPeople(): void {
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of people.list) {
+      lines.push([p.name, gradeOn(p, session.today), p.retiredFrom ?? '', shownDue(personDue(p, session.today))]
+        .map(csvValue).join(','));
+    }
+    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `people-${sheet}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   // A refused action on a person, shown on that person's row until their next action is taken.
   let personErrors = $state<Record<number, string>>({});
   let stating = $state<number | null>(null);
@@ -196,6 +219,8 @@
   <QuickAdd {sheet} />
 
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
+
+  <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
   <ul data-testid="person-list">
     {#each shown as p (p.id)}
