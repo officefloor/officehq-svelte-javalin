@@ -1,0 +1,153 @@
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+new file mode 100644
+index 00000000..6c830686
+--- /dev/null
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -0,0 +1,50 @@
++<script lang="ts">
++  import { session } from '../session.svelte';
++  import { getJson } from '../api/http';
++
++  // Searches this sheet and every other sheet of its tree for people whose name or an alias
++  // contains the text (case ignored); one line per person as "<sheet id> <name> <due-total>".
++  let text = $state('');
++  let lines = $state<string[]>([]);
++  let count = $state('');
++  let error = $state('');
++  let loading = $state(false);
++
++  async function search(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (loading) return;
++    error = '';
++    count = '';
++    lines = [];
++    loading = true;
++    try {
++      const res = await getJson<{ lines: string[] }>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/search?q=${encodeURIComponent(text)}`,
++      );
++      lines = res.lines;
++      count = String(res.lines.length);
++    } catch {
++      error = 'The search could not be run.';
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++<section data-testid="tree-search">
++  <h2>Search the tree</h2>
++  <form onsubmit={search}>
++    <label>
++      Name or alias
++      <input data-testid="search-name" bind:value={text} oninput={() => (error = '')} />
++    </label>
++    <button type="submit" data-testid="search" disabled={loading}>Search</button>
++    <span>Found <strong data-testid="search-count">{count}</strong></span>
++  </form>
++  {#if error}<p data-testid="search-error">{error}</p>{/if}
++  <ol>
++    {#each lines as line, i (i)}
++      <li data-testid="search-line">{line}</li>
++    {/each}
++  </ol>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index ee677ce3..1b17ac51 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -14,6 +14,7 @@
+   import Header from '../components/Header.svelte';
+   import Consolidated from '../components/Consolidated.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import TreeSearch from '../components/TreeSearch.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -240,7 +241,7 @@
+       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
+     </form>
+     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
+-    {#key session.sheet}<Header /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><SheetSettings /><Periods /><People /><Summary /><AuditViewer />{/key}
++    {#key session.sheet}<Header /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
+   {:else}
+     <p data-testid="home-empty">Load a sheet to begin.</p>
+   {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 775c751d..fe5d8779 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -48,6 +48,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+new file mode 100644
+index 00000000..500633cd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -0,0 +1,58 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeSet;
++
++/**
++ * The tree search: every person, on the sheet and on every other sheet of its tree (its ancestors
++ * and descendants), whose name or an alias contains the typed text, case ignored. One line per
++ * person as {@code <sheet id> <name> <due-total>}: the sheet's own people first in list order, then
++ * the other sheets' (by sheet id), each in its list order, with the due-total its sheet shows.
++ */
++public final class SearchController {
++
++    private SearchController() {
++    }
++
++    /** GET /api/sheets/{id}/search?q=text: {"lines": [...]}. Changes nothing. */
++    public static void search(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        Session.user(ctx);
++        String q = ctx.queryParam("q");
++        String key = q == null ? "" : PersonController.nameKey(q);
++        List<String> lines = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            List<String> sheets = new ArrayList<>();
++            sheets.add(sheet);
++            sheets.addAll(new TreeSet<>(PersonController.treeSheets(c, sheet)));
++            for (String s : sheets) {
++                Map<Long, List<String>> aliases = PersonController.aliasesBySheet(c, s);
++                for (Map.Entry<Long, Rollup.Figures> e : Rollup.take(c, s).people().entrySet()) {
++                    Rollup.Figures f = e.getValue();
++                    if (matches(f.name(), aliases.getOrDefault(e.getKey(), List.of()), key)) {
++                        lines.add(s + " " + f.name() + " " + f.dueTotal());
++                    }
++                }
++            }
++        }
++        ctx.json(Map.of("lines", lines));
++    }
++
++    private static boolean matches(String name, List<String> aliases, String key) {
++        if (PersonController.nameKey(name).contains(key)) {
++            return true;
++        }
++        for (String alias : aliases) {
++            if (PersonController.nameKey(alias).contains(key)) {
++                return true;
++            }
++        }
++        return false;
++    }
++}
