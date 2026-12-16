@@ -1,0 +1,77 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index b9e683d2..bd2f7b73 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -472,12 +472,19 @@ export function statusCount(s: ClaimStatus): number {
+   return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0);
+ }
+ 
+-/** The sheet's due-total in cents: every person's due-total added up, n/a skipped. */
++/** The sheet's due-total in cents: every person's due-total added up, n/a skipped, trimmed. */
+ export function sheetDueCents(): number {
+-  return people.list.reduce((sum, p) => sum + (personDueCents(p) ?? 0), 0);
++  return trimmedSum(people.list.map(personDueCents).filter((c): c is number => c !== null && c !== undefined));
+ }
+ 
+-/** The sheet's overdue-total in cents: every person's overdue claims' dues added up. */
++/** The sheet's overdue-total in cents: every person's overdue claims' dues added up, trimmed. */
+ export function sheetOverdueCents(): number {
+-  return people.list.reduce((sum, p) => sum + overdueCents(p), 0);
++  return trimmedSum(people.list.map(overdueCents));
++}
++
++/** A sheet total of per-person figures: with three or more, the single highest and lowest are left out. */
++export function trimmedSum(figures: number[]): number {
++  const sum = figures.reduce((a, b) => a + b, 0);
++  if (figures.length < 3) return sum;
++  return sum - Math.max(...figures) - Math.min(...figures);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7361c2e6..0826776c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -40,8 +40,8 @@ public final class Rollup {
+         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+         Map<Long, Figures> people = new LinkedHashMap<>();
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
++        List<BigDecimal> dues = new ArrayList<>();
++        List<BigDecimal> overdues = new ArrayList<>();
+         BigDecimal cap = SettingsController.cap(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+@@ -74,17 +74,29 @@ public final class Rollup {
+                     boolean na = RateController.inForce(c, sheet, id, today) == null && !figured;
+                     due = SettingsController.capped(due, cap);
+                     claimedTotal = claimedTotal.add(claimed);
+-                    overdueTotal = overdueTotal.add(overdue);
++                    overdues.add(overdue);
+                     if (!na) {
+-                        dueTotal = dueTotal.add(due);
++                        dues.add(due);
+                     }
+                     people.put(id, new Figures(rs.getString(2), claimed.toPlainString(),
+                             na ? "n/a" : due.setScale(2).toPlainString(), overdue.setScale(2).toPlainString()));
+                 }
+             }
+         }
+-        return new Snapshot(people, claimedTotal.toPlainString(), dueTotal.setScale(2).toPlainString(),
+-                overdueTotal.setScale(2).toPlainString());
++        return new Snapshot(people, claimedTotal.toPlainString(), trimmedSum(dues).setScale(2).toPlainString(),
++                trimmedSum(overdues).setScale(2).toPlainString());
++    }
++
++    /** A sheet total of per-person figures: with three or more, the single highest and lowest are left out. */
++    static BigDecimal trimmedSum(List<BigDecimal> figures) {
++        BigDecimal sum = BigDecimal.ZERO.setScale(2);
++        for (BigDecimal f : figures) {
++            sum = sum.add(f);
++        }
++        if (figures.size() < 3) {
++            return sum;
++        }
++        return sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
+     }
+ 
+     /**
