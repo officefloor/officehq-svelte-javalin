@@ -1,0 +1,68 @@
+{
+  "checkpoint": 188,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp188_clone-source-rates",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    126
+  ],
+  "replaced_tests": [
+    "cp126_clone-sheet.spec.ts::clone sheet"
+  ],
+  "request": {
+    "spec": "When a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a grade has no rate in force on a date on a sheet nor on its parents, a sheet that was\ncloned uses the rate of the sheet it was cloned from (and so on up that sheet's parents and\nsource).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e6519a8f8d85a4c0c97fd046f5d1869e269462c2",
+  "reset_sha": "",
+  "preagent_sha": "976ce571dc63c252028bff629af9f9a94ab768a0",
+  "prev_sha": "976ce571dc63c252028bff629af9f9a94ab768a0",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4611836,
+    "input_tokens": 26,
+    "output_tokens": 5672,
+    "cache_read_tokens": 388838,
+    "cache_creation_tokens": 33734,
+    "num_turns": 13,
+    "duration_ms": 214554,
+    "duration_api_ms": 69694,
+    "model": "claude-opus-5-5",
+    "session_id": "b76ce268-7ee6-4fc9-a8c5-b677c0e05ce2",
+    "stop_reason": "success",
+    "result_text": "A cloned sheet now uses the rates of the sheet it was cloned from when a grade has no rate in force on it or its parents. `bin/e2e` passes all 4 tests in the spec.\n\n**What changed:**\n- **Stored data:** a new migration, `V104__sheet_cloned_from.sql`, adds a `cloned_from` column to `sheet`. `CloneController` fills it in with the original sheet's id when it makes a clone. Sheets cloned before this change have no value there, so they don't get the fallback.\n- **Rate lookup** (`RateController`): a new `rateSources` method gives the order of sheets to fall back on. First come the sheet's parents, up to three levels as before. Then comes the sheet it was cloned from, then that sheet's parents, then the sheet it was cloned from, and so on. Each sheet is checked once, so a loop can't repeat forever. Server-side rate lookups (due amounts and the rollups written to the audit file) now use this order.\n- **The \"as of a past date\" copy** (`AsOf`): when a sheet's day moves on, the saved copy now also includes the sheets it was cloned from. That keeps past figures that relied on those rates correct.\n- **Front end:** the screen already falls back through whatever list of rates the server sends, so the rate shown for each grade picks up the new order with no code change. I only updated the comments in `people.svelte.ts`.\n\n**Behaviour to know about:** the fallback stays live after cloning. If someone later changes a rate on the original sheet or its parents, the clone's figures change too. The test expects this. It also means changing a rate on the original doesn't write any audit lines for the clone.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4611836,
+        "num_turns": 13,
+        "duration_ms": 214554,
+        "duration_api_ms": 69694,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp188.agent.jsonl",
+  "agent_diff_file": "cp188.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
