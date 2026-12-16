@@ -177,8 +177,13 @@ function checked(name: string, grade: string, terms: string): { name: string; gr
   return { name: n, grade, terms: t };
 }
 
-/** The claims ticked for a bulk action, by id. */
-export const selection = $state<{ claims: number[] }>({ claims: [] });
+/** The claims, and the people, ticked for a bulk action, by id. */
+export const selection = $state<{ claims: number[]; people: number[] }>({ claims: [], people: [] });
+
+export function togglePersonSelected(personId: number, on: boolean): void {
+  const rest = selection.people.filter((id) => id !== personId);
+  selection.people = on ? [...rest, personId] : rest;
+}
 
 export function toggleSelected(claimId: number, on: boolean): void {
   const rest = selection.claims.filter((id) => id !== claimId);
@@ -190,6 +195,8 @@ export async function loadPeople(sheet: string): Promise<void> {
   people.list = await getJson<Person[]>(base(sheet));
   const ids = new Set(people.list.flatMap((p) => p.claims.map((c) => c.id)));
   selection.claims = selection.claims.filter((id) => ids.has(id));
+  const personIds = new Set(people.list.map((p) => p.id));
+  selection.people = selection.people.filter((id) => personIds.has(id));
 }
 
 /** Add a person; `terms` blank: they have no terms of their own. */
@@ -428,6 +435,21 @@ export async function bulkSettle(sheet: string): Promise<{ settled: number; refu
   selection.claims = [];
   await loadPeople(sheet);
   return result;
+}
+
+/** Grade the ticked people together: the server gives each, in list order, the grade from the
+ *  from-date (blank: the sheet's today) as the person form would. Re-reads the people and unticks
+ *  every person. Answers how many were changed. */
+export async function bulkGrade(sheet: string, grade: string, gradeFrom: string): Promise<number> {
+  if (selection.people.length === 0) throw new Error('Tick the people to grade.');
+  if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
+  const from = gradeFrom.trim();
+  if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error("Enter the grade's from-date as YYYY-MM-DD.");
+  const { graded } = await postJson<{ graded: number }>(`/api/sheets/${encodeURIComponent(sheet)}/people/grade`,
+    { personIds: selection.people, grade, gradeFrom: from });
+  selection.people = [];
+  await loadPeople(sheet);
+  return graded;
 }
 
 /** Quick-add: a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`

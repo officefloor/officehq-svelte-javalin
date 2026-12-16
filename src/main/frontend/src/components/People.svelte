@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -64,6 +64,30 @@
       settleError = (e as Error).message;
     } finally {
       bulkSettling = false;
+    }
+  }
+
+  // Bulk grade: the grade and from-date (blank: the sheet's today) given to the ticked people, and
+  // how many the last press changed, cleared while the next one runs.
+  let bulkGradeValue = $state<string>('A');
+  let bulkGradeFrom = $state('');
+  let gradedCount = $state<number | null>(null);
+  let bulkGradeError = $state('');
+  let bulkGrading = $state(false);
+
+  async function gradeSelected(): Promise<void> {
+    if (bulkGrading) return; // the last press has not answered yet
+    gradedCount = null;
+    bulkGradeError = '';
+    personErrors = {}; // the press is the next action on every row
+    bulkGrading = true;
+    try {
+      gradedCount = await bulkGrade(sheet, bulkGradeValue, bulkGradeFrom);
+      bulkGradeFrom = '';
+    } catch (e) {
+      bulkGradeError = (e as Error).message;
+    } finally {
+      bulkGrading = false;
     }
   }
 
@@ -343,9 +367,31 @@
     {#if settleError}<p role="alert" data-testid="bulk-settle-error">{settleError}</p>{/if}
   </div>
 
+  <div>
+    <label>
+      Grade selected
+      <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      from
+      <input data-testid="bulk-grade-from" bind:value={bulkGradeFrom} placeholder="YYYY-MM-DD (blank: today)"
+        oninput={() => (bulkGradeError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={gradeSelected}>
+      Grade selected ({selection.people.length})
+    </button>
+    {#if gradedCount !== null}<span>changed <span data-testid="bulk-graded">{gradedCount}</span></span>{/if}
+    {#if bulkGradeError}<p role="alert" data-testid="person-error">{bulkGradeError}</p>{/if}
+  </div>
+
   <ul data-testid="person-list">
     {#each shown as p (p.id)}
       <li data-testid="person-row-{p.id}">
+        <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
+          checked={selection.people.includes(p.id)}
+          onchange={(e) => togglePersonSelected(p.id, e.currentTarget.checked)} />
         <span data-testid="person-name">{p.name}</span>
         <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
         <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>

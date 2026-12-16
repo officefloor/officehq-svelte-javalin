@@ -130,6 +130,91 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/grade — body {@code {"personIds": [...], "grade": ..., "gradeFrom": ...}}:
+     * gives each selected person, in list order, the grade from the from-date (blank: the sheet's
+     * today) exactly as the person form would, keeping their name and terms. Each is its own change,
+     * followed by the figures it moved. A grade or from-date the form would refuse refuses the whole
+     * request (400); a viewer's, or an archived sheet's, changes no one. Answers how many were changed.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Audit.user(ctx);
+        BulkGradeRequest body = ctx.bodyAsClass(BulkGradeRequest.class);
+        java.util.Set<Long> selected = new java.util.HashSet<>(
+                body == null || body.personIds() == null ? List.of() : body.personIds());
+        if (selected.isEmpty()) {
+            throw new BadRequestResponse("Tick the people to grade.");
+        }
+        PersonRequest form = valid(new PersonRequest("-", body.grade(), null, body.gradeFrom(), ""));
+        LocalDate gradeFrom = form.gradeFrom().isEmpty() ? null : LocalDate.parse(form.gradeFrom());
+        int graded = 0;
+        if (Viewer.is(ctx) || Archive.is(ctx)) {
+            ctx.json(Map.of("graded", 0)); // a viewer's, or an archived sheet's, bulk action does nothing
+            return;
+        }
+        // Its own lock and snapshots (not Rollup.tracked), so each person's figures follow them.
+        synchronized (Rollup.lock(sheet)) {
+            List<Long> ordered = new ArrayList<>();
+            try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (selected.contains(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+            for (long personId : ordered) {
+                Rollup.Snapshot before = Rollup.snapshot(sheet);
+                String name;
+                String shownGrade;
+                try (Connection c = Database.dataSource().getConnection()) {
+                    c.setAutoCommit(false);
+                    try {
+                        LocalDate today = SheetController.today(c, sheet);
+                        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                            ps.setLong(1, personId);
+                            ps.setString(2, sheet);
+                            try (ResultSet rs = ps.executeQuery()) {
+                                if (!rs.next()) {
+                                    c.rollback();
+                                    continue;
+                                }
+                                name = rs.getString(1);
+                            }
+                        }
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                            ps.setLong(1, personId);
+                            ps.setString(2, sheet);
+                            ps.executeUpdate();
+                        }
+                        if (gradeFrom != null || !form.grade().equals(gradeOn(c, personId, today))) {
+                            recordGrade(c, personId, form.grade(), gradeFrom == null ? today : gradeFrom);
+                        }
+                        shownGrade = gradeOn(c, personId, today);
+                        c.commit();
+                        graded++;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+                Audit.change("PERSON_EDITED", sheet, user, "name=" + name, "grade=" + shownGrade);
+                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+            }
+        }
+        ctx.json(Map.of("graded", graded));
+    }
+
+    public record BulkGradeRequest(List<Long> personIds, String grade, String gradeFrom) {
+    }
+
     /** The terms the form gave, in days; null when left blank. */
     private static Integer termsOf(PersonRequest body) {
         return body.terms() == null || body.terms().isEmpty() ? null : Integer.parseInt(body.terms());

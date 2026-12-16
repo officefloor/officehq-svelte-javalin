@@ -50,6 +50,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));
+            // Not Rollup.tracked: it takes the lock and records each person's figures itself.
+            config.routes.post("/api/sheets/{id}/people/grade", AsOf.guard(PersonController::bulkGrade));
             config.routes.post("/api/sheets/{id}/people/{personId}", change(Rollup.tracked(PersonController::update)));
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", change(Rollup.tracked(PersonController::statement)));
             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", change(Rollup.tracked(PersonController::unstate)));
