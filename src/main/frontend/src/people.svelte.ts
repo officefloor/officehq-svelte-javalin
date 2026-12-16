@@ -31,6 +31,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   log: string[];
   /** The claim's comments, oldest first, as `<user> on <date>: <text>` (the sheet's today when written). */
   comments: string[];
+  /** A DRAFT's lines, in the order added, as `<label> <qty> x <unit>`; with any, the claim's amount is
+   *  their quantities times unit amounts added up. */
+  lines: string[];
   /** The date an OPEN claim was deferred until; null when never deferred. See `deferred`. */
   deferredUntil: string | null;
   /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
@@ -480,6 +483,21 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
  *  closed period. */
 export async function addClaimProof(sheet: string, claimId: number): Promise<void> {
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/proof`, {});
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Add a line to a DRAFT claim (a label, a whole quantity of at least 1, a unit amount with up to
+ *  two decimals); the server refuses a claim that is not a DRAFT, in a closed period, or locked by
+ *  another user, and sets the claim's amount to its lines added up. */
+export async function addClaimLine(sheet: string, claimId: number, label: string, qty: string, unit: string): Promise<void> {
+  const l = label.trim();
+  const q = qty.trim();
+  const u = unit.trim();
+  if (!l) throw new Error('Enter a label for the line.');
+  if (!/^\d{1,9}$/.test(q) || Number(q) < 1) throw new Error('Enter the quantity as a whole number of at least 1.');
+  if (!/^(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(u)) throw new Error('Enter the unit amount with up to two decimals.');
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/lines`, { label: l, qty: q, unit: u });
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

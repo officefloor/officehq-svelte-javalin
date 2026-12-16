@@ -24,7 +24,7 @@ import java.util.function.Function;
  * Cloning a sheet: a steward copies the sheet to another id that was never used. The clone gets the
  * sheet's today, settings, roles, rates, holidays, void reasons, templates, tags, people (with their
  * grades, terms, contacts, aliases, holds, retirements and patrons), pools, periods (every one
- * open) and claims (status, frozen figures, dates, notes and logs). A claim that had a number is
+ * open) and claims (status, frozen figures, dates, notes, lines and logs). A claim that had a number is
  * numbered afresh by the clone's own numbering, in the order the claims were opened (by the sheet's
  * today when each was opened, then by the order they were added to the clone). Statements, their
  * bindings and closed periods' fixed figures are not copied; nor are snapshots, delegations,
@@ -215,6 +215,9 @@ public final class CloneController {
             claims.putAll(copied);
         }
         copyRows(c, "claim_log", "sheet_id = ?", source, "ORDER BY id", Map.of(
+                "SHEET_ID", r -> target,
+                "CLAIM_ID", r -> claims.get(asLong(r.get("CLAIM_ID")))), Set.of());
+        copyRows(c, "claim_line", "sheet_id = ?", source, "ORDER BY id", Map.of(
                 "SHEET_ID", r -> target,
                 "CLAIM_ID", r -> claims.get(asLong(r.get("CLAIM_ID")))), Set.of());
 

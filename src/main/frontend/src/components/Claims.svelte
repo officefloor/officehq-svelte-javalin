@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, addClaimLine, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -135,6 +135,27 @@
     try {
       await commentClaim(sheet, c.id, commentTexts[c.id] ?? '');
       delete commentTexts[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  // The line typed on each claim: its label, quantity and unit amount.
+  let lineLabels = $state<Record<number, string>>({});
+  let lineQtys = $state<Record<number, string>>({});
+  let lineUnits = $state<Record<number, string>>({});
+
+  async function addLine(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await addClaimLine(sheet, c.id, lineLabels[c.id] ?? '', lineQtys[c.id] ?? '', lineUnits[c.id] ?? '');
+      delete lineLabels[c.id];
+      delete lineQtys[c.id];
+      delete lineUnits[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -376,6 +397,10 @@
       <button type="button" data-testid="claim-remind" disabled={acting === c.id} onclick={() => remind(c)}>Remind</button>
       <label>Comment <input data-testid="claim-comment-text" bind:value={commentTexts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-comment-add" disabled={acting === c.id} onclick={() => comment(c)}>Add comment</button>
+      <label>Line <input data-testid="claim-line-label" bind:value={lineLabels[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <label>Qty <input data-testid="claim-line-qty" inputmode="numeric" bind:value={lineQtys[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <label>Unit <input data-testid="claim-line-unit" inputmode="decimal" bind:value={lineUnits[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-line-add" disabled={acting === c.id} onclick={() => addLine(c)}>Add line</button>
       <label>Move to
         <select data-testid="claim-reassign-to" bind:value={reassignTo[c.id]} onchange={() => delete claimErrors[c.id]}>
           <option value={null}>—</option>
@@ -386,6 +411,9 @@
       {#if claimErrors[c.id]}<p role="alert" data-testid="claim-error">{claimErrors[c.id]}</p>{/if}
       <ol data-testid="claim-log" aria-label="Status log">
         {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+      </ol>
+      <ol data-testid="claim-lines" aria-label="Lines">
+        {#each c.lines ?? [] as line, i (i)}<li data-testid="claim-lines-line">{line}</li>{/each}
       </ol>
       <ol data-testid="claim-comments" aria-label="Comments">
         {#each c.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}

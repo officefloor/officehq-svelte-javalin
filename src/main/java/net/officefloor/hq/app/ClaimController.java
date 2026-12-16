@@ -175,6 +175,12 @@ public final class ClaimController {
                     refuseIfRefUsed(c, sheet, v.ref(), claimId);
                 }
             }
+            // A claim with lines has the amount they add up to: typing another is refused.
+            BigDecimal lined = linesTotal(c, claimId);
+            if (lined != null && lined.compareTo(v.amount()) != 0) {
+                throw new BadRequestResponse("The claim's amount is its lines added up (" + money(lined)
+                        + "); add a line to change it.");
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, ref_key = ?, tags = ?, locked_by = NULL, edited_by = ?"
                             + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)")) {
@@ -208,7 +214,7 @@ public final class ClaimController {
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
                             rs.getString(12), null, rs.getBoolean(13),
-                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId), null));
+                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId), null, linesOf(c, claimId)));
                 }
             }
         }
@@ -758,7 +764,7 @@ public final class ClaimController {
                     ps.setLong(1, claimId);
                     try (ResultSet rs = ps.executeQuery()) {
                         rs.next();
-                        out = claimOf(rs, logOf(c, claimId), commentsOf(c, claimId));
+                        out = claimOf(rs, logOf(c, claimId), commentsOf(c, claimId), linesOf(c, claimId));
                     }
                 }
                 person = nameOf(c, sheet, out.personId());
@@ -877,6 +883,98 @@ public final class ClaimController {
                 c.commit();
                 audit("REMIND", sheet, user, person,
                         new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number);
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    private static final Pattern QTY = Pattern.compile("\\d{1,9}");
+    private static final Pattern UNIT = Pattern.compile("\\d{1,15}(\\.\\d{1,2})?|\\.\\d{1,2}");
+
+    /** The body of a claim line: its label, quantity and unit amount. */
+    public record LineRequest(String label, String qty, String unit) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/lines — body {@code {"label", "qty", "unit"}}: adds a line
+     * to a DRAFT claim; the claim's amount becomes its lines' quantities times unit amounts added up.
+     * Adding a line counts as editing the claim. An empty label, a quantity that is not a whole number
+     * of at least 1, or a unit amount that is not a number with up to two decimals, is refused (400);
+     * a claim that is not a DRAFT, in a closed period, or locked by another user's editor, is refused
+     * (409). A refusal writes nothing.
+     */
+    public static void addLine(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String user = Audit.user(ctx);
+        LineRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(LineRequest.class);
+        String label = body == null || body.label() == null ? "" : body.label().trim();
+        String rawQty = body == null || body.qty() == null ? "" : body.qty().trim();
+        String rawUnit = body == null || body.unit() == null ? "" : body.unit().trim();
+        if (label.isEmpty()) {
+            throw new BadRequestResponse("Enter a label for the line.");
+        }
+        if (label.length() > 200) {
+            throw new BadRequestResponse("A line's label is at most 200 characters.");
+        }
+        if (!QTY.matcher(rawQty).matches() || Integer.parseInt(rawQty) < 1) {
+            throw new BadRequestResponse("Enter the quantity as a whole number of at least 1.");
+        }
+        if (!UNIT.matcher(rawUnit).matches()) {
+            throw new BadRequestResponse("Enter the unit amount with up to two decimals.");
+        }
+        int qty = Integer.parseInt(rawQty);
+        BigDecimal unit = new BigDecimal(rawUnit).setScale(2);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String number;
+                LocalDate claimDate;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT status, number, claim_date, due_by, locked_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such claim");
+                        }
+                        if (!"DRAFT".equals(rs.getString(1))) {
+                            throw new ConflictResponse("Only a draft claim can take a line.");
+                        }
+                        number = rs.getString(2);
+                        claimDate = rs.getDate(3).toLocalDate();
+                        refuseIfLockedByOther(rs.getString(5), user);
+                        PeriodController.refuseIfClosed(c, sheet, rs.getDate(4).toLocalDate());
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) VALUES (?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, label);
+                    ps.setInt(4, qty);
+                    ps.setBigDecimal(5, unit);
+                    ps.executeUpdate();
+                }
+                BigDecimal amount = linesTotal(c, claimId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, amount);
+                    ps.setString(2, user);
+                    ps.setLong(3, claimId);
+                    ps.executeUpdate();
+                }
+                Claim out = claimById(c, claimId);
+                String person = nameOf(c, sheet, out.personId());
+                c.commit();
+                audit("CLAIM_LINE_ADDED", sheet, user, person,
+                        new Valid(amount, claimDate, out.note(), out.corrects()), number,
+                        "label=" + label, "qty=" + qty, "unit=" + money(unit));
                 ctx.json(out);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -1074,6 +1172,9 @@ public final class ClaimController {
                 }
                 if (original.deferred()) {
                     throw new ConflictResponse("A deferred claim cannot be split.");
+                }
+                if (linesTotal(c, claimId) != null) {
+                    throw new ConflictResponse("A claim with lines cannot be split: its amount is its lines added up.");
                 }
                 // Judged by the original claim alone.
                 PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(original.dueBy()));
@@ -1850,6 +1951,16 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, List<String>> lines = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(lineText(rs, 2));
+                }
+            }
+        }
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + CLAIM_COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC")) {
@@ -1857,7 +1968,8 @@ public final class ClaimController {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Claim claim = claimOf(rs, logs.getOrDefault(rs.getLong(1), List.of()),
-                            comments.getOrDefault(rs.getLong(1), List.of()));
+                            comments.getOrDefault(rs.getLong(1), List.of()),
+                            lines.getOrDefault(rs.getLong(1), List.of()));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
@@ -1880,7 +1992,7 @@ public final class ClaimController {
             ps.setLong(1, claimId);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                return claimOf(rs, logOf(c, claimId), commentsOf(c, claimId));
+                return claimOf(rs, logOf(c, claimId), commentsOf(c, claimId), linesOf(c, claimId));
             }
         }
     }
@@ -1890,6 +2002,11 @@ public final class ClaimController {
     }
 
     private static Claim claimOf(ResultSet rs, List<String> log, List<String> comments) throws SQLException {
+        return claimOf(rs, log, comments, List.of());
+    }
+
+    private static Claim claimOf(ResultSet rs, List<String> log, List<String> comments, List<String> lines)
+            throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2),
                 rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
@@ -1900,7 +2017,7 @@ public final class ClaimController {
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
                 tagList(rs.getString(22)), rs.getString(23), comments,
-                (Integer) rs.getObject(24));
+                (Integer) rs.getObject(24), lines);
     }
 
     /**
@@ -1984,6 +2101,38 @@ public final class ClaimController {
     /** {@code <user> on <date>: <text>}, from the comment columns starting at {@code from}. */
     private static String commentLine(ResultSet rs, int from) throws SQLException {
         return rs.getString(from) + " on " + rs.getDate(from + 1).toLocalDate() + ": " + rs.getString(from + 2);
+    }
+
+    /** The claim's lines, in the order they were added, each {@code <label> <qty> x <unit>}. */
+    static List<String> linesOf(Connection c, long claimId) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT label, qty, unit FROM claim_line WHERE claim_id = ? ORDER BY id")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(lineText(rs, 1));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** {@code <label> <qty> x <unit>}, from the line columns starting at {@code from}. */
+    private static String lineText(ResultSet rs, int from) throws SQLException {
+        return rs.getString(from) + " " + rs.getInt(from + 1) + " x " + money(rs.getBigDecimal(from + 2));
+    }
+
+    /** The sum of the claim's lines (quantity times unit amount); null when it has none. */
+    static BigDecimal linesTotal(Connection c, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*), SUM(qty * unit) FROM claim_line WHERE claim_id = ?")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1) == 0 ? null : rs.getBigDecimal(2).setScale(2, RoundingMode.UNNECESSARY);
+            }
+        }
     }
 
     /** {@code <STATUS> by <user> on <date> due=<due>}, from the log columns starting at {@code from}. */
@@ -2183,6 +2332,16 @@ public final class ClaimController {
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
-            String voidReason, List<String> comments, Integer batch) {
+            String voidReason, List<String> comments, Integer batch, List<String> lines) {
+        /** A claim with no lines. */
+        public Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
+                String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+                String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
+                String voidReason, List<String> comments, Integer batch) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+                    dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
+                    voidReason, comments, batch, List.of());
+        }
     }
 }
