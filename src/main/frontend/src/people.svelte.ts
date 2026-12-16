@@ -71,6 +71,8 @@ export type Claim = {
   lateEntry: boolean;
   /** Its review day (yyyy-MM-dd): the sheet's today when it last went to REVIEW; null when it never did. */
   reviewDay: string | null;
+  /** Its pending day (yyyy-MM-dd): the sheet's today when it last went to PENDING; null when it never did. */
+  pendingDay: string | null;
   /** The last day (yyyy-MM-dd, a sheet-today) a reminder was written for it; null when never reminded. */
   reminded: string | null;
   /** Whether a steward waived its late charge: it then bears none, whatever its overdue state. */
@@ -236,7 +238,7 @@ export type Dated = { from: string; value: string | null };
  */
 export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
 export type PermAction = (typeof PERM_ACTIONS)[number];
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; scoreLog: string; reviewSla: string; maxOpen: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; pot: string | null; potHistory: Dated[]; alertThreshold: string | null; escalateAfter: string; scoreMid: string; scoreHigh: string; scoreLog: string; reviewSla: string; pendingSla: string; maxOpen: string; defaultGrade: string; proofKinds: string; parent: string; fiscalStartMonth: string; parentRates: Rate[][]; proofThreshold: string | null; gradeProof: Partial<Record<Grade, string>>; gradeLimit: Partial<Record<Grade, string>>; noteThreshold: string | null; reviewThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; gradeGrace: Partial<Record<Grade, number>>; latePct: string; policyDate: string; rounding: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; delegations: Delegation[]; permissions: Partial<Record<PermAction, string>> };
 
 /** A reason on the sheet's void list and how many VOID claims were voided with it. */
 export type VoidReason = { reason: string; count: number };
@@ -376,7 +378,7 @@ export const people = $state({
   lastBatch: null as number | null,
   /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
   descendants: { people: 0, dueTotal: '0.00', overdueTotal: '0.00' } as Descendants,
-  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', maxOpen: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, pot: null, potHistory: [], alertThreshold: null, escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', pendingSla: '', maxOpen: '', defaultGrade: '', proofKinds: '', parent: '', fiscalStartMonth: '1', parentRates: [], proofThreshold: null, gradeProof: {}, gradeLimit: {}, noteThreshold: null, reviewThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, gradeGrace: {}, latePct: '0.00', policyDate: '', rounding: '', periodNumberingFrom: '', graceDays: '', entryDate: '', roles: [], delegations: [], permissions: {} } as Settings,
 });
 
 /** The keys the people list can be sorted by on this screen. */
@@ -1124,6 +1126,19 @@ export function reviewLate(c: Claim): boolean {
   const sla = people.settings.reviewSla;
   if (c.status !== 'REVIEW' || c.reviewDay == null || sla == null || sla === '') return false;
   return addDays(c.reviewDay, Number(sla)) < session.today;
+}
+
+/** Whether a claim is late while pending: PENDING, with its pending day plus the sheet's pending SLA
+ *  (none when blank) before the sheet's today. */
+export function pendingLate(c: Claim): boolean {
+  const sla = people.settings.pendingSla;
+  if (c.status !== 'PENDING' || c.pendingDay == null || sla == null || sla === '') return false;
+  return addDays(c.pendingDay, Number(sla)) < session.today;
+}
+
+/** How many claims on the sheet are late while pending, retired people's included. */
+export function pendingLateCount(): number {
+  return people.list.reduce((n, p) => n + p.claims.filter(pendingLate).length, 0);
 }
 
 /** How many claims on the sheet are late for review, retired people's included. */

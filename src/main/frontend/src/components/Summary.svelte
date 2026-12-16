@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { session } from '../session.svelte';
-  import { active, classicDueCents, classicPeriodDueCents, gradeDueCents, gradeOn, money, people, periodDueCents, retired, reviewLateCount, STATUSES, statusCount, type Grade } from '../people.svelte';
+  import { active, classicDueCents, classicPeriodDueCents, gradeDueCents, gradeOn, money, people, periodDueCents, retired, reviewLateCount, pendingLateCount, STATUSES, statusCount, type Grade } from '../people.svelte';
 
   const grades = $derived(people.grades);
 
@@ -74,6 +74,10 @@
       <tr>
         <td>REVIEW, late</td>
         <td data-testid="summary-review-late-count">{reviewLateCount()}</td>
+      </tr>
+      <tr>
+        <td>PENDING, late</td>
+        <td data-testid="summary-pending-late-count">{pendingLateCount()}</td>
       </tr>
     </tbody>
   </table>

@@ -62,7 +62,7 @@ public final class AsOf {
                         where = "id IN (" + key + ")";
                     } else if (table[1] != null) {
                         where = "sheet_id IN (" + key + ")";
-                    } else if (name.equals("PERIOD_PERSON_TOTAL")) {
+                    } else if (name.equals("PERIOD_PERSON_TOTAL") || name.equals("PERIOD_POOL_CUT")) {
                         where = "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id IN (" + key + "))";
                     } else {
                         where = "1 = 0";

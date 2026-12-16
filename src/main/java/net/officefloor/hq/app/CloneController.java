@@ -113,8 +113,8 @@ public final class CloneController {
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         // The sheet and what is kept on it directly.
         execute(c, "INSERT INTO sheet (id, created_by, today, period_numbering_from, policy_date, grace_days, "
-                + "entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, cloned_from) SELECT ?, ?, today, period_numbering_from, policy_date, "
-                + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, ? FROM sheet WHERE id = ?", to, user, from, from);
+                + "entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, pending_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, cloned_from) SELECT ?, ?, today, period_numbering_from, policy_date, "
+                + "grace_days, entry_date, pot, parent_id, last_batch, fiscal_start_month, alert_threshold, escalate_after, review_sla, pending_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, ? FROM sheet WHERE id = ?", to, user, from, from);
         execute(c, "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                 + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?", to, from);
         execute(c, "INSERT INTO pot_value (sheet_id, set_on, pot) "
