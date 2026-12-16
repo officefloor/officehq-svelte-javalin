@@ -1,0 +1,182 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index ab5c55c3..eeb88e7f 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -45,8 +45,8 @@ export type Claim = {
+   stated: boolean;
+   statedDue: string | null;
+   /** For a correction (a negative amount): the number of the SETTLED claim it corrects. */
+-  /** Its due-by (yyyy-MM-dd), fixed when it was created: its date plus the first of the
+-   *  person's own terms, their grade's terms, the sheet's terms, as in force on that date. */
++  /** Its due-by (yyyy-MM-dd), fixed when it was created: the terms-th business day after its
++   *  date (skipping weekends and the sheet's holidays), for the first of the person's own terms, their grade's terms, the sheet's terms, as in force on that date. */
+   dueBy: string;
+   corrects: string | null;
+   /** The date (yyyy-MM-dd) it was last deferred until; null when never deferred. See `deferred`. */
+@@ -154,7 +154,7 @@ export type Settings = { history: Record<string, Dated[]>; clerkLimit: string |
+ export const people = $state({
+   list: [] as Person[],
+   rates: [] as Rate[],
+-  /** The sheet's holidays (yyyy-mm-dd, earliest first): a due-by fixed on one moves past it. */
++  /** The sheet's holidays (yyyy-mm-dd, earliest first): skipped, with weekends, when a due-by is counted. */
+   holidays: [] as string[],
+   periods: [] as Period[],
+   watched: [] as number[],
+diff --git a/src/main/java/db/migration/V53__business_day_terms.java b/src/main/java/db/migration/V53__business_day_terms.java
+new file mode 100644
+index 00000000..5fcd4d46
+--- /dev/null
++++ b/src/main/java/db/migration/V53__business_day_terms.java
+@@ -0,0 +1,66 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.time.LocalDate;
++import java.time.temporal.ChronoUnit;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.hq.app.HolidayController;
++import net.officefloor.hq.app.SettingsController;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Terms count business days. Every claim's due-by is worked out again as the terms-th business day
++ * after its date (skipping Saturdays, Sundays and the sheet's holidays as they are now), with the
++ * terms it was fixed with: the terms its person gets on its date when those give its stored
++ * due-by (its date plus the terms, moved past holidays), or else its stored calendar days less the
++ * holidays it was moved past.
++ */
++public class V53__business_day_terms extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        record Row(long id, String sheet, long personId, LocalDate date, LocalDate dueBy) {
++        }
++        List<Row> rows = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, sheet_id, person_id, claim_date, due_by FROM claim WHERE due_by IS NOT NULL");
++                ResultSet rs = ps.executeQuery()) {
++            while (rs.next()) {
++                rows.add(new Row(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getDate(4).toLocalDate(),
++                        rs.getDate(5).toLocalDate()));
++            }
++        }
++        try (PreparedStatement up = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
++            for (Row r : rows) {
++                Set<LocalDate> holidays = HolidayController.dates(c, r.sheet());
++                int terms = SettingsController.termsFor(c, r.sheet(), r.personId(), r.date());
++                if (!pastHolidays(holidays, r.date().plusDays(terms)).equals(r.dueBy())) {
++                    terms = (int) ChronoUnit.DAYS.between(r.date(), r.dueBy());
++                    // Back over the run of holidays it was moved past, to the first of them.
++                    while (terms > 0 && holidays.contains(r.date().plusDays(terms - 1))) {
++                        terms--;
++                    }
++                }
++                up.setDate(1, Date.valueOf(HolidayController.businessDaysAfter(holidays, r.date(), terms)));
++                up.setLong(2, r.id());
++                up.addBatch();
++            }
++            up.executeBatch();
++        }
++    }
++
++    private static LocalDate pastHolidays(Set<LocalDate> holidays, LocalDate date) {
++        LocalDate d = date;
++        while (holidays.contains(d)) {
++            d = d.plusDays(1);
++        }
++        return d;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/HolidayController.java b/src/main/java/net/officefloor/hq/app/HolidayController.java
+index 0ee2efa1..b6548bc7 100644
+--- a/src/main/java/net/officefloor/hq/app/HolidayController.java
++++ b/src/main/java/net/officefloor/hq/app/HolidayController.java
+@@ -14,8 +14,8 @@ import java.util.List;
+ import java.util.Set;
+ 
+ /**
+- * The sheet's holidays: dates a claim's due-by is moved past when it is fixed at creation (see
+- * {@link SettingsController#dueBy}). A date already on the list is refused.
++ * The sheet's holidays: dates skipped, with weekends, when a claim's due-by is counted in business
++ * days at its creation (see {@link SettingsController#dueBy}). A date already on the list is refused.
+  */
+ public final class HolidayController {
+ 
+@@ -69,7 +69,7 @@ public final class HolidayController {
+     }
+ 
+     /** The sheet's holidays as the store holds them now. */
+-    static Set<LocalDate> dates(Connection c, String sheet) throws SQLException {
++    public static Set<LocalDate> dates(Connection c, String sheet) throws SQLException {
+         Set<LocalDate> out = new HashSet<>();
+         for (String d : bySheet(c, sheet)) {
+             out.add(LocalDate.parse(d));
+@@ -77,16 +77,27 @@ public final class HolidayController {
+         return out;
+     }
+ 
+-    /** {@code date}, or when it is a holiday the next day that is not one. */
+-    static LocalDate pastHolidays(Connection c, String sheet, LocalDate date) throws SQLException {
+-        Set<LocalDate> holidays = dates(c, sheet);
++    /**
++     * The {@code days}-th business day after {@code date}: counting forward from the day after it,
++     * skipping every Saturday, Sunday and one of {@code holidays}. Zero days is the date itself.
++     */
++    public static LocalDate businessDaysAfter(Set<LocalDate> holidays, LocalDate date, int days) {
+         LocalDate d = date;
+-        while (holidays.contains(d)) {
++        for (int left = days; left > 0; ) {
+             d = d.plusDays(1);
++            if (isBusinessDay(holidays, d)) {
++                left--;
++            }
+         }
+         return d;
+     }
+ 
++    /** Whether {@code d} is neither a Saturday, a Sunday nor one of {@code holidays}. */
++    static boolean isBusinessDay(Set<LocalDate> holidays, LocalDate d) {
++        java.time.DayOfWeek w = d.getDayOfWeek();
++        return w != java.time.DayOfWeek.SATURDAY && w != java.time.DayOfWeek.SUNDAY && !holidays.contains(d);
++    }
++
+     /** Body of a holiday add; {@code date} is yyyy-MM-dd. */
+     public record HolidayRequest(String date) {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index fc5a1529..4b51838d 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -549,18 +549,19 @@ public final class SettingsController {
+     }
+ 
+     /**
+-     * The due-by of a claim of a person dated {@code date}: the date plus the person's own terms, or
+-     * else the terms of the person's grade in force on that date, or else the sheet's terms in force
+-     * then (when that grade has none of its own, or the person has no grade then); moved, when it
+-     * falls on one of the sheet's holidays, to the next day that is not a holiday.
++     * The due-by of a claim of a person dated {@code date}: the terms-th business day after the date
++     * (see {@link HolidayController#businessDaysAfter}), for the person's own terms, or else the
++     * terms of the person's grade in force on that date, or else the sheet's terms in force then
++     * (when that grade has none of its own, or the person has no grade then).
+      */
+     static java.time.LocalDate dueBy(Connection c, String sheet, long personId, java.time.LocalDate date)
+             throws SQLException {
+-        return HolidayController.pastHolidays(c, sheet, date.plusDays(termsFor(c, sheet, personId, date)));
++        return HolidayController.businessDaysAfter(HolidayController.dates(c, sheet), date,
++                termsFor(c, sheet, personId, date));
+     }
+ 
+     /** The terms in days a claim of the person dated {@code date} gets (see {@link #dueBy}). */
+-    private static int termsFor(Connection c, String sheet, long personId, java.time.LocalDate date)
++    public static int termsFor(Connection c, String sheet, long personId, java.time.LocalDate date)
+             throws SQLException {
+         Integer person = PersonController.ownTerms(c, sheet, personId);
+         if (person != null) {
