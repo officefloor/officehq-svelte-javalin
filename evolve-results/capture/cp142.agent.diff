@@ -1,0 +1,58 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index cf796af5..e88f5757 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
++  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, planNextDates, retired, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool } from '../people.svelte';
+   import { HttpError, postJson } from '../api/http';
+   import { untrack } from 'svelte';
+ 
+@@ -1155,6 +1155,7 @@
+               {/if}
+               <td data-testid="plan-end">{pl.end}</td>
+               <td>made <span data-testid="plan-generated">{pl.generated}</span></td>
++              <td>next <span data-testid="plan-next-dates">{planNextDates(pl, session.today).join(', ')}</span></td>
+             </tr>
+           {/each}
+         </tbody>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e0bd2f9c..0f5fdf91 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -191,6 +191,33 @@ export type Template = { name: string; amount: string; note: string };
+  */
+ export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
+ 
++/**
++ * The plan's first `count` dates after `today` and on or before its end, in order: the start then
++ * every N days, or the day of the month in every month from the start's month (a day beyond the
++ * month's length falling on its last day, dates before the start left out). Dates are yyyy-MM-dd.
++ */
++export function planNextDates(pl: Plan, today: string, count = 5): string[] {
++  const out: string[] = [];
++  const iso = (d: Date) => d.toISOString().slice(0, 10);
++  const start = new Date(pl.start + 'T00:00:00Z');
++  if (pl.day == null) {
++    const every = pl.every ?? 0;
++    if (every < 1) return out;
++    for (let d = start; iso(d) <= pl.end && out.length < count; d = new Date(d.getTime() + every * 86_400_000)) {
++      if (iso(d) > today) out.push(iso(d));
++    }
++    return out;
++  }
++  for (let y = start.getUTCFullYear(), m = start.getUTCMonth(); out.length < count; m++) {
++    if (m === 12) { m = 0; y++; }
++    if (iso(new Date(Date.UTC(y, m, 1))) > pl.end) break;
++    const length = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
++    const d = iso(new Date(Date.UTC(y, m, Math.min(pl.day, length))));
++    if (d >= pl.start && d <= pl.end && d > today) out.push(d);
++  }
++  return out;
++}
++
+ /**
+  * A pool member: a person of the sheet (personId, pool null) or another pool of the sheet (pool, its
+  * name; personId null), the share percent (two decimals), and the membership's from- and to-date
