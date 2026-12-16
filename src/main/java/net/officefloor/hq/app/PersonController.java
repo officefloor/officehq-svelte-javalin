@@ -493,23 +493,68 @@ public final class PersonController {
             List<Person> saved = new ArrayList<>();
             for (Person current : selected) {
                 befores.add(Rollup.take(c, sheet));
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {
-                    ps.setLong(1, current.version() + 1);
-                    ps.setLong(2, current.id());
-                    ps.setString(3, sheet);
-                    ps.executeUpdate();
-                }
-                if (!(blankFrom && req.grade().equals(current.grade()))) {
-                    recordGrade(c, sheet, current.id(), req.grade(), from);
-                }
-                Person after = find(c, sheet, current.id());
+                Person after = regrade(c, sheet, current, req.grade(), blankFrom, from);
                 saved.add(after);
                 lines.add(Audit.line("PERSON_EDITED", sheet, user, "name", after.name(), "grade", after.grade()));
             }
             Audit.commitSteps(c, sheet, user, befores, lines);
             ctx.json(new BulkGraded(saved.size(), saved));
         }
+    }
+
+    /**
+     * Gives a person the grade from the from-date as the person form's save would: their version
+     * moves on (an editor opened on them before is refused), and a grade left as it is in force
+     * with a blank from-date records nothing. Returns the person as stored.
+     */
+    private static Person regrade(Connection c, String sheet, Person current, String grade,
+            boolean blankFrom, LocalDate from) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, current.version() + 1);
+            ps.setLong(2, current.id());
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        if (!(blankFrom && grade.equals(current.grade()))) {
+            recordGrade(c, sheet, current.id(), grade, from);
+        }
+        return find(c, sheet, current.id());
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/grade with body {"grade"}: the row's inline grade.
+     * Records the grade from the sheet's today exactly as the person form would, keeping the
+     * person's name, terms and contact, with the PERSON_EDITED line followed by the ROLLUP and
+     * TOTALS lines for the figures it moved. Refused (400) for a grade other than A, B or C, (404)
+     * when the person is not on the sheet. Returns the person as stored.
+     */
+    public static void inlineGrade(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        InlineGradeRequest req = ctx.bodyAsClass(InlineGradeRequest.class);
+        if (req == null || req.grade() == null || !GRADES.contains(req.grade())) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Person current = find(c, sheet, personId);
+            if (current == null) {
+                c.rollback();
+                throw new NotFoundResponse("no such person");
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            Rollup.Snapshot before = Rollup.take(c, sheet);
+            Person saved = regrade(c, sheet, current, req.grade(), true, today);
+            String line = Audit.line("PERSON_EDITED", sheet, user, "name", saved.name(), "grade", saved.grade());
+            Audit.commit(c, sheet, user, before, line);
+            ctx.json(saved);
+        }
+    }
+
+    /** Body of a row's inline grade: the grade chosen. */
+    public record InlineGradeRequest(String grade) {
     }
 
     /**

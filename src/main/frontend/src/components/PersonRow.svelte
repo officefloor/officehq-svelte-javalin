@@ -612,6 +612,30 @@
     }
   }
 
+  let inlineGrade = $state('A');
+  let grading = $state(false);
+
+  // the select follows the grade in force on the sheet's today until one is chosen
+  $effect.pre(() => {
+    inlineGrade = gradeOn(person, session.today) ?? 'A';
+  });
+
+  /** Records the chosen grade from the sheet's today, as the person form's save would. */
+  async function saveInlineGrade(): Promise<void> {
+    if (grading) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    grading = true;
+    try {
+      onSaved(await postJson<Person>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/grade`, { grade: inlineGrade }));
+    } catch {
+      personError = 'The grade could not be saved.';
+    } finally {
+      grading = false;
+    }
+  }
+
   let retireDate = $state('');
   let retiring = $state(false);
 
@@ -1034,6 +1058,14 @@
       <button type="button" data-testid="person-move-down" disabled={moving} onclick={() => move('down')} aria-label="Move down">↓</button>
     </td>
     <td data-testid="person-grade">{gradeOn(person, session.today) ?? ''}</td>
+    <td>
+      <select data-testid="person-inline-grade" bind:value={inlineGrade} onchange={() => (personError = '')}>
+        <option value="A">A</option>
+        <option value="B">B</option>
+        <option value="C">C</option>
+      </select>
+      <button type="button" data-testid="person-inline-grade-save" disabled={grading} onclick={saveInlineGrade}>Save grade</button>
+    </td>
     <td data-testid="person-terms">{person.terms ?? ''}</td>
     <td data-testid="person-contact">{person.contact ?? ''}</td>
     <td data-testid="person-tags">{showTags(person)}</td>
