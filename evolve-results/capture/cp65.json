@@ -1,0 +1,64 @@
+{
+  "checkpoint": 65,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp65_void-settled",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0d62f974d918f37c9df0fa3ed00745b2daa596a4",
+  "reset_sha": "",
+  "preagent_sha": "5344cc5780d8e0777fa08109747c3d990dad4d23",
+  "prev_sha": "5344cc5780d8e0777fa08109747c3d990dad4d23",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6837352000000001,
+    "input_tokens": 30,
+    "output_tokens": 6648,
+    "cache_read_tokens": 596916,
+    "cache_creation_tokens": 53909,
+    "num_turns": 16,
+    "duration_ms": 197986,
+    "duration_api_ms": 73836,
+    "model": "claude-opus-5-5",
+    "session_id": "ccaa51b9-f902-4c78-8672-a79e93ea515e",
+    "stop_reason": "success",
+    "result_text": "A steward can now void a SETTLED claim, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works now**\n- **Who and when:** only a steward can do it (that includes someone the steward role was delegated to for the sheet's today). The sheet's today must be no more than 7 days after the claim's settlement, which is the date on its most recent SETTLED log line. Anyone else gets a 403, and a later day gets a 409.\n- **Closed periods:** a claim dated inside a closed period is refused by the check the app already had. The existing \"may this role void\" permission setting still applies too.\n- **What's kept:** the voided claim keeps its number and its frozen figure. The figure still shows as the claim's due but counts in no total, because VOID claims were already left out of the totals.\n- **Audit:** `CLAIM_VOIDED` ends with `reversed=<frozen figure>`, or `reversed=n/a` if the claim had no rate. Voiding a DRAFT, OPEN or PENDING claim works as before, with no new field on its line.\n- **Front end:** the Void button was already on every claim. I only added an error message for a refused settled-void that states the rules.\n\n**Choices worth checking**\n- A claim that was re-settled is measured from its latest SETTLED date, so re-settling restarts the 7 days. If the window should run from the first settlement, it's a one-line change.\n- The rule is written as \"within 7 days\" counting the settlement day as day 0. So a claim settled on 03-10 can be voided up to 03-17, which matches the test's 03-15 allowed and 03-18 refused.\n\nAll the server changes are in `ClaimController.java`: `voidClaim`, `changeStatus`, `dueNow` and a new `settledOn` helper. The message is in `PersonRow.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6837352000000001,
+        "num_turns": 16,
+        "duration_ms": 197986,
+        "duration_api_ms": 73836,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp65.agent.jsonl",
+  "agent_diff_file": "cp65.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
