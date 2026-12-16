@@ -111,7 +111,14 @@ export type Person = { id: number; name: string;
   /** The person's holds, in the order they were added. */
   holds: Hold[];
   /** The ids of the other people on the sheet named as this person's patrons. */
-  patrons: number[] };
+  patrons: number[];
+  /** The users watching the person, in the order they started watching. */
+  watchers: string[] };
+
+/** Whether the user watches the person. */
+export function watchedBy(p: Person, user: string | null): boolean {
+  return user !== null && p.watchers.includes(user);
+}
 
 /** A person with a retirement date set counts as retired, whatever the date. */
 export function retired(p: Person): boolean {
@@ -198,6 +205,12 @@ export async function holdPerson(sheet: string, id: number, from: string, to: st
   if (t && !DATE.test(t)) throw new Error("Enter the hold's to-date as YYYY-MM-DD.");
   if (f && t && t < f) throw new Error("The hold's to-date cannot be before its from-date.");
   const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { from: f, to: t });
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Start watching the person as the signed-in user, or stop when already watching. */
+export async function toggleWatch(sheet: string, id: number): Promise<void> {
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/watch`, {});
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 

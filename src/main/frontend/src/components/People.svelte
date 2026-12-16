@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, overdueClaims, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -149,6 +149,23 @@
       personErrors[p.id] = (e as Error).message;
     } finally {
       holding = null;
+    }
+  }
+
+  // The watch toggle in flight.
+  let watching = $state<number | null>(null);
+
+  async function watch(p: Person): Promise<void> {
+    if (watching === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    watching = p.id;
+    try {
+      await toggleWatch(sheet, p.id);
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      watching = null;
     }
   }
 
@@ -327,6 +344,9 @@
             oninput={() => delete personErrors[p.id]} />
         </label>
         <button type="button" data-testid="person-hold-toggle" disabled={holding === p.id} onclick={() => addHold(p)}>Hold</button>
+        <span>Watched <strong data-testid="person-watched">{watchedBy(p, session.user) ? 'yes' : 'no'}</strong></span>
+        <button type="button" data-testid="person-watch" disabled={watching === p.id} onclick={() => watch(p)}>
+          {watchedBy(p, session.user) ? 'Unwatch' : 'Watch'}</button>
         <button type="button" data-testid="person-edit-{p.id}" onclick={() => openEditor(p)}>Edit</button>
         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
         <label>

@@ -54,7 +54,7 @@ public final class PersonController {
                         "name=" + body.name(), "grade=" + body.grade());
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false, List.of(), List.of(), List.of()));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of(), 0, null, null, null, false, List.of(), List.of(), List.of(), List.of()));
                 }
             }
         }
@@ -439,6 +439,81 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/watch — the signed-in user starts watching the person,
+     * or stops when they already watch them. Each user's watching is their own.
+     */
+    public static void watch(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String user = Audit.user(ctx);
+        if (user.isEmpty()) {
+            throw new BadRequestResponse("Sign in to watch a person.");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            String name = nameOf(c, sheet, personId);
+            int removed;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "DELETE FROM person_watch WHERE person_id = ? AND user_name = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, user);
+                removed = ps.executeUpdate();
+            }
+            if (removed == 0) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_watch (person_id, user_name) VALUES (?, ?)")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, user);
+                    ps.executeUpdate();
+                }
+            }
+            Audit.change(removed == 0 ? "PERSON_WATCHED" : "PERSON_UNWATCHED", sheet, user, "name=" + name);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    /** The users watching the person, in the order they started watching. */
+    static List<String> watchersOf(Connection c, long personId) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT user_name FROM person_watch WHERE person_id = ? ORDER BY seq")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Records that a watched person's claim was settled, approved or re-settled: one NOTIFY line per
+     * watching user, in the order they started watching.
+     */
+    static void notifyWatchers(Connection c, String sheet, String user, long personId, String name, String number)
+            throws SQLException {
+        for (String watcher : watchersOf(c, personId)) {
+            Audit.change("NOTIFY", sheet, user, "user=" + watcher, "person=" + name, "number=" + number);
+        }
+    }
+
+    /** Each person's watchers on the sheet, by person id, in the order they started watching. */
+    private static Map<Long, List<String>> watchersBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT w.person_id, w.user_name FROM person_watch w JOIN person p ON p.id = w.person_id"
+                        + " WHERE p.sheet_id = ? ORDER BY w.seq")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return out;
+    }
+
     private static String nameOf(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
@@ -479,11 +554,12 @@ public final class PersonController {
         Map<Long, List<Long>> patrons = patronsBySheet(c, sheet);
         Map<Long, List<DatedGrade>> grades = gradesBySheet(c, sheet);
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
+        Map<Long, List<String>> watchers = watchersBySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(person(rs, claims, patrons, grades, holds));
+                    out.add(person(rs, claims, patrons, grades, holds, watchers));
                 }
             }
         }
@@ -498,7 +574,7 @@ public final class PersonController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
-                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet));
+                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet));
             }
         }
     }
@@ -520,14 +596,16 @@ public final class PersonController {
     }
 
     private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
-            Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades, Map<Long, List<Hold>> holds) throws SQLException {
+            Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades, Map<Long, List<Hold>> holds,
+            Map<Long, List<String>> watchers) throws SQLException {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
         Date retired = rs.getDate(8);
         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
                 rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), !holds.getOrDefault(id, List.of()).isEmpty(),
-                holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()), grades.getOrDefault(id, List.of()));
+                holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()), grades.getOrDefault(id, List.of()),
+                watchers.getOrDefault(id, List.of()));
     }
 
     public record PersonRequest(String name, String grade, Integer version, String gradeFrom) {
@@ -562,9 +640,10 @@ public final class PersonController {
      * {@code patrons}: the ids of the other people on the sheet the person has named as patrons.
      * {@code grade} is the first grade the person was given, in force from the beginning of time;
      * {@code grades} the grades recorded since, each in force from its from-date, in from-date order.
+     * {@code watchers}: the users watching the person, in the order they started watching.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
-            List<Hold> holds, List<Long> patrons, List<DatedGrade> grades) {
+            List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers) {
     }
 }

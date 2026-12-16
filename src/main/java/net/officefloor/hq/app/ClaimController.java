@@ -414,6 +414,7 @@ public final class ClaimController {
                 if (settles) {
                     String shown = due == null ? "n/a" : money(due);
                     audit(event, sheet, user, rs.getString(2), v, audited, "due=" + shown);
+                    PersonController.notifyWatchers(c, sheet, user, rs.getLong(1), rs.getString(2), audited);
                 } else if (t == Transition.REJECT) {
                     audit(event, sheet, user, rs.getString(2), v, audited, "reason=" + reason);
                 } else {
@@ -494,6 +495,7 @@ public final class ClaimController {
                 audit("CLAIM_RESETTLED", sheet, user, person,
                         new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number,
                         "old=" + (old == null ? "n/a" : money(old)), "new=" + (due == null ? "n/a" : money(due)));
+                PersonController.notifyWatchers(c, sheet, user, out.personId(), person, number);
                 ctx.json(out);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
