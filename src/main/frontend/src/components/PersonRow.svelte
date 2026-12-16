@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, sharesShown, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personBand, personScore, planNextDates, retired, reviewLate, pendingLate, selection, showTags, useTags, type Claim, type Share, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, sharesShown, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personBand, personScore, personStatusCount, planNextDates, retired, reviewLate, pendingLate, selection, showTags, useTags, type Claim, type Share, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
   import { HttpError, getJson, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -1275,6 +1275,8 @@
   const settledTotal = $derived(money(settledTotalCents(person)));
   const openTotal = $derived(money(openTotalCents(person)));
   const overdueCount = $derived(overdueClaims(person).length);
+  const openCount = $derived(personStatusCount(person, 'OPEN'));
+  const settledCount = $derived(personStatusCount(person, 'SETTLED'));
   const score = $derived(personScore(person));
   const band = $derived(personBand(person));
   const overdueTotal = $derived(money(overdueCents(person)));
@@ -1590,6 +1592,8 @@
     <td data-testid="person-cut-total">{fig(cutTotal)}</td>
     <td data-testid="person-settled-total">{fig(settledTotal)}</td>
     <td data-testid="person-open-total">{fig(openTotal)}</td>
+    <td data-testid="person-claims-OPEN-count">{openCount}</td>
+    <td data-testid="person-claims-SETTLED-count">{settledCount}</td>
     {#if shows('overdue-count')}<td data-testid="person-overdue-count">{overdueCount}</td>{/if}
     <td data-testid="person-score">{score}</td>
     <td data-testid="person-band">{band}</td>

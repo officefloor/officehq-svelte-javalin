@@ -1369,6 +1369,11 @@ export function statusCount(s: ClaimStatus): number {
   return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0);
 }
 
+/** How many of the person's claims are in the status. */
+export function personStatusCount(p: Person, s: ClaimStatus): number {
+  return p.claims.filter((c) => c.status === s).length;
+}
+
 /** How many REVIEW claims on the sheet are assigned to `user`. */
 export function reviewsAssignedTo(user: string): number {
   return people.list.reduce(
