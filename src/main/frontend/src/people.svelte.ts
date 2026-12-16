@@ -313,6 +313,33 @@ export function patronsOf(p: Person): Person[] {
   return p.patrons.map((id) => people.list.find((x) => x.id === id)).filter((x): x is Person => x !== undefined);
 }
 
+/** n / d rounded half to even (d more than 0). */
+function divHalfEven(n: number, d: number): number {
+  const sign = n < 0 ? -1 : 1;
+  const a = Math.abs(n);
+  const q = Math.floor(a / d);
+  const twice = (a % d) * 2;
+  return sign * (twice > d || (twice === d && q % 2 === 1) ? q + 1 : q);
+}
+
+/** The person's patrons with their shares in hundredths (10000 is 100.00), in the order they were
+ *  named: 100.00 split equally, each share rounded half to even to two decimals, with the remainder
+ *  (100.00 less the shares added up) given to the first-named patron. */
+export function patronShares(p: Person): { patron: Person; share: number }[] {
+  const patrons = patronsOf(p);
+  if (patrons.length === 0) return [];
+  const each = divHalfEven(10000, patrons.length);
+  const out = patrons.map((patron) => ({ patron, share: each }));
+  out[0].share += 10000 - each * patrons.length;
+  return out;
+}
+
+/** The person's backing in cents: the sum over the patrons of `figure(patron)` (in cents) times
+ *  their share divided by 100, rounded half to even to the cent. */
+export function backingCents(p: Person, figure: (patron: Person) => number): number {
+  return divHalfEven(patronShares(p).reduce((sum, x) => sum + figure(x.patron) * x.share, 0), 10000);
+}
+
 const AMOUNT = /^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const NUMBER = /^(\d{1,9}|\S.{0,99}-\d{1,9})$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, mergePerson, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, mergePerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -262,15 +262,20 @@
   let patronErrors = $state<Record<number, string>>({});
   let patronAdding = $state<number | null>(null);
 
-  // The person's patrons' names, sorted, comma and space separated.
+  // The person's patrons as <name> <share>, sorted by name, comma and space separated.
   function patronNames(p: Person): string {
-    return patronsOf(p).map((x) => x.name).sort((a, b) => a.localeCompare(b)).join(', ');
+    return patronShares(p)
+      .map((x) => ({ name: x.patron.name, share: money(x.share) }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((x) => `${x.name} ${x.share}`)
+      .join(', ');
   }
 
-  // The person's backing: their patrons' settled figures over their SETTLED claims dated within
-  // the 90 days up to and including the sheet's today, 0.00 with none.
+  // The person's backing: the sum over their patrons of the patron's settled figures (SETTLED claims
+  // dated within the 90 days up to and including the sheet's today) times their share divided by
+  // 100, rounded half to even; 0.00 with none.
   function backing(p: Person): string {
-    return money(patronsOf(p).reduce((sum, x) => sum + recentSettledCents(x, session.today), 0));
+    return money(backingCents(p, (x) => recentSettledCents(x, session.today)));
   }
 
   async function patron(p: Person): Promise<void> {
