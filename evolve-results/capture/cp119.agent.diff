@@ -1,0 +1,66 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 555d9356..ad87e057 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,6 +4,7 @@
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue } from '../periods.svelte';
+   import { sheetDueCents, sheetOverdueCents } from '../totals';
++  import { personCutTotal, sheetCutTotal } from '../pools.svelte';
+   import Claims from './Claims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+   import PasteClaims from './PasteClaims.svelte';
+@@ -29,6 +30,8 @@
+   let dueTotal = $derived(money(sheetDueCents(people.list, session.today)));
+   let settledTotal = $derived(money(people.list.reduce((sum, p) => sum + settledCents(p), 0)));
+   let openTotal = $derived(money(people.list.reduce((sum, p) => sum + openCents(p), 0)));
++  // The sheet's cut total: everyone's cut total added up.
++  let cutTotal = $derived(sheetCutTotal(people.list.map((p) => p.id)));
+ 
+   // The sheet's overdue count and overdue-total: everyone's counted overdue claims.
+   let overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0));
+@@ -541,6 +544,7 @@
+         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
+         <span>settled <span data-testid="person-settled-total">{money(settledCents(p))}</span></span>
+         <span>open <span data-testid="person-open-total">{money(openCents(p))}</span></span>
++        <span>cut <span data-testid="person-cut-total">{personCutTotal(p.id)}</span></span>
+         {#each periods.list as pd (pd.id)}
+           <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDue(pd, p))}</span></span>
+         {/each}
+@@ -628,6 +632,7 @@
+   <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
+   <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong></p>
+   <p>Open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
++  <p>Cut total <strong data-testid="rollup-cut-total">{cutTotal}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
+ </section>
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index 5ec9236b..6c54fea2 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -160,3 +160,24 @@ function formatBig(cents: bigint): string {
+ export function formatCents(cents: number): string {
+   return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+ }
++
++/** The person's cut total in cents: their cuts across every pool they are a member of, added up;
++ *  a pool that shows no cuts (not balanced, or no pot) adds nothing. */
++export function personCutCents(personId: number): bigint {
++  let sum = 0n;
++  for (const pool of pools.list) {
++    if (!pool.members.some((m) => m.personId === personId)) continue;
++    sum += cutCents(pool)?.get(String(personId)) ?? 0n;
++  }
++  return sum;
++}
++
++/** The person's cut total, two decimals. */
++export function personCutTotal(personId: number): string {
++  return formatBig(personCutCents(personId));
++}
++
++/** The sheet's cut total, two decimals: everyone's cut total added up. */
++export function sheetCutTotal(ids: number[]): string {
++  return formatBig(ids.reduce((sum, id) => sum + personCutCents(id), 0n));
++}
