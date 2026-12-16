@@ -1,0 +1,37 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index bde8800f..a1114be3 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -131,6 +131,23 @@
+     }
+   }
+ 
++  // The amount typed into each draft's own row to change it in place.
++  let inlineAmounts = $state<Record<number, string>>({});
++
++  async function saveInline(c: Claim): Promise<void> {
++    if (acting === c.id) return;
++    delete claimErrors[c.id];
++    acting = c.id;
++    try {
++      await updateClaim(sheet, c.id, inlineAmounts[c.id] ?? '', c.date, c.note ?? '', c.corrects ?? '');
++      delete inlineAmounts[c.id];
++    } catch (e) {
++      claimErrors[c.id] = (e as Error).message;
++    } finally {
++      acting = null;
++    }
++  }
++
+   function reset(): void {
+     editingId = null;
+     amount = '';
+@@ -264,6 +281,8 @@
+       <span>proofs <span data-testid="claim-proofs">{c.proofs ?? 0}</span></span>
+       <span>reminded <span data-testid="claim-reminded">{c.reminded ?? ''}</span></span>
+       <button type="button" data-testid="claim-edit" disabled={acting === c.id} onclick={() => openEditor(c)}>Edit</button>
++      <label>Amount <input data-testid="claim-inline-amount" inputmode="decimal" bind:value={inlineAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
++      <button type="button" data-testid="claim-inline-save" disabled={acting === c.id} onclick={() => saveInline(c)}>Save amount</button>
+       {#if editingId === c.id}
+         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
+       {/if}
