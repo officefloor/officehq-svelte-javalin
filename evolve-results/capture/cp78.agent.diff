@@ -1,0 +1,62 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index bf8adc8d..cef1a4e4 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../session.svelte';
+-  import { SIGNED_AMOUNT, active, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
++  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, overdue, overdueCents, overdueClaims, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personDueCents, retired, selection, type Claim, type Person } from '../people.svelte';
+   import { HttpError, postJson } from '../api/http';
+   import { untrack } from 'svelte';
+ 
+@@ -426,6 +426,7 @@
+   const excess = $derived(money(excessCents(person)));
+   const overdueCount = $derived(overdueClaims(person).length);
+   const overdueTotal = $derived(money(overdueCents(person)));
++  const aged = $derived(agedCents(person));
+ 
+   function reset(): void {
+     amount = '';
+@@ -580,6 +581,9 @@
+     <td data-testid="person-excess">{excess}</td>
+     <td data-testid="person-overdue-count">{overdueCount}</td>
+     <td data-testid="person-overdue-total">{overdueTotal}</td>
++    <td data-testid="person-aged-0-30" title="Open dues aged 0 to 30 days">{money(aged.d0to30)}</td>
++    <td data-testid="person-aged-31-60" title="Open dues aged 31 to 60 days">{money(aged.d31to60)}</td>
++    <td data-testid="person-aged-61" title="Open dues aged 61 days or more">{money(aged.d61)}</td>
+     <td data-testid="person-statement-count">{person.statementCount}</td>
+     <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+     <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e8f0ed8f..75aa0ebb 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -479,6 +479,27 @@ export function overdueCents(p: Person): number {
+   return overdueClaims(p).reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
+ }
+ 
++/** The age buckets a person's open dues are split into, by the claim's age in days on the sheet's today. */
++export type AgedCents = { d0to30: number; d31to60: number; d61: number };
++
++/**
++ * The dues of a person's open (OPEN or PENDING) claims that count live, in cents (those with a
++ * figure), split by the claim's age on the sheet's today (the days from its date): 0 to 30, 31 to
++ * 60, and 61 or more. A claim dated after today is aged 0 to 30. Not capped.
++ */
++export function agedCents(p: Person): AgedCents {
++  const aged: AgedCents = { d0to30: 0, d31to60: 0, d61: 0 };
++  for (const c of p.claims) {
++    if (!isOpen(c) || !countsLive(c, p)) continue;
++    const due = dueCents(c, p) ?? 0;
++    const age = daysBetween(c.date, session.today);
++    if (age <= 30) aged.d0to30 += due;
++    else if (age <= 60) aged.d31to60 += due;
++    else aged.d61 += due;
++  }
++  return aged;
++}
++
+ /** A person's patrons on the sheet, sorted by name. */
+ export function patronsOf(p: Person): Person[] {
+   return p.patrons
