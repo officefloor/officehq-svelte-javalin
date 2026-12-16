@@ -59,6 +59,8 @@
           : 'Only a steward can approve or reject a pending claim.'
         : e instanceof HttpError && e.status === 400
         ? 'Type a reason for rejecting this claim.'
+        : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && c.proofs === 0
+        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the proof threshold with no proof, or it was changed by someone else).`
         : e instanceof HttpError && e.status === 409
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
         : 'The status could not be changed.';
@@ -94,6 +96,27 @@
         : e instanceof HttpError && e.status === 409
         ? `This claim cannot be deferred to that date (it must be OPEN, outside a closed period, and the date after today).`
         : 'The claim could not be deferred.';
+    } finally {
+      changing = null;
+    }
+  }
+
+  /** Raises a claim's proofs count by one. */
+  async function addProof(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    changing = c.id;
+    try {
+      const saved = await postJson<Claim>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/proof`, {});
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      const i = list?.findIndex((x) => x.id === c.id) ?? -1;
+      if (list && i >= 0) list[i] = saved;
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 409
+        ? `This claim cannot gain a proof now (it is ${c.status}, its period is closed, or it was changed by someone else).`
+        : 'The proof could not be added.';
     } finally {
       changing = null;
     }
@@ -460,7 +483,8 @@
       <td data-testid="claim-opened-by">{c.openedBy ?? ''}</td>
       <td data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</td>
       <td data-testid="claim-deferred">{deferred(c) ? 'yes' : 'no'}</td>
-      <td data-testid="claim-deferred-until">{deferred(c) ? c.deferredUntil : ''}</td>
+      <td data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</td>
+      <td data-testid="claim-proofs">{c.proofs}</td>
       <td>
         <ol class="claim-log">
           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
@@ -485,6 +509,7 @@
           oninput={(e) => { deferDates[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
         />
         <button type="button" data-testid="claim-defer" disabled={changing === c.id} onclick={() => defer(c)}>Defer</button>
+        <button type="button" data-testid="claim-proof" disabled={changing === c.id} onclick={() => addProof(c)}>Add proof</button>
         <button type="button" data-testid="claim-void" disabled={changing === c.id} onclick={() => changeStatus(c, 'void')}>Void</button>
         <select
           data-testid="claim-reassign-to"

@@ -10,6 +10,10 @@
   let floor = $state('');
   let cap = $state('');
   let capTouched = $state(false);
+  // The proof threshold (blank for none): a claim whose due is above the one in force on its date
+  // cannot be settled or approved while it has no proof.
+  let proofThreshold = $state('');
+  let proofTouched = $state(false);
   // The settings typed into since the last save: only those are saved.
   let limitTouched = $state(false);
   let floorTouched = $state(false);
@@ -27,11 +31,11 @@
   let numberingTouched = $state(false);
   // The date setting last focused since the last save, even without a keystroke (blanking an
   // already blank field types nothing): with nothing typed into, that is the one saved.
-  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | null>(null);
+  let lastFocused = $state<'policy' | 'numbering' | 'cap' | 'limit' | 'proof' | null>(null);
   // The from-date typed for each dated setting (blank: from the sheet's today).
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap';
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold';
   let froms = $state<Record<DatedKey, string>>({
-    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '',
+    'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '',
   });
   let settingsError = $state('');
   let savingSettings = $state(false);
@@ -68,21 +72,23 @@
     // The clerk limit is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
     const limitChanged = limitTouched || (!floorTouched && !termsTouched && !lateTouched && !anyGradeTouched
-      && !capTouched && !policyTouched && !numberingTouched && lastFocused === 'limit');
+      && !capTouched && !proofTouched && !policyTouched && !numberingTouched && lastFocused === 'limit');
     const othersTouched = limitChanged || floorTouched || termsTouched || lateTouched || anyGradeTouched;
     // The cap is saved when typed into, or when it was the field last focused while no other
     // setting was typed into (blanking an already blank field types nothing).
-    const capChanged = capTouched || (!othersTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
+    const capChanged = capTouched || (!othersTouched && !proofTouched && !policyTouched && !numberingTouched && lastFocused === 'cap');
+    // The proof threshold likewise.
+    const proofChanged = proofTouched || (!othersTouched && !capChanged && !policyTouched && !numberingTouched && lastFocused === 'proof');
     // The period numbering from date is saved likewise: when typed into, or when it differs from
     // the one saved while no other setting was typed into.
     const numberingChanged = numberingTouched
-      || (!othersTouched && !capChanged && !policyTouched && lastFocused !== 'policy'
+      || (!othersTouched && !capChanged && !proofChanged && !policyTouched && lastFocused !== 'policy'
         && (lastFocused === 'numbering' || numbering !== people.settings.periodNumberingFrom));
     const policyChanged = policyTouched
-      || (!othersTouched && !capChanged && !numberingTouched && lastFocused !== 'numbering'
+      || (!othersTouched && !capChanged && !proofChanged && !numberingTouched && lastFocused !== 'numbering'
         && (lastFocused === 'policy' || policy !== people.settings.policyDate));
-    const both = !othersTouched && !capChanged && !policyChanged && !numberingChanged;
-    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
+    const both = !othersTouched && !capChanged && !proofChanged && !policyChanged && !numberingChanged;
+    const body: { from?: Partial<Record<DatedKey, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; cap?: string; proofThreshold?: string; gradeTerms?: Partial<Record<Grade, string>> } = {};
     if (limitChanged || both) {
       if (limit !== '' && !LIMIT.test(limit)) {
         settingsError = 'Type the clerk limit as 0.00 or more, with up to two decimals, or leave it blank.';
@@ -128,6 +134,14 @@
       }
       body.cap = most;
     }
+    if (proofChanged) {
+      const most = proofThreshold.trim();
+      if (most !== '' && !LIMIT.test(most)) {
+        settingsError = 'Type the proof threshold as 0.00 or more, with up to two decimals, or leave it blank for none.';
+        return;
+      }
+      body.proofThreshold = most;
+    }
     if (policyChanged) {
       if (policy !== '' && !validDate(policy)) {
         settingsError = 'Type the policy date as yyyy-MM-dd, or leave it blank for the sheet\'s today.';
@@ -150,6 +164,7 @@
     for (const g of GRADES) if (body.gradeTerms?.[g] !== undefined) saved.push(`terms-${g}`);
     if (body.latePct !== undefined) saved.push('late-pct');
     if (body.cap !== undefined) saved.push('cap');
+    if (body.proofThreshold !== undefined) saved.push('proof-threshold');
     for (const key of saved) {
       const from = froms[key].trim();
       if (from === '') continue;
@@ -168,6 +183,7 @@
       gradeTouched = { A: false, B: false, C: false };
       lateTouched = false;
       capTouched = false;
+      proofTouched = false;
       policyTouched = false;
       numberingTouched = false;
       lastFocused = null;
@@ -186,6 +202,7 @@
     else if (key === 'terms') termsTouched = true;
     else if (key === 'late-pct') lateTouched = true;
     else if (key === 'cap') capTouched = true;
+    else if (key === 'proof-threshold') proofTouched = true;
     else gradeTouched[key.slice(6) as Grade] = true;
   }
 
@@ -287,6 +304,18 @@
       From (blank for the sheet's today)
       <input data-testid="setting-cap-from" bind:value={froms['cap']}
         oninput={() => fromTyped('cap')} />
+    </label>
+    <p>Proof threshold <strong data-testid="setting-proof-threshold-current">{people.settings.proofThreshold ?? ''}</strong></p>
+    <label>
+      Proof threshold (a claim due above it needs a proof to be settled; blank for none)
+      <input data-testid="setting-proof-threshold" bind:value={proofThreshold}
+        onfocus={() => (lastFocused = 'proof')}
+        oninput={() => { settingsError = ''; proofTouched = true; }} />
+    </label>
+    <label>
+      From (blank for the sheet's today)
+      <input data-testid="setting-proof-threshold-from" bind:value={froms['proof-threshold']}
+        oninput={() => fromTyped('proof-threshold')} />
     </label>
     <p>Policy date <strong data-testid="setting-policy-date-current">{people.settings.policyDate}</strong></p>
     <label>

@@ -37,7 +37,7 @@ public final class SettingsController {
     private static final Set<String> ROLES = Set.of("clerk", "steward");
     private static final List<String> GRADES = List.of("A", "B", "C");
     /** The settings that are dated: each value holds from a from-date. */
-    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap");
+    private static final Set<String> DATED = Set.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "cap", "proof-threshold");
 
     private SettingsController() {
     }
@@ -62,8 +62,9 @@ public final class SettingsController {
         boolean setPolicy = req != null && req.policyDate() != null;
         boolean setNumbering = req != null && req.periodNumberingFrom() != null;
         boolean setCap = req != null && req.cap() != null;
+        boolean setProof = req != null && req.proofThreshold() != null;
         boolean setGradeTerms = req != null && req.gradeTerms() != null && !req.gradeTerms().isEmpty();
-        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms && !setCap) {
+        if (!setLimit && !setFloor && !setTerms && !setLate && !setPolicy && !setNumbering && !setGradeTerms && !setCap && !setProof) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -84,6 +85,16 @@ public final class SettingsController {
                     throw new BadRequestResponse("the cap must be 0.00 or more with up to two decimals, or blank");
                 }
                 cap = new BigDecimal(text).setScale(2);
+            }
+        }
+        BigDecimal proofThreshold = null;
+        if (setProof) {
+            String text = req.proofThreshold().trim();
+            if (!text.isEmpty()) {
+                if (!LIMIT.matcher(text).matches()) {
+                    throw new BadRequestResponse("the proof threshold must be 0.00 or more with up to two decimals, or blank");
+                }
+                proofThreshold = new BigDecimal(text).setScale(2);
             }
         }
         BigDecimal floor = null;
@@ -223,6 +234,11 @@ public final class SettingsController {
                 before.add(Rollup.take(c, sheet));
                 entries.add(record(c, sheet, user, "cap", cap == null ? null : cap.toPlainString(), froms, today));
             }
+            if (setProof) {
+                before.add(Rollup.take(c, sheet));
+                entries.add(record(c, sheet, user, "proof-threshold",
+                        proofThreshold == null ? null : proofThreshold.toPlainString(), froms, today));
+            }
             Audit.commitSteps(c, sheet, user, before, entries);
             ctx.json(view(c, sheet));
         }
@@ -282,6 +298,8 @@ public final class SettingsController {
         out.put("periodNumberingFrom", numbering == null ? "" : numbering.toString());
         BigDecimal cap = cap(c, sheet);
         out.put("cap", cap == null ? null : cap.toPlainString());
+        BigDecimal proof = proofThreshold(c, sheet, today);
+        out.put("proofThreshold", proof == null ? null : proof.toPlainString());
         out.put("roles", roles);
         out.put("history", history(c, sheet));
         return out;
@@ -351,6 +369,14 @@ public final class SettingsController {
     /** The sheet's clerk limit in force on its today, or null when it has none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         return moneyOn(c, sheet, "clerk-limit", SheetController.today(c, sheet), null);
+    }
+
+    /**
+     * The sheet's proof threshold in force on {@code date}, or null when it has none: a claim dated
+     * then whose due is above it is not settled or approved while it has no proof.
+     */
+    static BigDecimal proofThreshold(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        return moneyOn(c, sheet, "proof-threshold", date, null);
     }
 
     /** The sheet's cap in force on its today: the most a person's due-total can be, or null when it has none. */
@@ -454,7 +480,7 @@ public final class SettingsController {
 
     /** Body of a settings change. */
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
-            Map<String, String> gradeTerms, String cap, Map<String, String> from) {
+            Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold) {
     }
 
     /** Body of a role assignment. */

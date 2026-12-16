@@ -48,6 +48,8 @@ export type Claim = {
   corrects: string | null;
   /** The date (yyyy-MM-dd) it was last deferred until; null when never deferred. See `deferred`. */
   deferredUntil: string | null;
+  /** How many proofs it has; see the sheet's proof threshold. */
+  proofs: number;
   /** Its status log, oldest first: one line per status it has had,
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and its due at that change). */
   log: string[];
@@ -123,13 +125,13 @@ export type Role = { user: string; role: 'clerk' | 'steward' };
  * 'cap', ...), in from-date order (a null value is none).
  */
 export type Dated = { from: string; value: string | null };
-export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+export type Settings = { history: Record<string, Dated[]>; clerkLimit: string | null; cap: string | null; proofThreshold: string | null; floor: string; terms: number; gradeTerms: Partial<Record<Grade, number>>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
 
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
   periods: [] as Period[],
-  settings: { history: {}, clerkLimit: null, cap: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
+  settings: { history: {}, clerkLimit: null, cap: null, proofThreshold: null, floor: '1.00', terms: 14, gradeTerms: {}, latePct: '0.00', policyDate: '', periodNumberingFrom: '', roles: [] } as Settings,
 });
 
 /**
