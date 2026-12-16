@@ -1,0 +1,243 @@
+diff --git a/src/main/frontend/src/components/PersonRow.svelte b/src/main/frontend/src/components/PersonRow.svelte
+index 8334d9c3..ad6f20ea 100644
+--- a/src/main/frontend/src/components/PersonRow.svelte
++++ b/src/main/frontend/src/components/PersonRow.svelte
+@@ -996,6 +996,8 @@
+   let planEvery = $state('');
+   let planDay = $state('');
+   let planEnd = $state('');
++  /** A descendant sheet the plan's claims are generated on (blank: this sheet). */
++  let planSheet = $state('');
+   let planError = $state('');
+   let addingPlan = $state(false);
+ 
+@@ -1053,6 +1055,7 @@
+     const every = planEvery.trim();
+     const day = planDay.trim();
+     const end = planEnd.trim();
++    const target = planSheet.trim();
+     // The amounts the claim form takes without a claim it corrects: none negative.
+     if (!SIGNED_AMOUNT.test(a) || (a.startsWith('-') && Number(a) !== 0)) {
+       planError = 'Type an amount 0.00 or more with up to two decimals.';
+@@ -1082,12 +1085,13 @@
+     try {
+       people.plans = await postJson<Plan[]>(
+         `/api/sheets/${encodeURIComponent(session.sheet)}/people/${person.id}/plans`,
+-        day === '' ? { amount: a, start, every, end } : { amount: a, start, day, end });
++        day === '' ? { amount: a, start, every, end, sheet: target } : { amount: a, start, day, end, sheet: target });
+       planAmount = '';
+       planStart = '';
+       planEvery = '';
+       planDay = '';
+       planEnd = '';
++      planSheet = '';
+     } catch {
+       planError = 'The plan could not be added.';
+     } finally {
+@@ -1476,6 +1480,7 @@
+                 <td>every <span data-testid="plan-every">{pl.every}</span> days</td>
+               {/if}
+               <td data-testid="plan-end">{pl.end}</td>
++              <td>{#if pl.sheet}on <span data-testid="plan-sheet">{pl.sheet}</span>{/if}</td>
+               <td>made <span data-testid="plan-generated">{pl.generated}</span></td>
+               <td>next <span data-testid="plan-next-dates">{planNextDates(pl, session.today).join(', ')}</span></td>
+               <td>paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span></td>
+@@ -1501,6 +1506,7 @@
+         <input data-testid="plan-form-every" placeholder="Every N days" aria-label="Plan every N days" bind:value={planEvery} oninput={() => (planError = '')} />
+         <input data-testid="plan-form-day" placeholder="Or day of month" aria-label="Plan day of the month" bind:value={planDay} oninput={() => (planError = '')} />
+         <input data-testid="plan-form-end" placeholder="End yyyy-mm-dd" aria-label="Plan end" bind:value={planEnd} oninput={() => (planError = '')} />
++        <input data-testid="plan-form-sheet" placeholder="Descendant sheet (optional)" aria-label="Plan sheet" bind:value={planSheet} oninput={() => (planError = '')} />
+         <button type="submit" data-testid="plan-form-submit" disabled={addingPlan}>Add plan</button>
+         {#if planError}<span data-testid="plan-error">{planError}</span>{/if}
+       </form>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 6ed3a1a9..c78f6ad0 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -246,7 +246,7 @@ export type Template = { name: string; amount: string; note: string };
+  * `generated` is how many claims it has made so far. `changes` are its amount changes, oldest first;
+  * `amount` is the one in force now, applying to the claims generated from then on.
+  */
+-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; paused: boolean; pauses: PlanPause[]; changes: PlanChange[] };
++export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; sheet: string | null; paused: boolean; pauses: PlanPause[]; changes: PlanChange[] };
+ 
+ /** A plan's amount change: the sheet's today it was made on (yyyy-MM-dd) and the new amount. */
+ export type PlanChange = { date: string; amount: string };
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index f235d102..61151d43 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -30,11 +30,12 @@ public final class PlanController {
+     }
+ 
+     /**
+-     * POST /api/sheets/{id}/people/{personId}/plans with body {"amount", "start", "every", "day", "end"}:
++     * POST /api/sheets/{id}/people/{personId}/plans with body {"amount", "start", "every", "day", "end", "sheet"}:
+      * adds a plan (a blank start is the sheet's today). Refused (400) for an amount the claim form
+      * would refuse, an interval that is not a whole number of at least 1, a day of the month (given
+      * instead of an interval) that is not a whole number from 1 to 31, both given, or an end before
+-     * the start.
++     * the start, or a sheet (optional: the descendant the claims are generated on) that is not one
++     * of the sheet's descendants.
+      * Writes PLAN_ADDED. Returns the sheet's plans.
+      */
+     public static void add(Context ctx) throws SQLException {
+@@ -75,8 +76,12 @@ public final class PlanController {
+                 throw new BadRequestResponse("a plan cannot end before it starts");
+             }
+             String name = ClaimController.personName(c, sheet, personId); // 404 when no such person
++            String target = req.sheet() == null || req.sheet().isBlank() ? null : req.sheet().trim();
++            if (target != null && !descendants(c, sheet).contains(target)) {
++                throw new BadRequestResponse("a plan's sheet must be one of the sheet's descendants");
++            }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO claim_plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
++                    "INSERT INTO claim_plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date, target_sheet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, personId);
+                 ps.setBigDecimal(3, amount);
+@@ -84,12 +89,18 @@ public final class PlanController {
+                 ps.setObject(5, every);
+                 ps.setObject(6, day);
+                 ps.setDate(7, Date.valueOf(end));
++                ps.setString(8, target);
+                 ps.executeUpdate();
+             }
+             String schedule = day != null ? "day" : "every";
+             String scheduleValue = String.valueOf(day != null ? day : every);
+-            Audit.commit(c, Audit.line("PLAN_ADDED", sheet, user, "name", name, "amount", amount.toPlainString(),
++            List<String> fields = new ArrayList<>(List.of("name", name, "amount", amount.toPlainString(),
+                     "start", start.toString(), schedule, scheduleValue, "end", end.toString()));
++            if (target != null) {
++                fields.add("sheet");
++                fields.add(target);
++            }
++            Audit.commit(c, Audit.line("PLAN_ADDED", sheet, user, fields.toArray(String[]::new)));
+             ctx.json(bySheet(c, sheet));
+         }
+     }
+@@ -107,11 +118,19 @@ public final class PlanController {
+             for (Plan plan : bySheet(c, sheet)) {
+                 LocalDate end = LocalDate.parse(plan.end());
+                 LocalDate last = end.isBefore(today) ? end : today;
++                String onSheet = plan.sheet() == null ? sheet : plan.sheet();
++                Long onPerson = plan.personId();
++                if (plan.sheet() != null) {
++                    onPerson = namesake(c, sheet, plan.personId(), plan.sheet());
++                    if (onPerson == null) {
++                        continue; // no person of the same name on that sheet: nothing to make
++                    }
++                }
+                 for (LocalDate day : plan.dates(last)) {
+                     if (plan.skipped(day) || madeOn(c, plan.id(), day)) {
+                         continue;
+                     }
+-                    if (make(sheet, user, plan, day)) {
++                    if (make(sheet, onSheet, onPerson, user, plan, day)) {
+                         made++;
+                     }
+                 }
+@@ -256,11 +275,12 @@ public final class PlanController {
+     }
+ 
+     /** Makes the plan's claim for the day; false (writing nothing) when the claim form refuses it. */
+-    private static boolean make(String sheet, String user, Plan plan, LocalDate day) throws SQLException {
++    private static boolean make(String sheet, String onSheet, long onPerson, String user, Plan plan, LocalDate day)
++            throws SQLException {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
+-                ClaimController.add(c, sheet, user, plan.personId(),
++                ClaimController.add(c, onSheet, user, onPerson,
+                         new ClaimController.ClaimRequest(plan.amount(), day.toString(), "", null),
+                         (tx, claimId) -> {
+                             try (PreparedStatement ps = tx.prepareStatement(
+@@ -287,6 +307,40 @@ public final class PlanController {
+         }
+     }
+ 
++    /** The sheet's descendants: its children, theirs, and so on (the sheet itself left out). */
++    private static java.util.Set<String> descendants(Connection c, String sheet) throws SQLException {
++        java.util.Set<String> out = new java.util.LinkedHashSet<>();
++        java.util.Deque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
++        while (!todo.isEmpty()) {
++            String at = todo.poll();
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ?")) {
++                ps.setString(1, at);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        String child = rs.getString(1);
++                        if (!child.equals(sheet) && out.add(child)) {
++                            todo.add(child);
++                        }
++                    }
++                }
++            }
++        }
++        return out;
++    }
++
++    /** The id of the person on {@code target} with the same name as the sheet's person; null when none. */
++    private static Long namesake(Connection c, String sheet, long personId, String target) throws SQLException {
++        String name = ClaimController.personName(c, sheet, personId);
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM person WHERE sheet_id = ? AND name = ? ORDER BY position, id")) {
++            ps.setString(1, target);
++            ps.setString(2, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getLong(1) : null;
++            }
++        }
++    }
++
+     private static boolean madeOn(Connection c, long planId, LocalDate day) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT 1 FROM claim_plan_made WHERE plan_id = ? AND plan_date = ?")) {
+@@ -303,7 +357,7 @@ public final class PlanController {
+         List<Plan> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, "
+-                        + "p.month_day, "
++                        + "p.month_day, p.target_sheet, "
+                         + "(SELECT COUNT(*) FROM claim_plan_made m WHERE m.plan_id = p.id) "
+                         + "FROM claim_plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
+             ps.setString(1, sheet);
+@@ -315,8 +369,8 @@ public final class PlanController {
+                     boolean paused = ps2.stream().anyMatch(x -> x.resumed() == null);
+                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).toPlainString(),
+                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
+-                            rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(), rs.getInt(8),
+-                            paused, ps2, changes.getOrDefault(rs.getLong(1), List.of())));
++                            rs.getObject(7, Integer.class), rs.getDate(6).toLocalDate().toString(), rs.getInt(9),
++                            rs.getString(8), paused, ps2, changes.getOrDefault(rs.getLong(1), List.of())));
+                 }
+             }
+         }
+@@ -362,7 +416,7 @@ public final class PlanController {
+      * (oldest first; {@code amount} is the one in force now).
+      */
+     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated,
+-            boolean paused, List<Pause> pauses, List<Change> changes) {
++            String sheet, boolean paused, List<Pause> pauses, List<Change> changes) {
+ 
+         /** Whether the date falls in a pause: on or after its pause day and before its resume day. */
+         boolean skipped(LocalDate d) {
+@@ -412,7 +466,7 @@ public final class PlanController {
+     }
+ 
+     /** Body of a plan add. */
+-    public record PlanRequest(String amount, String start, String every, String day, String end) {
++    public record PlanRequest(String amount, String start, String every, String day, String end, String sheet) {
+     }
+ 
+     /** The result of a generate: how many claims were made, and the sheet's plans and people as stored. */
+diff --git a/src/main/resources/db/migration/V112__plan_target_sheet.sql b/src/main/resources/db/migration/V112__plan_target_sheet.sql
+new file mode 100644
+index 00000000..c172450e
+--- /dev/null
++++ b/src/main/resources/db/migration/V112__plan_target_sheet.sql
+@@ -0,0 +1,4 @@
++-- A plan may name one of its sheet's descendants: its claims are then generated on that sheet, for
++-- the person there of the same name as the plan's person (none when there is no such person), by
++-- that sheet's rules. Null: the plan's own sheet.
++ALTER TABLE claim_plan ADD COLUMN target_sheet VARCHAR(200);
