@@ -1,4 +1,4 @@
-// Every tag ever used on the active sheet's claims, sorted: each keeps a due-total from then on,
+// Every tag ever used on the active sheet's claims and people, sorted: each keeps a due-total from then on,
 // even once no claim carries it.
 import { getJson } from './api/http';
 import type { Claim, Person } from './people.svelte';
@@ -21,15 +21,22 @@ export function noteTags(c: Claim): void {
   if (fresh.length > 0) tags.list = [...tags.list, ...fresh].sort();
 }
 
+/** Adds the person's tags to the sheet's tags, as the server recorded them when it stored the person. */
+export function notePersonTags(p: Person): void {
+  const fresh = (p.tags ?? []).filter((t) => !tags.list.includes(t));
+  if (fresh.length > 0) tags.list = [...tags.list, ...fresh].sort();
+}
+
 /** Tags as typed (comma separated): each trimmed and lower-cased, blanks and repeats dropped, sorted. */
 export function normalTags(raw: string): string[] {
   const out = raw.split(',').map((t) => t.trim().toLowerCase()).filter((t) => t !== '');
   return [...new Set(out)].sort();
 }
 
-/** A tag's due-total, in cents: the dues of the claims that count which carry it (n/a adds nothing). */
+/** A tag's due-total, in cents: the dues of the claims that count which carry it, or whose person
+ *  does, each once (n/a adds nothing). */
 export function tagDueCents(tag: string, list: Person[]): number {
-  return list.reduce((sum, p) => sum + counted(p).filter((c) => (c.tags ?? []).includes(tag))
+  return list.reduce((sum, p) => sum + counted(p).filter((c) => (p.tags ?? []).includes(tag) || (c.tags ?? []).includes(tag))
     .reduce((s, c) => s + (claimDue(c, p) ?? 0), 0), 0);
 }
 

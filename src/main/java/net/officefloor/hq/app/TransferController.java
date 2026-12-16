@@ -132,8 +132,10 @@ public final class TransferController {
                     }
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT tags FROM claim WHERE person_id = ? AND tags IS NOT NULL")) {
+                        "SELECT tags FROM claim WHERE person_id = ? AND tags IS NOT NULL"
+                                + " UNION ALL SELECT tags FROM person WHERE id = ? AND tags IS NOT NULL")) {
                     ps.setLong(1, personId);
+                    ps.setLong(2, personId);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             ClaimController.recordTags(c, target, rs.getString(1));

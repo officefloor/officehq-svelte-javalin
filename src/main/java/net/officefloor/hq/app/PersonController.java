@@ -93,14 +93,15 @@ public final class PersonController {
                     throw new ConflictResponse(TREE_TAKEN);
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
+                        "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                     ps.setString(1, body.name());
                     ps.setObject(2, terms, java.sql.Types.INTEGER);
                     ps.setString(3, contact);
-                    ps.setLong(4, personId);
-                    ps.setString(5, sheet);
-                    ps.setInt(6, version);
+                    ps.setString(4, body.tags());
+                    ps.setLong(5, personId);
+                    ps.setString(6, sheet);
+                    ps.setInt(7, version);
                     if (executeUnique(ps) == 0) {
                         if (exists(c, sheet, personId)) {
                             throw new ConflictResponse(
@@ -109,6 +110,7 @@ public final class PersonController {
                         throw new NotFoundResponse("No such person");
                     }
                 }
+                ClaimController.recordTags(c, sheet, body.tags());
                 if (gradeFrom != null || !body.grade().equals(gradeOn(c, personId, today))) {
                     recordGrade(c, personId, body.grade(), gradeFrom == null ? today : gradeFrom);
                 }
@@ -149,7 +151,7 @@ public final class PersonController {
         if (selected.isEmpty()) {
             throw new BadRequestResponse("Tick the people to grade.");
         }
-        PersonRequest form = valid(new PersonRequest("-", body.grade(), null, body.gradeFrom(), "", null));
+        PersonRequest form = valid(new PersonRequest("-", body.grade(), null, body.gradeFrom(), "", null, null));
         LocalDate gradeFrom = form.gradeFrom().isEmpty() ? null : LocalDate.parse(form.gradeFrom());
         int graded = 0;
         if (Viewer.is(ctx) || Archive.is(ctx)) {
@@ -249,7 +251,7 @@ public final class PersonController {
                             throw new BadRequestResponse("Enter the line as name,grade,terms,contact.");
                         }
                         PersonRequest p = valid(new PersonRequest(parts[0], parts[1], null, "",
-                                parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : ""));
+                                parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", null));
                         Object[] found = findByNameOrAlias(c, sheet, p.name());
                         Long personId = found == null ? null : (Long) found[0];
                         if (!names.add(key(p.name())) || (personId != null && !updating.add(personId))) {
@@ -273,7 +275,7 @@ public final class PersonController {
                                     || aliasesOf(c, personId).stream().anyMatch(a -> treeKeys.contains(key(a)))) {
                                 throw new ConflictResponse(TREE_TAKEN);
                             }
-                            p = new PersonRequest(stored, p.grade(), null, "", p.terms(), p.contact());
+                            p = new PersonRequest(stored, p.grade(), null, "", p.terms(), p.contact(), p.tags());
                         }
                         lines.add(p);
                         matched.add(personId);
@@ -374,14 +376,16 @@ public final class PersonController {
     /** Adds the checked person as the form does, writing PERSON_ADDED; answers their id. */
     private static long insert(Connection c, String sheet, String user, PersonRequest body) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, tags) VALUES (?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, body.name());
             ps.setString(3, body.grade());
             ps.setObject(4, termsOf(body), java.sql.Types.INTEGER);
             ps.setString(5, contactOf(body));
+            ps.setString(6, body.tags());
             executeUnique(ps);
+            ClaimController.recordTags(c, sheet, body.tags());
             List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + body.grade()));
             if (termsOf(body) != null) {
                 fields.add("terms=" + termsOf(body));
@@ -558,8 +562,12 @@ public final class PersonController {
             throw new BadRequestResponse("Enter the terms as a whole number of days, 0 or more, or leave them blank.");
         }
         String contact = body.contact() == null ? "" : body.contact().trim().toLowerCase(java.util.Locale.ROOT);
+        String tags = ClaimController.normalTags(body.tags());
+        if (tags != null && tags.length() > 2000) {
+            throw new BadRequestResponse("Enter tags of up to 2000 characters in all.");
+        }
         return new PersonRequest(name, grade, body.version(), from, terms.isEmpty() ? "" : String.valueOf(Integer.parseInt(terms)),
-                contact);
+                contact, tags);
     }
 
     /**
@@ -1723,7 +1731,7 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet FROM person";
+            "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet, tags FROM person";
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
@@ -1793,11 +1801,12 @@ public final class PersonController {
                 aliases.getOrDefault(id, List.of()),
                 treeKeys.contains(key(rs.getString(2)))
                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
-                rs.getString(11), retirements.getOrDefault(id, List.of()));
+                rs.getString(11), retirements.getOrDefault(id, List.of()), ClaimController.tagList(rs.getString(12)));
     }
 
+    /** {@code tags}: as typed (comma separated); once checked, as stored (sorted, comma separated; null: none). */
     public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms,
-            String contact) {
+            String contact, String tags) {
     }
 
     /** A grade recorded for the person from a date. */
@@ -1842,12 +1851,14 @@ public final class PersonController {
      * of the sheet's tree (its ancestors and descendants, as they are now).
      * {@code origin}: the sheet the person was transferred from; null when they were not transferred.
      * {@code retirements}: the person's past retirements, in the order they were unretired.
+     * {@code tags}: the person's tags, sorted; empty for none. A claim counts for a tag in the tag
+     * totals when it or its person carries the tag.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
             Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
-            List<Retirement> retirements) {
+            List<Retirement> retirements, List<String> tags) {
     }
 
     public record AliasRequest(String alias) {

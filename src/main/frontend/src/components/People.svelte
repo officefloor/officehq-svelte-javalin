@@ -25,6 +25,8 @@
   let terms = $state('');
   // The person's contact (blank: none).
   let contact = $state('');
+  // The person's tags, comma separated (blank: none).
+  let tags = $state('');
   let error = $state('');
   let saving = $state(false);
   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
@@ -415,6 +417,7 @@
     gradeFrom = '';
     terms = '';
     contact = '';
+    tags = '';
     error = '';
   }
 
@@ -428,6 +431,7 @@
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
     contact = p.contact ?? '';
+    tags = (p.tags ?? []).join(', ');
     error = '';
   }
 
@@ -448,6 +452,7 @@
       gradeFrom = '';
       terms = current.terms === null ? '' : String(current.terms);
       contact = current.contact ?? '';
+      tags = (current.tags ?? []).join(', ');
       return true;
     }
     return false;
@@ -460,8 +465,8 @@
     saving = true;
     const id = editingId;
     try {
-      if (id === null) await addPerson(sheet, name, grade, terms, contact);
-      else await updatePerson(sheet, id, editingVersion, name, grade, gradeFrom, terms, contact);
+      if (id === null) await addPerson(sheet, name, grade, terms, contact, tags);
+      else await updatePerson(sheet, id, editingVersion, name, grade, gradeFrom, terms, contact, tags);
       reset();
     } catch (e) {
       const message = (e as Error).message;
@@ -498,6 +503,11 @@
     <label>
       Contact
       <input data-testid="person-form-contact" bind:value={contact} placeholder="blank: none"
+        oninput={() => (error = '')} />
+    </label>
+    <label>
+      Tags
+      <input data-testid="person-form-tags" bind:value={tags} placeholder="comma separated"
         oninput={() => (error = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
@@ -613,6 +623,7 @@
         <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
         <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
         <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
+        <span>tags <span data-testid="person-tags">{(p.tags ?? []).join(', ')}</span></span>
         <span>from sheet <span data-testid="person-origin">{p.origin ?? ''}</span></span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
