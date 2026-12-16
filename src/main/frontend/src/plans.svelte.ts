@@ -1,10 +1,11 @@
-// The active sheet's plans: each a person's amount, start date, every N days and end date.
+// The active sheet's plans: each a person's amount, start date, every N days or monthly on a day
+// of the month (1 to 31), and end date.
 // Generating makes the plans' DRAFT claims for the plan dates up to the end and the sheet's today
 // that a plan has not made yet; each plan counts how many claims it has made so far.
 import { getJson, postJson } from './api/http';
 import { loadPeople } from './people.svelte';
 
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
 
 export const plans = $state<{ list: Plan[] }>({ list: [] });
 
@@ -24,7 +25,7 @@ export function plansOf(personId: number): Plan[] {
   return plans.list.filter((p) => p.personId === personId);
 }
 
-export type PlanFields = { amount: string; start: string; every: string; end: string };
+export type PlanFields = { amount: string; start: string; every: string; day: string; end: string };
 
 /** Add a plan to the person; the server refuses a bad amount or interval and an end before the start. */
 export async function addPlan(sheet: string, personId: number, f: PlanFields): Promise<void> {
@@ -32,6 +33,7 @@ export async function addPlan(sheet: string, personId: number, f: PlanFields): P
     amount: f.amount.trim(),
     start: f.start.trim(),
     every: f.every.trim(),
+    day: f.day.trim(),
     end: f.end.trim(),
   });
   plans.list.push(created);

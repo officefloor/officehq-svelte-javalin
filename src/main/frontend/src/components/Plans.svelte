@@ -7,6 +7,7 @@
   let amount = $state('');
   let start = $state('');
   let every = $state('');
+  let day = $state('');
   let end = $state('');
   let error = $state('');
   let adding = $state(false);
@@ -19,10 +20,11 @@
     error = '';
     adding = true;
     try {
-      await addPlan(sheet, person.id, { amount, start, every, end });
+      await addPlan(sheet, person.id, { amount, start, every, day, end });
       amount = '';
       start = '';
       every = '';
+      day = '';
       end = '';
     } catch (e) {
       error = (e as Error).message;
@@ -38,7 +40,11 @@
       <li data-testid="plan-row-{pl.id}">
         plan <span data-testid="plan-amount-shown">{pl.amount}</span>
         from <span data-testid="plan-start">{pl.start}</span>
-        every <span data-testid="plan-every">{pl.every}</span> days
+        {#if pl.day !== null}
+          monthly on day <span data-testid="plan-day">{pl.day}</span>
+        {:else}
+          every <span data-testid="plan-every">{pl.every}</span> days
+        {/if}
         to <span data-testid="plan-end">{pl.end}</span>,
         made <span data-testid="plan-generated">{pl.generated}</span>
       </li>
@@ -48,6 +54,7 @@
     <label>Plan amount <input data-testid="plan-form-amount" bind:value={amount} /></label>
     <label>start <input data-testid="plan-form-start" placeholder="YYYY-MM-DD (blank: today)" bind:value={start} /></label>
     <label>every <input data-testid="plan-form-every" bind:value={every} /> days</label>
+    <label>or monthly on day <input data-testid="plan-form-day" placeholder="1 to 31" bind:value={day} /></label>
     <label>end <input data-testid="plan-form-end" placeholder="YYYY-MM-DD" bind:value={end} /></label>
     <button type="submit" data-testid="plan-form-submit" disabled={adding}>Add plan</button>
     {#if error}<p role="alert" data-testid="plan-error">{error}</p>{/if}
