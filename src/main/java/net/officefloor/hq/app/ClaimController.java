@@ -1236,6 +1236,14 @@ public final class ClaimController {
         return out;
     }
 
+    /** The audit fields naming a claim, as every claim line has them; a 404 when there is no such claim. */
+    static String[] claimFields(Connection c, String sheet, long claimId) throws SQLException {
+        Claim claim = find(c, sheet, claimId);
+        return withNumber(claim.number(),
+                "person", personName(c, sheet, claim.personId()), "amount", claim.amount(),
+                "date", claim.date());
+    }
+
     /** One claim on the sheet; a 404 when there is no such claim. */
     private static Claim find(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(

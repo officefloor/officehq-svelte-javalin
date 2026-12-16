@@ -153,6 +153,35 @@
     }
   }
 
+  /** The comment typed for each claim, by claim id. */
+  let commentTexts = $state<Record<number, string>>({});
+
+  /** Adds the comment typed for a claim; an empty one is refused. */
+  async function addComment(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    delete claimErrors[c.id];
+    const text = (commentTexts[c.id] ?? '').trim();
+    if (text === '') {
+      claimErrors[c.id] = 'Type a comment for this claim.';
+      return;
+    }
+    changing = c.id;
+    try {
+      people.comments[c.id] = await postJson<string[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/comments`, { text });
+      delete commentTexts[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? 'Your role may not comment on a claim on this sheet now.'
+        : e instanceof HttpError && e.status === 400
+        ? 'Type a comment for this claim.'
+        : 'The comment could not be added.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The new date typed to re-date each claim to, by claim id. */
   let redateDates = $state<Record<number, string>>({});
 
@@ -813,6 +842,18 @@
         <ol class="claim-log">
           {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
         </ol>
+      </td>
+      <td>
+        <ol class="claim-comments">
+          {#each people.comments[c.id] ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
+        </ol>
+        <input
+          data-testid="claim-comment-text"
+          placeholder="Comment"
+          value={commentTexts[c.id] ?? ''}
+          oninput={(e) => { commentTexts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-comment-add" disabled={changing === c.id} onclick={() => addComment(c)}>Comment</button>
       </td>
       <td>
         <button type="button" data-testid="claim-open" disabled={changing === c.id} onclick={() => changeStatus(c, 'open')}>Open</button>

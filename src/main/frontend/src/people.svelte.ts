@@ -169,6 +169,8 @@ export const people = $state({
   tags: [] as string[],
   /** The sheet's void reasons, in the order added, each with the count of VOID claims voided with it. */
   voidReasons: [] as VoidReason[],
+  /** Each claim's comment lines by claim id, oldest first: `<user> on <date>: <text>`. */
+  comments: {} as Record<number, string[]>,
   periods: [] as Period[],
   watched: [] as number[],
   editing: [] as number[],
