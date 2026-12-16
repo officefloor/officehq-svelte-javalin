@@ -1,0 +1,227 @@
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index f67f76de..2e9bd31e 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -45,13 +45,31 @@
+       periodErrors[p.name] = e instanceof HttpError && e.status === 403
+         ? 'Your role may not reopen a period on this sheet.'
+         : e instanceof HttpError && e.status === 409
+-        ? 'This period is not closed.'
++        ? (p.locked ? 'This period is locked; unlock it first.' : 'This period is not closed.')
+         : 'The period could not be reopened.';
+     } finally {
+       closing = null;
+     }
+   }
+ 
++  async function setLocked(p: Period, lock: boolean): Promise<void> {
++    if (closing !== null) return; // a second press before the first has answered
++    delete periodErrors[p.name];
++    closing = p.name;
++    try {
++      people.periods = await postJson<Period[]>(
++        `/api/sheets/${encodeURIComponent(session.sheet)}/periods/${encodeURIComponent(p.name)}/${lock ? 'lock' : 'unlock'}`, {});
++    } catch (e) {
++      periodErrors[p.name] = e instanceof HttpError && e.status === 403
++        ? `Only a steward may ${lock ? 'lock' : 'unlock'} a period.`
++        : e instanceof HttpError && e.status === 409
++        ? (lock ? 'This period is already locked.' : 'This period is not locked.')
++        : `The period could not be ${lock ? 'locked' : 'unlocked'}.`;
++    } finally {
++      closing = null;
++    }
++  }
++
+   let genFrom = $state('');
+   let genTo = $state('');
+   let genError = $state('');
+@@ -202,7 +220,7 @@
+ <section data-testid="periods">
+   <h2>Periods</h2>
+   <table data-testid="periods-list">
+-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Cap</th><th>Closed</th><th></th></tr></thead>
++    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Cap</th><th>Closed</th><th>Locked</th><th></th></tr></thead>
+     <tbody>
+       {#each people.periods as p (p.name)}
+         <tr data-testid="period-row-{p.name}">
+@@ -213,12 +231,15 @@
+           <td data-testid="period-due-total">{fig(money(periodDueCents(p)))}</td>
+           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
+           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
++          <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
+           <td>
+             {#if !p.closed}
+               <button type="button" data-testid="period-close" disabled={closing !== null} onclick={() => close(p)}>Close</button>
+               <button type="button" data-testid="period-soft-close" disabled={closing !== null} onclick={() => close(p, true)}>Soft-close</button>
+             {/if}
+             <button type="button" data-testid="period-reopen" disabled={closing !== null} onclick={() => reopen(p)}>Reopen</button>
++            <button type="button" data-testid="period-lock" disabled={closing !== null} onclick={() => setLocked(p, true)}>Lock</button>
++            <button type="button" data-testid="period-unlock" disabled={closing !== null} onclick={() => setLocked(p, false)}>Unlock</button>
+             {#if periodErrors[p.name]}<span data-testid="period-error">{periodErrors[p.name]}</span>{/if}
+           </td>
+         </tr>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index dff351fb..2d144e7d 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -190,6 +190,8 @@ export type Period = {
+   /** Each person's opening balances pasted for it, added up (two decimals), by person id: part of
+    *  their carried figure while it is open (a close fixes them into `personCarried`). */
+   personOpenings: Record<string, string>;
++  /** Whether a steward has locked it: a locked period cannot be reopened until unlocked. */
++  locked: boolean;
+ };
+ 
+ /** A user name's role on the sheet; any name without one is a clerk. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index a35cf829..ce650770 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -66,6 +66,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFy);
+             config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
+             config.routes.post("/api/sheets/{id}/periods/{name}/reopen", PeriodController::reopen);
++            config.routes.post("/api/sheets/{id}/periods/{name}/lock", PeriodController::lock);
++            config.routes.post("/api/sheets/{id}/periods/{name}/unlock", PeriodController::unlock);
+             config.routes.post("/api/sheets/{id}/periods/{name}/soft-close", PeriodController::softClose);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 3be0e52d..ac9be7ba 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -431,7 +431,7 @@ public final class PeriodController {
+             long id;
+             String periodName;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT id, name, closed OR soft_closed FROM period WHERE sheet_id = ? AND name_key = LOWER(?)")) {
++                    "SELECT id, name, closed OR soft_closed, locked FROM period WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, name);
+                 try (ResultSet rs = ps.executeQuery()) {
+@@ -439,6 +439,10 @@ public final class PeriodController {
+                         c.rollback();
+                         throw new NotFoundResponse("no such period");
+                     }
++                    if (rs.getBoolean(4)) {
++                        c.rollback();
++                        throw new ConflictResponse("the period is locked");
++                    }
+                     if (!rs.getBoolean(3)) {
+                         c.rollback();
+                         throw new ConflictResponse("the period is not closed");
+@@ -464,6 +468,73 @@ public final class PeriodController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/periods/{name}/lock: locks a period, by a steward only; a locked period
++     * cannot be reopened. Refused (403/404/409, writing nothing) when the user is not a steward,
++     * there is no such period or it is already locked. Returns all periods.
++     */
++    public static void lock(Context ctx) throws SQLException {
++        setLocked(ctx, true);
++    }
++
++    /**
++     * POST /api/sheets/{id}/periods/{name}/unlock: unlocks a locked period, by a steward only.
++     * Refused (403/404/409, writing nothing) when the user is not a steward, there is no such
++     * period or it is not locked. Returns all periods.
++     */
++    public static void unlock(Context ctx) throws SQLException {
++        setLocked(ctx, false);
++    }
++
++    private static void setLocked(Context ctx, boolean lock) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String user = Session.user(ctx);
++        String name = ctx.pathParam("name").strip();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            SheetController.today(c, sheet); // 404 when the sheet was never loaded
++            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++                ps.setString(1, sheet);
++                ps.executeQuery().close();
++            }
++            if (!"steward".equals(SettingsController.role(c, sheet, user))) {
++                c.rollback();
++                throw new ForbiddenResponse("only a steward may " + (lock ? "lock" : "unlock") + " a period");
++            }
++            long id;
++            String periodName;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, name, locked FROM period WHERE sheet_id = ? AND name_key = LOWER(?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, name);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        c.rollback();
++                        throw new NotFoundResponse("no such period");
++                    }
++                    if (rs.getBoolean(3) == lock) {
++                        c.rollback();
++                        throw new ConflictResponse(lock ? "the period is already locked" : "the period is not locked");
++                    }
++                    id = rs.getLong(1);
++                    periodName = rs.getString(2);
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE period SET locked = ? WHERE id = ? AND locked = ?")) {
++                ps.setBoolean(1, lock);
++                ps.setLong(2, id);
++                ps.setBoolean(3, !lock);
++                if (ps.executeUpdate() == 0) {
++                    c.rollback();
++                    throw new ConflictResponse(lock ? "the period is already locked" : "the period is not locked");
++                }
++            }
++            Audit.commit(c, Audit.line(lock ? "PERIOD_LOCKED" : "PERIOD_UNLOCKED", sheet, user, "period", periodName));
++            ctx.json(bySheet(c, sheet));
++        }
++    }
++
+     /** Whether a closed period on the sheet contains {@code date}. */
+     public static boolean closedOn(Connection c, String sheet, LocalDate date) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -533,7 +604,7 @@ public final class PeriodController {
+     public static List<Period> bySheet(Connection c, String sheet) throws SQLException {
+         List<Period> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
++                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -541,7 +612,7 @@ public final class PeriodController {
+                     out.add(new Period(rs.getString(2), rs.getDate(3).toLocalDate().toString(),
+                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
+                             ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id, "total"), rs.getBoolean(7),
+-                            (Integer) rs.getObject(8), personTotals(c, id, "carried"), openings(c, id)));
++                            (Integer) rs.getObject(8), personTotals(c, id, "carried"), openings(c, id), rs.getBoolean(9)));
+                 }
+             }
+         }
+@@ -584,11 +655,12 @@ public final class PeriodController {
+      * fixed then, by person id (empty while open; a person added later has none and shows 0.00),
+      * and whether it is soft-closed (its figures fixed as for a close, its claims still changeable),
+      * and each person's carried figure fixed then, by person id (empty while open), and each
+-     * person's opening balances pasted for it, added up, by person id (part of the carried figure).
++     * person's opening balances pasted for it, added up, by person id (part of the carried figure),
++     * and whether a steward has locked it (a locked period cannot be reopened).
+      */
+     public record Period(String name, String from, String to, boolean closed, String closedTotal,
+             Map<String, String> personTotals, boolean softClosed, Integer cap, Map<String, String> personCarried,
+-            Map<String, String> personOpenings) {
++            Map<String, String> personOpenings, boolean locked) {
+     }
+ 
+     /** Body of a fiscal year generate: the calendar year its first day falls in. */
+diff --git a/src/main/resources/db/migration/V102__period_locked.sql b/src/main/resources/db/migration/V102__period_locked.sql
+new file mode 100644
+index 00000000..48725dc4
+--- /dev/null
++++ b/src/main/resources/db/migration/V102__period_locked.sql
+@@ -0,0 +1,2 @@
++-- A steward can lock (and unlock) a period: a locked period cannot be reopened.
++ALTER TABLE period ADD COLUMN locked BOOLEAN DEFAULT FALSE NOT NULL;
