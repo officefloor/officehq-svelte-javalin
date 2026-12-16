@@ -1,0 +1,64 @@
+{
+  "checkpoint": 14,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp14_edit-conflict",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a62be498837f1b666f92d72ab38690197ff55784",
+  "reset_sha": "",
+  "preagent_sha": "95d6c1c25074af9a37e8c64ccf0ebd927aae097f",
+  "prev_sha": "95d6c1c25074af9a37e8c64ccf0ebd927aae097f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.45695759999999996,
+    "input_tokens": 20,
+    "output_tokens": 6293,
+    "cache_read_tokens": 313288,
+    "cache_creation_tokens": 33545,
+    "num_turns": 11,
+    "duration_ms": 127074,
+    "duration_api_ms": 65522,
+    "model": "claude-opus-5-5",
+    "session_id": "f78816b4-db0b-4002-b7d8-574604e49bce",
+    "stop_reason": "success",
+    "result_text": "Both parts of the change are in, and all 4 acceptance tests pass on `bin/e2e`.\n\n**Edit conflicts**\n- Each person now has a version number in the store (new migration `V12__person_version.sql`). Every save bumps it, and the people list sends it to the front end.\n- When the editor opens a person, it keeps the version it loaded and sends it back with the save.\n- The server only saves if the stored version still matches. If someone else saved the person in the meantime, it refuses with a 409 (\"Someone else has saved this person since you opened it\u2026\"). Nothing is stored and no audit line is written. A person that doesn't exist still gets a 404.\n- After a refused save, the form shows the error and re-reads the sheet. If the person has changed, the form switches to the current name and grade and takes the new version, so saving again goes through. Reopening the editor and saving also works.\n\n**Double submits**\n- Every form \u2014 person, claim, rate, the sheet's today and loading a sheet \u2014 now ignores a second submit while the first is still waiting for an answer. The claim open/settle/void buttons do the same. Before this, the only protection was the button's `disabled` state, which might not be applied in time to stop a fast double click.\n\nThe server change is in `PersonController.java`. On the front end, most of the change is in `People.svelte` and `people.svelte.ts`, plus the one-line guards in the other form components.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.45695759999999996,
+        "num_turns": 11,
+        "duration_ms": 127074,
+        "duration_api_ms": 65522,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp14.agent.jsonl",
+  "agent_diff_file": "cp14.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
