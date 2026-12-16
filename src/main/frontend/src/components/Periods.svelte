@@ -45,8 +45,26 @@
       periodErrors[p.name] = e instanceof HttpError && e.status === 403
         ? 'Your role may not reopen a period on this sheet.'
         : e instanceof HttpError && e.status === 409
-        ? 'This period is not closed.'
+        ? (p.locked ? 'This period is locked; unlock it first.' : 'This period is not closed.')
         : 'The period could not be reopened.';
+    } finally {
+      closing = null;
+    }
+  }
+
+  async function setLocked(p: Period, lock: boolean): Promise<void> {
+    if (closing !== null) return; // a second press before the first has answered
+    delete periodErrors[p.name];
+    closing = p.name;
+    try {
+      people.periods = await postJson<Period[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/periods/${encodeURIComponent(p.name)}/${lock ? 'lock' : 'unlock'}`, {});
+    } catch (e) {
+      periodErrors[p.name] = e instanceof HttpError && e.status === 403
+        ? `Only a steward may ${lock ? 'lock' : 'unlock'} a period.`
+        : e instanceof HttpError && e.status === 409
+        ? (lock ? 'This period is already locked.' : 'This period is not locked.')
+        : `The period could not be ${lock ? 'locked' : 'unlocked'}.`;
     } finally {
       closing = null;
     }
@@ -202,7 +220,7 @@
 <section data-testid="periods">
   <h2>Periods</h2>
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Cap</th><th>Closed</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Cap</th><th>Closed</th><th>Locked</th><th></th></tr></thead>
     <tbody>
       {#each people.periods as p (p.name)}
         <tr data-testid="period-row-{p.name}">
@@ -213,12 +231,15 @@
           <td data-testid="period-due-total">{fig(money(periodDueCents(p)))}</td>
           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
+          <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
           <td>
             {#if !p.closed}
               <button type="button" data-testid="period-close" disabled={closing !== null} onclick={() => close(p)}>Close</button>
               <button type="button" data-testid="period-soft-close" disabled={closing !== null} onclick={() => close(p, true)}>Soft-close</button>
             {/if}
             <button type="button" data-testid="period-reopen" disabled={closing !== null} onclick={() => reopen(p)}>Reopen</button>
+            <button type="button" data-testid="period-lock" disabled={closing !== null} onclick={() => setLocked(p, true)}>Lock</button>
+            <button type="button" data-testid="period-unlock" disabled={closing !== null} onclick={() => setLocked(p, false)}>Unlock</button>
             {#if periodErrors[p.name]}<span data-testid="period-error">{periodErrors[p.name]}</span>{/if}
           </td>
         </tr>

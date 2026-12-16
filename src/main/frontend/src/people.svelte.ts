@@ -190,6 +190,8 @@ export type Period = {
   /** Each person's opening balances pasted for it, added up (two decimals), by person id: part of
    *  their carried figure while it is open (a close fixes them into `personCarried`). */
   personOpenings: Record<string, string>;
+  /** Whether a steward has locked it: a locked period cannot be reopened until unlocked. */
+  locked: boolean;
 };
 
 /** A user name's role on the sheet; any name without one is a clerk. */
