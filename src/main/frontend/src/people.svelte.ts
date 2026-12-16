@@ -749,12 +749,11 @@ export function counts(c: Claim): boolean {
   return isOpen(c) || c.status === 'SETTLED';
 }
 
-/** Whether a claim is held itself or dated within one of its person's holds; once the sheet's today reaches the
- *  person's retirement date, every claim of theirs is (retirement leaves them out as a hold would). */
+/** Whether a claim is left out of the live totals as held: once the sheet's today reaches the person's
+ *  retirement date, every claim of theirs is. A hold (the person's or the claim's own) leaves nothing out
+ *  of any total; it only takes the person's cut from the pools (see `memberHeld`). */
 export function withinHold(c: Claim, p: Person): boolean {
-  if (c.held) return true;
-  if (p.retiredFrom != null && p.retiredFrom <= session.today) return true;
-  return p.holds.some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
+  return p.retiredFrom != null && p.retiredFrom <= session.today;
 }
 
 /** Whether a person's claim counts in the live totals: as `counts`, but not an open one dated
