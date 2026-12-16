@@ -1,0 +1,64 @@
+{
+  "checkpoint": 121,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp121_history-follows",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A transferred person shows the sheet they came from (nothing for anyone else), and the audit\nviewer, filtered by their name, lists after this sheet's lines about them the lines about them\nfrom the sheet they came from, newest first, each as that sheet's file holds it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA transferred person shows the sheet they came from (nothing for anyone else), and the audit\nviewer, filtered by their name, lists after this sheet's lines about them the lines about them\nfrom the sheet they came from, newest first, each as that sheet's file holds it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a5f2f4cd94051c789b054875c3040254e83253c4",
+  "reset_sha": "",
+  "preagent_sha": "5b8f8be3696b0067e3d00417f43b092aa37c3c2e",
+  "prev_sha": "5b8f8be3696b0067e3d00417f43b092aa37c3c2e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5168504,
+    "input_tokens": 22,
+    "output_tokens": 6228,
+    "cache_read_tokens": 395212,
+    "cache_creation_tokens": 39145,
+    "num_turns": 12,
+    "duration_ms": 190096,
+    "duration_api_ms": 65014,
+    "model": "claude-opus-5-5",
+    "session_id": "e1238ca0-4f98-4ed4-90bf-6b9421921a27",
+    "stop_reason": "success",
+    "result_text": "A transferred person's row now shows the sheet they came from, and the audit viewer now includes that sheet's lines when filtered by their name. `bin/e2e` passes all 4 tests.\n\n- **Stored data:** a new migration, `V70__person_origin.sql`, adds an `origin_sheet` column to `person`. When someone is transferred, `TransferController` writes the sheet they left into it. Everyone else has nothing there.\n- **Person row:** the person data now carries `origin`, and `PersonRow.svelte` shows it in a new `person-origin` cell under a \"Came from\" column. The cell is empty for anyone who wasn't transferred.\n- **Audit viewer:** filtered by a name, `AuditController` lists this sheet's lines first, newest first. If the person with that name or alias was transferred here, the lines about them from the origin sheet follow, also newest first and exactly as the file holds them. Without a filter, the viewer works as before.\n\nTwo behaviours you might not expect:\n- **One step back only.** If someone was transferred twice, only the sheet they came from directly is shown, along with its lines. The viewer doesn't follow the chain further back.\n- **All matching lines from the origin sheet.** Every line there that matches the name is included. If someone with the same name is later added to that sheet, their lines would show up too. The test only covers a single transfer, so it doesn't exercise either case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5168504,
+        "num_turns": 12,
+        "duration_ms": 190096,
+        "duration_api_ms": 65014,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp121.agent.jsonl",
+  "agent_diff_file": "cp121.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
