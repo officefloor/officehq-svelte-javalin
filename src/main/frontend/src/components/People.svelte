@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, mergePerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -312,6 +312,25 @@
     }
   }
 
+  // The sheet id typed on each row to transfer the person to, and the transfer in flight.
+  let transferTargets = $state<Record<number, string>>({});
+  let transferring = $state<number | null>(null);
+
+  async function transfer(p: Person): Promise<void> {
+    if (transferring === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    transferring = p.id;
+    try {
+      await transferPerson(sheet, p.id, transferTargets[p.id] ?? '');
+      delete transferTargets[p.id];
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      transferring = null;
+    }
+  }
+
   function reset(): void {
     editingId = null;
     name = '';
@@ -572,6 +591,12 @@
           </select>
         </label>
         <button type="button" data-testid="person-merge" disabled={merging === p.id} onclick={() => merge(p)}>Merge</button>
+        <label>
+          Transfer to sheet
+          <input data-testid="person-transfer-to" bind:value={transferTargets[p.id]}
+            oninput={() => delete personErrors[p.id]} />
+        </label>
+        <button type="button" data-testid="person-transfer" disabled={transferring === p.id} onclick={() => transfer(p)}>Transfer</button>
         {#if patronErrors[p.id]}<p role="alert" data-testid="person-patron-error">{patronErrors[p.id]}</p>{/if}
         {#if personErrors[p.id]}<p role="alert" data-testid="person-error">{personErrors[p.id]}</p>{/if}
         <Claims {sheet} person={p} />

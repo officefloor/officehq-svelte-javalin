@@ -1642,7 +1642,7 @@ public final class ClaimController {
      * {@link #nextPeriodNumber}), else the sheet's next number. The sheet's row stays locked until the transaction ends,
      * so claims opened at the same moment get consecutive numbers; a rollback gives the number back.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         if (periodNumbering(c, sheet)) {
             return nextPeriodNumber(c, sheet, dueBy);
         }
