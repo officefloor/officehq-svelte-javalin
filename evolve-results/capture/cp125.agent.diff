@@ -1,0 +1,315 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5158ea10..aede3724 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
++  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue } from '../periods.svelte';
+@@ -227,6 +227,20 @@
+     }
+   }
+ 
++  async function unretire(p: Person): Promise<void> {
++    if (retiring === p.id) return;
++    delete personErrors[p.id];
++    delete patronErrors[p.id];
++    retiring = p.id;
++    try {
++      await unretirePerson(sheet, p.id);
++    } catch (e) {
++      personErrors[p.id] = (e as Error).message;
++    } finally {
++      retiring = null;
++    }
++  }
++
+   let moving = $state<number | null>(null);
+ 
+   async function move(p: Person, direction: 'up' | 'down'): Promise<void> {
+@@ -596,6 +610,11 @@
+         <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
+         <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
+         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
++        <ul>
++          {#each p.retirements as r, i (i)}
++            <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
++          {/each}
++        </ul>
+         <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
+         <span>active <span data-testid="person-active">{active(p, session.today) ? 'yes' : 'no'}</span></span>
+         <ul>
+@@ -633,6 +652,7 @@
+         <button type="button" data-testid="person-move-up" disabled={moving === p.id} onclick={() => move(p, 'up')}>Move up</button>
+         <button type="button" data-testid="person-move-down" disabled={moving === p.id} onclick={() => move(p, 'down')}>Move down</button>
+         <button type="button" data-testid="person-retire" disabled={retiring === p.id} onclick={() => retire(p)}>Retire</button>
++        <button type="button" data-testid="person-unretire" disabled={retiring === p.id} onclick={() => unretire(p)}>Unretire</button>
+         <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
+         <span>backing <span data-testid="person-backing">{backing(p)}</span></span>
+         <label>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index dc9046b5..6a205a2d 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -160,7 +160,12 @@ export type Person = { id: number; name: string;
+   /** The person's contact, trimmed and lower-cased, unique on the sheet; null when they have none. */
+   contact: string | null;
+   /** The sheet the person was transferred from; null when they were not transferred. */
+-  origin: string | null };
++  origin: string | null;
++  /** The person's past retirements, in the order they were unretired. */
++  retirements: Retirement[] };
++
++/** A past retirement: from the date the person was retired from to the day they were unretired. */
++export type Retirement = { from: string; to: string };
+ 
+ /** Whether the user watches the person. */
+ export function watchedBy(p: Person, user: string | null): boolean {
+@@ -270,6 +275,12 @@ export async function retirePerson(sheet: string, id: number, date: string): Pro
+   people.list = people.list.map((p) => (p.id === id ? saved : p));
+ }
+ 
++/** Unretire the person on the sheet's today: the server refuses anyone not retired. */
++export async function unretirePerson(sheet: string, id: number): Promise<void> {
++  const saved = await postJson<Person>(`${base(sheet)}/${id}/unretire`, {});
++  people.list = people.list.map((p) => (p.id === id ? saved : p));
++}
++
+ /** Swap the person with the one above (`up`) or below (`down`) in the list: the server refuses the
+  *  top row moving up and the bottom row moving down, and answers the people in their new order. */
+ export async function movePerson(sheet: string, id: number, direction: 'up' | 'down'): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index af48b1ac..cce8d942 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -74,6 +74,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", change(Rollup.tracked(PersonController::statement)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", change(Rollup.tracked(PersonController::unstate)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", change(Rollup.tracked(PersonController::retire)));
++            config.routes.post("/api/sheets/{id}/people/{personId}/unretire", change(Rollup.tracked(PersonController::unretire)));
+             // Not Rollup.tracked: a move changes no figure, only the order the people are listed in.
+             config.routes.post("/api/sheets/{id}/people/{personId}/move", change(PersonController::move));
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", change(Rollup.tracked(PersonController::hold)));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index e4b9a0cb..304bfa32 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -838,6 +838,78 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/unretire — unretires a retired person on the sheet's
++     * today: they are no longer retired, and the retirement is kept as a past one, from its date to
++     * that day. Anyone not retired is refused (409) and nothing is written.
++     */
++    public static void unretire(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                LocalDate on = SheetController.today(c, sheet);
++                String name;
++                Date from;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name, retired_from FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, personId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("No such person");
++                        }
++                        name = rs.getString(1);
++                        from = rs.getDate(2);
++                    }
++                }
++                if (from == null) {
++                    throw new ConflictResponse("This person is not retired.");
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO person_retirement (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
++                    ps.setLong(1, personId);
++                    ps.setDate(2, from);
++                    ps.setDate(3, Date.valueOf(on));
++                    ps.executeUpdate();
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, personId);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Person out = person(c, sheet, personId);
++                c.commit();
++                Audit.change("PERSON_UNRETIRED", sheet, Audit.user(ctx), "name=" + name, "on=" + on);
++                ctx.json(out);
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++        }
++    }
++
++    /** Each person's past retirements on the sheet, by person id, in the order they ended. */
++    private static Map<Long, List<Retirement>> retirementsBySheet(Connection c, String sheet) throws SQLException {
++        Map<Long, List<Retirement>> out = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT r.person_id, r.from_date, r.to_date FROM person_retirement r JOIN person p ON p.id = r.person_id"
++                        + " WHERE p.sheet_id = ? ORDER BY r.id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Retirement(
++                            rs.getDate(2).toLocalDate().toString(), rs.getDate(3).toLocalDate().toString()));
++                }
++            }
++        }
++        return out;
++    }
++
+     /** The body of a bulk retire: the ticked people and the date they are retired from (blank: today). */
+     public record BulkRetireRequest(List<Long> personIds, String date) {
+     }
+@@ -1345,7 +1417,7 @@ public final class PersonController {
+                     ps.executeUpdate();
+                 }
+                 // Dropped with the person.
+-                for (String table : List.of("person_statement", "person_hold", "person_watch", "person_grade")) {
++                for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade")) {
+                     try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
+                         ps.setLong(1, personId);
+                         ps.executeUpdate();
+@@ -1606,7 +1678,8 @@ public final class PersonController {
+         }
+     }
+ 
+-    /** Refuses a claim of the person dated after the date they are retired from. */
++    /** Refuses a claim of the person dated after the date they are retired from, or after the from and
++     *  before the to of one of their past retirements. */
+     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate day) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+@@ -1622,6 +1695,19 @@ public final class PersonController {
+                 }
+             }
+         }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT from_date, to_date FROM person_retirement WHERE person_id = ? AND from_date < ? AND to_date > ?"
++                        + " ORDER BY id")) {
++            ps.setLong(1, personId);
++            ps.setDate(2, Date.valueOf(day));
++            ps.setDate(3, Date.valueOf(day));
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    throw new ConflictResponse("This person was retired from " + rs.getDate(1).toLocalDate() + " to "
++                            + rs.getDate(2).toLocalDate() + "; a claim cannot be dated between those days.");
++                }
++            }
++        }
+     }
+ 
+     private static final String COLUMNS =
+@@ -1635,12 +1721,13 @@ public final class PersonController {
+         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
+         Map<Long, List<String>> watchers = watchersBySheet(c, sheet);
+         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
++        Map<Long, List<Retirement>> retirements = retirementsBySheet(c, sheet);
+         Set<String> treeKeys = treeKeys(sheet, null);
+         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases, treeKeys));
++                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases, retirements, treeKeys));
+                 }
+             }
+         }
+@@ -1655,7 +1742,7 @@ public final class PersonController {
+                 if (!rs.next()) {
+                     throw new NotFoundResponse("No such person");
+                 }
+-                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet), treeKeys(sheet, null));
++                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet), retirementsBySheet(c, sheet), treeKeys(sheet, null));
+             }
+         }
+     }
+@@ -1678,7 +1765,8 @@ public final class PersonController {
+ 
+     private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
+             Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades, Map<Long, List<Hold>> holds,
+-            Map<Long, List<String>> watchers, Map<Long, List<String>> aliases, Set<String> treeKeys)
++            Map<Long, List<String>> watchers, Map<Long, List<String>> aliases,
++            Map<Long, List<Retirement>> retirements, Set<String> treeKeys)
+             throws SQLException {
+         long id = rs.getLong(1);
+         Date date = rs.getDate(7);
+@@ -1693,7 +1781,7 @@ public final class PersonController {
+                 aliases.getOrDefault(id, List.of()),
+                 treeKeys.contains(key(rs.getString(2)))
+                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
+-                rs.getString(11));
++                rs.getString(11), retirements.getOrDefault(id, List.of()));
+     }
+ 
+     public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms,
+@@ -1707,6 +1795,10 @@ public final class PersonController {
+     public record RetireRequest(String date) {
+     }
+ 
++    /** A past retirement: from the date the person was retired from to the day they were unretired. */
++    public record Retirement(String from, String to) {
++    }
++
+     public record HoldRequest(String from, String to) {
+     }
+ 
+@@ -1737,11 +1829,13 @@ public final class PersonController {
+      * {@code clashing}: whether their name or an alias is used, as a name or alias, on another sheet
+      * of the sheet's tree (its ancestors and descendants, as they are now).
+      * {@code origin}: the sheet the person was transferred from; null when they were not transferred.
++     * {@code retirements}: the person's past retirements, in the order they were unretired.
+      */
+     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
+-            Integer terms, String contact, List<String> aliases, boolean clashing, String origin) {
++            Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
++            List<Retirement> retirements) {
+     }
+ 
+     public record AliasRequest(String alias) {
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 210b4131..00c77758 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -141,7 +141,7 @@ public final class TransferController {
+                     ps.setLong(2, personId);
+                     ps.executeUpdate();
+                 }
+-                for (String table : List.of("pool_member", "person_watch", "person_hold", "person_statement",
++                for (String table : List.of("pool_member", "person_watch", "person_hold", "person_retirement", "person_statement",
+                         "period_person_total")) {
+                     try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
+                         ps.setLong(1, personId);
+diff --git a/src/main/resources/db/migration/V72__person_retirement.sql b/src/main/resources/db/migration/V72__person_retirement.sql
+new file mode 100644
+index 00000000..394e0de8
+--- /dev/null
++++ b/src/main/resources/db/migration/V72__person_retirement.sql
+@@ -0,0 +1,10 @@
++-- A person's past retirements: each from the date they were retired from to the day they were
++-- unretired. A claim dated after the from and before the to of one is refused, as a claim after a
++-- retirement is.
++CREATE TABLE person_retirement (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    person_id BIGINT NOT NULL REFERENCES person (id),
++    from_date DATE   NOT NULL,
++    to_date   DATE   NOT NULL
++);
++CREATE INDEX person_retirement_person ON person_retirement (person_id, id);
