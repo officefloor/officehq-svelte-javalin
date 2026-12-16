@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * The paste box: lines of {@code name,amount,date,note} each add a DRAFT claim, in order, for the
- * named person (matched as names are, trimmed and without regard to case). The date may be blank
+ * named person (matched as names are, trimmed and without regard to case, by their name or an alias). The date may be blank
  * (the sheet's entry date while set, else its today); the note may be absent and may hold commas (everything after the third
  * comma). Every line is checked first with the claim form's rules; one failing line refuses the
  * whole paste, which then adds and writes nothing. Blank lines are skipped. A note ending in
@@ -103,18 +103,12 @@ public final class PasteController {
         ClaimController.refuseIfRefUsed(c, sheet, v.ref(), null);
         long personId;
         String person;
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
-            ps.setString(1, sheet);
-            ps.setString(2, name);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new BadRequestResponse("No one named " + name + " is on the sheet.");
-                }
-                personId = rs.getLong(1);
-                person = rs.getString(2);
-            }
+        Object[] match = PersonController.findByNameOrAlias(c, sheet, name);
+        if (match == null) {
+            throw new BadRequestResponse("No one named " + name + " is on the sheet.");
         }
+        personId = (Long) match[0];
+        person = (String) match[1];
         PersonController.refuseIfRetired(c, sheet, personId, v.date());
         // The claim's period is the one containing the due-by it would be fixed with.
         java.time.LocalDate dueBy = ClaimController.dueByFor(c, sheet, personId, v.date());

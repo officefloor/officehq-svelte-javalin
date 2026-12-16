@@ -148,6 +148,8 @@ export type Person = { id: number; name: string;
   patrons: number[];
   /** The users watching the person, in the order they started watching. */
   watchers: string[];
+  /** The other names the person is found by (by the quick-add bar and the paste box), sorted as names are compared. */
+  aliases: string[];
   /** The person's own terms in days, used in place of their grade's and the sheet's when a claim's
    *  due-by is fixed; null when they have none. */
   terms: number | null;
@@ -276,6 +278,13 @@ export async function holdPerson(sheet: string, id: number, from: string, to: st
 /** Start watching the person as the signed-in user, or stop when already watching. */
 export async function toggleWatch(sheet: string, id: number): Promise<void> {
   const saved = await postJson<Person>(`${base(sheet)}/${id}/watch`, {});
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Give the person an alias (trimmed); the server refuses one equal to any name or alias on the sheet. */
+export async function addAlias(sheet: string, id: number, alias: string): Promise<void> {
+  if (alias.trim() === '') throw new Error('Enter an alias.');
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 

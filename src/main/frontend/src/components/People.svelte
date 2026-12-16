@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, addAlias, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -238,6 +238,25 @@
     }
   }
 
+  // The alias typed on each row, and the add in flight.
+  let aliasInputs = $state<Record<number, string>>({});
+  let aliasAdding = $state<number | null>(null);
+
+  async function alias(p: Person): Promise<void> {
+    if (aliasAdding === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    aliasAdding = p.id;
+    try {
+      await addAlias(sheet, p.id, aliasInputs[p.id] ?? '');
+      delete aliasInputs[p.id];
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      aliasAdding = null;
+    }
+  }
+
   // The patron chosen on each row, and the add in flight.
   let patronChoices = $state<Record<number, number | null>>({});
   let patronErrors = $state<Record<number, string>>({});
@@ -446,6 +465,13 @@
           checked={selection.people.includes(p.id)}
           onchange={(e) => togglePersonSelected(p.id, e.currentTarget.checked)} />
         <span data-testid="person-name">{p.name}</span>
+        <span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>
+        <label>
+          Alias
+          <input data-testid="person-alias-input" bind:value={aliasInputs[p.id]}
+            oninput={() => delete personErrors[p.id]} />
+        </label>
+        <button type="button" data-testid="person-alias-add" disabled={aliasAdding === p.id} onclick={() => alias(p)}>Add alias</button>
         <span data-testid="person-grade">{gradeOn(p, session.today)}</span>
         <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
         <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>

@@ -12,7 +12,7 @@ import io.javalin.http.Context;
 
 /**
  * The quick-add bar: a name and an amount make a DRAFT claim for the named person (matched as
- * names are, trimmed and without regard to case), dated the sheet's entry date (while set) or else its today, with an empty note. A
+ * names are, trimmed and without regard to case, by their name or an alias), dated the sheet's entry date (while set) or else its today, with an empty note. A
  * name not on the sheet adds the person first, with grade A. The person and claim rules all apply,
  * and the whole quick-add is one change: a refusal adds no person and writes nothing.
  */
@@ -49,16 +49,10 @@ public final class QuickAddController {
                             new ClaimController.ClaimRequest(body == null ? null : body.amount(), "", "", null));
                     Long personId = null;
                     String found = null;
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
-                        ps.setString(1, sheet);
-                        ps.setString(2, who.name());
-                        try (ResultSet rs = ps.executeQuery()) {
-                            if (rs.next()) {
-                                personId = rs.getLong(1);
-                                found = rs.getString(2);
-                            }
-                        }
+                    Object[] match = PersonController.findByNameOrAlias(c, sheet, who.name());
+                    if (match != null) {
+                        personId = (Long) match[0];
+                        found = (String) match[1];
                     }
                     added = personId == null;
                     if (added) {

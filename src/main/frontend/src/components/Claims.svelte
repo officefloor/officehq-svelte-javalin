@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, splitClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periodOf } from '../periods.svelte';
@@ -287,7 +287,8 @@
 <ul data-testid="claim-list">
   {#each person.claims as c (c.id)}
     {@const due = claimDue(c, person)}
-    {@const isDeferred = deferred(c, session.today)}
+    <!-- Shown while the deferral date is ahead, whatever the claim's status since; only an OPEN one is left out of the totals. -->
+    {@const isDeferred = c.deferredUntil !== null && session.today !== null && session.today < c.deferredUntil}
     <li data-testid="claim-row-{c.id}">
       <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
         checked={selection.claims.includes(c.id)} onchange={(e) => toggleSelected(c.id, e.currentTarget.checked)} />

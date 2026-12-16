@@ -54,6 +54,7 @@ public final class PersonController {
                 ps.setObject(4, termsOf(body), java.sql.Types.INTEGER);
                 ps.setString(5, contactOf(body));
                 refuseTakenContact(c, sheet, contactOf(body), null);
+                refuseIfAlias(c, sheet, body.name());
                 executeUnique(ps);
                 List<String> fields = new ArrayList<>(List.of("name=" + body.name(), "grade=" + body.grade()));
                 if (termsOf(body) != null) {
@@ -102,6 +103,7 @@ public final class PersonController {
                 termsBefore = termsOf(c, sheet, personId);
                 contactBefore = contactOf(c, sheet, personId);
                 refuseTakenContact(c, sheet, contact, personId);
+                refuseIfAlias(c, sheet, body.name());
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE person SET name = ?, terms = ?, contact = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
@@ -817,6 +819,101 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/aliases — body {@code {"alias": ...}} gives the person
+     * another name they are found by (stored trimmed). An alias shares the names' uniqueness: it must
+     * not equal, without regard to case, any name or alias on the sheet.
+     */
+    public static void addAlias(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        AliasRequest body = ctx.bodyAsClass(AliasRequest.class);
+        String alias = body == null || body.alias() == null ? "" : body.alias().trim();
+        if (alias.isEmpty()) {
+            throw new BadRequestResponse("Enter an alias.");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            String name = nameOf(c, sheet, personId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, alias);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        throw new ConflictResponse(ALIAS_TAKEN);
+                    }
+                }
+            }
+            refuseIfAlias(c, sheet, alias);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setString(3, alias);
+                try {
+                    ps.executeUpdate();
+                } catch (SQLException e) {
+                    if ("23505".equals(e.getSQLState())) {
+                        throw new ConflictResponse(ALIAS_TAKEN);
+                    }
+                    throw e;
+                }
+            }
+            Audit.change("PERSON_ALIAS_ADDED", sheet, Audit.user(ctx), "name=" + name, "alias=" + alias);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    private static final String ALIAS_TAKEN = "That name is already in use on this sheet.";
+
+    /** Refuses a name (trimmed) that equals, without regard to case, an alias on the sheet. */
+    static void refuseIfAlias(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(TRIM(?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse(ALIAS_TAKEN);
+                }
+            }
+        }
+    }
+
+    /**
+     * The id and name of the person on the sheet named by the text (trimmed), matched as names
+     * are, by their name or else one of their aliases; null when no one is.
+     */
+    static Object[] findByNameOrAlias(Connection c, String sheet, String text) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))"
+                        + " UNION ALL SELECT p.id, p.name FROM person_alias a JOIN person p ON p.id = a.person_id"
+                        + " WHERE a.sheet_id = ? AND a.alias_key = LOWER(TRIM(?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, text);
+            ps.setString(3, sheet);
+            ps.setString(4, text);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new Object[] {rs.getLong(1), rs.getString(2)} : null;
+            }
+        }
+    }
+
+    /** Each person's aliases on the sheet, by person id, sorted as names are compared. */
+    private static Map<Long, List<String>> aliasesBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY alias_key, alias")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return out;
+    }
+
     /** The users watching the person, in the order they started watching. */
     static List<String> watchersOf(Connection c, long personId) throws SQLException {
         List<String> out = new ArrayList<>();
@@ -900,11 +997,12 @@ public final class PersonController {
         Map<Long, List<DatedGrade>> grades = gradesBySheet(c, sheet);
         Map<Long, List<Hold>> holds = holdsBySheet(c, sheet);
         Map<Long, List<String>> watchers = watchersBySheet(c, sheet);
+        Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(person(rs, claims, patrons, grades, holds, watchers));
+                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases));
                 }
             }
         }
@@ -919,7 +1017,7 @@ public final class PersonController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
-                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet));
+                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet));
             }
         }
     }
@@ -942,7 +1040,7 @@ public final class PersonController {
 
     private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
             Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades, Map<Long, List<Hold>> holds,
-            Map<Long, List<String>> watchers) throws SQLException {
+            Map<Long, List<String>> watchers, Map<Long, List<String>> aliases) throws SQLException {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
         Date retired = rs.getDate(8);
@@ -952,7 +1050,8 @@ public final class PersonController {
                 rs.getInt(5), rs.getString(6), date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), !holds.getOrDefault(id, List.of()).isEmpty(),
                 holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()), grades.getOrDefault(id, List.of()),
-                watchers.getOrDefault(id, List.of()), terms, rs.getString(10));
+                watchers.getOrDefault(id, List.of()), terms, rs.getString(10),
+                aliases.getOrDefault(id, List.of()));
     }
 
     public record PersonRequest(String name, String grade, Integer version, String gradeFrom, String terms,
@@ -992,10 +1091,14 @@ public final class PersonController {
      * {@code terms}: the person's own terms in days, used in place of their grade's and the sheet's
      * when a claim's due-by is fixed; null when they have none.
      * {@code contact}: the person's contact, trimmed and lower-cased, unique on the sheet; null when none.
+     * {@code aliases}: the other names the person is found by, sorted as names are compared.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
-            Integer terms, String contact) {
+            Integer terms, String contact, List<String> aliases) {
+    }
+
+    public record AliasRequest(String alias) {
     }
 }
