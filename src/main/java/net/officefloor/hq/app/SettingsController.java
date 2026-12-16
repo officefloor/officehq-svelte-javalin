@@ -164,6 +164,19 @@ public final class SettingsController {
                 throw new BadRequestResponse(refusal);
             }
         }
+        String rawEntry = body == null || body.entryDate() == null ? null : body.entryDate().trim();
+        java.time.LocalDate entryDate = null;
+        if (rawEntry != null && !rawEntry.isEmpty()) {
+            String refusal = "Enter the entry date as YYYY-MM-DD, or leave it blank for off.";
+            if (!DATE.matcher(rawEntry).matches()) {
+                throw new BadRequestResponse(refusal);
+            }
+            try {
+                entryDate = java.time.LocalDate.parse(rawEntry);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BadRequestResponse(refusal);
+            }
+        }
         String rawGrace = body == null || body.graceDays() == null ? null : body.graceDays().trim();
         Integer graceDays = null;
         if (rawGrace != null && !rawGrace.isEmpty()) {
@@ -269,6 +282,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=period-numbering-from",
                         "value=" + (numberingFrom == null ? "" : numberingFrom.toString()));
+            }
+            if (rawEntry != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
+                    ps.setObject(1, entryDate == null ? null : java.sql.Date.valueOf(entryDate), java.sql.Types.DATE);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=entry-date",
+                        "value=" + (entryDate == null ? "" : entryDate.toString()));
             }
             if (rawGrace != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
@@ -606,6 +628,23 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's entry date; null when blank (off). */
+    static java.time.LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The default date of a new claim: the entry date while set, else the sheet's today. */
+    static java.time.LocalDate entryDefault(Connection c, String sheet) throws SQLException {
+        java.time.LocalDate set = entryDate(c, sheet);
+        return set != null ? set : SheetController.today(c, sheet);
+    }
+
     /** The sheet's grace days; null when blank (off). */
     static Integer graceDays(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
@@ -653,7 +692,7 @@ public final class SettingsController {
         return new Settings(limit, floor == null ? START_FLOOR.toPlainString() : floor,
                 terms == null ? START_TERMS : Integer.parseInt(terms), latePctOn(history, today).toPlainString(), roles,
                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
-                dated, permissionsSet(c, sheet), graceString(c, sheet));
+                dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet));
     }
 
     private static String graceString(Connection c, String sheet) throws SQLException {
@@ -666,6 +705,11 @@ public final class SettingsController {
         return d == null ? "" : d.toString();
     }
 
+    private static String entryDateString(Connection c, String sheet) throws SQLException {
+        java.time.LocalDate d = entryDate(c, sheet);
+        return d == null ? "" : d.toString();
+    }
+
     private static String periodNumberingFromString(Connection c, String sheet) throws SQLException {
         java.time.LocalDate d = periodNumberingFrom(c, sheet);
         return d == null ? "" : d.toString();
@@ -673,7 +717,8 @@ public final class SettingsController {
 
     public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
-            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold) {
+            String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+            String entryDate) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -685,7 +730,8 @@ public final class SettingsController {
     /** The sheet's settings; {@code clerkLimit} is null when there is no limit. */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
-            Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays) {
+            Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
+            String entryDate) {
     }
 
     /** A value recorded from a date; a blank value is "". */

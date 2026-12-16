@@ -11,7 +11,7 @@ import io.javalin.http.Context;
 
 /**
  * The quick-add bar: a name and an amount make a DRAFT claim for the named person (matched as
- * names are, trimmed and without regard to case), dated the sheet's today with an empty note. A
+ * names are, trimmed and without regard to case), dated the sheet's entry date (while set) or else its today, with an empty note. A
  * name not on the sheet adds the person first, with grade A. The person and claim rules all apply,
  * and the whole quick-add is one change: a refusal adds no person and writes nothing.
  */

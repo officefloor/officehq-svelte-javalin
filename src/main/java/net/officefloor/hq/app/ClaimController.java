@@ -1487,7 +1487,7 @@ public final class ClaimController {
         }
         LocalDate day;
         if (date.isEmpty()) {
-            day = SheetController.today(c, sheet);
+            day = SettingsController.entryDefault(c, sheet);
         } else {
             try {
                 day = LocalDate.parse(date);

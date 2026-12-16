@@ -16,7 +16,7 @@ import java.util.Map;
 /**
  * The paste box: lines of {@code name,amount,date,note} each add a DRAFT claim, in order, for the
  * named person (matched as names are, trimmed and without regard to case). The date may be blank
- * (the sheet's today); the note may be absent and may hold commas (everything after the third
+ * (the sheet's entry date while set, else its today); the note may be absent and may hold commas (everything after the third
  * comma). Every line is checked first with the claim form's rules; one failing line refuses the
  * whole paste, which then adds and writes nothing. Blank lines are skipped.
  */
