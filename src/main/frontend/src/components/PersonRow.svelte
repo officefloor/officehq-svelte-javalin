@@ -105,7 +105,9 @@
         : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && c.proofs === 0
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the proof threshold with no proof, or it was changed by someone else).`
         : e instanceof HttpError && e.status === 409 && action === 'open' && c.note.trim() === ''
-        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the note threshold with no note, or it was changed by someone else).`
+        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the note threshold with no note, its person already has as many open claims as its period's cap, or it was changed by someone else).`
+        : e instanceof HttpError && e.status === 409 && action === 'open'
+        ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its person already has as many open claims as its period's cap, or it was changed by someone else).`
         : e instanceof HttpError && e.status === 409
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, or it was changed by someone else).`
         : 'The status could not be changed.';

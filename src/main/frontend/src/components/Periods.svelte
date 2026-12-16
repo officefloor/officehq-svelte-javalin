@@ -8,6 +8,7 @@
   let name = $state('');
   let from = $state('');
   let to = $state('');
+  let cap = $state('');
   let formError = $state('');
   let saving = $state(false);
   /** The error of the last close or reopen refused, by period name. */
@@ -129,6 +130,7 @@
     const n = name.trim();
     const f = from.trim();
     const t = to.trim();
+    const k = cap.trim();
     if (n === '' || /\s/.test(n)) {
       formError = 'Type a name for the period, as one word.';
       return;
@@ -141,18 +143,23 @@
       formError = 'Type the to-date as yyyy-mm-dd.';
       return;
     }
+    if (k !== '' && (!/^\d+$/.test(k) || Number(k) < 1)) {
+      formError = 'Type the cap as a whole number of at least 1, or leave it blank for none.';
+      return;
+    }
     saving = true;
     try {
       people.periods = await postJson<Period[]>(
-        `/api/sheets/${encodeURIComponent(session.sheet)}/periods`, { name: n, from: f, to: t });
+        `/api/sheets/${encodeURIComponent(session.sheet)}/periods`, { name: n, from: f, to: t, cap: k });
       name = '';
       from = '';
       to = '';
+      cap = '';
     } catch (e) {
       formError = e instanceof HttpError && e.status === 409
         ? 'That name is taken, or the dates overlap another period.'
         : e instanceof HttpError && e.status === 400
-        ? 'The from-date must be on or before the to-date.'
+        ? 'The from-date must be on or before the to-date, and the cap a whole number of at least 1.'
         : 'The period could not be added.';
     } finally {
       saving = false;
@@ -163,7 +170,7 @@
 <section data-testid="periods">
   <h2>Periods</h2>
   <table data-testid="periods-list">
-    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Closed</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due total</th><th>Cap</th><th>Closed</th><th></th></tr></thead>
     <tbody>
       {#each people.periods as p (p.name)}
         <tr data-testid="period-row-{p.name}">
@@ -172,6 +179,7 @@
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYear(p.from)}</td>
           <td data-testid="period-due-total">{money(periodDueCents(p))}</td>
+          <td data-testid="period-cap">{p.cap ?? ''}</td>
           <td data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</td>
           <td>
             {#if !p.closed}
@@ -198,6 +206,10 @@
     <label>
       To (yyyy-mm-dd)
       <input data-testid="period-form-to" bind:value={to} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Open claims per person (blank for no cap)
+      <input data-testid="period-form-cap" inputmode="numeric" bind:value={cap} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if formError}<p data-testid="period-form-error">{formError}</p>{/if}

@@ -155,6 +155,8 @@ export type Period = {
   /** Whether it is soft-closed: its due-total and people's figures are fixed as for a close, but
    *  claims dated inside it can still be added, edited and have their status changed. */
   softClosed: boolean;
+  /** The most OPEN or PENDING claims a person may have in it (claims whose due-by falls in it); null for no cap. */
+  cap: number | null;
 };
 
 /** A user name's role on the sheet; any name without one is a clerk. */

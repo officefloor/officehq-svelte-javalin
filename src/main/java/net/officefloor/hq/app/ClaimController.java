@@ -653,6 +653,16 @@ public final class ClaimController {
                     event = "CLAIM_PENDING";
                 }
             }
+            // A period's cap: a claim is not opened while its person already has that many OPEN or
+            // PENDING claims in the period its due-by falls in. Lock the person's row so two opens
+            // cannot both pass the count.
+            if (to.equals("OPEN") && claim.status().equals("DRAFT")) {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE id = ? FOR UPDATE")) {
+                    ps.setLong(1, claim.personId());
+                    ps.executeQuery().close();
+                }
+                PeriodController.refuseIfCapped(c, sheet, claim.personId(), LocalDate.parse(claim.dueBy()));
+            }
             if (checkOnly) {
                 c.rollback();
                 return null;

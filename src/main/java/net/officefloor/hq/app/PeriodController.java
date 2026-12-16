@@ -46,6 +46,7 @@ public final class PeriodController {
             throw new BadRequestResponse("a period's name is one word of up to 200 characters");
         }
         LocalDate to = SheetController.parseDate(req.to());
+        Integer cap = parseCap(req.cap());
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             LocalDate today = SheetController.today(c, sheet); // 404 when the sheet was never loaded
@@ -83,15 +84,18 @@ public final class PeriodController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
                 ps.setDate(3, Date.valueOf(from));
                 ps.setDate(4, Date.valueOf(to));
+                ps.setObject(5, cap, java.sql.Types.INTEGER);
                 ps.executeUpdate();
             }
-            Audit.commit(c, Audit.line("PERIOD_ADDED", sheet, user,
-                    "period", name, "from", from.toString(), "to", to.toString()));
+            String[] fields = cap == null
+                    ? new String[] {"period", name, "from", from.toString(), "to", to.toString()}
+                    : new String[] {"period", name, "from", from.toString(), "to", to.toString(), "cap", cap.toString()};
+            Audit.commit(c, Audit.line("PERIOD_ADDED", sheet, user, fields));
             ctx.json(bySheet(c, sheet));
         }
     }
@@ -454,17 +458,57 @@ public final class PeriodController {
     }
 
     /** The sheet's periods, by from-date. */
+    /**
+     * A period's cap on open claims per person: null when blank; refused (400) unless a whole
+     * number of at least 1.
+     */
+    private static Integer parseCap(String text) {
+        String t = text == null ? "" : text.strip();
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (!t.matches("[0-9]{1,6}") || Integer.parseInt(t) < 1) {
+            throw new BadRequestResponse("a period's cap is a whole number of at least 1, or blank for none");
+        }
+        return Integer.parseInt(t);
+    }
+
+    /**
+     * Refuses (409) opening a claim of {@code person} whose due-by is {@code dueBy} when the period
+     * containing it has a cap and the person already has that many OPEN or PENDING claims whose
+     * due-by is inside it.
+     */
+    public static void refuseIfCapped(Connection c, String sheet, long person, LocalDate dueBy) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, p.claim_cap, (SELECT COUNT(*) FROM claim k WHERE k.sheet_id = p.sheet_id AND k.person_id = ? "
+                        + "AND k.status IN ('OPEN', 'PENDING') AND k.due_by BETWEEN p.from_date AND p.to_date) "
+                        + "FROM period p WHERE p.sheet_id = ? AND p.from_date <= ? AND p.to_date >= ? AND p.claim_cap IS NOT NULL")) {
+            ps.setLong(1, person);
+            ps.setString(2, sheet);
+            ps.setDate(3, Date.valueOf(dueBy));
+            ps.setDate(4, Date.valueOf(dueBy));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getLong(3) >= rs.getInt(2)) {
+                    c.rollback();
+                    throw new ConflictResponse("the person already has " + rs.getInt(2)
+                            + " open claims in period " + rs.getString(1));
+                }
+            }
+        }
+    }
+
     public static List<Period> bySheet(Connection c, String sheet) throws SQLException {
         List<Period> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     out.add(new Period(rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                             rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
-                            ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id), rs.getBoolean(7)));
+                            ClaimController.money(rs.getBigDecimal(6)), personTotals(c, id), rs.getBoolean(7),
+                            (Integer) rs.getObject(8)));
                 }
             }
         }
@@ -493,7 +537,7 @@ public final class PeriodController {
      * and whether it is soft-closed (its figures fixed as for a close, its claims still changeable).
      */
     public record Period(String name, String from, String to, boolean closed, String closedTotal,
-            Map<String, String> personTotals, boolean softClosed) {
+            Map<String, String> personTotals, boolean softClosed, Integer cap) {
     }
 
     /** Body of a fiscal year generate: the calendar year its first day falls in. */
@@ -509,6 +553,6 @@ public final class PeriodController {
     }
 
     /** Body of a period add; {@code from} blank is the sheet's today. */
-    public record PeriodRequest(String name, String from, String to) {
+    public record PeriodRequest(String name, String from, String to, String cap) {
     }
 }

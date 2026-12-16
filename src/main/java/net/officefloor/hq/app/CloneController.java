@@ -137,9 +137,9 @@ public final class CloneController {
         // Periods, every one open.
         Map<Long, Long> periods = new HashMap<>();
         try (PreparedStatement sel = c.prepareStatement(
-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY id");
+                "SELECT id, name, from_date, to_date, claim_cap FROM period WHERE sheet_id = ? ORDER BY id");
                 PreparedStatement ins = c.prepareStatement(
-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                        "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
             sel.setString(1, from);
             try (ResultSet rs = sel.executeQuery()) {
@@ -148,6 +148,7 @@ public final class CloneController {
                     ins.setString(2, rs.getString(2));
                     ins.setDate(3, rs.getDate(3));
                     ins.setDate(4, rs.getDate(4));
+                    ins.setObject(5, rs.getObject(5), java.sql.Types.INTEGER);
                     periods.put(rs.getLong(1), insert(ins));
                 }
             }
