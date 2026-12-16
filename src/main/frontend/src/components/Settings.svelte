@@ -26,6 +26,8 @@
   let policyDateChanged = $state(false);
   let numberingFrom = $state(settings.periodNumberingFrom);
   let numberingFromChanged = $state(false);
+  let graceDays = $state(settings.graceDays);
+  let graceDaysChanged = $state(false);
   let cap = $state(capOn(session.today));
   let capChanged = $state(false);
   let proofThreshold = $state(proofThresholdOn(session.today));
@@ -54,12 +56,14 @@
         periodNumberingFrom: numberingFromChanged ? numberingFrom : undefined,
         gradeTerms: Object.fromEntries(GRADES.map((g) => [g, gradeTermsChanged[g] ? gradeTerms[g] : undefined])),
         cap: capChanged ? cap : undefined,
+        graceDays: graceDaysChanged ? graceDays : undefined,
         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
         permissions: Object.fromEntries(PERMISSION_ACTIONS.map((a) => [a, permsChanged[a] ? perms[a] : undefined])),
         latePct: latePctChanged && latePct.trim() !== '' ? latePct : undefined,
       }, froms);
       latePctChanged = false;
       capChanged = false;
+      graceDaysChanged = false;
       proofThresholdChanged = false;
       policyDateChanged = false;
       numberingFromChanged = false;
@@ -152,6 +156,10 @@
       <input data-testid="setting-period-numbering-from" placeholder="blank: off" bind:value={numberingFrom} oninput={() => { error = ''; numberingFromChanged = true; }} onkeydown={() => { error = ''; numberingFromChanged = true; }} />
     </label>
     <label>
+      Grace days
+      <input data-testid="setting-grace-days" inputmode="numeric" placeholder="blank: off" bind:value={graceDays} oninput={() => { error = ''; graceDaysChanged = true; }} onkeydown={() => { error = ''; graceDaysChanged = true; }} />
+    </label>
+    <label>
       Cap
       <input data-testid="setting-cap" inputmode="decimal" placeholder="blank: none" bind:value={cap} oninput={() => { error = ''; capChanged = true; }} onkeydown={() => { error = ''; capChanged = true; }} />
     </label>
@@ -189,6 +197,8 @@
   <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate}</span> (blank: the sheet's today; a claim dated before it rounds half up, on or after it half to even)</p>
 
   <p>Period numbering from: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</span> (blank: off; on or after it, a claim opened is numbered within its period, or X-n in no period)</p>
+
+  <p>Grace days: <span data-testid="setting-grace-days-current">{settings.graceDays}</span> (blank: off; when today is changed, an open period whose to-date plus them is before the new today is closed)</p>
 
   <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
 

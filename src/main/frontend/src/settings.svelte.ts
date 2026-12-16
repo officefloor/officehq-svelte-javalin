@@ -41,7 +41,10 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
   /** Every value recorded for the dated settings, by key, oldest from-date first. */
   history: Partial<Record<DatedKey, Dated[]>>;
   /** The roles set for each action (comma separated); '' when blank (the standing rule). */
-  permissions: Record<PermissionAction, string> };
+  permissions: Record<PermissionAction, string>;
+  /** Grace days (whole days, not dated); '' when blank (off). When the sheet's today is changed, every
+   *  open period whose to-date plus them is before the new today is closed. */
+  graceDays: string };
 
 export const ROLES = ['clerk', 'steward'] as const;
 /** The roles a user name can be given: a viewer sees everything and can change nothing. */
@@ -53,7 +56,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions() });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '' });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -75,6 +78,7 @@ function apply(s: Settings): void {
   settings.cap = s.cap ?? '';
   settings.history = s.history ?? {};
   settings.permissions = { ...noPermissions(), ...(s.permissions ?? {}) };
+  settings.graceDays = s.graceDays ?? '';
 }
 
 /** The key's value in force on the date; '' when none is recorded on or before it, or it is blank. */
@@ -137,14 +141,14 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions() });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '' });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; permissions?: Partial<Record<PermissionAction, string>> },
+export async function saveSettings(sheet: string, changed: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string },
   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
-  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; from?: Partial<Record<DatedKey, string>> } = {};
+  const body: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; from?: Partial<Record<DatedKey, string>> } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -194,6 +198,11 @@ export async function saveSettings(sheet: string, changed: { clerkLimit?: string
     const v = changed.proofThreshold.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the proof threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
     body.proofThreshold = v;
+  }
+  if (changed.graceDays !== undefined) {
+    const v = changed.graceDays.trim();
+    if (v && !DAYS.test(v)) throw new Error('Enter the grace days as a whole number of days, 0 or more, or leave it blank for off.');
+    body.graceDays = v;
   }
   if (changed.permissions !== undefined) {
     const out: Partial<Record<PermissionAction, string>> = {};

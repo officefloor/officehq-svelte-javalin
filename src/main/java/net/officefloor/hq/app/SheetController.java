@@ -46,12 +46,28 @@ public final class SheetController {
             throw new BadRequestResponse("Enter today as a date (YYYY-MM-DD).");
         }
         try (Connection c = Database.dataSource().getConnection()) {
-            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-                ps.setDate(1, Date.valueOf(date));
-                ps.setString(2, id);
-                if (ps.executeUpdate() == 0) {
-                    throw new NotFoundResponse("No such sheet");
+            c.setAutoCommit(false);
+            java.util.List<PeriodController.Period> closed;
+            try {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                    ps.setDate(1, Date.valueOf(date));
+                    ps.setString(2, id);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("No such sheet");
+                    }
                 }
+                // Auto close: the open periods past their grace days, closed as a close by hand would.
+                closed = PeriodController.autoClose(c, id, date);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            String user = Audit.user(ctx);
+            for (PeriodController.Period p : closed) {
+                Audit.change("PERIOD_CLOSED", id, user, "period=" + p.name(), "total=" + p.closedTotal(), "auto=yes");
             }
             ctx.json(Map.of("id", id, "today", today(c, id).toString()));
         }
