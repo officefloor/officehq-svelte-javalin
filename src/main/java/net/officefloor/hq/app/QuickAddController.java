@@ -64,8 +64,9 @@ public final class QuickAddController {
             if (personId == null) {
                 name = typed;
                 before.add(Rollup.take(c, sheet));
-                personId = PersonController.insert(c, sheet, name, "A");
-                entries.add(Audit.line("PERSON_ADDED", sheet, user, "name", name, "grade", "A"));
+                String grade = SettingsController.defaultGrade(c, sheet);
+                personId = PersonController.insert(c, sheet, name, grade);
+                entries.add(Audit.line("PERSON_ADDED", sheet, user, "name", name, "grade", grade));
             }
             PersonController.refuseIfRetired(c, sheet, personId, date);
             LocalDate dueBy = SettingsController.dueBy(c, sheet, personId, date);

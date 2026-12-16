@@ -98,6 +98,7 @@ public final class SettingsController {
         boolean setEscalate = req != null && req.escalateAfter() != null;
         boolean setReviewSla = req != null && req.reviewSla() != null;
         boolean setProofKinds = req != null && req.proofKinds() != null;
+        boolean setDefaultGrade = req != null && req.defaultGrade() != null;
         boolean setParent = req != null && req.parent() != null;
         boolean setFiscal = req != null && req.fiscalStartMonth() != null;
         boolean setProof = req != null && req.proofThreshold() != null;
@@ -123,7 +124,7 @@ public final class SettingsController {
             }
         }
         boolean setPerms = !perms.isEmpty();
-        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setProofKinds && !setParent && !setFiscal) {
+        if (!setPerms && !setLimit && !setFloor && !setRounding && !setTerms && !setLate && !setPolicy && !setNumbering && !setGrace && !setEntry && !setGradeTerms && !setGradeGrace && !setGradeProof && !setCap && !setProof && !setNote && !setReview && !setPot && !setAlert && !setEscalate && !setReviewSla && !setDefaultGrade && !setProofKinds && !setParent && !setFiscal) {
             throw new BadRequestResponse("no setting was given");
         }
         BigDecimal limit = null;
@@ -356,6 +357,17 @@ public final class SettingsController {
                 reviewSla = Integer.parseInt(text);
             }
         }
+        // The default grade: one of the grades; blank (null) means A.
+        String defaultGrade = null;
+        if (setDefaultGrade) {
+            String text = req.defaultGrade().trim();
+            if (!text.isEmpty()) {
+                if (!GRADES.contains(text)) {
+                    throw new BadRequestResponse("the default grade must be A, B or C, or blank");
+                }
+                defaultGrade = text;
+            }
+        }
         // The proof kinds: each a kind a proof may be, listed once, in the order typed; blank for none.
         String proofKinds = null;
         if (setProofKinds) {
@@ -541,6 +553,16 @@ public final class SettingsController {
                 entries.add(Audit.line("SETTING_CHANGED", sheet, user,
                         "key", "review-sla", "value", reviewSla == null ? "" : reviewSla.toString()));
             }
+            if (setDefaultGrade) {
+                before.add(Rollup.take(c, sheet));
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
+                    ps.setString(1, defaultGrade);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                entries.add(Audit.line("SETTING_CHANGED", sheet, user,
+                        "key", "default-grade", "value", defaultGrade == null ? "" : defaultGrade));
+            }
             if (setProofKinds) {
                 before.add(Rollup.take(c, sheet));
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
@@ -688,6 +710,8 @@ public final class SettingsController {
         out.put("escalateAfter", escalate == null ? "" : escalate.toString());
         Integer sla = reviewSla(c, sheet);
         out.put("reviewSla", sla == null ? "" : sla.toString());
+        String storedGrade = storedDefaultGrade(c, sheet);
+        out.put("defaultGrade", storedGrade == null ? "" : storedGrade);
         out.put("proofKinds", String.join(",", proofKinds(c, sheet)));
         String parent = parent(c, sheet);
         out.put("parent", parent == null ? "" : parent);
@@ -1071,6 +1095,22 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's default grade as stored: null when blank. */
+    static String storedDefaultGrade(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The grade a new person gets when none is given: the sheet's default grade, A when blank. */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        String grade = storedDefaultGrade(c, sheet);
+        return grade == null ? "A" : grade;
+    }
+
     /** The sheet's review SLA in days: null when blank (none). */
     static Integer reviewSla(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
@@ -1284,7 +1324,7 @@ public final class SettingsController {
             Map<String, String> gradeTerms, String cap, Map<String, String> from, String proofThreshold,
             Map<String, String> permissions, String graceDays, String noteThreshold, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth,
-            String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) {
+            String alertThreshold, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
     }
 
     /** A delegation of the steward role: to a user, by a steward, from and to a date inclusive. */

@@ -89,6 +89,11 @@ public final class PersonController {
         ImportRequest body = ctx.bodyAsClass(ImportRequest.class);
         String text = body == null || body.text() == null ? "" : body.text();
         List<PersonRequest> lines = new ArrayList<>();
+        // A line with a blank grade takes the sheet's default grade.
+        String defaultGrade;
+        try (Connection c = Database.dataSource().getConnection()) {
+            defaultGrade = SettingsController.defaultGrade(c, sheet);
+        }
         int n = 0;
         for (String raw : text.split("\\r?\\n")) {
             n++;
@@ -100,7 +105,7 @@ public final class PersonController {
                 throw new BadRequestResponse("line " + n + ": give name,grade,terms,contact");
             }
             try {
-                lines.add(valid(new PersonRequest(parts[0], parts[1].strip(), null, null,
+                lines.add(valid(new PersonRequest(parts[0], parts[1].isBlank() ? defaultGrade : parts[1].strip(), null, null,
                         parts.length > 2 ? parts[2] : null, null, parts.length > 3 ? parts[3] : null, null)));
             } catch (BadRequestResponse e) {
                 throw new BadRequestResponse("line " + n + ": " + e.getMessage());
