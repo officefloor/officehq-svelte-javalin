@@ -125,7 +125,7 @@ public final class PasteController {
     private static void insert(Connection c, String sheet, String user, Line l) throws SQLException {
         ClaimController.Valid v = l.claim();
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ref, ref_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ref, ref_key, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, l.personId());
@@ -136,6 +136,7 @@ public final class PasteController {
             ps.setBoolean(7, l.lateEntry());
             ps.setString(8, v.ref());
             ps.setString(9, ClaimController.refKey(v.ref()));
+            ps.setInt(10, ClaimController.termsFor(c, sheet, l.personId(), v.date()));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

@@ -102,7 +102,7 @@ public final class ClaimController {
             refuseIfRefUsed(c, sheet, v.ref(), null);
             boolean lateEntry = PeriodController.softClosed(c, sheet, dueBy);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, ref_key, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, ref_key, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -115,6 +115,7 @@ public final class ClaimController {
                 ps.setString(9, v.ref());
                 ps.setString(10, refKey(v.ref()));
                 ps.setString(11, v.tags());
+                ps.setInt(12, termsFor(c, sheet, personId, v.date()));
                 ps.executeUpdate();
                 recordTags(c, sheet, v.tags());
                 long claimId;
@@ -1001,7 +1002,7 @@ public final class ClaimController {
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number,"
-                                + " opened_by, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)",
+                                + " opened_by, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, original.personId());
@@ -1016,6 +1017,7 @@ public final class ClaimController {
                     ps.setBoolean(10, original.lateEntry());
                     // The piece carries the original's tags.
                     ps.setString(11, tagText(original.tags()));
+                    ps.setInt(12, termsFor(c, sheet, original.personId(), claimDate));
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -1486,10 +1488,14 @@ public final class ClaimController {
      * grade in force on that date, the sheet's terms in force on that date.
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
+        return HolidayController.businessDaysAfter(c, sheet, claimDate, termsFor(c, sheet, personId, claimDate));
+    }
+
+    /** The terms a claim of the person on the date is fixed with: the person's own, else their grade's then. */
+    static int termsFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
         Integer own = PersonController.termsOf(c, sheet, personId);
-        int terms = own != null ? own
+        return own != null ? own
                 : SettingsController.termsFor(c, sheet, PersonController.gradeOn(c, personId, claimDate), claimDate);
-        return HolidayController.businessDaysAfter(c, sheet, claimDate, terms);
     }
 
     /**

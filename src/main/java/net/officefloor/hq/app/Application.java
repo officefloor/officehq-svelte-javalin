@@ -50,7 +50,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
             config.routes.get("/api/sheets/{id}/holidays", AsOf.view(HolidayController::get));
             config.routes.get("/api/sheets/{id}/tags", AsOf.view(ClaimController::tags));
-            config.routes.post("/api/sheets/{id}/holidays", change(HolidayController::create));
+            config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
             config.routes.get("/api/sheets/{id}/void-reasons", AsOf.view(VoidReasonController::get));
             config.routes.post("/api/sheets/{id}/void-reasons", change(VoidReasonController::create));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));

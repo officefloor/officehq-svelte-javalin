@@ -14,8 +14,9 @@ import java.util.List;
 
 /**
  * The sheet's holidays. A claim's due-by, fixed at its creation, counts its terms in business days,
- * skipping the weekends and the holidays on the sheet then ({@link #businessDaysAfter}); a holiday
- * added later leaves existing due-by dates as they are.
+ * skipping the weekends and the holidays on the sheet then ({@link #businessDaysAfter}). A holiday
+ * added later re-fixes the due-by of every claim that is not SETTLED or VOID and whose due-by is on
+ * or after it ({@link #redate}).
  */
 public final class HolidayController {
 
@@ -51,6 +52,7 @@ public final class HolidayController {
                 }
                 throw e;
             }
+            redate(c, sheet, day);
             Audit.change("HOLIDAY_ADDED", sheet, by, "date=" + day);
             ctx.json(list(c, sheet));
         }
@@ -77,6 +79,35 @@ public final class HolidayController {
             }
         }
         return out;
+    }
+
+    /**
+     * Works out again, over the sheet's holidays now, the due-by of every claim of the sheet that is
+     * not SETTLED or VOID and whose due-by is on or after the holiday: from the claim's date, with the
+     * terms it was fixed with.
+     */
+    private static void redate(Connection c, String sheet, LocalDate holiday) throws SQLException {
+        java.util.Set<LocalDate> holidays = new java.util.HashSet<>();
+        for (String d : list(c, sheet)) {
+            holidays.add(LocalDate.parse(d));
+        }
+        try (PreparedStatement sel = c.prepareStatement(
+                "SELECT id, claim_date, terms, due_by FROM claim WHERE sheet_id = ? AND status NOT IN ('SETTLED', 'VOID')"
+                        + " AND due_by >= ?");
+                PreparedStatement upd = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
+            sel.setString(1, sheet);
+            sel.setDate(2, Date.valueOf(holiday));
+            try (ResultSet rs = sel.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate dueBy = businessDaysAfter(holidays, rs.getDate(2).toLocalDate(), rs.getInt(3));
+                    if (!dueBy.equals(rs.getDate(4).toLocalDate())) {
+                        upd.setDate(1, Date.valueOf(dueBy));
+                        upd.setLong(2, rs.getLong(1));
+                        upd.executeUpdate();
+                    }
+                }
+            }
+        }
     }
 
     /**
