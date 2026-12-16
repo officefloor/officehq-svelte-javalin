@@ -37,7 +37,7 @@ public final class Rollup {
     public static Snapshot take(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.bySheet(c, sheet);
-        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+        Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet);
         Map<Long, Figures> people = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dues = new ArrayList<>();

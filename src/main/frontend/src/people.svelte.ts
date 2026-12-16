@@ -271,8 +271,10 @@ export function counts(c: Claim): boolean {
   return isOpen(c) || c.status === 'SETTLED';
 }
 
-/** Whether a claim is dated within one of its person's holds. */
+/** Whether a claim is dated within one of its person's holds; once the sheet's today reaches the
+ *  person's retirement date, every claim of theirs is (retirement leaves them out as a hold would). */
 export function withinHold(c: Claim, p: Person): boolean {
+  if (p.retiredFrom != null && p.retiredFrom <= session.today) return true;
   return p.holds.some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
 }
 

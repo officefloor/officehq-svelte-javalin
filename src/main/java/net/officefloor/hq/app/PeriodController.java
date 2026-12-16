@@ -254,7 +254,7 @@ public final class PeriodController {
                 }
             }
         }
-        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsBySheet(c, sheet);
+        Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet);
         for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.bySheet(c, sheet).entrySet()) {
             for (ClaimController.Claim claim : e.getValue()) {
                 if (!PersonController.countsAsOf(claim, holds.getOrDefault(e.getKey(), List.of()), to)) {

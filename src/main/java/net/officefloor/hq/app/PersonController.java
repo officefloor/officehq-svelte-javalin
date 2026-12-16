@@ -296,7 +296,7 @@ public final class PersonController {
             Rollup.Snapshot before = Rollup.take(c, sheet);
             // An OPEN claim dated within one of the person's holds counts in no live total, so a
             // statement neither counts nor binds it (whatever an earlier statement bound).
-            List<Hold> holds = holdsBySheet(c, sheet).getOrDefault(personId, List.of());
+            List<Hold> holds = countingHoldsBySheet(c, sheet).getOrDefault(personId, List.of());
             List<ClaimController.Claim> counted = ClaimController.bySheet(c, sheet)
                     .getOrDefault(personId, List.of()).stream()
                     .filter(x -> x.status().equals("SETTLED")
@@ -676,6 +676,30 @@ public final class PersonController {
         }
         return out;
     }
+
+    /**
+     * Each person's holds as the live totals apply them, by person id: their own holds, plus, for a
+     * person whose retirement date the sheet's today has reached, a hold over every date (their OPEN
+     * and PENDING claims not bound by a statement leave the live totals, as a hold's would).
+     */
+    static Map<Long, List<Hold>> countingHoldsBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Hold>> out = holdsBySheet(c, sheet);
+        LocalDate today = SheetController.today(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL AND retired_from <= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, java.sql.Date.valueOf(today));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(RETIRED);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The hold a reached retirement counts as: over every date. */
+    static final Hold RETIRED = new Hold("0000-01-01", null);
 
     /** A 409 (writing nothing) when the person is retired from a date before {@code date}. */
     static void refuseIfRetired(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
