@@ -51,12 +51,32 @@ export function rateOn(grade: Grade, date: string | null): string | undefined {
   return best?.pct;
 }
 
-/** An amount (in cents) times a rate, divided by 100, rounded half to even, in cents, and at least
- *  the sheet's floor (a correction, a negative amount, has no floor); null with no rate. */
-function dueCents(amountCents: number, pct: string | undefined): number | null {
+/** The policy date in force: the one set, else the sheet's today. */
+function policyDate(): string | null {
+  return settings.policyDate || session.today;
+}
+
+/** Whether a claim dated `date` rounds half up (dated before the policy date); else half to even. */
+function halfUp(date: string): boolean {
+  const policy = policyDate();
+  return policy !== null && date < policy;
+}
+
+/** The date a claim rounds by: a correction's is that of the claim it corrects, else its own. */
+function roundingDate(c: Claim, p: Person): string {
+  if (c.corrects !== null) {
+    const corrected = p.claims.find((k) => k.number === c.corrects);
+    if (corrected) return corrected.date;
+  }
+  return c.date;
+}
+
+/** An amount (in cents) times a rate, divided by 100, rounded to the cent by the policy date, and
+ *  at least the sheet's floor (a correction, a negative amount, has no floor); null with no rate. */
+function dueCents(amountCents: number, pct: string | undefined, up: boolean): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent.
-  const due = roundedHundredth(BigInt(amountCents) * BigInt(cents(pct)));
+  const due = roundedHundredth(BigInt(amountCents) * BigInt(cents(pct)), up);
   return amountCents < 0 ? due : Math.max(due, cents(settings.floor));
 }
 
@@ -72,7 +92,7 @@ export function isCorrection(c: Claim): boolean {
  */
 export function claimDue(c: Claim, p: Person): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date));
+  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)));
   return figure === null ? null : figure + lateCents(c, figure, session.today);
 }
 
@@ -83,22 +103,23 @@ function daysBetween(from: string, to: string): number {
 
 /**
  * A claim's late charge, in cents: when it is overdue, the sheet's late percent of its figure (the
- * bound figure when stated, else the live one) for every full 30 days overdue, rounded half to
- * even. Never bound by a statement; frozen into the due when the claim is settled.
+ * bound figure when stated, else the live one) for every full 30 days overdue, rounded to the
+ * cent by the policy date. Never bound by a statement; frozen into the due when the claim is settled.
  */
 export function lateCents(c: Claim, figureCents: number, today: string | null): number {
   if (!overdue(c, today) || today === null || isCorrection(c)) return 0;
   const periods = Math.floor(daysBetween(dueBy(c), today) / 30);
   if (periods <= 0) return 0;
-  return roundedHundredth(BigInt(figureCents) * BigInt(cents(settings.latePct)) * BigInt(periods));
+  return roundedHundredth(BigInt(figureCents) * BigInt(cents(settings.latePct)) * BigInt(periods), halfUp(c.date));
 }
 
-/** A product in 1/10000 of a cent, rounded half to even to the cent (symmetric about zero). */
-function roundedHundredth(exact: bigint): number {
-  if (exact < 0n) return -roundedHundredth(-exact);
+/** A product in 1/10000 of a cent, rounded to the cent half up (`up`) or half to even, symmetric
+ *  about zero. */
+function roundedHundredth(exact: bigint, halfUp: boolean): number {
+  if (exact < 0n) return -roundedHundredth(-exact, halfUp);
   const whole = exact / 10000n;
   const rest = exact % 10000n;
-  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
+  const up = rest > 5000n || (rest === 5000n && (halfUp || whole % 2n === 1n));
   return Number(up ? whole + 1n : whole);
 }
 

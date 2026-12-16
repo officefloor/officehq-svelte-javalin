@@ -20,6 +20,8 @@ import java.util.regex.Pattern;
  * decimals, 0.00 unless set: an overdue claim's due gains it for every full 30 days overdue) and the role of each
  * user name (clerk, the default for any name, or steward). A clerk can settle a claim only when
  * its due is at or below the clerk limit (a due of n/a is within any limit); a steward settles any.
+ * The policy date (blank: the sheet's today) decides how a claim's live figures round: a claim
+ * dated before it rounds half up, one dated on or after it half to even.
  */
 public final class SettingsController {
 
@@ -27,6 +29,7 @@ public final class SettingsController {
     public static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final Pattern MONEY = Pattern.compile("\\d+(\\.\\d{1,2})?|\\.\\d{1,2}");
+    private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
 
     private SettingsController() {
@@ -72,6 +75,19 @@ public final class SettingsController {
                 throw new BadRequestResponse("Enter the late percent as a percent of 0.00 or more, with up to two decimals.");
             }
             latePct = new BigDecimal(rawLate).setScale(2);
+        }
+        String rawPolicy = body == null || body.policyDate() == null ? null : body.policyDate().trim();
+        java.time.LocalDate policyDate = null;
+        if (rawPolicy != null && !rawPolicy.isEmpty()) {
+            String refusal = "Enter the policy date as YYYY-MM-DD, or leave it blank for the sheet's today.";
+            if (!DATE.matcher(rawPolicy).matches()) {
+                throw new BadRequestResponse(refusal);
+            }
+            try {
+                policyDate = java.time.LocalDate.parse(rawPolicy);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BadRequestResponse(refusal);
+            }
         }
         BigDecimal floor = null;
         if (rawFloor != null) {
@@ -123,6 +139,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=late-pct",
                         "value=" + latePct.toPlainString());
+            }
+            if (rawPolicy != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET policy_date = ? WHERE id = ?")) {
+                    ps.setObject(1, policyDate == null ? null : java.sql.Date.valueOf(policyDate), java.sql.Types.DATE);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=policy-date",
+                        "value=" + (policyDate == null ? "" : policyDate.toString()));
             }
             ctx.json(settings(c, sheet));
         }
@@ -213,6 +238,23 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's policy date as set; null when blank (the sheet's today is then the policy date). */
+    static java.time.LocalDate policyDateSet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The policy date in force: the one set, else the sheet's today. */
+    static java.time.LocalDate policyDate(Connection c, String sheet) throws SQLException {
+        java.time.LocalDate set = policyDateSet(c, sheet);
+        return set != null ? set : SheetController.today(c, sheet);
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         BigDecimal floor = floor(c, sheet);
@@ -227,10 +269,15 @@ public final class SettingsController {
             }
         }
         return new Settings(limit == null ? null : limit.setScale(2).toPlainString(), floor.toPlainString(),
-                terms(c, sheet), latePct(c, sheet).toPlainString(), roles);
+                terms(c, sheet), latePct(c, sheet).toPlainString(), roles, policyDateSetString(c, sheet));
     }
 
-    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct) {
+    private static String policyDateSetString(Connection c, String sheet) throws SQLException {
+        java.time.LocalDate d = policyDateSet(c, sheet);
+        return d == null ? "" : d.toString();
+    }
+
+    public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -240,6 +287,7 @@ public final class SettingsController {
     }
 
     /** The sheet's settings; {@code clerkLimit} is null when there is no limit. */
-    public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles) {
+    public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
+            String policyDate) {
     }
 }

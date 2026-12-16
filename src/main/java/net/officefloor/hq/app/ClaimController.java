@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * <p>
  * A claim with a negative amount is a correction: it names, by number, a SETTLED claim of the same
  * person that it corrects, and is refused otherwise. Its due is its amount times the rate, rounded
- * like any claim, with no floor and no late charge.
+ * by the date of the claim it corrects, with no floor and no late charge.
  */
 public final class ClaimController {
 
@@ -312,14 +312,17 @@ public final class ClaimController {
     /**
      * The claim's due at the rate in force for its person's grade on the claim's date (the rate with
      * the latest from-date on or before it; an undated rate applies from the beginning of time):
-     * amount × rate ÷ 100, rounded half to even to the cent, and at least the sheet's floor (a
+     * amount × rate ÷ 100, rounded to the cent by the policy date ({@link #rounding}; a correction
+     * by the date of the claim it corrects), and at least the sheet's floor (a
      * correction has no floor); null when no rate applies.
      */
     static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, (SELECT r.pct FROM rate r WHERE r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOnSql("c.claim_date")
                         + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
-                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1), s.floor"
+                        + " ORDER BY r.from_date DESC NULLS LAST LIMIT 1), s.floor,"
+                        + " COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = c.sheet_id AND k.person_id = c.person_id"
+                        + " AND k.number = c.corrects LIMIT 1), c.claim_date), COALESCE(s.policy_date, s.today)"
                         + " FROM claim c JOIN sheet s ON s.id = c.sheet_id JOIN person p ON p.id = c.person_id"
                         + " WHERE c.id = ? AND c.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -330,7 +333,8 @@ public final class ClaimController {
                 if (pct == null) {
                     return null;
                 }
-                BigDecimal due = rs.getBigDecimal(1).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+                BigDecimal due = rs.getBigDecimal(1).multiply(pct).movePointLeft(2)
+                        .setScale(2, rounding(rs.getDate(4).toLocalDate(), rs.getDate(5).toLocalDate()));
                 BigDecimal floor = rs.getBigDecimal(3);
                 boolean correction = rs.getBigDecimal(1).signum() < 0;
                 return !correction && floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
@@ -338,19 +342,27 @@ public final class ClaimController {
         }
     }
 
-    /** What the late charge depends on: the sheet's today, terms and late percent. */
-    record Late(LocalDate today, int terms, BigDecimal pct) {
+    /**
+     * How a claim dated {@code claimDate} rounds its live figures: half up when it is dated before
+     * the policy date, half to even when on or after it.
+     */
+    static RoundingMode rounding(LocalDate claimDate, LocalDate policyDate) {
+        return claimDate.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
+    }
+
+    /** What the late charge depends on: the sheet's today, terms, late percent and policy date. */
+    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policyDate) {
     }
 
     static Late late(Connection c, String sheet) throws SQLException {
         return new Late(SheetController.today(c, sheet), SettingsController.terms(c, sheet),
-                SettingsController.latePct(c, sheet));
+                SettingsController.latePct(c, sheet), SettingsController.policyDate(c, sheet));
     }
 
     /**
      * The figure with its late charge on top: an OPEN claim overdue (its date plus the terms before
      * today) gains the late percent of the figure for every full 30 days it is overdue, rounded
-     * half to even to the cent. Null stays null.
+     * to the cent by the policy date ({@link #rounding}). Null stays null.
      */
     static BigDecimal withLate(BigDecimal figure, Late late, String status, LocalDate claimDate) {
         if (figure == null || !"OPEN".equals(status) || late.today() == null) {
@@ -362,7 +374,7 @@ public final class ClaimController {
             return figure;
         }
         BigDecimal charge = figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
-                .movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+                .movePointLeft(2).setScale(2, rounding(claimDate, late.policyDate()));
         return figure.add(charge).setScale(2);
     }
 
