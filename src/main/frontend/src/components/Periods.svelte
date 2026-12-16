@@ -176,6 +176,24 @@
     }
   }
 
+  async function undoRollover(): Promise<void> {
+    if (rolling) return; // a second press before the first has answered
+    rolloverError = '';
+    rolling = true;
+    try {
+      people.periods = await postJson<Period[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/periods/rollover/undo`, {});
+    } catch (e) {
+      rolloverError = e instanceof HttpError && e.status === 403
+        ? 'Only the steward who rolled the year over may undo it.'
+        : e instanceof HttpError && e.status === 409
+        ? 'The last rollover cannot be undone: it was already undone, made on an earlier day, or a claim now belongs to a period it made.'
+        : 'The rollover could not be undone.';
+    } finally {
+      rolling = false;
+    }
+  }
+
   let quarterYear = $state('');
 
   async function generateQuarters(event: SubmitEvent): Promise<void> {
@@ -369,6 +387,7 @@
       <input data-testid="rollover-year" bind:value={rolloverYear} oninput={() => (rolloverError = '')} />
     </label>
     <button type="submit" data-testid="rollover" disabled={rolling}>Roll the year over</button>
+    <button type="button" data-testid="rollover-undo" disabled={rolling} onclick={undoRollover}>Undo the last rollover</button>
     {#if rolloverMade !== null}<span>Made <strong data-testid="rollover-made">{rolloverMade}</strong></span>{/if}
     {#if rolloverError}<p data-testid="rollover-error">{rolloverError}</p>{/if}
   </form>

@@ -54,6 +54,16 @@ public final class ViewerGuard {
             ctx.skipRemainingHandlers();
             return;
         }
+        if (path.endsWith("/periods/generate") || path.endsWith("/periods/generate-fy")
+                || path.endsWith("/periods/generate-quarters")) {
+            // Generating periods goes through with none made.
+            try (Connection c = Database.dataSource().getConnection()) {
+                SheetController.today(c, sheet); // 404 when the sheet was never loaded
+                ctx.json(new PeriodController.Generated(0, PeriodController.bySheet(c, sheet)));
+            }
+            ctx.skipRemainingHandlers();
+            return;
+        }
         String doneKey = BULK.get(last);
         if (doneKey != null) {
             ClaimController.BulkRequest req = ctx.bodyAsClass(ClaimController.BulkRequest.class);
