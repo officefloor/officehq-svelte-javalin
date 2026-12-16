@@ -1256,6 +1256,24 @@
   const band = $derived(personBand(person));
   const overdueTotal = $derived(money(overdueCents(person)));
   const aged = $derived(agedCents(person));
+  // One line per dated thing about them, in date order; on one date their grade changes come
+  // first, then claims (by their line's text), holds, retirements and unretirements.
+  const timeline = $derived.by(() => {
+    const items: { date: string; rank: number; seq: number; text: string }[] = [];
+    for (const g of person.grades) if (g.from) items.push({ date: g.from, rank: 0, seq: 0, text: `grade ${g.grade}` });
+    for (const c of person.claims) items.push({ date: c.date, rank: 1, seq: 0, text: `claim ${c.amount} ${c.status}` });
+    for (const h of person.holds) items.push({ date: h.from, rank: 2, seq: 0, text: h.to ? `hold to ${h.to}` : 'hold' });
+    for (const r of person.retirements) {
+      items.push({ date: r.from, rank: 3, seq: 0, text: 'retired' });
+      items.push({ date: r.to, rank: 4, seq: 0, text: 'unretired' });
+    }
+    if (person.retiredFrom) items.push({ date: person.retiredFrom, rank: 3, seq: 1, text: 'retired' });
+    return items
+      .map((it, i) => ({ ...it, i }))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank || a.seq - b.seq
+        || (a.rank === 1 ? (a.text < b.text ? -1 : a.text > b.text ? 1 : 0) : 0) || a.i - b.i)
+      .map((it) => `${it.date} ${it.text}`);
+  });
 
   function reset(): void {
     amount = '';
@@ -1428,6 +1446,12 @@
     }
   }
 
+  /** Whether the store refused an edit because the claim's amount is its lines' total. */
+  function hasLinesRefusal(e: HttpError): boolean {
+    const title = (e.body as { title?: unknown } | undefined)?.title;
+    return typeof title === 'string' && title.includes('lines');
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -1486,6 +1510,12 @@
         ? id === null ? "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, exceeds what remains of the claim it corrects, or its reference is already used on the sheet."
           : "The claim's due-by is inside a closed period, its date is after the person retired, corrects no settled claim of this person, exceeds what remains of the claim it corrects, its reference is already used on the sheet, or is no longer a draft."
         : id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+      // A claim with lines has their total as its amount: no amount typed in its editor can be
+      // saved, so the editor closes (letting go of its lock) and the form is back to adding.
+      if (id !== null && e instanceof HttpError && e.status === 409 && hasLinesRefusal(e)) {
+        reset();
+        release(id);
+      }
     } finally {
       saving = false;
     }
@@ -1567,6 +1597,13 @@
       <ul>
         {#each person.statements as line, i (i)}
           <li data-testid="person-statement-line-line">{line}</li>
+        {/each}
+      </ul>
+    </td>
+    <td>
+      <ul>
+        {#each timeline as line, i (i)}
+          <li data-testid="person-timeline-line">{line}</li>
         {/each}
       </ul>
     </td>
