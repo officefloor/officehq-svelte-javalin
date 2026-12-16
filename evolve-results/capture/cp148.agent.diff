@@ -1,0 +1,32 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 27086447..fc59b559 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -607,9 +607,10 @@ export function active(p: Person): boolean {
+   return p.claims.some((c) => isOpen(c) && countsLive(c, p) && since <= c.date && c.date <= session.today);
+ }
+ 
+-/** The sum of a person's claims that count live (open unless held, or SETTLED), in cents. */
++/** The sum of a person's claims that count live (open unless held, or SETTLED), in cents,
++ *  leaving out claims that correct another. */
+ export function claimedCents(p: Person): number {
+-  return p.claims.reduce((sum, c) => sum + (countsLive(c, p) ? cents(c.amount) : 0), 0);
++  return p.claims.reduce((sum, c) => sum + (countsLive(c, p) && c.corrects == null ? cents(c.amount) : 0), 0);
+ }
+ 
+ /**
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 76f5b05c..32d5dc10 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -66,7 +66,9 @@ public final class Rollup {
+                         if (!PersonController.countsLive(claim, held)) {
+                             continue;
+                         }
+-                        claimed = claimed.add(new BigDecimal(claim.amount()));
++                        if (claim.corrects() == null) { // a correction is left out of claimed, not of due
++                            claimed = claimed.add(new BigDecimal(claim.amount()));
++                        }
+                         BigDecimal d = ClaimController.dueNow(c, sheet, claim);
+                         if (d != null) {
+                             due = due.add(d);
