@@ -1,0 +1,64 @@
+{
+  "checkpoint": 77,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp77_note-required",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bce45d9a07ab9aaf676933f575b8516c05a3cc38",
+  "reset_sha": "",
+  "preagent_sha": "c9ea0ef79b810dd8b86addefe06961561a4ff335",
+  "prev_sha": "c9ea0ef79b810dd8b86addefe06961561a4ff335",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7387967999999999,
+    "input_tokens": 32,
+    "output_tokens": 9546,
+    "cache_read_tokens": 621264,
+    "cache_creation_tokens": 52937,
+    "num_turns": 18,
+    "duration_ms": 175779,
+    "duration_api_ms": 94623,
+    "model": "claude-opus-5-5",
+    "session_id": "ee1580b2-084f-49a9-b79c-9c51cc9ef74a",
+    "stop_reason": "success",
+    "result_text": "The note threshold is in, and `bin/e2e` passes all 4 acceptance tests.\n\n**What it does**\n- **The setting:** the sheet now has a dated note threshold, stored and set the same way as the floor and proof threshold. Each save writes `SETTING_CHANGED key=note-threshold value=<amount>`, with `from=<date>` added when a from-date is typed. Leaving it blank means there's no threshold.\n- **The rule:** a draft claim with an empty note can't be opened if its due is above the threshold in force on the claim's date. That covers opening it alone and the bulk open button (refused claims count toward \"refused\"). A refused open changes nothing and writes no audit line. The due compared is the claim's live due, after the floor and late charge.\n- **The screen:** the settings panel has the note-threshold input, its from-date and the value currently in force. A refused open shows an error on the claim that names the missing note as a possible reason.\n\n**Where the changes are**\n- **Server:** `SettingsController.java` handles validating, storing, auditing and returning the setting. `ClaimController.java` has the open check, which both single and bulk opens go through.\n- **Front end:** `SheetSettings.svelte`, `people.svelte.ts` and the error message in `PersonRow.svelte`.\n\nNo database migration was needed, because dated settings already share one table, keyed by name.\n\nOnly a draft's Open action checks the threshold. Other ways a claim can become open, such as splitting an open claim (which copies its note), don't check it. The request didn't call for that, so I left them alone.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7387967999999999,
+        "num_turns": 18,
+        "duration_ms": 175779,
+        "duration_api_ms": 94623,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp77.agent.jsonl",
+  "agent_diff_file": "cp77.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
