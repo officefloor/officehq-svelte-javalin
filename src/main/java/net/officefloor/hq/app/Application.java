@@ -64,6 +64,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFy);
+            config.routes.post("/api/sheets/{id}/periods/generate-quarters", PeriodController::generateQuarters);
             config.routes.post("/api/sheets/{id}/periods/{name}/close", PeriodController::close);
             config.routes.post("/api/sheets/{id}/periods/{name}/reopen", PeriodController::reopen);
             config.routes.post("/api/sheets/{id}/periods/{name}/lock", PeriodController::lock);

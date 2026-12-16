@@ -149,11 +149,55 @@ public final class PeriodController {
     }
 
     /**
-     * Adds one monthly period per month from {@code first} to {@code last}, leaving out a month whose
-     * name is already a period or whose days overlap one, commits with a PERIOD_ADDED line for each
-     * and answers how many were made and all periods.
+     * POST /api/sheets/{id}/periods/generate-quarters with body {"year"}: adds the four calendar
+     * quarters of the year, named &lt;yyyy&gt;-Q1 to &lt;yyyy&gt;-Q4, each as the period form would add it;
+     * a quarter whose name is already a period, or whose days overlap one, is left out. Refused
+     * (400, writing nothing) when the year is not a four-digit year. Returns how many were made and
+     * all periods.
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        FyRequest req = ctx.bodyAsClass(FyRequest.class);
+        String text = req == null || req.year() == null ? "" : req.year().trim();
+        if (!text.matches("[0-9]{4}")) {
+            throw new BadRequestResponse("the year must be a four-digit year");
+        }
+        int year = Integer.parseInt(text);
+        List<Span> spans = new ArrayList<>();
+        for (int q = 1; q <= 4; q++) {
+            YearMonth first = YearMonth.of(year, q * 3 - 2);
+            spans.add(new Span(year + "-Q" + q, first.atDay(1), first.plusMonths(2).atEndOfMonth()));
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            SheetController.today(c, sheet); // 404 when the sheet was never loaded
+            generateSpans(ctx, c, sheet, user, spans);
+        }
+    }
+
+    /** A period to generate: its name and days. */
+    private record Span(String name, LocalDate start, LocalDate end) {
+    }
+
+    /**
+     * Adds one monthly period per month from {@code first} to {@code last}, as {@link #generateSpans}.
      */
     private static void generateMonths(Context ctx, Connection c, String sheet, String user, YearMonth first, YearMonth last)
+            throws SQLException {
+        List<Span> spans = new ArrayList<>();
+        for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
+            spans.add(new Span(m.toString(), m.atDay(1), m.atEndOfMonth())); // yyyy-MM
+        }
+        generateSpans(ctx, c, sheet, user, spans);
+    }
+
+    /**
+     * Adds each span as a period, leaving out one whose name is already a period or whose days
+     * overlap one, commits with a PERIOD_ADDED line for each and answers how many were made and
+     * all periods.
+     */
+    private static void generateSpans(Context ctx, Connection c, String sheet, String user, List<Span> spans)
             throws SQLException {
         // Lock the sheet's row so periods added meanwhile cannot overlap the generated ones.
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
@@ -161,10 +205,10 @@ public final class PeriodController {
             ps.executeQuery().close();
         }
         List<String> lines = new ArrayList<>();
-        for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
-            String name = m.toString(); // yyyy-MM
-            LocalDate start = m.atDay(1);
-            LocalDate end = m.atEndOfMonth();
+        for (Span span : spans) {
+            String name = span.name();
+            LocalDate start = span.start();
+            LocalDate end = span.end();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
                 ps.setString(1, sheet);
