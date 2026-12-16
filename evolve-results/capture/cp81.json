@@ -1,0 +1,64 @@
+{
+  "checkpoint": 81,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp81_remind",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be reminded (a button on the claim): REMIND is written, naming the\nclaim like every claim line, and the claim shows the sheet's today as its reminded date. A claim\ncan be reminded once per sheet-today: a second press on the same day, or a press on a claim in any\nother status, is refused with an error on the claim and writes nothing. The reminded date is the\nlast day a reminder was written, or nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be reminded (a button on the claim): REMIND is written, naming the\nclaim like every claim line, and the claim shows the sheet's today as its reminded date. A claim\ncan be reminded once per sheet-today: a second press on the same day, or a press on a claim in any\nother status, is refused with an error on the claim and writes nothing. The reminded date is the\nlast day a reminder was written, or nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b4a0692c789c1e69e9fb076033d927448dcb5c47",
+  "reset_sha": "",
+  "preagent_sha": "92f87798971a512e69ba8e748e51e36503424c91",
+  "prev_sha": "92f87798971a512e69ba8e748e51e36503424c91",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6236602,
+    "input_tokens": 26,
+    "output_tokens": 6015,
+    "cache_read_tokens": 499641,
+    "cache_creation_tokens": 50416,
+    "num_turns": 13,
+    "duration_ms": 150909,
+    "duration_api_ms": 67460,
+    "model": "claude-opus-5-5",
+    "session_id": "dd5dc7ba-93c9-400e-a127-df788cc216b3",
+    "stop_reason": "success",
+    "result_text": "You can now remind a claim, and all 4 acceptance tests pass in `bin/e2e`.\n\n**What it does:**\n- Each claim has a **Remind** button and shows its reminded date. The date is the last sheet-today a reminder was written for it, or blank if it has never been reminded.\n- Reminding an OPEN or PENDING claim saves the sheet's today on the claim. It writes one audit line in the same form as the other claim lines: `REMIND sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 number=\u2026`.\n- These are refused, with an error on the claim and nothing written:\n  - a second reminder on the same sheet-today\n  - a claim in any status other than OPEN or PENDING\n  - a viewer, an archived sheet, or a sheet being viewed as of a date (refused the same way as every other change)\n\nNo figures or totals move, so no ROLLUP or TOTALS lines follow a REMIND line. That matches what the test expects.\n\n**Where the changes are:**\n- **Stored data:** a new migration `V51__claim_reminded.sql` adds a `reminded` date column to `claim`.\n- **Server:** a new endpoint `POST /api/sheets/{id}/claims/{claimId}/remind`, handled by `ClaimController.remind` and registered in `Application`. The claim data the server sends back now includes `reminded`.\n- **Front end:** `remindClaim` in `people.svelte.ts`, plus the `claim-reminded` value and `claim-remind` button in `Claims.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6236602,
+        "num_turns": 13,
+        "duration_ms": 150909,
+        "duration_api_ms": 67460,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp81.agent.jsonl",
+  "agent_diff_file": "cp81.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
