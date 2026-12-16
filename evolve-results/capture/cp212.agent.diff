@@ -1,0 +1,53 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index f51b7aa4..6ed3a1a9 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -1060,12 +1060,23 @@ export function overdueCents(p: Person): number {
+ }
+ 
+ /**
+- * A person's score: their settled-total (`settledTotalCents`) divided by 100, minus 5 for every
++ * The dues of a person's SETTLED claims that count and correct nothing, in cents: the settled
++ * figures their score is made of (a correction is left out).
++ */
++function scoreSettledCents(p: Person): number {
++  return p.claims
++    .filter((c) => c.status === 'SETTLED' && c.corrects == null && countsLive(c, p))
++    .reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
++}
++
++/**
++ * A person's score: the dues of their SETTLED claims that correct nothing (`scoreSettledCents`)
++ * divided by 100, minus 5 for every
+  * overdue claim of theirs that counts (`overdueClaims`), rounded half to even to a whole number.
+  */
+ export function personScore(p: Person): number {
+   // Worked in hundredths of a cent so the division by 100 stays exact.
+-  const scaled = settledTotalCents(p) - 50000 * overdueClaims(p).length; // score times 10000
++  const scaled = scoreSettledCents(p) - 50000 * overdueClaims(p).length; // score times 10000
+   const q = Math.floor(scaled / 10000);
+   const r = scaled - q * 10000;
+   const n = r > 5000 || (r === 5000 && q % 2 !== 0) ? q + 1 : q;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 3fb803c2..20b8c6f3 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -147,7 +147,7 @@ public final class Rollup {
+ 
+     /**
+      * Each person's score as the store (in this transaction) holds it now, in list order, name to
+-     * score (a list: two people may share a name): their settled-total (the dues of their SETTLED claims that count live) divided by 100,
++     * score (a list: two people may share a name): the dues of their SETTLED claims that count live and correct nothing, divided by 100,
+      * minus 5 for every open claim of theirs that counts live and is overdue, rounded half to even.
+      */
+     public static List<Map.Entry<String, Long>> scores(Connection c, String sheet) throws SQLException {
+@@ -169,6 +169,9 @@ public final class Rollup {
+                             continue;
+                         }
+                         if (claim.status().equals("SETTLED")) {
++                            if (claim.corrects() != null) {
++                                continue;
++                            }
+                             BigDecimal d = ClaimController.dueNow(c, sheet, claim);
+                             if (d != null) {
+                                 settled = settled.add(d);
