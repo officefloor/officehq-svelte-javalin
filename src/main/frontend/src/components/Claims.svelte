@@ -15,6 +15,7 @@
   let acting = $state<number | null>(null);
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
+    if (acting === c.id) return; // the last action on this claim has not answered yet
     delete claimErrors[c.id];
     acting = c.id;
     try {
@@ -45,6 +46,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
     error = '';
     saving = true;
     try {

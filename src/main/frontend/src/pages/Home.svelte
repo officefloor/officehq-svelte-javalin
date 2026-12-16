@@ -13,6 +13,7 @@
 
   async function submitToday(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (savingToday) return; // a second submit before the first has answered
     sheetError = '';
     savingToday = true;
     try {
@@ -36,6 +37,7 @@
 
   async function submitSheet(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (loading) return; // a second submit before the first has answered
     sheetError = '';
     loading = true;
     try {

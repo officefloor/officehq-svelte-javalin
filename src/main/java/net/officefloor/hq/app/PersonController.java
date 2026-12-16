@@ -50,31 +50,56 @@ public final class PersonController {
                         "name=" + body.name(), "grade=" + body.grade());
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), List.of()));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 0, List.of()));
                 }
             }
         }
     }
 
-    /** POST /api/sheets/{id}/people/{personId} — replaces the person's name and grade. */
+    /**
+     * POST /api/sheets/{id}/people/{personId} — replaces the person's name and grade. The body's
+     * {@code version} is the version the editor loaded; the save is refused (409) when someone else
+     * has saved the person since.
+     */
     public static void update(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
-        PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
+        PersonRequest raw = ctx.bodyAsClass(PersonRequest.class);
+        PersonRequest body = valid(raw);
+        if (raw.version() == null) {
+            throw new BadRequestResponse("Missing the version of the person being edited.");
+        }
+        int version = raw.version();
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                        "UPDATE person SET name = ?, grade = ?, version = version + 1"
+                                + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, body.name());
             ps.setString(2, body.grade());
             ps.setLong(3, personId);
             ps.setString(4, sheet);
+            ps.setInt(5, version);
             if (executeUnique(ps) == 0) {
+                if (exists(c, sheet, personId)) {
+                    throw new ConflictResponse(
+                            "Someone else has saved this person since you opened it. The form now shows the current values.");
+                }
                 throw new NotFoundResponse("No such person");
             }
             Audit.change("PERSON_EDITED", sheet, Audit.user(ctx),
                     "name=" + body.name(), "grade=" + body.grade());
-            ctx.json(new Person(personId, body.name(), body.grade(),
+            ctx.json(new Person(personId, body.name(), body.grade(), version + 1,
                     ClaimController.claimsBySheet(c, sheet).getOrDefault(personId, List.of())));
+        }
+    }
+
+    private static boolean exists(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 
@@ -99,28 +124,28 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("Choose a grade: A, B or C.");
         }
-        return new PersonRequest(name, grade);
+        return new PersonRequest(name, grade, body.version());
     }
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
-                    out.add(new Person(id, rs.getString(2), rs.getString(3), claims.getOrDefault(id, List.of())));
+                    out.add(new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of())));
                 }
             }
         }
         return out;
     }
 
-    public record PersonRequest(String name, String grade) {
+    public record PersonRequest(String name, String grade, Integer version) {
     }
 
-    public record Person(long id, String name, String grade, List<ClaimController.Claim> claims) {
+    public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims) {
     }
 }

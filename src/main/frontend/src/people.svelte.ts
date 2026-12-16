@@ -14,7 +14,9 @@ export type ClaimAction = 'open' | 'settle' | 'void';
 export function counts(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'SETTLED';
 }
-export type Person = { id: number; name: string; grade: Grade; claims: Claim[] };
+export type Person = { id: number; name: string; grade: Grade;
+  /** The version of the stored values, bumped by each save; an edit sends the version it loaded. */
+  version: number; claims: Claim[] };
 
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
@@ -41,8 +43,10 @@ export async function addPerson(sheet: string, name: string, grade: string): Pro
   people.list.push(created);
 }
 
-export async function updatePerson(sheet: string, id: number, name: string, grade: string): Promise<void> {
-  const saved = await postJson<Person>(`${base(sheet)}/${id}`, checked(name, grade));
+/** Save an edit of the person as loaded at `version`; the server refuses it when someone else has
+ *  saved the person since. */
+export async function updatePerson(sheet: string, id: number, version: number, name: string, grade: string): Promise<void> {
+  const saved = await postJson<Person>(`${base(sheet)}/${id}`, { ...checked(name, grade), version });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 
