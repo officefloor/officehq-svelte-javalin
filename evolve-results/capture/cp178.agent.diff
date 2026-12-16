@@ -1,0 +1,127 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+new file mode 100644
+index 00000000..a7f32921
+--- /dev/null
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -0,0 +1,24 @@
++<script lang="ts">
++  import { overdueCount, people, statusCount } from '../people.svelte';
++
++  // A steward's dashboard over the sheet: its PENDING and REVIEW claims and its overdue claims that
++  // count. Anyone not a steward (as of the date shown, when one is) sees the cells empty.
++  const steward = $derived(people.role === 'steward');
++  const pending = $derived(steward ? String(statusCount('PENDING')) : '');
++  const review = $derived(steward ? String(statusCount('REVIEW')) : '');
++  const overdue = $derived(steward ? String(overdueCount()) : '');
++</script>
++
++<section data-testid="dashboard">
++  <h2>Steward dashboard</h2>
++  <table>
++    <thead><tr><th>Pending</th><th>Review</th><th>Overdue</th></tr></thead>
++    <tbody>
++      <tr>
++        <td data-testid="dash-pending-count">{pending}</td>
++        <td data-testid="dash-review-count">{review}</td>
++        <td data-testid="dash-overdue-count">{overdue}</td>
++      </tr>
++    </tbody>
++  </table>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index a17c4fe2..e2bf6685 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -14,6 +14,7 @@
+   import Periods from '../components/Periods.svelte';
+   import SheetSettings from '../components/SheetSettings.svelte';
+   import Summary from '../components/Summary.svelte';
++  import Dashboard from '../components/Dashboard.svelte';
+   import Header from '../components/Header.svelte';
+   import Consolidated from '../components/Consolidated.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+@@ -62,7 +63,7 @@
+     }
+   }
+ 
+-  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
++  type Sheet = { id: string; today: string; people: Person[]; rates: Rate[]; holidays: string[]; tags: string[]; voidReasons: VoidReason[]; templates: Template[]; plans: Plan[]; pools: Pool[]; crews: Crew[]; comments: Record<number, string[]>; lines?: Record<number, string[]>; periods: Period[]; settings: Settings; watched: number[]; role?: string; editing: number[]; archived: boolean; lastBatch: number | null; descendants?: Descendants };
+ 
+   function show(sheet: Sheet): void {
+     session.sheet = sheet.id;
+@@ -83,6 +84,7 @@
+     people.periods = sheet.periods;
+     people.settings = sheet.settings;
+     people.watched = sheet.watched;
++    people.role = sheet.role ?? 'clerk';
+     people.editing = sheet.editing ?? [];
+     people.lastBatch = sheet.lastBatch ?? null;
+     people.descendants = sheet.descendants ?? { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
+@@ -288,7 +290,7 @@
+       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
+     </form>
+     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
+-    {#key session.sheet}<Header /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
++    {#key session.sheet}<Header /><Dashboard /><Consolidated /><Rates /><Holidays /><VoidReasons /><Templates /><Pools /><Crews /><SheetSettings /><Periods /><People /><Summary /><AuditViewer /><TreeSearch />{/key}
+   {:else}
+     <p data-testid="home-empty">Load a sheet to begin.</p>
+   {/if}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 07ca849c..4194fc5c 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -311,6 +311,8 @@ export const people = $state({
+   lines: {} as Record<number, string[]>,
+   periods: [] as Period[],
+   watched: [] as number[],
++  /** The signed-in user's role on the sheet as loaded (as of the date shown, when one is). */
++  role: 'clerk' as string,
+   editing: [] as number[],
+   /** The number of the sheet's last bulk settle batch; null when there has been none. */
+   lastBatch: null as number | null,
+@@ -1085,6 +1087,11 @@ export function statusCount(s: ClaimStatus): number {
+   return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0);
+ }
+ 
++/** How many claims on the sheet are overdue and count live, retired people's included. */
++export function overdueCount(): number {
++  return people.list.reduce((n, p) => n + overdueClaims(p).length, 0);
++}
++
+ /** The sheet's due-total in cents: every person's due-total added up, n/a skipped, trimmed. */
+ export function sheetDueCents(): number {
+   return trimmedSum(people.list.map(personDueCents).filter((c): c is number => c !== null && c !== undefined));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 30db8f9f..4c2a3445 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1795,14 +1795,14 @@ public final class PersonController {
+ 
+     /**
+      * Each person's statement lines, by person id: one per statement still standing (a cancelled
+-     * one is gone), oldest first by statement date (ties in the order of their history), as
++     * one is gone), in the order they were issued (a statement as of a past date among them), as
+      * "&lt;statement date&gt; &lt;due-total&gt;". Statements a merge or transfer brought over are among them.
+      */
+     static Map<Long, List<String>> statementsBySheet(Connection c, String sheet) throws SQLException {
+         Map<Long, List<String>> out = new java.util.HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT person_id, statement_date, stated_total FROM statement WHERE sheet_id = ? "
+-                        + "ORDER BY person_id, statement_date, seq")) {
++                        + "ORDER BY person_id, seq")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index e9cd014e..86c85666 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -283,6 +283,8 @@ public final class SheetController {
+                     "holidays", HolidayController.bySheet(c, id),
+                     "periods", PeriodController.bySheet(c, id),
+                     "settings", SettingsController.view(c, id)));
++            // The user's role on the sheet as it stands (a delegation covering its today counts).
++            out.put("role", SettingsController.role(c, id, user));
+             out.put("tags", ClaimController.tagsBySheet(c, id));
+             out.put("voidReasons", VoidReasonController.bySheet(c, id));
+             out.put("templates", TemplateController.bySheet(c, id));
