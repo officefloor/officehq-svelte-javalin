@@ -43,10 +43,11 @@
   // every action in list order) is not changed by it.
   // A restricted user sees only the people of the crews they lead or belong to (as the person with
   // their name) and that person themselves; every figure is still over everyone on the sheet.
+  // A person they added on this screen stays shown until the sheet is loaded again.
   const visibleIds = $derived.by((): Set<number> | null => {
     if (people.role !== 'restricted') return null;
     const me = personNamed(session.user);
-    const ids = new Set<number>();
+    const ids = new Set<number>(people.addedHere);
     if (!me) return ids;
     ids.add(me.id);
     for (const crew of people.crews) {
@@ -398,7 +399,10 @@
       const saved = await postJson<Person>(
         `/api/sheets/${encodeURIComponent(session.sheet)}/quick-add`, { name: quickName, amount: quickAmount });
       if (people.list.some((p) => p.id === saved.id)) update(saved);
-      else people.list.push(saved);
+      else {
+        people.list.push(saved);
+        people.addedHere.push(saved.id);
+      }
       quickName = '';
       quickAmount = '';
     } catch (e) {
@@ -555,6 +559,7 @@
       if (id === null) {
         const added = await postJson<Person>(base, { name, grade, gradeFrom, terms, termsFrom, contact, tags });
         people.list.push(added);
+        people.addedHere.push(added.id);
         useTags(added);
       } else {
         const saved = await postJson<Person>(`${base}/${id}`, { name, grade, gradeFrom, terms, termsFrom, contact, tags, version: editingVersion });

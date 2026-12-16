@@ -75,6 +75,7 @@
     session.archived = sheet.archived;
     todayInput = sheet.today;
     people.list = sheet.people;
+    people.addedHere = [];
     people.rates = sheet.rates;
     people.holidays = sheet.holidays ?? [];
     people.tags = sheet.tags ?? [];

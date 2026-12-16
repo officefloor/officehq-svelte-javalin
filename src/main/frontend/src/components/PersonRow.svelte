@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { shows } from '../columns.svelte';
   import { session } from '../session.svelte';
-  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, planNextDates, retired, reviewLate, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
+  import { SIGNED_AMOUNT, active, agedCents, backingCents, claimedCents, deferred, dueBy, dueCents, excessCents, gradeOn, shownName, overdue, overdueCents, overdueClaims, personCutCents, openTotalCents, settledTotalCents, money, moneyOrNa, people, periodOf, patronsOf, personPeriodDueCents, personPeriodCarriedCents, personDueCents, personScore, planNextDates, retired, reviewLate, selection, showTags, useTags, type Claim, type Person, type Plan, type Pool, type Crew } from '../people.svelte';
   import { HttpError, getJson, postJson } from '../api/http';
   import { untrack } from 'svelte';
 
@@ -1104,6 +1104,7 @@
   const settledTotal = $derived(money(settledTotalCents(person)));
   const openTotal = $derived(money(openTotalCents(person)));
   const overdueCount = $derived(overdueClaims(person).length);
+  const score = $derived(personScore(person));
   const overdueTotal = $derived(money(overdueCents(person)));
   const aged = $derived(agedCents(person));
 
@@ -1390,6 +1391,7 @@
     <td data-testid="person-settled-total">{fig(settledTotal)}</td>
     <td data-testid="person-open-total">{fig(openTotal)}</td>
     {#if shows('overdue-count')}<td data-testid="person-overdue-count">{overdueCount}</td>{/if}
+    <td data-testid="person-score">{score}</td>
     {#if shows('overdue-total')}<td data-testid="person-overdue-total">{fig(overdueTotal)}</td>{/if}
     <td data-testid="person-aged-0-30" title="Open dues aged 0 to 30 days">{fig(money(aged.d0to30))}</td>
     <td data-testid="person-aged-31-60" title="Open dues aged 31 to 60 days">{fig(money(aged.d31to60))}</td>

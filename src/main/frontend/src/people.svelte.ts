@@ -353,6 +353,8 @@ export const people = $state({
   /** The signed-in user's role on the sheet as loaded (as of the date shown, when one is). */
   role: 'clerk' as string,
   editing: [] as number[],
+  /** The people this screen added since the sheet was last loaded: a restricted user sees them until the next load. */
+  addedHere: [] as number[],
   /** The number of the sheet's last bulk settle batch; null when there has been none. */
   lastBatch: null as number | null,
   /** Every descendant sheet's figures (as each shows them) added up, the sheet itself left out. */
@@ -1055,6 +1057,19 @@ export function overdueClaims(p: Person): Claim[] {
 /** The sum of the dues of a person's counted overdue claims (those with a figure), in cents. */
 export function overdueCents(p: Person): number {
   return overdueClaims(p).reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
+}
+
+/**
+ * A person's score: their settled-total (`settledTotalCents`) divided by 100, minus 5 for every
+ * overdue claim of theirs that counts (`overdueClaims`), rounded half to even to a whole number.
+ */
+export function personScore(p: Person): number {
+  // Worked in hundredths of a cent so the division by 100 stays exact.
+  const scaled = settledTotalCents(p) - 50000 * overdueClaims(p).length; // score times 10000
+  const q = Math.floor(scaled / 10000);
+  const r = scaled - q * 10000;
+  const n = r > 5000 || (r === 5000 && q % 2 !== 0) ? q + 1 : q;
+  return n === 0 ? 0 : n;
 }
 
 /** The age buckets a person's open dues are split into, by the claim's age in days on the sheet's today. */
