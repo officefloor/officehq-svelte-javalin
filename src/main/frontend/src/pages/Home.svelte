@@ -10,6 +10,7 @@
   import SheetSettings from '../components/SheetSettings.svelte';
   import Summary from '../components/Summary.svelte';
   import Header from '../components/Header.svelte';
+  import AuditViewer from '../components/AuditViewer.svelte';
 
   let name = $state('');
   let signinError = $state('');
@@ -196,7 +197,7 @@
       {#if asOfError}<p data-testid="asof-error">{asOfError}</p>{/if}
     </form>
     {#if sheetActionError}<p data-testid="sheet-error">{sheetActionError}</p>{/if}
-    {#key session.sheet}<Header /><Rates /><Holidays /><VoidReasons /><SheetSettings /><Periods /><People /><Summary />{/key}
+    {#key session.sheet}<Header /><Rates /><Holidays /><VoidReasons /><SheetSettings /><Periods /><People /><Summary /><AuditViewer />{/key}
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}
