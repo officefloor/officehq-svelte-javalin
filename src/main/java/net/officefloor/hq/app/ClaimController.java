@@ -1537,10 +1537,10 @@ public final class ClaimController {
     }
 
     /**
-     * A claim's due as it shows now: the figure fixed when it was settled, otherwise the figure its
-     * last statement bound it to, otherwise its amount times its grade's rate in force on its date,
-     * plus its late charge, raised to the sheet's floor in force on its date; null (n/a) when there
-     * is none.
+     * A claim's due as it shows now: the figure fixed when it was settled, otherwise the due its
+     * last statement bound it to (as shown then, late charge included), otherwise its amount times
+     * its grade's rate in force on its date, plus its late charge, raised to the sheet's floor in
+     * force on its date; null (n/a) when there is none.
      */
     public static BigDecimal dueNow(Connection c, String sheet, Claim claim) throws SQLException {
         if ((claim.status().equals("SETTLED") || claim.status().equals("VOID")) && claim.settledDue() != null) {
@@ -1550,8 +1550,8 @@ public final class ClaimController {
     }
 
     /**
-     * A claim's live due: the greater of the sheet's floor in force on its date and its figure (bound
-     * or rate) plus its late charge. A correction has neither floor nor late charge.
+     * A claim's live due: the due its statement bound it to while bound, otherwise the greater of
+     * the sheet's floor in force on its date and its rate figure plus its late charge. A correction has neither floor nor late charge.
      */
     private static BigDecimal liveDue(Connection c, String sheet, Claim claim) throws SQLException {
         return liveDue(c, sheet, claim, null);
@@ -1566,23 +1566,17 @@ public final class ClaimController {
     }
 
     private static BigDecimal liveDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
-        BigDecimal charged = withLateCharge(c, sheet, claim, liveOrBoundDue(c, sheet, claim, ratePct));
+        // A statement binds the due as shown, late charge and floor included: while bound, the
+        // claim shows that figure, whatever the sheet's today, rates or settings become.
+        if (claim.stated()) {
+            return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+        }
+        BigDecimal charged = withLateCharge(c, sheet, claim, rateDue(c, sheet, claim, ratePct));
         if (charged == null || claim.isCorrection()) {
             return charged;
         }
         BigDecimal floor = SettingsController.floor(c, sheet, LocalDate.parse(claim.date()));
         return charged.compareTo(floor) < 0 ? floor : charged;
-    }
-
-    /**
-     * The figure a statement binds a claim to: the settled figure, otherwise its bound or rate
-     * figure, without any late charge or floor (neither is ever bound).
-     */
-    static BigDecimal figureToBind(Connection c, String sheet, Claim claim) throws SQLException {
-        if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
-            return new BigDecimal(claim.settledDue());
-        }
-        return liveOrBoundDue(c, sheet, claim);
     }
 
     /**
@@ -1643,18 +1637,8 @@ public final class ClaimController {
         return isOpenStatus(status) && until != null && today.isBefore(until.toLocalDate());
     }
 
-    /**
-     * The bound figure of a stated claim, otherwise its rate figure (before late charge and floor); null (n/a) when there is none. A
-     * PENDING claim is bound like any other: it has its bound figure while a statement binds it.
-     */
-    private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim) throws SQLException {
-        return liveOrBoundDue(c, sheet, claim, null);
-    }
-
-    private static BigDecimal liveOrBoundDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
-        if (claim.stated()) {
-            return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
-        }
+    /** A live claim's rate figure (before late charge and floor); null (n/a) when there is none. */
+    private static BigDecimal rateDue(Connection c, String sheet, Claim claim, BigDecimal ratePct) throws SQLException {
         BigDecimal pct = ratePct != null ? ratePct
                 : RateController.forClaim(c, sheet, claim.personId(), LocalDate.parse(claim.date()), claim.added());
         return pct == null ? null : due(new BigDecimal(claim.amount()), pct, rounding(c, sheet, claim));

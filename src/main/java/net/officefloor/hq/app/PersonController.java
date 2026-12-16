@@ -973,13 +973,14 @@ public final class PersonController {
         boolean figured = false;
         List<Bound> bound = new ArrayList<>();
         for (ClaimController.Claim claim : counted) {
-            // The total includes any late charge; the claim is bound to the figure under it.
+            // The total includes any late charge; the claim is bound to its due as shown, late
+            // charge included (a bound claim's figure stays as it is while bound).
             BigDecimal due = ClaimController.dueNow(c, sheet, claim);
             if (due != null) {
                 total = total.add(due);
                 figured = true;
             }
-            bound.add(new Bound(claim.id(), ClaimController.figureToBind(c, sheet, claim)));
+            bound.add(new Bound(claim.id(), due));
         }
         // n/a when the grade in force today has no rate today, unless a counted claim has a figure.
         String dueTotal = RateController.inForce(c, sheet, personId, today) == null && !figured

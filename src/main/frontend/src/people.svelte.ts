@@ -31,8 +31,9 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'D
  * `settledDue` is the due fixed when it was settled (two decimals); null unless it was settled
  * while its grade had a rate, and then its due stays live. `openedBy` is the user who opened it
  * (null when never opened); that user cannot settle it. `stated` is whether the person's last
- * statement bound it, to `statedDue` (two decimals; null when it had no figure then): it shows and
- * totals that figure until the next statement, whatever later rate or grade changes would make it.
+ * statement bound it, to `statedDue` (two decimals; null when it had no figure then): its due as
+ * shown then, late charge included. It shows and totals that figure until the next statement,
+ * whatever the sheet's today or later rate or grade changes would make it.
  */
 export type Claim = {
   id: number;
@@ -783,12 +784,15 @@ function frozen(c: Claim): boolean {
 }
 
 /**
- * A claim's due, in cents: the figure fixed when it was settled, otherwise the figure its last
- * statement bound it to, otherwise its amount times the rate in force on the claim's date of the
+ * A claim's due, in cents: the figure fixed when it was settled, otherwise the due its last
+ * statement bound it to (as shown then, late charge included), otherwise its amount times the rate in force on the claim's date of the
  * person's grade in force on that date, plus its late charge, raised to the sheet's floor in force on that date; null when it has no figure (n/a).
  */
 export function dueCents(c: Claim, p: Person): number | null {
   if (frozen(c)) return cents(c.settledDue!);
+  // A statement binds the due as shown, late charge and floor included: while bound, the claim
+  // shows that figure, whatever the sheet's today, rates or settings become.
+  if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const figure = figureCents(c, gradeOn(p, c.date));
   if (figure === null) return null;
   const charged = figure + lateCents(c, figure);
@@ -796,12 +800,8 @@ export function dueCents(c: Claim, p: Person): number | null {
   return isCorrection(c) ? charged : Math.max(charged, cents(settingOn('floor', c.date, '1.00') ?? '1.00'));
 }
 
-/**
- * A claim's figure before any late charge and floor: bound by its statement (a PENDING claim too),
- * otherwise its amount times its rate.
- */
+/** A live claim's figure before any late charge and floor: its amount times its rate. */
 function figureCents(c: Claim, grade: Grade | undefined): number | null {
-  if (c.stated) return c.statedDue == null ? null : cents(c.statedDue);
   const pct = rateOn(grade, c.date, c.added);
   return pct === undefined ? null : applyRate(cents(c.amount), pct, roundsHalfUp(c));
 }
@@ -820,7 +820,8 @@ function addDays(date: string, days: number): string {
  * An overdue claim's late charge on its figure, in cents: for every full 30 days past its due-by,
  * the sheet's late percent in force on that boundary date (due-by plus 30, 60, 90 ... days) of the
  * figure plus the charges of the boundaries before it (compounding), rounded like a due, the charges added up (a boundary at 0.00 adds nothing); 0 when it is
- * not overdue. Never bound by a statement: it follows the sheet's today until the claim is settled.
+ * not overdue. It follows the sheet's today until the claim is settled, or while a statement binds
+ * the claim (its due as shown then, this charge included, is bound).
  */
 function lateCents(c: Claim, figure: number): number {
   // A waived claim bears no late charge from then on, whatever its overdue state.
