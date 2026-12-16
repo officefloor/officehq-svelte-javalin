@@ -1,0 +1,194 @@
+diff --git a/src/main/frontend/src/components/AuditViewer.svelte b/src/main/frontend/src/components/AuditViewer.svelte
+new file mode 100644
+index 00000000..4e830c53
+--- /dev/null
++++ b/src/main/frontend/src/components/AuditViewer.svelte
+@@ -0,0 +1,43 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  let { sheet }: { sheet: string } = $props();
++
++  let filter = $state('');
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let showing = $state(false);
++
++  // Reads the sheet's lines from the audit file as it stands now: newest first, and with a name
++  // in the filter only those about that person.
++  async function show(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (showing) return; // a second press before the first has answered
++    error = '';
++    lines = [];
++    showing = true;
++    try {
++      const query = new URLSearchParams({ filter });
++      const res = await getJson<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet)}/audit?${query}`);
++      lines = res.lines;
++    } catch (e) {
++      error = (e as Error).message;
++    } finally {
++      showing = false;
++    }
++  }
++</script>
++
++<section>
++  <h2>Audit</h2>
++  <form data-testid="audit-form" onsubmit={show}>
++    <label>Person <input data-testid="audit-filter" bind:value={filter} oninput={() => (error = '')} /></label>
++    <button type="submit" data-testid="audit-show" disabled={showing}>Show</button>
++    {#if error}<p role="alert" data-testid="audit-error">{error}</p>{/if}
++  </form>
++  <ol>
++    {#each lines as line, i (i)}
++      <li data-testid="audit-line">{line}</li>
++    {/each}
++  </ol>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index d3a850a4..de8c6ec1 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -8,6 +8,7 @@
+   import Holidays from '../components/Holidays.svelte';
+   import VoidReasons from '../components/VoidReasons.svelte';
+   import Summary from '../components/Summary.svelte';
++  import AuditViewer from '../components/AuditViewer.svelte';
+ 
+   let name = $state('');
+   let signinError = $state('');
+@@ -143,6 +144,7 @@
+       <Periods sheet={session.sheet} />
+       <People sheet={session.sheet} />
+       <Summary />
++      <AuditViewer sheet={session.sheet} />
+     {/key}
+   {/if}
+ {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index fd84de3b..0425484b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -43,6 +43,8 @@ public class Application {
+             // A change made under a delegation of the steward role names whom it was made for.
+             config.routes.before("/api/sheets/{id}/*", DelegationController.BEFORE);
+             config.routes.after("/api/sheets/{id}/*", DelegationController.AFTER);
++            // Reads the audit file as it stands: not a record of its own, and not shown as of a date.
++            config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.get("/api/sheets/{id}/delegations", AsOf.view(DelegationController::get));
+             config.routes.post("/api/sheets/{id}/delegations", change(DelegationController::create));
+             config.routes.post("/api/sheets/{id}/load", AsOf.view(SheetController::load));
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index b0a994f4..c6dd5ad6 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -99,6 +99,20 @@ public final class Audit {
+         return raw == null ? "" : URLDecoder.decode(raw, StandardCharsets.UTF_8).trim();
+     }
+ 
++    /** Every record the file holds now, in the order written (empty when there is no file). */
++    public static synchronized java.util.List<String> lines() {
++        try {
++            if (!Files.exists(FILE)) {
++                return java.util.List.of();
++            }
++            return Files.readAllLines(FILE, StandardCharsets.UTF_8).stream()
++                    .filter(l -> !l.isEmpty())
++                    .toList();
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
++        }
++    }
++
+     /** Remove the audit file. */
+     public static synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+new file mode 100644
+index 00000000..c3019c17
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -0,0 +1,81 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.regex.Pattern;
++
++/**
++ * The audit viewer: the sheet's lines exactly as the audit file holds them, newest first,
++ * optionally only those about one person (carrying {@code name=} or {@code person=} that name).
++ */
++public final class AuditController {
++
++    /** A word that starts a field of a record: {@code key=}. */
++    private static final Pattern FIELD = Pattern.compile("[a-z][a-z0-9-]*=.*");
++
++    private AuditController() {
++    }
++
++    public static void list(Context ctx) {
++        String sheet = ctx.pathParam("id").trim();
++        String filter = norm(ctx.queryParam("filter"));
++        List<String> out = new ArrayList<>();
++        for (String line : Audit.lines()) {
++            Map<String, List<String>> fields = fields(line);
++            if (!fields.getOrDefault("sheet", List.of()).contains(sheet)) {
++                continue;
++            }
++            if (!filter.isEmpty() && !about(fields, filter)) {
++                continue;
++            }
++            out.add(line);
++        }
++        Collections.reverse(out);
++        ctx.json(Map.of("lines", out));
++    }
++
++    private static boolean about(Map<String, List<String>> fields, String name) {
++        for (String key : List.of("name", "person")) {
++            for (String value : fields.getOrDefault(key, List.of())) {
++                if (norm(value).equals(name)) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++
++    /** A record's fields, key to values; a value runs up to the next {@code key=} word. */
++    private static Map<String, List<String>> fields(String line) {
++        Map<String, List<String>> fields = new java.util.LinkedHashMap<>();
++        String[] words = line.split(" ");
++        String key = null;
++        StringBuilder value = new StringBuilder();
++        for (int i = 1; i < words.length; i++) {
++            String w = words[i];
++            if (FIELD.matcher(w).matches()) {
++                if (key != null) {
++                    fields.computeIfAbsent(key, k -> new ArrayList<>()).add(value.toString());
++                }
++                int eq = w.indexOf('=');
++                key = w.substring(0, eq);
++                value = new StringBuilder(w.substring(eq + 1));
++            } else if (key != null) {
++                value.append(' ').append(w);
++            }
++        }
++        if (key != null) {
++            fields.computeIfAbsent(key, k -> new ArrayList<>()).add(value.toString());
++        }
++        return fields;
++    }
++
++    /** A name as names are compared: surrounding spaces and case ignored. */
++    private static String norm(String name) {
++        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
++    }
++}

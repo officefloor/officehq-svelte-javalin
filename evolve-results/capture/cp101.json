@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3d388fee096fc4012a608fdc7d701630e8baf8c3",
+  "reset_sha": "",
+  "preagent_sha": "91dbefed668a64a4136a31709f035bdf6bb45e56",
+  "prev_sha": "91dbefed668a64a4136a31709f035bdf6bb45e56",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.45656959999999996,
+    "input_tokens": 22,
+    "output_tokens": 5283,
+    "cache_read_tokens": 334668,
+    "cache_creation_tokens": 35486,
+    "num_turns": 11,
+    "duration_ms": 177359,
+    "duration_api_ms": 56280,
+    "model": "claude-opus-5-5",
+    "session_id": "7d4b609d-cc26-46c5-8039-984e3e37eaa7",
+    "stop_reason": "success",
+    "result_text": "The audit viewer is on the screen and `bin/e2e` passes all 4 tests.\n\nIt has a filter entry, a Show button and a list of lines:\n- **Blank filter:** it lists every audit line for the current sheet, newest first, exactly as the file holds it.\n- **Name in the filter:** it lists only lines whose `name=` or `person=` field matches that name, ignoring case and surrounding spaces. So `\" ada \"` matches `Ada`.\n\nIt reads the audit file each time Show is pressed and writes nothing to it, so it isn't a second record. Each press clears the old list before the new one arrives. If the request fails, an `audit-error` message appears.\n\n**What changed:**\n- **`Audit.java`:** a new `Audit.lines()` reads the records currently in the file.\n- **`AuditController.java` (new) and `Application.java`:** a new endpoint, `GET /api/sheets/{id}/audit?filter=\u2026`, keeps the lines for that sheet, applies the name filter and reverses the order.\n- **`components/AuditViewer.svelte` (new):** the viewer, added to `pages/Home.svelte` below the summary.\n\n**Choices you may want to revisit:**\n- **Names with spaces:** a field's value runs up to the next `key=` word, so a name like \"Ada Lovelace\" would still match whole. The tests only use one-word names, so this hasn't been exercised.\n- **Who can see it:** the viewer is open to anyone signed in on the sheet, including users with the viewer role.\n- **The \"as of\" date:** the viewer always shows the file as it is now, not as of the date the screen is set to.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.45656959999999996,
+        "num_turns": 11,
+        "duration_ms": 177359,
+        "duration_api_ms": 56280,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
