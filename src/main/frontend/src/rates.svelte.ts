@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, cents, counted, gradeOn, type Claim, type Grade, type Person } from './people.svelte';
+import { GRADES, bound, cents, counted, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
 import { settings } from './settings.svelte';
 import { session } from './session.svelte';
 
@@ -87,12 +87,12 @@ export function isCorrection(c: Claim): boolean {
 
 /**
  * A claim's due, in cents: the figure fixed when it was settled, else the one its person's last
- * statement bound it to, else live at the rate of the grade its person has in force on the claim's
+ * statement bound it to (never while PENDING), else live at the rate of the grade its person has in force on the claim's
  * date, with the late charge on top; null with none.
  */
 export function claimDue(c: Claim, p: Person): number | null {
   if (c.due !== null) return cents(c.due);
-  const figure = c.stated ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)));
+  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), rateOn(gradeOn(p, c.date), c.date), halfUp(roundingDate(c, p)));
   return figure === null ? null : figure + lateCents(c, figure, session.today);
 }
 
@@ -137,12 +137,12 @@ export function dueBy(c: Claim): string {
   return addDays(c.date, settings.terms);
 }
 
-/** A claim is overdue when it is OPEN and its due-by is before the sheet's today. */
+/** A claim is overdue when it is OPEN or PENDING and its due-by is before the sheet's today. */
 export function overdue(c: Claim, today: string | null): boolean {
-  return c.status === 'OPEN' && today !== null && dueBy(c) < today;
+  return live(c) && today !== null && dueBy(c) < today;
 }
 
-/** A person's overdue claims that count toward the totals (a held person's OPEN claims count in none). */
+/** A person's overdue claims that count toward the totals (a held person's OPEN and PENDING claims count in none). */
 export function overdueClaims(p: Person, today: string | null): Claim[] {
   return counted(p).filter((c) => overdue(c, today));
 }

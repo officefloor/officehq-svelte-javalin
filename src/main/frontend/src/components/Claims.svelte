@@ -16,13 +16,16 @@
   // A refused action on a claim, shown on that claim's row until its next action is taken.
   let claimErrors = $state<Record<number, string>>({});
   let acting = $state<number | null>(null);
+  // The reason typed for rejecting each pending claim.
+  let rejectReasons = $state<Record<number, string>>({});
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     if (acting === c.id) return; // the last action on this claim has not answered yet
     delete claimErrors[c.id];
     acting = c.id;
     try {
-      await changeClaimStatus(sheet, c.id, action);
+      await changeClaimStatus(sheet, c.id, action, action === 'reject' ? (rejectReasons[c.id] ?? '') : '');
+      if (action === 'reject') delete rejectReasons[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -107,6 +110,9 @@
       {/if}
       <button type="button" data-testid="claim-open" disabled={acting === c.id} onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" disabled={acting === c.id} onclick={() => act(c, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-approve" disabled={acting === c.id} onclick={() => act(c, 'approve')}>Approve</button>
+      <label>Reason <input data-testid="claim-reject-reason" bind:value={rejectReasons[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-reject" disabled={acting === c.id} onclick={() => act(c, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
       {#if claimErrors[c.id]}<p role="alert" data-testid="claim-error">{claimErrors[c.id]}</p>{/if}
     </li>

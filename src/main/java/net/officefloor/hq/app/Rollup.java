@@ -117,7 +117,7 @@ public final class Rollup {
                             if (claim.due() != null) {
                                 figure = new BigDecimal(claim.due());
                                 fixed = true;
-                            } else if (claim.stated()) {
+                            } else if (ClaimController.bound(claim)) {
                                 figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
                                 fixed |= figure != null;
                             } else {

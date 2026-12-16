@@ -4,7 +4,7 @@
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
 
-  // Every claim status the summary counts; PENDING is listed though no claim takes it yet.
+  // Every claim status the summary counts.
   const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
   // Per grade: the people on it today (retired people excluded) and their due-totals added up,

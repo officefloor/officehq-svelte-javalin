@@ -2,7 +2,7 @@
 import { getJson, postJson } from './api/http';
 
 export type Grade = 'A' | 'B' | 'C';
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** Given when opened: the sheet-wide number (1, 2, ...), or within its period (P1-1, X-1). */
   number: string | null;
@@ -10,17 +10,28 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   due: string | null;
   /** The signed-in user who opened the claim; null until it is opened. */
   openedBy: string | null;
-  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a). */
+  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a), except
+   *  while PENDING, when it shows its live figure (bound again if rejected back to OPEN). */
   stated: boolean;
   statedDue: string | null;
   /** A correction (a negative amount): the number of the settled claim it corrects; null otherwise. */
   corrects: string | null };
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
-/** Only OPEN and SETTLED claims count toward claimed, due-total and every total, and the OPEN
- *  claims of a person on hold count toward none. */
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and the
+ *  OPEN and PENDING claims of a person on hold count toward none. */
 export function counts(c: Claim, p: Person): boolean {
-  return c.status === 'SETTLED' || (c.status === 'OPEN' && !p.held);
+  return c.status === 'SETTLED' || (live(c) && !p.held);
+}
+
+/** OPEN or PENDING: not yet settled, so it goes overdue and a hold takes it out of the totals. */
+export function live(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Whether the last statement binds the claim's figure: stated, and not PENDING. */
+export function bound(c: Claim): boolean {
+  return c.stated && c.status !== 'PENDING';
 }
 
 /** The person's claims that count toward the totals. */
@@ -40,7 +51,7 @@ export type Person = { id: number; name: string;
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
   retiredFrom: string | null;
-  /** On hold: their OPEN claims count in no total; their SETTLED claims still count. */
+  /** On hold: their OPEN and PENDING claims count in no total; their SETTLED claims still count. */
   held: boolean;
   /** The ids of the other people on the sheet named as this person's patrons. */
   patrons: number[] };
@@ -177,7 +188,7 @@ export function money(total: number): string {
   return `${total < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
-/** The sum of a person's counted (OPEN and SETTLED) claims' amounts, in cents. */
+/** The sum of a person's counted (OPEN, PENDING and SETTLED) claims' amounts, in cents. */
 export function claimedCents(p: Person): number {
   return counted(p).reduce((sum, c) => sum + cents(c.amount), 0);
 }
@@ -198,9 +209,13 @@ export async function updateClaim(sheet: string, claimId: number, amount: string
 }
 
 
-/** Open, settle or void a claim; the server refuses a change its status does not allow. */
-export async function changeClaimStatus(sheet: string, claimId: number, action: ClaimAction): Promise<void> {
-  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/${action}`, {});
+/** Open, settle, approve, reject (with a reason) or void a claim; the server refuses a change its
+ *  status, or the user's role, does not allow. */
+export async function changeClaimStatus(sheet: string, claimId: number, action: ClaimAction, reason = ''): Promise<void> {
+  const r = reason.trim();
+  if (action === 'reject' && !r) throw new Error('Enter a reason for the rejection.');
+  const body = action === 'reject' ? { reason: r } : {};
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/${action}`, body);
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

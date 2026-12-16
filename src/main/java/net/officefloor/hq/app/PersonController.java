@@ -257,7 +257,7 @@ public final class PersonController {
                             counted++;
                             if (claim.due() != null) {
                                 figure = new BigDecimal(claim.due());
-                            } else if (claim.stated()) {
+                            } else if (ClaimController.bound(claim)) {
                                 figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
                             } else {
                                 figure = ClaimController.currentDue(c, sheet, claim.id());
