@@ -61,6 +61,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates/preview", RateController::preview);
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+            config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
             config.routes.post("/api/sheets/{id}/notes", NoteController::add);
             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);

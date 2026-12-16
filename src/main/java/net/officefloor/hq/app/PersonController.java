@@ -48,6 +48,7 @@ public final class PersonController {
             requireTreeFree(c, sheet, req.name());
             String contact = contact(req);
             requireContactFree(c, sheet, contact, null);
+            GradeController.requireNotRetired(c, sheet, req.grade());
             long id = insert(c, sheet, req.name(), req.grade());
             Integer terms = terms(req);
             LocalDate termsFrom = termsFrom(req);
@@ -146,6 +147,7 @@ public final class PersonController {
                     requireNameFree(c, sheet, req.name(), null);
                     requireTreeFree(c, sheet, req.name());
                     requireContactFree(c, sheet, contact, null);
+                    GradeController.requireNotRetired(c, sheet, req.grade());
                     long id = insert(c, sheet, req.name(), req.grade());
                     if (terms != null) {
                         setTerms(c, sheet, id, terms);
@@ -206,6 +208,7 @@ public final class PersonController {
             ps.executeUpdate();
         }
         if (!grade.equals(current.grade())) {
+            GradeController.requireNotRetired(c, sheet, grade);
             recordGrade(c, sheet, personId, grade, today);
         }
         boolean termsChanged = terms != null && !terms.equals(current.baseTerms());
@@ -508,6 +511,10 @@ public final class PersonController {
                 }
             }
             if (!(blankFrom && req.grade().equals(current.grade()))) {
+                if (GradeController.isRetired(c, sheet, req.grade())) {
+                    c.rollback();
+                    throw new BadRequestResponse("grade " + req.grade() + " is retired");
+                }
                 recordGrade(c, sheet, personId, req.grade(), from);
             }
             Integer terms = terms(req);
@@ -609,6 +616,10 @@ public final class PersonController {
      */
     private static Person regrade(Connection c, String sheet, Person current, String grade,
             boolean blankFrom, LocalDate from) throws SQLException {
+        if (!(blankFrom && grade.equals(current.grade())) && GradeController.isRetired(c, sheet, grade)) {
+            c.rollback();
+            throw new BadRequestResponse("grade " + grade + " is retired");
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE person SET version = ? WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, current.version() + 1);

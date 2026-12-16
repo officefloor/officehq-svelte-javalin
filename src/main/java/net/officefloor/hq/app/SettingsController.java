@@ -1230,7 +1230,8 @@ public final class SettingsController {
     /** The grade a new person gets when none is given: the sheet's default grade, A when blank. */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String grade = storedDefaultGrade(c, sheet);
-        return grade == null ? "A" : grade;
+        // A retired default grade cannot be chosen: A is given instead.
+        return grade == null || GradeController.isRetired(c, sheet, grade) ? "A" : grade;
     }
 
     /** The sheet's maximum of open claims per person: null when blank (none). */

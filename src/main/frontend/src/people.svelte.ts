@@ -338,6 +338,8 @@ export type Descendants = { people: number; dueTotal: string; overdueTotal: stri
 export const people = $state({
   list: [] as Person[],
   rates: [] as Rate[],
+  /** The sheet's retired grades: not to be chosen for a new person or in an edit. */
+  retiredGrades: [] as Grade[],
   /** The sheet's holidays (yyyy-mm-dd, earliest first): skipped, with weekends, when a due-by is counted. */
   holidays: [] as string[],
   /** Every tag ever used on the sheet, sorted; each shows a due-total (see `tagDueCents`). */

@@ -82,6 +82,29 @@
     }
   }
 
+  let retireGrade = $state<Grade>('A');
+  let gradeError = $state('');
+  let retiring = $state(false);
+
+  /** Retires the chosen grade: it can no longer be chosen; people on it keep it. */
+  async function retire(): Promise<void> {
+    if (retiring) return;
+    gradeError = '';
+    if (people.retiredGrades.includes(retireGrade)) {
+      gradeError = `Grade ${retireGrade} is retired already.`;
+      return;
+    }
+    retiring = true;
+    try {
+      people.retiredGrades = await postJson<Grade[]>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/grades/retire`, { grade: retireGrade });
+    } catch {
+      gradeError = `Grade ${retireGrade} could not be retired.`;
+    } finally {
+      retiring = false;
+    }
+  }
+
   let previewGrade = $state<Grade>('A');
   let previewPct = $state('');
   let previewError = $state('');
@@ -186,6 +209,29 @@
     {#if importSet !== null}Set <strong data-testid="import-rates-set">{importSet}</strong>{/if}
     {#if importError}<p data-testid="import-rates-error">{importError}</p>{/if}
   </form>
+
+  <div data-testid="grades">
+    <h3>Grades</h3>
+    <table>
+      <thead><tr><th>Grade</th><th>Retired</th></tr></thead>
+      <tbody>
+        {#each grades as g (g)}
+          <tr data-testid="grade-row-{g}">
+            <td>{g}</td>
+            <td data-testid="grade-retired">{people.retiredGrades.includes(g) ? 'yes' : 'no'}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+    <label>
+      Grade
+      <select data-testid="grade-retire-select" bind:value={retireGrade} onchange={() => (gradeError = '')}>
+        {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <button type="button" data-testid="grade-retire" disabled={retiring} onclick={retire}>Retire grade</button>
+    {#if gradeError}<p data-testid="grade-error">{gradeError}</p>{/if}
+  </div>
 
   <div data-testid="rate-preview-panel">
     <h3>Preview a rate</h3>
