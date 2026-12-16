@@ -1060,12 +1060,23 @@ export function overdueCents(p: Person): number {
 }
 
 /**
- * A person's score: their settled-total (`settledTotalCents`) divided by 100, minus 5 for every
+ * The dues of a person's SETTLED claims that count and correct nothing, in cents: the settled
+ * figures their score is made of (a correction is left out).
+ */
+function scoreSettledCents(p: Person): number {
+  return p.claims
+    .filter((c) => c.status === 'SETTLED' && c.corrects == null && countsLive(c, p))
+    .reduce((sum, c) => sum + (dueCents(c, p) ?? 0), 0);
+}
+
+/**
+ * A person's score: the dues of their SETTLED claims that correct nothing (`scoreSettledCents`)
+ * divided by 100, minus 5 for every
  * overdue claim of theirs that counts (`overdueClaims`), rounded half to even to a whole number.
  */
 export function personScore(p: Person): number {
   // Worked in hundredths of a cent so the division by 100 stays exact.
-  const scaled = settledTotalCents(p) - 50000 * overdueClaims(p).length; // score times 10000
+  const scaled = scoreSettledCents(p) - 50000 * overdueClaims(p).length; // score times 10000
   const q = Math.floor(scaled / 10000);
   const r = scaled - q * 10000;
   const n = r > 5000 || (r === 5000 && q % 2 !== 0) ? q + 1 : q;

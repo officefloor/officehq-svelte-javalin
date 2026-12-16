@@ -147,7 +147,7 @@ public final class Rollup {
 
     /**
      * Each person's score as the store (in this transaction) holds it now, in list order, name to
-     * score (a list: two people may share a name): their settled-total (the dues of their SETTLED claims that count live) divided by 100,
+     * score (a list: two people may share a name): the dues of their SETTLED claims that count live and correct nothing, divided by 100,
      * minus 5 for every open claim of theirs that counts live and is overdue, rounded half to even.
      */
     public static List<Map.Entry<String, Long>> scores(Connection c, String sheet) throws SQLException {
@@ -169,6 +169,9 @@ public final class Rollup {
                             continue;
                         }
                         if (claim.status().equals("SETTLED")) {
+                            if (claim.corrects() != null) {
+                                continue;
+                            }
                             BigDecimal d = ClaimController.dueNow(c, sheet, claim);
                             if (d != null) {
                                 settled = settled.add(d);
