@@ -1,0 +1,76 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index df676b4a..49c5f1d6 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, money, claimedCents, type Person } from '../people.svelte';
++  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, selection, takeStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+   import { personDue, personExcess, overdueClaims, overdueCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue } from '../periods.svelte';
+@@ -344,6 +344,7 @@
+         <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
+         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+         <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
++        <span>active <span data-testid="person-active">{active(p, session.today) ? 'yes' : 'no'}</span></span>
+         <ul>
+           {#each p.holds as h, i (i)}
+             <li data-testid="person-hold-line">held from {h.from} to {h.to ?? 'open'}</li>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index c793a200..af964a85 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { people, GRADES, gradeOn, retired, money } from '../people.svelte';
++  import { people, GRADES, gradeOn, retired, active, money } from '../people.svelte';
+   import { periods, periodDue } from '../periods.svelte';
+   import { personDue } from '../rates.svelte';
+   import { session } from '../session.svelte';
+@@ -10,7 +10,7 @@
+   let byGrade = $derived(
+     GRADES.map((g) => {
+       const on = people.list.filter((p) => !retired(p) && gradeOn(p, session.today) === g);
+-      return { grade: g, count: on.length, due: on.reduce((sum, p) => sum + (personDue(p, session.today) ?? 0), 0) };
++      return { grade: g, count: on.length, active: on.filter((p) => active(p, session.today)).length, due: on.reduce((sum, p) => sum + (personDue(p, session.today) ?? 0), 0) };
+     }),
+   );
+ 
+@@ -26,13 +26,14 @@
+ <section data-testid="summary">
+   <h2>Summary</h2>
+   <table>
+-    <thead><tr><th>Grade</th><th>People</th><th>Due</th></tr></thead>
++    <thead><tr><th>Grade</th><th>People</th><th>Due</th><th>Active</th></tr></thead>
+     <tbody>
+       {#each byGrade as g (g.grade)}
+         <tr>
+           <td>{g.grade}</td>
+           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
+           <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
++          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
+         </tr>
+       {/each}
+     </tbody>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index c80b61cd..73ed2c7f 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -91,6 +91,16 @@ export function bound(c: Claim): boolean {
+ export function counted(p: Person): Claim[] {
+   return p.claims.filter((c) => counts(c, p));
+ }
++/** Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
++ *  30 days up to and including the sheet's today. */
++export function active(p: Person, today: string | null): boolean {
++  if (today === null) return false;
++  const d = new Date(today + 'T00:00:00Z');
++  d.setUTCDate(d.getUTCDate() - 29);
++  const since = d.toISOString().slice(0, 10);
++  return p.claims.some((c) => live(c) && counts(c, p) && since <= c.date && c.date <= today);
++}
++
+ /** A hold on a person, from its from-date to its to-date (null: open-ended), both inclusive. */
+ export type Hold = { from: string; to: string | null };
+ /** A grade recorded for a person, in force from its from-date. */

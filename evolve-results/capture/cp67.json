@@ -1,0 +1,64 @@
+{
+  "checkpoint": 67,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp67_active-people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ad8d7e413438d563453e60ba86d38311899c74f5",
+  "reset_sha": "",
+  "preagent_sha": "e721fae31d59356b811bf12fcd87995279a01f1d",
+  "prev_sha": "e721fae31d59356b811bf12fcd87995279a01f1d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40283179999999996,
+    "input_tokens": 22,
+    "output_tokens": 3295,
+    "cache_read_tokens": 324379,
+    "cache_creation_tokens": 33996,
+    "num_turns": 11,
+    "duration_ms": 129261,
+    "duration_api_ms": 44112,
+    "model": "claude-opus-5-5",
+    "session_id": "0f1ab67b-f865-4b50-9559-81c8f7ec0c10",
+    "stop_reason": "success",
+    "result_text": "Each person row now shows whether they are active (yes/no), and the summary shows how many active people each grade has. All 4 Playwright tests in `bin/e2e` pass.\n\nA person counts as active when they have an OPEN or PENDING claim that counts and is dated in the 30 days ending on the sheet's today. \"Counts\" uses the app's existing rule, so claims that are deferred or fall within a hold don't make someone active. The 30 days include today, so with today at 2026-03-10 the earliest qualifying date is 2026-02-09. The test needs exactly this: a claim dated 02-09 makes the person active and one dated 02-08 doesn't. Claims dated after today don't count.\n\nThis was a front-end-only change, because the front end already works out the related figures (due-totals, the summary) from each person's claims. Nothing changed on the server, in the stored data, or in the audit file.\n\n- **`people.svelte.ts`**: new `active(p, today)` function holding the rule above.\n- **`components/People.svelte`**: adds `person-active` to each person row.\n- **`components/Summary.svelte`**: adds an \"Active\" column (`summary-grade-<G>-active`) to the per-grade table. It counts from the same list as the existing grade count, so retired people are left out.\n\nTo work out the window start I wrote a three-line date step in `active()` instead of reusing the `addDays` helper in `rates.svelte.ts`. That helper isn't exported, and `rates.svelte.ts` already imports from `people.svelte.ts`, so importing it back would make a circular import.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40283179999999996,
+        "num_turns": 11,
+        "duration_ms": 129261,
+        "duration_api_ms": 44112,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp67.agent.jsonl",
+  "agent_diff_file": "cp67.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
