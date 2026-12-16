@@ -358,17 +358,34 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/bulk-settle with body {"ids": [...]}: settles each selected
-     * claim in list order by exactly the rules of settling one claim, each in its own change with
-     * its own audit lines. A claim that goes to PENDING counts as settled; one that cannot be
-     * settled is refused and left as it is. Returns the counts and the claims settled.
+     * POST /api/sheets/{id}/claims/bulk-settle with body {"ids": [...]}: all or nothing. When any
+     * selected claim cannot be settled by the signed-in user (any refusal settling it alone would
+     * give; going to PENDING is not one), or is not on the sheet, none is settled, every one counts
+     * as refused and nothing is written. Otherwise each is settled in list order by exactly the
+     * rules of settling one claim, each in its own change with its own audit lines, as the sheet's
+     * next batch; then one BATCH_SETTLED line gives the batch's number, its count and the frozen
+     * figures of those SETTLED added up. Returns the counts and the claims settled.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Session.user(ctx);
         BulkRequest req = ctx.bodyAsClass(BulkRequest.class);
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>(req == null || req.ids() == null ? List.of() : req.ids());
         synchronized (BATCHES) {
-            // A bulk settle that settles (or sends to PENDING) at least one claim is the sheet's next batch.
+            List<Long> ordered = inListOrder(sheet, ids);
+            boolean refusedAny = ordered.size() < ids.size();
+            for (int i = 0; i < ordered.size() && !refusedAny; i++) {
+                try {
+                    changeStatusIn(sheet, user, ordered.get(i), "SETTLED", "CLAIM_SETTLED", null, null, true, "OPEN");
+                } catch (io.javalin.http.HttpResponseException e) {
+                    refusedAny = true;
+                }
+            }
+            if (refusedAny || ordered.isEmpty()) {
+                int last = lastBatch(sheet);
+                ctx.json(new BulkSettled(0, ids.size(), List.of(), last == 0 ? null : last));
+                return;
+            }
             int batch = lastBatch(sheet) + 1;
             Bulk result = bulkChange(sheet, user, req, batch, "SETTLED", "CLAIM_SETTLED", "OPEN");
             if (!result.done().isEmpty()) {
@@ -378,6 +395,14 @@ public final class ClaimController {
                     ps.setString(2, sheet);
                     ps.executeUpdate();
                 }
+                BigDecimal total = BigDecimal.ZERO;
+                for (Claim done : result.done()) {
+                    if ("SETTLED".equals(done.status()) && done.settledDue() != null) {
+                        total = total.add(new BigDecimal(done.settledDue()));
+                    }
+                }
+                Audit.record(Audit.line("BATCH_SETTLED", sheet, user, "batch", String.valueOf(batch),
+                        "count", String.valueOf(result.done().size()), "total", money(total)));
             }
             int last = lastBatch(sheet);
             ctx.json(new BulkSettled(result.done().size(), result.refused(), result.done(), last == 0 ? null : last));
@@ -427,7 +452,7 @@ public final class ClaimController {
         List<Claim> done = new ArrayList<>();
         for (long id : ordered) {
             try {
-                done.add(changeStatusIn(sheet, user, id, to, event, null, batch, from));
+                done.add(changeStatusIn(sheet, user, id, to, event, null, batch, false, from));
             } catch (io.javalin.http.HttpResponseException e) {
                 refused++;
             }
@@ -471,16 +496,17 @@ public final class ClaimController {
      */
     private static Claim changeStatus(String sheet, String user, long claimId, String to, String event,
             String reason, String... from) throws SQLException {
-        return changeStatusIn(sheet, user, claimId, to, event, reason, null, from);
+        return changeStatusIn(sheet, user, claimId, to, event, reason, null, false, from);
     }
 
     /**
      * As {@link #changeStatus(String, String, long, String, String, String, String...)}; a bulk
      * settle passes its {@code batch} number, which the claim then shows. A claim rejected back to
-     * OPEN loses its batch; any other change keeps it.
+     * OPEN loses its batch; any other change keeps it. With {@code checkOnly} the change is only
+     * checked: a refusal is thrown as usual, otherwise nothing is written and null is returned.
      */
     private static Claim changeStatusIn(String sheet, String user, long claimId, String to, String event,
-            String reason, Integer bulkBatch, String... from) throws SQLException {
+            String reason, Integer bulkBatch, boolean checkOnly, String... from) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             Claim claim = find(c, sheet, claimId);
@@ -565,6 +591,10 @@ public final class ClaimController {
                     to = "PENDING";
                     event = "CLAIM_PENDING";
                 }
+            }
+            if (checkOnly) {
+                c.rollback();
+                return null;
             }
             Rollup.Snapshot before = Rollup.take(c, sheet);
             Integer batch = bulkBatch != null ? bulkBatch : to.equals("OPEN") ? null : claim.batch();

@@ -114,7 +114,7 @@
   let settleError = $state('');
   let bulkSettling = $state(false);
 
-  /** Settles every selected claim that can be settled, in list order, as the signed-in user. */
+  /** Settles the selected claims in list order as the signed-in user: all of them, or none when any is refused. */
   async function bulkSettle(): Promise<void> {
     if (bulkSettling) return; // a second press before the first has answered
     settleResult = null;
