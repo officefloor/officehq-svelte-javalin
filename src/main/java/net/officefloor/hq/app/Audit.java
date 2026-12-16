@@ -145,6 +145,25 @@ public final class Audit {
     }
 
     /**
+     * As {@link #commitSteps}, each step writing several records (in order) before its figures.
+     */
+    public static synchronized void commitGroups(java.sql.Connection c, String sheet, String user,
+            java.util.List<Rollup.Snapshot> before, java.util.List<java.util.List<String>> entries)
+            throws java.sql.SQLException {
+        Rollup.Snapshot after = Rollup.take(c, sheet);
+        c.commit();
+        for (int i = 0; i < entries.size(); i++) {
+            Rollup.Snapshot next = i + 1 < before.size() ? before.get(i + 1) : after;
+            for (String entry : entries.get(i)) {
+                record(entry);
+            }
+            for (String line : Rollup.lines(sheet, user, before.get(i), next)) {
+                record(line);
+            }
+        }
+    }
+
+    /**
      * One record: the event, then sheet=&lt;id&gt; and by=&lt;user&gt;, then each field as
      * key=value, separated by single spaces. Fields come as alternating key, value pairs.
      */

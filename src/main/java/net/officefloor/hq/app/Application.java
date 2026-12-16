@@ -124,6 +124,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", ClaimController::settlePart);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/comments", CommentController::add);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lines", LineController::add);
         }).start(port);

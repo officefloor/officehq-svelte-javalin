@@ -406,6 +406,51 @@
     }
   }
 
+  /** The amount typed to part-settle off each claim, by claim id. */
+  let settlePartAmounts = $state<Record<number, string>>({});
+
+  /**
+   * Part-settles an open claim: the amount typed is split off and the new claim settled at once
+   * (PENDING above the clerk limit). Any refusal refuses the whole action.
+   */
+  async function settlePart(c: Claim): Promise<void> {
+    if (changing !== null) return; // a second press before the first has answered
+    patronError = '';
+    personError = '';
+    delete claimErrors[c.id];
+    const amt = (settlePartAmounts[c.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amt)) {
+      claimErrors[c.id] = 'Type the amount to settle, with up to two decimals.';
+      return;
+    }
+    changing = c.id;
+    try {
+      const res = await postJson<{ original: Claim; created: Claim }>(
+        `/api/sheets/${encodeURIComponent(session.sheet)}/claims/${c.id}/settle-part`, { amount: amt });
+      const list = people.list.find((p) => p.id === person.id)?.claims;
+      if (list) {
+        const i = list.findIndex((x) => x.id === c.id);
+        if (i >= 0) list[i] = res.original;
+        list.unshift(res.created);
+      }
+      delete settlePartAmounts[c.id];
+    } catch (e) {
+      claimErrors[c.id] = e instanceof HttpError && e.status === 403
+        ? c.openedBy === session.user
+          ? 'You opened this claim, so someone else must settle part of it.'
+          : 'You may not settle part of this claim (your role, or you last edited it).'
+        : e instanceof HttpError && e.status === 409
+        ? (lacksProof(c)
+          ? 'This claim needs a proof of each kind required before part of it is settled.'
+          : 'Part of this claim cannot be settled (it must be OPEN, not deferred, outside a closed period, and the amount more than 0.00 and less than its own).')
+        : e instanceof HttpError && e.status === 400
+        ? 'Type the amount to settle, with up to two decimals.'
+        : 'Part of the claim could not be settled.';
+    } finally {
+      changing = null;
+    }
+  }
+
   /** The kind of proof chosen to add to each claim, by claim id; blank (none chosen) adds a receipt. */
   let proofKinds = $state<Record<number, string>>({});
 
@@ -1564,6 +1609,13 @@
           oninput={(e) => { splitAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
         />
         <button type="button" data-testid="claim-split" disabled={changing === c.id} onclick={() => split(c)}>Split</button>
+        <input
+          data-testid="claim-settle-part-amount"
+          placeholder="Settle part"
+          value={settlePartAmounts[c.id] ?? ''}
+          oninput={(e) => { settlePartAmounts[c.id] = e.currentTarget.value; delete claimErrors[c.id]; }}
+        />
+        <button type="button" data-testid="claim-settle-part" disabled={changing === c.id} onclick={() => settlePart(c)}>Settle part</button>
         {#if people.voidReasons.length > 0}
           <select
             data-testid="claim-void-reason"

@@ -570,7 +570,7 @@ public final class ClaimController {
             String reason, Integer bulkBatch, boolean checkOnly, String... from) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
-            StatusChange change = changeStatusOn(c, sheet, user, claimId, to, event, reason, bulkBatch, checkOnly, from);
+            StatusChange change = changeStatusOn(c, sheet, user, claimId, to, event, reason, bulkBatch, checkOnly, false, from);
             if (change == null) {
                 return null;
             }
@@ -591,12 +591,17 @@ public final class ClaimController {
      * without committing: a refusal throws, and the caller rolls back.
      */
     static StatusChange openOn(Connection c, String sheet, String user, long claimId) throws SQLException {
-        return changeStatusOn(c, sheet, user, claimId, "OPEN", "CLAIM_OPENED", null, null, false, "DRAFT");
+        return changeStatusOn(c, sheet, user, claimId, "OPEN", "CLAIM_OPENED", null, null, false, false, "DRAFT");
     }
 
-    /** The body of {@link #changeStatusIn}, on the caller's connection and left uncommitted. */
+    /**
+     * The body of {@link #changeStatusIn}, on the caller's connection and left uncommitted. With
+     * {@code judgedOnOriginal} (a part-settle's new claim) the four-eyes rules and the proof rule are
+     * skipped here: the caller has judged them on the claim it was split from.
+     */
     private static StatusChange changeStatusOn(Connection c, String sheet, String user, long claimId, String to,
-            String event, String reason, Integer bulkBatch, boolean checkOnly, String... from) throws SQLException {
+            String event, String reason, Integer bulkBatch, boolean checkOnly, boolean judgedOnOriginal,
+            String... from) throws SQLException {
         {
             Claim claim = find(c, sheet, claimId);
             refuseIfClosed(c, sheet, LocalDate.parse(claim.dueBy()));
@@ -617,15 +622,8 @@ public final class ClaimController {
                 c.rollback();
                 throw new ConflictResponse("a deferred claim cannot be settled before " + claim.deferredUntil());
             }
-            // Four eyes: the user who opened a claim may not settle or approve it.
-            if (to.equals("SETTLED") && user.equals(claim.openedBy())) {
-                c.rollback();
-                throw new ForbiddenResponse("the user who opened a claim cannot settle it");
-            }
-            // Nor may the user who last edited it.
-            if (to.equals("SETTLED") && user.equals(editedBy(c, sheet, claimId))) {
-                c.rollback();
-                throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
+            if (to.equals("SETTLED") && !judgedOnOriginal) {
+                refuseUnlessFourEyes(c, sheet, user, claim);
             }
             // A deleted claim is restored only on the sheet's today it was deleted.
             if (claim.status().equals("DELETED")) {
@@ -677,14 +675,8 @@ public final class ClaimController {
             // when that grade has one then, else the sheet's) is not settled or
             // approved while it has no proof, nor while the sheet's proof kinds are set and it lacks a
             // proof of one of them (a due of n/a is within any threshold).
-            List<String> kinds = to.equals("SETTLED") ? SettingsController.proofKinds(c, sheet) : List.of();
-            if (to.equals("SETTLED") && (claim.proofs() == 0 || kinds.stream().anyMatch(k -> claim.proofsOf(k) == 0))) {
-                BigDecimal threshold = SettingsController.proofThresholdFor(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
-                BigDecimal due = dueNow(c, sheet, claim);
-                if (threshold != null && due != null && due.compareTo(threshold) > 0) {
-                    c.rollback();
-                    throw new ConflictResponse("a claim whose due is above the proof threshold needs a proof of each kind required first");
-                }
+            if (to.equals("SETTLED") && !judgedOnOriginal) {
+                refuseUnlessProven(c, sheet, claim);
             }
             // A claim whose due is above the note threshold in force on its date is not opened while
             // its note is empty (a due of n/a is within any threshold).
@@ -1375,6 +1367,15 @@ public final class ClaimController {
         BigDecimal part = amount(new ClaimRequest(req == null ? null : req.amount(), null, null, null));
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
+            SplitChange split = splitOn(c, sheet, user, claimId, part);
+            Audit.commit(c, sheet, user, split.before(), split.entries());
+            ctx.json(new Split(find(c, sheet, claimId), find(c, sheet, split.createdId())));
+        }
+    }
+
+    /** The body of {@link #split}, on the caller's connection and left uncommitted: a refusal throws (rolled back). */
+    static SplitChange splitOn(Connection c, String sheet, String user, long claimId, BigDecimal part) throws SQLException {
+        {
             Claim claim = find(c, sheet, claimId);
             if (!claim.status().equals("OPEN") || claim.deferred()) {
                 c.rollback();
@@ -1440,12 +1441,72 @@ public final class ClaimController {
             fields = java.util.Arrays.copyOf(fields, fields.length + 2);
             fields[fields.length - 2] = "into";
             fields[fields.length - 1] = number;
-            Audit.commit(c, sheet, user, before, List.of(
+            return new SplitChange(before, List.of(
                     Audit.line("CLAIM_SPLIT", sheet, user, fields),
                     Audit.line("CLAIM_OPENED", sheet, user, withNumber(number,
-                            "person", person, "amount", part.toPlainString(), "date", claim.date()))));
-            ctx.json(new Split(find(c, sheet, claimId), find(c, sheet, newId)));
+                            "person", person, "amount", part.toPlainString(), "date", claim.date()))), newId);
         }
+    }
+
+    /** Four eyes: the user who opened a claim, or last edited it, may not settle or approve it (403). */
+    private static void refuseUnlessFourEyes(Connection c, String sheet, String user, Claim claim) throws SQLException {
+        if (user.equals(claim.openedBy())) {
+            c.rollback();
+            throw new ForbiddenResponse("the user who opened a claim cannot settle it");
+        }
+        if (user.equals(editedBy(c, sheet, claim.id()))) {
+            c.rollback();
+            throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
+        }
+    }
+
+    /**
+     * The proof rule (409): a claim whose due is above the proof threshold in force on its date is
+     * not settled or approved while it lacks a proof, or one of each of the sheet's proof kinds.
+     */
+    private static void refuseUnlessProven(Connection c, String sheet, Claim claim) throws SQLException {
+        List<String> kinds = SettingsController.proofKinds(c, sheet);
+        if (claim.proofs() == 0 || kinds.stream().anyMatch(k -> claim.proofsOf(k) == 0)) {
+            BigDecimal threshold = SettingsController.proofThresholdFor(c, sheet, claim.personId(), LocalDate.parse(claim.date()));
+            BigDecimal due = dueNow(c, sheet, claim);
+            if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                c.rollback();
+                throw new ConflictResponse("a claim whose due is above the proof threshold needs a proof of each kind required first");
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/settle-part with body {"amount"}: splits the amount off
+     * an OPEN claim exactly as {@link #split} does, then settles the new claim as the user exactly as
+     * {@link #settle} does (PENDING when the clerk limit says so). The four-eyes rules and the proof
+     * rule are judged on the original claim. Any refusal of either step refuses the whole action and
+     * writes nothing. Writes the split's lines and figures, then the settle's lines and figures.
+     */
+    public static void settlePart(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Session.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        SplitRequest req = ctx.bodyAsClass(SplitRequest.class);
+        BigDecimal part = amount(new ClaimRequest(req == null ? null : req.amount(), null, null, null));
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            Claim claim = find(c, sheet, claimId);
+            if (claim.status().equals("OPEN")) {
+                refuseUnlessFourEyes(c, sheet, user, claim);
+                refuseUnlessProven(c, sheet, claim);
+            }
+            SplitChange split = splitOn(c, sheet, user, claimId, part);
+            StatusChange settle = changeStatusOn(c, sheet, user, split.createdId(), "SETTLED", "CLAIM_SETTLED",
+                    null, null, false, true, "OPEN");
+            Audit.commitGroups(c, sheet, user, List.of(split.before(), settle.before()),
+                    List.of(split.entries(), settle.entries()));
+            ctx.json(new Split(find(c, sheet, claimId), find(c, sheet, split.createdId())));
+        }
+    }
+
+    /** A split made on a connection but not yet committed: the snapshot before it, its lines, the new claim's id. */
+    record SplitChange(Rollup.Snapshot before, List<String> entries, long createdId) {
     }
 
     /** Body of a split: the amount split off. */
