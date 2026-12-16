@@ -299,6 +299,7 @@
       <span>tags <span data-testid="claim-tags">{(c.tags ?? []).join(', ')}</span></span>
       <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
       <span data-testid="claim-status">{c.status}</span>
+      <span>batch <span data-testid="claim-batch">{c.batch ?? ''}</span></span>
       <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
       <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
       <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>

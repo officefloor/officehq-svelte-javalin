@@ -130,7 +130,7 @@ public final class ClaimController {
                 }
                 ctx.status(201).json(new Claim(claimId, personId,
                         v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
-                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null, List.of()));
+                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null, List.of(), null));
             }
         }
     }
@@ -199,7 +199,7 @@ public final class ClaimController {
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
                             rs.getString(12), null, rs.getBoolean(13),
-                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId)));
+                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId), null));
                 }
             }
         }
@@ -359,6 +359,7 @@ public final class ClaimController {
                 body == null || body.claimIds() == null ? List.of() : body.claimIds());
         int opened = 0;
         int refused = 0;
+        Integer batch = null; // a bulk settle's batch number, taken by its first claim settled
         if (Viewer.is(ctx) || Archive.is(ctx)) {
             return new int[] {0, selected.size()}; // a viewer's, or an archived sheet's, bulk action does nothing
         }
@@ -385,6 +386,16 @@ public final class ClaimController {
                     c.setAutoCommit(false);
                     try {
                         changeStatus(c, sheet, claimId, t, user, null);
+                        if (t == Transition.SETTLE) {
+                            if (batch == null) {
+                                batch = nextBatch(c, sheet);
+                            }
+                            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET batch = ? WHERE id = ?")) {
+                                ps.setInt(1, batch);
+                                ps.setLong(2, claimId);
+                                ps.executeUpdate();
+                            }
+                        }
                         c.commit();
                         opened++;
                     } catch (io.javalin.http.HttpResponseException e) {
@@ -402,6 +413,18 @@ public final class ClaimController {
             }
         }
         return new int[] {opened, refused};
+    }
+
+    /** The sheet's next settle batch number: one past its last, or 1 with none. */
+    private static int nextBatch(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(MAX(batch), 0) + 1 FROM claim WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
     }
 
     public record BulkRequest(List<Long> claimIds) {
@@ -1730,7 +1753,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -1757,7 +1780,8 @@ public final class ClaimController {
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), rs.getBoolean(15),
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
-                tagList(rs.getString(22)), rs.getString(23), comments);
+                tagList(rs.getString(22)), rs.getString(23), comments,
+                (Integer) rs.getObject(24));
     }
 
     /**
@@ -2034,6 +2058,6 @@ public final class ClaimController {
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
-            String voidReason, List<String> comments) {
+            String voidReason, List<String> comments, Integer batch) {
     }
 }

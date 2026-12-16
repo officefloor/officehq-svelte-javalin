@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue } from '../periods.svelte';
@@ -383,6 +383,7 @@
     <button type="button" data-testid="bulk-settle" disabled={bulkSettling} onclick={settleSelected}>
       Settle selected ({selection.claims.length})
     </button>
+    <span>last batch <span data-testid="bulk-settle-batch">{lastBatch(people.list) ?? ''}</span></span>
     {#if settleResult}
       <span>settled <span data-testid="bulk-settled">{settleResult.settled}</span></span>
       <span>refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></span>

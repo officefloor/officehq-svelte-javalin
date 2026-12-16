@@ -42,6 +42,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   reminded: string | null;
   /** The void reason chosen when the claim was voided; null for none. */
   voidReason: string | null;
+  /** The settle batch the claim was settled (or sent to PENDING) in by a bulk settle; null when
+   *  settled one at a time or not settled. */
+  batch: number | null;
   /** The user whose open editor locks the claim for everyone else; null when no one is editing it. */
   lockedBy: string | null };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
@@ -189,6 +192,13 @@ function checked(name: string, grade: string, terms: string): { name: string; gr
 }
 
 /** The claims, and the people, ticked for a bulk action, by id. */
+/** The sheet's last settle batch: the highest batch number on any of its claims; null with none. */
+export function lastBatch(list: Person[]): number | null {
+  let last: number | null = null;
+  for (const p of list) for (const c of p.claims) if (c.batch != null && (last === null || c.batch > last)) last = c.batch;
+  return last;
+}
+
 export const selection = $state<{ claims: number[]; people: number[] }>({ claims: [], people: [] });
 
 export function togglePersonSelected(personId: number, on: boolean): void {
