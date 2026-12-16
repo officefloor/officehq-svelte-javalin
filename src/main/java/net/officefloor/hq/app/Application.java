@@ -38,15 +38,17 @@ public class Application {
             // are followed by the figures it moved. Every change goes through change(): a viewer is
             // refused it, and so is anyone on an archived sheet (the bulk actions instead go
             // through with every selected item refused).
+            // While a screen shows the sheet as of a date (AsOf), every read is answered as it stood
+            // then (AsOf.view) and every change is refused (AsOf.guard).
             // A change made under a delegation of the steward role names whom it was made for.
             config.routes.before("/api/sheets/{id}/*", DelegationController.BEFORE);
             config.routes.after("/api/sheets/{id}/*", DelegationController.AFTER);
-            config.routes.get("/api/sheets/{id}/delegations", DelegationController::get);
+            config.routes.get("/api/sheets/{id}/delegations", AsOf.view(DelegationController::get));
             config.routes.post("/api/sheets/{id}/delegations", change(DelegationController::create));
-            config.routes.post("/api/sheets/{id}/load", SheetController::load);
+            config.routes.post("/api/sheets/{id}/load", AsOf.view(SheetController::load));
             config.routes.post("/api/sheets/{id}/archive", change(Archive::archive));
             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
-            config.routes.get("/api/sheets/{id}/people", PersonController::list);
+            config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));
             config.routes.post("/api/sheets/{id}/people/{personId}", change(Rollup.tracked(PersonController::update)));
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", change(Rollup.tracked(PersonController::statement)));
@@ -57,8 +59,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", change(Rollup.tracked(PersonController::addPatron)));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", change(Rollup.tracked(ClaimController::create)));
             // Not Rollup.tracked: it takes the lock and records each opening's figures itself.
-            config.routes.post("/api/sheets/{id}/claims/open", ClaimController::bulkOpen);
-            config.routes.post("/api/sheets/{id}/claims/settle", ClaimController::bulkSettle);
+            config.routes.post("/api/sheets/{id}/claims/open", AsOf.guard(ClaimController::bulkOpen));
+            config.routes.post("/api/sheets/{id}/claims/settle", AsOf.guard(ClaimController::bulkSettle));
             config.routes.post("/api/sheets/{id}/claims/paste", change(Rollup.tracked(PasteController::paste)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}", change(Rollup.tracked(ClaimController::update)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", change(Rollup.tracked(ClaimController::resettle)));
@@ -73,12 +75,12 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", change(Rollup.tracked(ClaimController::changeStatus)));
             // Not Rollup.tracked: it takes the lock and records its figures itself.
             config.routes.post("/api/sheets/{id}/quick-add", change(QuickAddController::create));
-            config.routes.get("/api/sheets/{id}/rates", RateController::list);
+            config.routes.get("/api/sheets/{id}/rates", AsOf.view(RateController::list));
             config.routes.post("/api/sheets/{id}/rates", change(Rollup.tracked(RateController::set)));
-            config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+            config.routes.get("/api/sheets/{id}/settings", AsOf.view(SettingsController::get));
             config.routes.post("/api/sheets/{id}/settings", change(Rollup.tracked(SettingsController::save)));
             config.routes.post("/api/sheets/{id}/roles", change(Rollup.tracked(SettingsController::setRole)));
-            config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+            config.routes.get("/api/sheets/{id}/periods", AsOf.view(PeriodController::list));
             config.routes.post("/api/sheets/{id}/periods", change(Rollup.tracked(PeriodController::create)));
             config.routes.post("/api/sheets/{id}/periods/generate", change(Rollup.tracked(PeriodController::generate)));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", change(Rollup.tracked(PeriodController::close)));
@@ -87,9 +89,9 @@ public class Application {
         }).start(port);
     }
 
-    /** A change to a sheet: refused for a viewer, and refused on an archived sheet. */
+    /** A change to a sheet: refused while shown as of a date, for a viewer, and on an archived sheet. */
     private static Handler change(Handler handler) {
-        return Viewer.guard(Archive.guard(handler));
+        return AsOf.guard(Viewer.guard(Archive.guard(handler)));
     }
 
     private static void health(Context ctx) {

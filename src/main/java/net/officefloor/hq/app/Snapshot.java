@@ -60,7 +60,7 @@ final class Snapshot {
     }
 
     /** The app's tables, each with how its rows belong to a sheet. */
-    private static List<String[]> tables(Connection c) throws SQLException {
+    static List<String[]> tables(Connection c) throws SQLException {
         List<String[]> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT t.TABLE_NAME,"

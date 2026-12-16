@@ -1,16 +1,19 @@
 // Who is signed in and which sheet is active, shared by every component.
-import { postJson, setActingUser } from './api/http';
+import { postJson, setActingUser, setAsOfDate } from './api/http';
 import { people, loadPeople, releaseClaimLocks } from './people.svelte';
 import { rates, loadRates } from './rates.svelte';
 import { periods, loadPeriods } from './periods.svelte';
 import { loadSettings, clearSettings } from './settings.svelte';
 import { loadDelegations, clearDelegations } from './delegations.svelte';
 
-export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean }>({
+// `today` is the date every figure is worked out at: the sheet's today, or the as-of date while one
+// is set (`asOf`, this screen's own: the sheet is shown as it stood at the end of that date).
+export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null }>({
   user: null,
   sheet: null,
   today: null,
   archived: false,
+  asOf: null,
 });
 
 type SheetResponse = { id: string; today: string; archived: boolean };
@@ -24,6 +27,8 @@ export function signIn(name: string): void {
   session.sheet = null;
   session.today = null;
   session.archived = false;
+  session.asOf = null;
+  setAsOfDate(null);
   people.list = [];
   rates.list = [];
   periods.list = [];
@@ -59,4 +64,32 @@ export async function archiveSheet(): Promise<void> {
   if (session.sheet === null) throw new Error('Load a sheet first.');
   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(session.sheet)}/archive`, {});
   session.archived = res.archived;
+}
+
+/** Show the active sheet as it stood at the end of a date (this screen only); every change is refused. */
+export async function setAsOf(date: string): Promise<void> {
+  if (session.sheet === null) throw new Error('Load a sheet first.');
+  const value = date.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) {
+    throw new Error('Enter the as-of date as a date (YYYY-MM-DD).');
+  }
+  await showAsOf(value);
+}
+
+/** Show the active sheet as it is now again. */
+export async function clearAsOf(): Promise<void> {
+  if (session.sheet === null) throw new Error('Load a sheet first.');
+  await showAsOf(null);
+}
+
+async function showAsOf(date: string | null): Promise<void> {
+  const was = session.asOf;
+  setAsOfDate(date);
+  try {
+    await loadSheet(session.sheet!);
+  } catch (e) {
+    setAsOfDate(was);
+    throw e;
+  }
+  session.asOf = date;
 }

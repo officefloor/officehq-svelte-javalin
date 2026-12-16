@@ -8,9 +8,18 @@ export function setActingUser(user: string | null): void {
   actingUser = user;
 }
 
+// The as-of date the screen shows the sheet at: sent with every request while it is set, so a
+// read answers as the sheet stood then and a change is refused.
+let asOfDate: string | null = null;
+
+export function setAsOfDate(date: string | null): void {
+  asOfDate = date;
+}
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (actingUser !== null) headers.set('X-User', encodeURIComponent(actingUser));
+  if (asOfDate !== null) headers.set('X-As-Of', asOfDate);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     throw new Error((await message(res)) || `${init?.method ?? 'GET'} ${path} -> ${res.status}`);

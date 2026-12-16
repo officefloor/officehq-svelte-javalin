@@ -25,11 +25,14 @@ public final class SheetController {
     /** POST /api/sheets/{id}/load — opens the sheet, creating it empty when new. */
     public static void load(Context ctx) throws SQLException {
         String id = sheetId(ctx);
-        try (Connection c = Database.dataSource().getConnection()) {
+        // The sheet itself is made, even while the screen shows sheets as of a date (AsOf).
+        try (Connection c = Database.primary().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("MERGE INTO sheet (id) KEY (id) VALUES (?)")) {
                 ps.setString(1, id);
                 ps.executeUpdate();
             }
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
             ctx.json(view(c, id));
         }
     }

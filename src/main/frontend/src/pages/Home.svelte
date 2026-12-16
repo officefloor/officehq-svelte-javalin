@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, signIn, loadSheet, setToday, archiveSheet } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, setAsOf, clearAsOf } from '../session.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -15,6 +15,28 @@
   let todayInput = $state('');
   let savingToday = $state(false);
   let archiving = $state(false);
+  let asOfInput = $state('');
+  let asOfError = $state('');
+  let showingAsOf = $state(false);
+
+  async function asOf(date: string | null): Promise<void> {
+    if (showingAsOf) return; // a second press before the first has answered
+    asOfError = '';
+    showingAsOf = true;
+    try {
+      if (date === null) await clearAsOf();
+      else await setAsOf(date);
+    } catch (e) {
+      asOfError = (e as Error).message;
+    } finally {
+      showingAsOf = false;
+    }
+  }
+
+  function submitAsOf(event: SubmitEvent): void {
+    event.preventDefault();
+    void asOf(asOfInput);
+  }
 
   async function archive(): Promise<void> {
     if (archiving) return; // a second press before the first has answered
@@ -98,6 +120,16 @@
         <input data-testid="sheet-today-input" placeholder="YYYY-MM-DD" bind:value={todayInput} oninput={() => (sheetError = '')} />
       </label>
       <button type="submit" data-testid="sheet-today-save" disabled={savingToday}>Save</button>
+    </form>
+    <form data-testid="asof-form" onsubmit={submitAsOf}>
+      <label>
+        As of
+        <input data-testid="asof-date" placeholder="YYYY-MM-DD" bind:value={asOfInput} oninput={() => (asOfError = '')} />
+      </label>
+      <button type="submit" data-testid="asof-set" disabled={showingAsOf}>Show as of</button>
+      <button type="button" data-testid="asof-clear" disabled={showingAsOf} onclick={() => asOf(null)}>Clear</button>
+      <span>Showing as of <strong data-testid="sheet-asof">{session.asOf ?? ''}</strong></span>
+      {#if asOfError}<p role="alert" data-testid="asof-error">{asOfError}</p>{/if}
     </form>
 
     {#key session.sheet}

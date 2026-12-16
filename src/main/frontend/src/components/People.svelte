@@ -107,10 +107,11 @@
     stating = p.id;
     try {
       await takeStatement(sheet, p.id, asOfDates[p.id] ?? '');
-      delete asOfDates[p.id];
     } catch (e) {
       personErrors[p.id] = (e as Error).message;
     } finally {
+      // the date typed is for this statement only, taken or refused
+      delete asOfDates[p.id];
       stating = null;
     }
   }
