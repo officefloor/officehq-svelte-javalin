@@ -61,6 +61,8 @@
           : `Your role may not ${action} a claim on this sheet.`
         : e instanceof HttpError && e.status === 400
         ? 'Type a reason for rejecting this claim.'
+        : e instanceof HttpError && action === 'void' && c.status === 'SETTLED'
+        ? 'Only a steward can void a settled claim, within 7 days of its settlement and outside a closed period.'
         : e instanceof HttpError && e.status === 409 && (action === 'settle' || action === 'approve') && c.proofs === 0
         ? `This claim cannot be ${DONE[action]} now (it is ${c.status}, its period is closed, its due is above the proof threshold with no proof, or it was changed by someone else).`
         : e instanceof HttpError && e.status === 409
