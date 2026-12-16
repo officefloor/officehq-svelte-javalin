@@ -1,0 +1,58 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d5b6ee5c..aece5583 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { people, view, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkGrade, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, holdPerson, addPatron, toggleWatch, watchedBy, patronsOf, retired, active, money, claimedCents, type Person } from '../people.svelte';
+-  import { personDue, personExcess, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
++  import { personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue } from '../periods.svelte';
+   import { sheetDueCents, sheetOverdueCents } from '../totals';
+@@ -388,6 +388,7 @@
+ 
+   <ul data-testid="person-list">
+     {#each shown as p (p.id)}
++      {@const aged = agedCents(p, session.today)}
+       <li data-testid="person-row-{p.id}">
+         <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
+           checked={selection.people.includes(p.id)}
+@@ -400,6 +401,9 @@
+         {#each periods.list as pd (pd.id)}
+           <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDue(pd, p))}</span></span>
+         {/each}
++        <span>aged 0-30 <span data-testid="person-aged-0-30">{money(aged.upTo30)}</span></span>
++        <span>31-60 <span data-testid="person-aged-31-60">{money(aged.upTo60)}</span></span>
++        <span>61+ <span data-testid="person-aged-61">{money(aged.over60)}</span></span>
+         <span>excess <span data-testid="person-excess">{money(personExcess(p, session.today))}</span></span>
+         <span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>
+         <span>overdue due <span data-testid="person-overdue-total">{money(overdueCents(p, session.today))}</span></span>
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 6c9a8af4..168fd71e 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -171,6 +171,23 @@ export function overdueCents(p: Person, today: string | null): number {
+   return overdueClaims(p, today).reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+ }
+ 
++/** A person's due split by age, in cents: the dues of their counted OPEN and PENDING claims by
++ *  the days from the claim's date to the sheet's today — 0 to 30 (a claim dated after today
++ *  included), 31 to 60, and 61 or more. A due of n/a adds nothing. */
++export function agedCents(p: Person, today: string | null): { upTo30: number; upTo60: number; over60: number } {
++  const out = { upTo30: 0, upTo60: 0, over60: 0 };
++  if (today === null) return out;
++  const day31 = addDays(today, -31);
++  const day61 = addDays(today, -61);
++  for (const c of counted(p).filter(live)) {
++    const due = claimDue(c, p) ?? 0;
++    if (c.date <= day61) out.over60 += due;
++    else if (c.date <= day31) out.upTo60 += due;
++    else out.upTo30 += due;
++  }
++  return out;
++}
++
+ /**
+  * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
+  * 0 with none. Null (n/a) when the grade they have in force on the sheet's today has no rate on
