@@ -1,0 +1,64 @@
+{
+  "checkpoint": 39,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp39_claim-log",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5248364bbf8cac0a1031f2418b054f51bbbccbcd",
+  "reset_sha": "",
+  "preagent_sha": "c09a130bf5567c27d0f00012dd775d93c63203eb",
+  "prev_sha": "c09a130bf5567c27d0f00012dd775d93c63203eb",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8418475999999999,
+    "input_tokens": 38,
+    "output_tokens": 10036,
+    "cache_read_tokens": 848318,
+    "cache_creation_tokens": 58914,
+    "num_turns": 19,
+    "duration_ms": 163029,
+    "duration_api_ms": 111859,
+    "model": "claude-opus-5-5",
+    "session_id": "fb2a9c80-2fb5-4a6a-a09b-8c653ac8bb1d",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its status log, and all 4 tests in the spec pass when run with `bin/e2e`.\n\nEach line reads `<STATUS> by <user> on <date> due=<due>`, oldest first, with one line per status. The first is the DRAFT line written when the claim is added, and it's written for quick-add too. It appears on the claim's row as `claim-log-line` items.\n\n- **Stored data:** a new migration, `V30__claim_log.sql`, adds a `claim_log` table. Each line is saved at the moment of the change with the user, the sheet's today and the due as it stood then. A later rate change doesn't rewrite older lines: in the first test the SETTLED line shows `due=4.00` while the earlier lines keep `due=2.00`.\n- **How the due is worked out:** the same way totals and statements already work it out. That means the settled due if there is one, otherwise the figure a statement bound it to or the live figure, plus any late charge at that moment. If no rate applies, the line says `due=n/a`, the same wording the audit file uses.\n- **Server:** the line is written inside the same transaction as the status change, so a refused action writes nothing. This covers open, settle (including when it goes to PENDING instead), approve, reject, void, bulk open, adding a claim and quick-add. Every claim the server returns now carries its log, and the page loads all of a sheet's logs in one query.\n- **Front end:** the claim type has a new `log` field, and `Claims.svelte` lists the lines in a `claim-log` list on each claim's row.\n\nClaims created before this change have an empty log, because their history was never recorded. Editing a claim's amount or date, or moving it to another person, doesn't add a line, since its status doesn't change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8418475999999999,
+        "num_turns": 19,
+        "duration_ms": 163029,
+        "duration_api_ms": 111859,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp39.agent.jsonl",
+  "agent_diff_file": "cp39.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
