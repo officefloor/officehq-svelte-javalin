@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date and to-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, bound, cents, counted, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
+import { GRADES, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
 import { settings, capOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
 
@@ -145,9 +145,9 @@ export function dueBy(c: Claim): string {
   return c.dueBy ?? addDays(c.date, sheetTermsOn(c.date));
 }
 
-/** A claim is overdue when it is OPEN or PENDING and its due-by is before the sheet's today. */
+/** A claim is overdue when it is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
 export function overdue(c: Claim, today: string | null): boolean {
-  return live(c) && today !== null && dueBy(c) < today;
+  return live(c) && !deferred(c, today) && today !== null && dueBy(c) < today;
 }
 
 /** A person's overdue claims that count toward the totals (an unbound OPEN or PENDING claim dated within a hold counts in none). */

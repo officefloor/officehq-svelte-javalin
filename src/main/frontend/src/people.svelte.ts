@@ -1,5 +1,6 @@
 // The people on the active sheet, in the order they were added, each with their claims (newest first).
 import { getJson, postJson } from './api/http';
+import { session } from './session.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -20,7 +21,9 @@ export type Claim = { id: number; personId: number; amount: string; date: string
   corrects: string | null;
   /** The status log, oldest first: one line per status it has had, as
    *  `<STATUS> by <user> on <date> due=<due>` (the sheet's today and the due at that moment). */
-  log: string[] };
+  log: string[];
+  /** The date an OPEN claim was deferred until; null when never deferred. See `deferred`. */
+  deferredUntil: string | null };
 /** `resettle`: a steward fixes a SETTLED claim's due again at the figure it would have today. */
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
 
@@ -28,7 +31,14 @@ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'r
  *  OPEN or PENDING claim dated within one of its person's holds counts toward none, unless a
  *  statement binds it. */
 export function counts(c: Claim, p: Person): boolean {
-  return c.status === 'SETTLED' || (live(c) && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
+  return c.status === 'SETTLED'
+    || (live(c) && !deferred(c, session.today) && (bound(c) || !p.holds.some((h) => covers(h, c.date))));
+}
+
+/** An OPEN claim deferred until a date the sheet's today has not reached: it counts in no total, is
+ *  not overdue, cannot be settled and no statement binds it. From that day on it is OPEN like any other. */
+export function deferred(c: Claim, today: string | null): boolean {
+  return c.status === 'OPEN' && c.deferredUntil !== null && (today === null || today < c.deferredUntil);
 }
 
 /** Whether the date falls within the hold (both ends inclusive; no to-date: open-ended). */
@@ -237,6 +247,17 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
   if (action === 'reject' && !r) throw new Error('Enter a reason for the rejection.');
   const body = action === 'reject' ? { reason: r } : {};
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/${action}`, body);
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Defer an OPEN claim until a date after the sheet's today; the server refuses a claim that is
+ *  not OPEN, a date not after today and a claim in a closed period. */
+export async function deferClaim(sheet: string, claimId: number, until: string): Promise<void> {
+  const u = until.trim();
+  if (!u) throw new Error('Enter the date to defer the claim until.');
+  if (!DATE.test(u)) throw new Error('Enter the date to defer until as YYYY-MM-DD.');
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/defer`, { until: u });
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }
