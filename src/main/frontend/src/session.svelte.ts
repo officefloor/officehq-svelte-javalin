@@ -6,6 +6,7 @@ import { periods, loadPeriods } from './periods.svelte';
 import { loadSettings, clearSettings } from './settings.svelte';
 import { loadDelegations, clearDelegations } from './delegations.svelte';
 import { loadHolidays, clearHolidays } from './holidays.svelte';
+import { loadGrades, clearGrades } from './grades.svelte';
 import { loadNotes, clearNotes } from './notes.svelte';
 import { loadVoidReasons, clearVoidReasons } from './voidReasons.svelte';
 import { loadTemplates, clearTemplates } from './templates.svelte';
@@ -68,6 +69,7 @@ export function signIn(name: string): void {
   clearSettings();
   clearDelegations();
   clearHolidays();
+  clearGrades();
   clearNotes();
   clearVoidReasons();
   clearTemplates();
@@ -84,7 +86,7 @@ export async function loadSheet(id: string): Promise<void> {
   const sheet = id.trim();
   if (!sheet) throw new Error('Enter a sheet id.');
   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
-  await Promise.all([loadPeople(res.id), loadRates(res.id), loadPeriods(res.id), loadSettings(res.id), loadDelegations(res.id), loadHolidays(res.id), loadNotes(res.id), loadVoidReasons(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadTags(res.id), loadLocale()]);
+  await Promise.all([loadPeople(res.id), loadRates(res.id), loadPeriods(res.id), loadSettings(res.id), loadDelegations(res.id), loadHolidays(res.id), loadGrades(res.id), loadNotes(res.id), loadVoidReasons(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadTags(res.id), loadLocale()]);
   session.sheet = res.id;
   session.today = res.today;
   session.archived = res.archived;

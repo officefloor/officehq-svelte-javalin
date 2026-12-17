@@ -60,6 +60,9 @@ public class Application {
             config.routes.get("/api/sheets/{id}/search", AsOf.view(SearchController::search));
             config.routes.get("/api/sheets/{id}/compare", AsOf.view(SheetController::compare));
             config.routes.get("/api/sheets/{id}/holidays", AsOf.view(HolidayController::get));
+            config.routes.get("/api/sheets/{id}/grades", AsOf.view(GradeController::get));
+            // Not Rollup.tracked: retiring a grade moves no figure.
+            config.routes.post("/api/sheets/{id}/grades/retire", change(GradeController::retire));
             config.routes.get("/api/sheets/{id}/tags", AsOf.view(ClaimController::tags));
             config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
             // Read from the store as it is now, filtered by the as-of date itself (NoteController.get).

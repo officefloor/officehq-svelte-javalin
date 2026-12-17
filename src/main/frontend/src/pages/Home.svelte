@@ -9,6 +9,7 @@
   import Settings from '../components/Settings.svelte';
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
+  import Grades from '../components/Grades.svelte';
   import Notes from '../components/Notes.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
@@ -214,6 +215,7 @@
       <Settings sheet={session.sheet} />
       <Delegations sheet={session.sheet} />
       <Holidays sheet={session.sheet} />
+      <Grades sheet={session.sheet} />
       <Notes sheet={session.sheet} />
       <VoidReasons sheet={session.sheet} />
       <Templates sheet={session.sheet} />

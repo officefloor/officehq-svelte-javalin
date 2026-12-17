@@ -1058,10 +1058,13 @@ public final class SettingsController {
         return v.isEmpty() ? List.of() : List.of(v.split(","));
     }
 
-    /** The grade a new person takes when none is given: the sheet's default grade, A when blank. */
+    /**
+     * The grade a new person takes when none is given: the sheet's default grade, A when blank or
+     * when the default grade is retired.
+     */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String set = defaultGradeString(c, sheet);
-        return set.isEmpty() ? "A" : set;
+        return set.isEmpty() || GradeController.isRetired(c, sheet, set) ? "A" : set;
     }
 
     private static String defaultGradeString(Connection c, String sheet) throws SQLException {

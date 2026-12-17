@@ -58,6 +58,7 @@ public final class QuickAddController {
                     }
                     added = personId == null;
                     if (added) {
+                        GradeController.refuseRetired(c, sheet, who.grade()); // A too is retired
                         PersonController.refuseIfUsedInTree(sheet, who.name());
                         try (PreparedStatement ps = c.prepareStatement(
                                 "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",

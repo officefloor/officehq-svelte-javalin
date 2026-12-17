@@ -45,6 +45,7 @@ public final class PersonController {
         PersonRequest body = valid(ctx.bodyAsClass(PersonRequest.class));
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // 404 when the sheet does not exist
+            GradeController.refuseRetired(c, sheet, body.grade());
             refuseTakenContact(c, sheet, contactOf(body), null);
             refuseIfAlias(c, sheet, body.name());
             refuseIfUsedInTree(sheet, body.name());
@@ -85,6 +86,9 @@ public final class PersonController {
             String contactBefore;
             try {
                 LocalDate today = SheetController.today(c, sheet);
+                if (gradeFrom != null || !body.grade().equals(gradeOn(c, personId, today))) {
+                    GradeController.refuseRetired(c, sheet, body.grade());
+                }
                 Integer baseBefore = baseTermsOf(c, sheet, personId);
                 if (termsFrom == null && java.util.Objects.equals(terms, termsOn(c, personId, today))) {
                     // The terms the editor showed (those in force today), left as they were: any
@@ -178,6 +182,17 @@ public final class PersonController {
         }
         // Its own lock and snapshots (not Rollup.tracked), so each person's figures follow them.
         synchronized (Rollup.lock(sheet)) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                if (GradeController.isRetired(c, sheet, form.grade())) {
+                    LocalDate today = SheetController.today(c, sheet);
+                    for (long personId : selected) {
+                        if (exists(c, sheet, personId)
+                                && (gradeFrom != null || !form.grade().equals(gradeOn(c, personId, today)))) {
+                            GradeController.refuseRetired(c, sheet, form.grade());
+                        }
+                    }
+                }
+            }
             List<Long> ordered = new ArrayList<>();
             try (Connection c = Database.dataSource().getConnection();
                  PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
@@ -274,6 +289,9 @@ public final class PersonController {
                                 parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", null, null));
                         Object[] found = findByNameOrAlias(c, sheet, p.name());
                         Long personId = found == null ? null : (Long) found[0];
+                        if (personId == null || !p.grade().equals(gradeOn(c, personId, SheetController.today(c, sheet)))) {
+                            GradeController.refuseRetired(c, sheet, p.grade());
+                        }
                         if (!names.add(key(p.name())) || (personId != null && !updating.add(personId))) {
                             throw new BadRequestResponse("The name " + p.name() + " is given twice in the import.");
                         }
