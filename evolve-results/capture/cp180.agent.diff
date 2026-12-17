@@ -1,0 +1,121 @@
+diff --git a/src/main/java/db/migration/V98__terms_on_created_day.java b/src/main/java/db/migration/V98__terms_on_created_day.java
+new file mode 100644
+index 00000000..52cd4eef
+--- /dev/null
++++ b/src/main/java/db/migration/V98__terms_on_created_day.java
+@@ -0,0 +1,64 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.ClaimController;
++import net.officefloor.hq.app.HolidayController;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * The terms that fix a claim's due-by are now those in force on the day the claim was created (the
++ * sheet's today then, the date of its first log line), not on the claim's date: the person's own
++ * terms, the terms of the grade they had that day and the sheet's, each looked up on that day. Every
++ * claim not SETTLED, VOID or DELETED has its terms and due-by worked out again this way, from its
++ * date over the sheet's holidays now.
++ */
++public class V98__terms_on_created_day extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (Statement st = c.createStatement();
++                ResultSet rs = st.executeQuery("SELECT sheet_id, holiday_date FROM sheet_holiday")) {
++            while (rs.next()) {
++                holidays.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getDate(2).toLocalDate());
++            }
++        }
++        record Row(long id, String sheet, long personId, LocalDate date, LocalDate createdOn) {
++        }
++        List<Row> rows = new ArrayList<>();
++        try (Statement st = c.createStatement();
++                ResultSet rs = st.executeQuery("SELECT cl.id, cl.sheet_id, cl.person_id, cl.claim_date,"
++                        + " (SELECT l.log_date FROM claim_log l WHERE l.claim_id = cl.id ORDER BY l.id LIMIT 1)"
++                        + " FROM claim cl WHERE cl.status NOT IN ('SETTLED', 'VOID', 'DELETED')")) {
++            while (rs.next()) {
++                if (rs.getDate(5) != null) {
++                    rows.add(new Row(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getDate(4).toLocalDate(),
++                            rs.getDate(5).toLocalDate()));
++                }
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET terms = ?, due_by = ? WHERE id = ?")) {
++            for (Row r : rows) {
++                int terms = ClaimController.termsCreatedOn(c, r.sheet(), r.personId(), r.createdOn());
++                LocalDate dueBy = HolidayController.businessDaysAfter(holidays.getOrDefault(r.sheet(), Set.of()), r.date(), terms);
++                ps.setInt(1, terms);
++                ps.setDate(2, Date.valueOf(dueBy));
++                ps.setLong(3, r.id());
++                ps.executeUpdate();
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 3ce406e7..5193d4b5 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1914,18 +1914,28 @@ public final class ClaimController {
+     /**
+      * The due-by of a claim of the person dated {@code claimDate}, fixed when the claim is created:
+      * the terms-th business day after its date (skipping Saturdays, Sundays and the holidays on the
+-     * sheet now), the terms being the first of: the person's own terms, the terms of the person's
+-     * grade in force on that date, the sheet's terms in force on that date.
++     * sheet now), the terms being those in force on the day it is created (see {@link #termsFor}).
+      */
+     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
+         return HolidayController.businessDaysAfter(c, sheet, claimDate, termsFor(c, sheet, personId, claimDate));
+     }
+ 
+-    /** The terms a claim of the person on the date is fixed with: the person's own, else their grade's then. */
++    /**
++     * The terms a claim of the person created now is fixed with: those in force on the sheet's today
++     * (the day it is created), not on the claim's date. {@code claimDate} plays no part.
++     */
+     static int termsFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
+-        Integer own = PersonController.termsOn(c, personId, claimDate);
++        return termsCreatedOn(c, sheet, personId, SheetController.today(c, sheet));
++    }
++
++    /**
++     * The terms a claim of the person created on {@code createdOn} is fixed with, each looked up on
++     * that day: the person's own terms, else the terms of the grade they had, else the sheet's.
++     */
++    public static int termsCreatedOn(Connection c, String sheet, long personId, LocalDate createdOn) throws SQLException {
++        Integer own = PersonController.termsOn(c, personId, createdOn);
+         return own != null ? own
+-                : SettingsController.termsFor(c, sheet, PersonController.gradeOn(c, personId, claimDate), claimDate);
++                : SettingsController.termsFor(c, sheet, PersonController.gradeOn(c, personId, createdOn), createdOn);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index df15d19e..efb7ed51 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
+  * recorded on or before it (before every from-date, the starting value). The clerk limit (two decimals; blank is no limit), the floor (two
+  * decimals, 1.00 unless set: a claim's live due is at least it), the terms (a whole number of
+  * days, 14 unless set; a grade may have its own terms, used in place of the sheet's: a claim's
+- * due-by is fixed when it is created, at its date plus the terms of its person's grade then), the late percent (two
++ * due-by is fixed when it is created, at its date plus the terms in force on the day it is created), the late percent (two
+  * decimals, 0.00 unless set: an overdue claim's due gains it for every full 30 days overdue) and the role of each
+  * user name (clerk, the default for any name, or steward). A clerk can settle a claim only when
+  * its due is at or below the clerk limit (a due of n/a is within any limit); a steward settles any.
