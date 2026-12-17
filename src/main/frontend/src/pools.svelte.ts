@@ -4,7 +4,8 @@
 // pool's pot: the sheet's pot for a pool that is a member of none, otherwise its cut in the pool
 // above. A pool is a member of at most one pool, never contains itself, and a chain of pools is at
 // most three deep. A crew is also a pool (see {@link crewPool}), listed after the pools; a pool and
-// a crew never share a name.
+// a crew never share a name. For every period that has ended, each member is also shown their cut
+// as it stood at the end of that period (see {@link cutsAt}).
 import { getJson, postJson } from './api/http';
 import { crews, personName, type Crew } from './crews.svelte';
 import { people, retired, covers } from './people.svelte';
@@ -20,12 +21,27 @@ export type PoolMember = {
   share: string;
   from: string | null;
   to: string | null;
+  /** The sheet's today the member was added on; null (or absent) when not recorded: always there. */
+  addedOn?: string | null;
 };
+
+/** What a cut is worked out from: the pools (with their members), the day taken as the sheet's
+ *  today, and the sheet's pot ('' for none). */
+type CutView = { pools: Pool[]; today: string | null; pot: string };
+
+/** The view as the sheet stands now. */
+function currentView(): CutView {
+  return { pools: allPools(), today: session.today, pot: settings.pot };
+}
 
 /** Whether the membership's dates include the sheet's today; a member whose dates do not is left
  *  out entirely: not in the total share, not in the balance, no cut. */
 export function inForce(m: PoolMember): boolean {
-  const today = session.today;
+  return inForceOn(m, session.today);
+}
+
+/** Whether the membership's dates include the day (null: always). */
+function inForceOn(m: PoolMember, today: string | null): boolean {
   if (today === null) return true;
   return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
 }
@@ -40,7 +56,9 @@ export function memberKey(m: PoolMember): string {
 
 const MAX_DEPTH = 3;
 /** A pool; crewId is set on the pool a crew is (its id then is the crew's id negated). */
-export type Pool = { id: number; name: string; members: PoolMember[]; crewId?: number };
+export type Pool = { id: number; name: string; members: PoolMember[]; crewId?: number;
+  /** The sheet's today the pool was added on; null (or absent) when not recorded: always there. */
+  addedOn?: string | null };
 
 export const pools = $state<{ list: Pool[] }>({ list: [] });
 
@@ -48,9 +66,20 @@ export const pools = $state<{ list: Pool[] }>({ list: [] });
  *  order) at equal shares, 100.00 split as patrons' shares are: each rounded half to even to two
  *  decimals, the remainder on the lead. */
 export function crewPool(crew: Crew): Pool {
+  return crewPoolOn(crew, null);
+}
+
+/** Whether a thing added on `addedOn` (null or absent: not recorded) was there on the day (null: now). */
+function addedBy(addedOn: string | null | undefined, day: string | null): boolean {
+  return day === null || addedOn === null || addedOn === undefined || addedOn <= day;
+}
+
+/** The pool a crew was at the end of the day (null: now): only the members added by then. */
+function crewPoolOn(crew: Crew, day: string | null): Pool {
+  const kept = crew.members.filter((m) => addedBy(m.addedOn, day));
   // A crew with no lead (it left the sheet) is its members alone, the remainder on the first.
-  const ids = [...(crew.leadId === null ? [] : [{ personId: crew.leadId, name: crew.lead }]), ...crew.members];
-  if (ids.length === 0) return { id: -crew.id, crewId: crew.id, name: crew.name, members: [] };
+  const ids = [...(crew.leadId === null ? [] : [{ personId: crew.leadId, name: crew.lead }]), ...kept];
+  if (ids.length === 0) return { id: -crew.id, crewId: crew.id, name: crew.name, members: [], addedOn: crew.addedOn };
   const each = Number(divHalfEven(10000n, BigInt(ids.length)));
   const shares = ids.map(() => each);
   shares[0] += 10000 - each * ids.length;
@@ -58,6 +87,7 @@ export function crewPool(crew: Crew): Pool {
     id: -crew.id,
     crewId: crew.id,
     name: crew.name,
+    addedOn: crew.addedOn,
     members: ids.map((m, i) => ({
       personId: m.personId,
       poolId: null,
@@ -72,6 +102,26 @@ export function crewPool(crew: Crew): Pool {
 /** Every pool of the sheet: the pools in the order added, then the crews' pools in the order added. */
 export function allPools(): Pool[] {
   return [...pools.list, ...crews.list.map(crewPool)];
+}
+
+/** Every pool of the sheet as it stood at the end of the day: those added by then, each with the
+ *  members added by then. */
+function allPoolsOn(day: string): Pool[] {
+  const kept = (p: Pool): Pool => ({ ...p, members: p.members.filter((m) => addedBy(m.addedOn, day)) });
+  return [
+    ...pools.list.filter((p) => addedBy(p.addedOn, day)).map(kept),
+    ...crews.list.filter((c) => addedBy(c.addedOn, day)).map((c) => crewPoolOn(c, day))
+  ];
+}
+
+/** The pot as it stood on the day: the value recorded with the latest from-date on or before it;
+ *  '' when none (or blank). */
+function potOn(day: string): string {
+  let best: { from: string; value: string } | undefined;
+  for (const d of (settings.history as Record<string, { from: string; value: string }[] | undefined>)['pot'] ?? []) {
+    if (d.from <= day && (best === undefined || d.from > best.from)) best = d;
+  }
+  return best?.value ?? '';
 }
 
 function base(sheet: string): string {
@@ -128,8 +178,8 @@ export async function addPoolMember(
 }
 
 /** The pool that has pool `id` as a member, if any. */
-function parentOf(id: number): Pool | undefined {
-  return allPools().find((p) => p.members.some((m) => m.poolId === id));
+function parentOf(id: number, list: Pool[] = allPools()): Pool | undefined {
+  return list.find((p) => p.members.some((m) => m.poolId === id));
 }
 
 /** How many pools deep the chain below pool `id` goes, the pool itself counting one. */
@@ -170,8 +220,7 @@ function isRetired(m: PoolMember): boolean {
 }
 
 /** Whether the member is a person with a hold in force on the sheet's today. */
-function onHoldToday(m: PoolMember): boolean {
-  const today = session.today;
+function onHoldToday(m: PoolMember, today: string | null): boolean {
   if (m.personId === null || today === null) return false;
   const person = people.list.find((p) => p.id === m.personId);
   return person !== undefined && person.holds.some((h) => covers(h, today));
@@ -180,7 +229,11 @@ function onHoldToday(m: PoolMember): boolean {
 /** The pool's total share, in cents: a retired member's share counts as given, and a member whose
  *  dates do not include the sheet's today is left out. */
 export function totalCents(pool: Pool): number {
-  return pool.members.filter(inForce).reduce((sum, m) => sum + shareCents(m), 0);
+  return totalCentsOn(pool, session.today);
+}
+
+function totalCentsOn(pool: Pool, today: string | null): number {
+  return pool.members.filter((m) => inForceOn(m, today)).reduce((sum, m) => sum + shareCents(m), 0);
 }
 
 /** n / d rounded half to even (n at least 0, d more than 0). */
@@ -192,27 +245,27 @@ function divHalfEven(n: bigint, d: bigint): bigint {
 
 /** The pool's pot in cents: the sheet's pot for a pool that is a member of none, otherwise its cut
  *  in the pool above; null when there is none (no sheet pot, or an unbalanced pool above). */
-function potCents(pool: Pool, depth = 0): bigint | null {
-  const parent = parentOf(pool.id);
+function potCents(pool: Pool, view: CutView, depth = 0): bigint | null {
+  const parent = parentOf(pool.id, view.pools);
   if (parent === undefined || depth > MAX_DEPTH) {
-    const pot = settings.pot.trim();
+    const pot = view.pot.trim();
     return parent === undefined && pot !== '' ? BigInt(toCents(pot)) : null;
   }
-  return cutCents(parent, depth + 1)?.get(`pool-${pool.name}`) ?? null;
+  return cutCents(parent, view, depth + 1)?.get(`pool-${pool.name}`) ?? null;
 }
 
 /** Each member's cut of the pool's pot in cents, by member key; null when not balanced or no pot. */
-function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
-  if (totalCents(pool) !== 10000) return null;
-  const pot = potCents(pool, depth);
+function cutCents(pool: Pool, view: CutView = currentView(), depth = 0): Map<string, bigint> | null {
+  if (totalCentsOn(pool, view.today) !== 10000) return null;
+  const pot = potCents(pool, view, depth);
   if (pot === null) return null;
   const out = new Map<string, bigint>();
   // A member whose dates do not include today is left out (no cut at all); a retired member or one
   // on hold today gets a cut of 0.00, their share spread over the others in proportion to theirs;
   // the others split the pot by their shares. A pool whose every member is retired shows no cuts.
-  const members = pool.members.filter(inForce);
+  const members = pool.members.filter((m) => inForceOn(m, view.today));
   if (members.length > 0 && members.every(isRetired)) return null;
-  const withCut = members.filter((m) => !onHoldToday(m) && !isRetired(m));
+  const withCut = members.filter((m) => !onHoldToday(m, view.today) && !isRetired(m));
   const divisor = BigInt(withCut.reduce((sum, m) => sum + shareCents(m), 0));
   for (const m of members) out.set(memberKey(m), 0n);
   if (divisor === 0n) return out;
@@ -242,6 +295,16 @@ function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
  *  (or, when no cut is non-zero, to the last member with a share), so the cuts total the pot (every cut is 0.00 when no member is left with a cut). */
 export function cuts(pool: Pool): Map<string, string> | null {
   const out = cutCents(pool);
+  return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));
+}
+
+/** Each member's cut (two decimals, by member key) as it stood at the end of the day: the pool,
+ *  its members, the pot and the holds as they were then, with that day as the sheet's today; null
+ *  when the pool was not there then or showed no cuts. */
+export function cutsAt(pool: Pool, day: string): Map<string, string> | null {
+  const view: CutView = { pools: allPoolsOn(day), today: day, pot: potOn(day) };
+  const then = view.pools.find((p) => p.id === pool.id);
+  const out = then === undefined ? null : cutCents(then, view);
   return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));
 }
 

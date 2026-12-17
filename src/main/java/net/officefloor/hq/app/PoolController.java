@@ -43,15 +43,16 @@ public final class PoolController {
             throw new BadRequestResponse("Enter the pool's name.");
         }
         try (Connection c = Database.dataSource().getConnection()) {
-            SheetController.today(c, sheet); // 404 when the sheet does not exist
+            LocalDate today = SheetController.today(c, sheet); // 404 when the sheet does not exist
             if (CrewController.named(c, sheet, name)) {
                 throw new BadRequestResponse("There is already a crew named " + name + ".");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool (sheet_id, name, by_user) VALUES (?, ?, ?)")) {
+                    "INSERT INTO pool (sheet_id, name, by_user, added_on) VALUES (?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
                 ps.setString(3, by);
+                ps.setObject(4, today);
                 ps.executeUpdate();
             } catch (SQLException e) {
                 if ("23505".equals(e.getSQLState())) {
@@ -98,7 +99,7 @@ public final class PoolController {
             throw new BadRequestResponse("The to-date cannot be before the from-date.");
         }
         try (Connection c = Database.dataSource().getConnection()) {
-            SheetController.today(c, sheet);
+            LocalDate today = SheetController.today(c, sheet);
             String pool = name(c, "SELECT name FROM pool WHERE id = ? AND sheet_id = ?", poolId, sheet, "pool");
             String member;
             if (body.personId() != null) {
@@ -108,8 +109,8 @@ public final class PoolController {
                 checkNesting(c, sheet, poolId, pool, body.poolId(), member);
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, by_user, from_date, to_date)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, by_user, from_date, to_date, added_on)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, poolId);
                 ps.setObject(3, body.personId());
@@ -118,6 +119,7 @@ public final class PoolController {
                 ps.setString(6, by);
                 ps.setObject(7, from);
                 ps.setObject(8, to);
+                ps.setObject(9, today);
                 ps.executeUpdate();
             } catch (SQLException e) {
                 if ("23505".equals(e.getSQLState())) {
@@ -230,16 +232,16 @@ public final class PoolController {
     static List<Pool> list(Connection c, String sheet) throws SQLException {
         Map<Long, Pool> pools = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, added_on FROM pool WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    pools.put(rs.getLong(1), new Pool(rs.getLong(1), rs.getString(2), new ArrayList<>()));
+                    pools.put(rs.getLong(1), new Pool(rs.getLong(1), rs.getString(2), new ArrayList<>(), text(rs.getDate(3))));
                 }
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share, m.from_date, m.to_date FROM pool_member m"
+                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share, m.from_date, m.to_date, m.added_on FROM pool_member m"
                         + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id"
                         + " WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
@@ -249,7 +251,7 @@ public final class PoolController {
                     if (pool != null) {
                         pool.members().add(new Member(rs.getObject(2, Long.class), rs.getObject(3, Long.class),
                                 rs.getString(4), rs.getBigDecimal(5).setScale(2).toPlainString(),
-                                text(rs.getDate(6)), text(rs.getDate(7))));
+                                text(rs.getDate(6)), text(rs.getDate(7)), text(rs.getDate(8))));
                     }
                 }
             }
@@ -267,11 +269,13 @@ public final class PoolController {
     public record MemberRequest(Long personId, Long poolId, String share, String from, String to) {
     }
 
-    public record Pool(long id, String name, List<Member> members) {
+    /** A pool; {@code addedOn} is the sheet's today it was added on (null when not recorded). */
+    public record Pool(long id, String name, List<Member> members, String addedOn) {
     }
 
     /** A member: a person ({@code personId}) or another pool ({@code poolId}), the other null; its
-     *  from- and to-date (inclusive) are null when not given. */
-    public record Member(Long personId, Long poolId, String name, String share, String from, String to) {
+     *  from- and to-date (inclusive) are null when not given; {@code addedOn} is the sheet's today it
+     *  was added on (null when not recorded). */
+    public record Member(Long personId, Long poolId, String name, String share, String from, String to, String addedOn) {
     }
 }

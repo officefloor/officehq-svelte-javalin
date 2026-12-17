@@ -37,17 +37,18 @@ public final class CrewController {
             throw new BadRequestResponse("Choose the crew's lead.");
         }
         try (Connection c = Database.dataSource().getConnection()) {
-            SheetController.today(c, sheet); // 404 when the sheet does not exist
+            java.time.LocalDate today = SheetController.today(c, sheet); // 404 when the sheet does not exist
             String lead = personName(c, body.leadId(), sheet);
             if (PoolController.named(c, sheet, name)) {
                 throw new BadRequestResponse("There is already a pool named " + name + ".");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO crew (sheet_id, name, lead_id, by_user) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO crew (sheet_id, name, lead_id, by_user, added_on) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
                 ps.setLong(3, body.leadId());
                 ps.setString(4, by);
+                ps.setObject(5, today);
                 ps.executeUpdate();
             } catch (SQLException e) {
                 if ("23505".equals(e.getSQLState())) {
@@ -71,7 +72,7 @@ public final class CrewController {
             throw new BadRequestResponse("Choose the person to add.");
         }
         try (Connection c = Database.dataSource().getConnection()) {
-            SheetController.today(c, sheet);
+            java.time.LocalDate today = SheetController.today(c, sheet);
             String crew;
             long leadId;
             try (PreparedStatement ps = c.prepareStatement(
@@ -91,11 +92,12 @@ public final class CrewController {
                 throw new BadRequestResponse(member + " leads the crew " + crew + ".");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO crew_member (sheet_id, crew_id, person_id, by_user) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO crew_member (sheet_id, crew_id, person_id, by_user, added_on) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, crewId);
                 ps.setLong(3, body.personId());
                 ps.setString(4, by);
+                ps.setObject(5, today);
                 ps.executeUpdate();
             } catch (SQLException e) {
                 if ("23505".equals(e.getSQLState())) {
@@ -144,25 +146,25 @@ public final class CrewController {
     static List<Crew> list(Connection c, String sheet) throws SQLException {
         Map<Long, Crew> crews = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT k.id, k.name, k.lead_id, p.name FROM crew k LEFT JOIN person p ON p.id = k.lead_id"
+                "SELECT k.id, k.name, k.lead_id, p.name, k.added_on FROM crew k LEFT JOIN person p ON p.id = k.lead_id"
                         + " WHERE k.sheet_id = ? ORDER BY k.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     crews.put(rs.getLong(1), new Crew(rs.getLong(1), rs.getString(2), rs.getObject(3, Long.class),
-                            rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>()));
+                            rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>(), text(rs.getDate(5))));
                 }
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id"
+                "SELECT m.crew_id, m.person_id, p.name, m.added_on FROM crew_member m JOIN person p ON p.id = m.person_id"
                         + " WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Crew crew = crews.get(rs.getLong(1));
                     if (crew != null) {
-                        crew.members().add(new Member(rs.getLong(2), rs.getString(3)));
+                        crew.members().add(new Member(rs.getLong(2), rs.getString(3), text(rs.getDate(4))));
                     }
                 }
             }
@@ -176,9 +178,15 @@ public final class CrewController {
     public record MemberRequest(Long personId) {
     }
 
-    public record Crew(long id, String name, Long leadId, String lead, List<Member> members) {
+    private static String text(java.sql.Date date) {
+        return date == null ? null : date.toLocalDate().toString();
     }
 
-    public record Member(long personId, String name) {
+    /** A crew; {@code addedOn} is the sheet's today it was added on (null when not recorded). */
+    public record Crew(long id, String name, Long leadId, String lead, List<Member> members, String addedOn) {
+    }
+
+    /** A crew member; {@code addedOn} is the sheet's today they were added on (null when not recorded). */
+    public record Member(long personId, String name, String addedOn) {
     }
 }

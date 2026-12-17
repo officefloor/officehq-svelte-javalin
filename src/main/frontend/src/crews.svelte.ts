@@ -7,8 +7,10 @@ import { people, type Person } from './people.svelte';
 import { personDue } from './rates.svelte';
 import { pools } from './pools.svelte';
 
-export type CrewMember = { personId: number; name: string };
-export type Crew = { id: number; name: string; leadId: number | null; lead: string; members: CrewMember[] };
+/** addedOn: the sheet's today the member was added on (null when not recorded: always there). */
+export type CrewMember = { personId: number; name: string; addedOn?: string | null };
+/** addedOn: the sheet's today the crew was added on (null when not recorded: always there). */
+export type Crew = { id: number; name: string; leadId: number | null; lead: string; members: CrewMember[]; addedOn?: string | null };
 
 export const crews = $state<{ list: Crew[] }>({ list: [] });
 

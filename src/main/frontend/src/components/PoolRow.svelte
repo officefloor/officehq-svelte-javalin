@@ -1,7 +1,9 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { pools, addPoolMember, totalCents, cuts, formatCents, memberKey, type Pool, type MemberChoice } from '../pools.svelte';
+  import { pools, addPoolMember, totalCents, cuts, cutsAt, formatCents, memberKey, type Pool, type MemberChoice } from '../pools.svelte';
   import { people } from '../people.svelte';
+  import { periods } from '../periods.svelte';
+  import { session } from '../session.svelte';
 
   let { sheet, pool }: { sheet: string; pool: Pool } = $props();
 
@@ -18,6 +20,12 @@
 
   const total = $derived(totalCents(pool));
   const cutOf = $derived(cuts(pool));
+  // Every period that has ended by the sheet's today, with each member's cut as it stood at its end.
+  const history = $derived(
+    session.today === null
+      ? []
+      : periods.list.filter((p) => p.to <= (session.today as string)).map((p) => ({ name: p.name, cuts: cutsAt(pool, p.to) }))
+  );
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -50,6 +58,9 @@
           <span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>
         {/if}
         <span data-testid="pool-cut">{fig(cutOf?.get(memberKey(m)) ?? '')}</span>
+        {#each history as h (h.name)}
+          <span>{h.name}: <span data-testid="pool-cut-{h.name}">{fig(h.cuts?.get(memberKey(m)) ?? '')}</span></span>
+        {/each}
       </li>
     {/each}
   </ul>

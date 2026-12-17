@@ -457,6 +457,15 @@ public final class SettingsController {
                     ps.setString(2, sheet);
                     ps.executeUpdate();
                 }
+                // The pot as it stood on each day is kept too (from the sheet's today), for the cut history.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "MERGE INTO setting_dated (sheet_id, setting_key, from_date, setting_value) KEY (sheet_id, setting_key, from_date)"
+                                + " VALUES (?, 'pot', ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, java.sql.Date.valueOf(SheetController.today(c, sheet)));
+                    ps.setString(3, pot == null ? null : pot.toPlainString());
+                    ps.executeUpdate();
+                }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=pot",
                         "value=" + (pot == null ? "" : pot.toPlainString()));
             }
