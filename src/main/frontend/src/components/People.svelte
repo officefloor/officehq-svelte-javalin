@@ -96,6 +96,8 @@
   let settleResult = $state<{ settled: number; refused: number } | null>(null);
   let settleError = $state('');
   let bulkSettling = $state(false);
+  // The number of the sheet's last settle batch (0: none yet), re-read on every load.
+  let lastBatch = $state(0);
   // The person to move the ticked claims to; the last bulk move's result, cleared while the next one runs.
   let reassignTo = $state('');
   let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
@@ -448,9 +450,10 @@
     const sheetPath = base;
     bulkSettling = true;
     try {
-      const result = await postJson<{ settled: number; refused: number; claims: Claim[] }>(path, { ids });
+      const result = await postJson<{ settled: number; refused: number; claims: Claim[]; lastBatch: number }>(path, { ids });
       if (sheetPath !== base) return;
       for (const c of result.claims) claimSaved(c);
+      lastBatch = result.lastBatch;
       selectedClaims = {};
       settleResult = { settled: result.settled, refused: result.refused };
     } catch {
@@ -726,6 +729,7 @@
     const patronsPath = `/api/sheets/${encodeURIComponent(sheetId)}/patrons`;
     const watchesPath = `/api/sheets/${encodeURIComponent(sheetId)}/watches`;
     const tagsPath = `/api/sheets/${encodeURIComponent(sheetId)}/tags`;
+    const batchPath = `/api/sheets/${encodeURIComponent(sheetId)}/settle-batch`;
     void loaded;
     let current = true;
     people = [];
@@ -748,6 +752,7 @@
     bulkError = '';
     settleResult = null;
     settleError = '';
+    lastBatch = 0;
     reassignTo = '';
     reassignResult = null;
     reassignError = '';
@@ -755,8 +760,8 @@
     bulkGraded = null;
     bulkGradeError = '';
     resetForm();
-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath)])
-      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList]) => {
+    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath)])
+      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch]) => {
         if (current) {
           people = list;
           claims = claimList;
@@ -765,6 +770,7 @@
           patronLinks = patronRows;
           watched = new Set(watchIds);
           knownTags = tagList;
+          lastBatch = batch.lastBatch;
         }
       })
       .catch(() => {
@@ -954,6 +960,7 @@
     {/if}
     {#if bulkError}<p data-testid="bulk-open-error">{bulkError}</p>{/if}
     <button type="button" data-testid="bulk-settle" onclick={bulkSettle} disabled={bulkSettling}>Settle selected claims</button>
+    <span>Last batch <strong data-testid="bulk-settle-batch">{lastBatch > 0 ? lastBatch : ''}</strong></span>
     {#if settleResult}
       <span>Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
         refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>

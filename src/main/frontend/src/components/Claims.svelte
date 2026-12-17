@@ -23,6 +23,7 @@
     tags: string | null; // its tags, lower-cased, sorted and comma separated ("a,b"); null when none
     voidReason: string | null; // the reason from the sheet's list it was voided with; null when none
     comments: string[]; // its comments, oldest first: "<user> on <date>: <text>"
+    batch: number | null; // the number of the bulk settle batch that settled it; null when none
   };
 
   /** A claim's tags, sorted; none when it has none. */
@@ -811,6 +812,7 @@
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{claim.status}</span>
+      <span data-testid="claim-batch">{claim.batch ?? ''}</span>
       <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
       <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>

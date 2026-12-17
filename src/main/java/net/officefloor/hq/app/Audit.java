@@ -86,6 +86,9 @@ public final class Audit {
      * only report figures.
      */
     private static String onBehalf(Connection c, String entry) throws SQLException {
+        if (entry.startsWith(RESOLVED)) {
+            return entry.substring(RESOLVED.length());
+        }
         String[] parts = entry.split(" ");
         if (parts.length < 3 || REPORTS.contains(parts[0])
                 || !parts[1].startsWith("sheet=") || !parts[2].startsWith("by=")) {
@@ -94,6 +97,18 @@ public final class Audit {
         String delegator = DelegationController.delegator(c, parts[1].substring("sheet=".length()),
                 parts[2].substring("by=".length()));
         return delegator == null ? entry : entry + " for=" + delegator;
+    }
+
+    /** Marks a line whose {@code for=} was already settled by {@link #onBehalfNow}. */
+    private static final String RESOLVED = "\u0001";
+
+    /**
+     * A change's line marked as made on a steward's behalf by the delegation in force on the sheet's
+     * today as it is now, for a line made before the change moves the sheet's today (a snapshot of
+     * the day being left). Pass it to {@link #recordAndCommit} like any line.
+     */
+    public static String onBehalfNow(Connection c, String entry) throws SQLException {
+        return RESOLVED + onBehalf(c, entry);
     }
 
     /** Remove the audit file. */

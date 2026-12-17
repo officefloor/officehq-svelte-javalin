@@ -71,7 +71,8 @@ public final class SheetController {
             java.util.List<String> lines = new java.util.ArrayList<>();
             if (changed) {
                 for (Rollup.Figures f : before.people().values()) {
-                    lines.add(Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.dueTotal()));
+                    // Made on the day being left: on a steward's behalf by the delegation in force then.
+                    lines.add(Audit.onBehalfNow(c, Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.dueTotal())));
                 }
             }
             // A change of today releases every claim lock on the sheet (the open editors close).
