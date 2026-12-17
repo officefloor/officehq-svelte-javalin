@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, quickAdded, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, bulkHold, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, undoMerge, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, quickAdded, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, timeline, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, bulkHold, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, undoMerge, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, personScore, scoreBand, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { settings } from '../settings.svelte';
@@ -971,6 +971,11 @@
         {#if columnShown('statement-date')}<span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>{/if}
         {#if columnShown('retired')}<span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>{/if}
         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+        <ul>
+          {#each timeline(p) as line, i (i)}
+            <li data-testid="person-timeline-line">{line}</li>
+          {/each}
+        </ul>
         <ul>
           {#each p.retirements as r, i (i)}
             <li data-testid="person-retirement-line">{r.from} to {r.to}</li>

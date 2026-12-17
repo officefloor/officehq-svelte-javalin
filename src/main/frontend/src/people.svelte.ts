@@ -243,6 +243,26 @@ export function retired(p: Person): boolean {
   return p.retiredFrom !== null;
 }
 
+/** The person's timeline: one line per dated thing about them, in date order; on one date their
+ *  grade changes, then claims (in the order added), then holds, then retirements, then unretirements. */
+export function timeline(p: Person): string[] {
+  const items: { date: string; rank: number; line: string }[] = [];
+  for (const g of p.grades ?? []) items.push({ date: g.from, rank: 0, line: `${g.from} grade ${g.grade}` });
+  for (const c of [...(p.claims ?? [])].reverse()) {
+    items.push({ date: c.date, rank: 1, line: `${c.date} claim ${c.amount} ${c.status}` });
+  }
+  for (const h of p.holds ?? []) {
+    items.push({ date: h.from, rank: 2, line: h.to ? `${h.from} hold to ${h.to}` : `${h.from} hold` });
+  }
+  for (const r of p.retirements ?? []) items.push({ date: r.from, rank: 3, line: `${r.from} retired` });
+  if (p.retiredFrom) items.push({ date: p.retiredFrom, rank: 3, line: `${p.retiredFrom} retired` });
+  for (const r of p.retirements ?? []) items.push({ date: r.to, rank: 4, line: `${r.to} unretired` });
+  return items
+    .map((item, i) => ({ ...item, i }))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.rank - b.rank || a.i - b.i))
+    .map((item) => item.line);
+}
+
 /** The grades every sheet has; the sheet's own settings per grade cover these. */
 export const BASE_GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
