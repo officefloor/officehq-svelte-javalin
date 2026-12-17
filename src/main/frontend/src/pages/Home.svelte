@@ -17,6 +17,7 @@
   import Dashboard from '../components/Dashboard.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import Activity from '../components/Activity.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
 
   let name = $state('');
@@ -223,6 +224,7 @@
       <Dashboard />
       <TreeSearch sheet={session.sheet} />
       <AuditViewer sheet={session.sheet} />
+      <Activity sheet={session.sheet} />
     {/key}
   {/if}
 {/if}

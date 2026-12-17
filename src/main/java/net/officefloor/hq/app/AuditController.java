@@ -94,6 +94,30 @@ public final class AuditController {
         ctx.json(Map.of("lines", out));
     }
 
+    /**
+     * GET /api/sheets/{id}/activity — how many records of each event each user wrote to the
+     * sheet's audit file: one line {@code <user> <EVENT> <count>}, sorted by user then event.
+     */
+    public static void activity(Context ctx) {
+        String sheet = ctx.pathParam("id").trim();
+        java.util.SortedMap<String, java.util.SortedMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : Audit.lines()) {
+            Map<String, List<String>> fields = fields(line);
+            if (!fields.getOrDefault("sheet", List.of()).contains(sheet)) {
+                continue;
+            }
+            List<String> by = fields.getOrDefault("by", List.of());
+            if (by.isEmpty()) {
+                continue;
+            }
+            String event = line.split(" ", 2)[0];
+            counts.computeIfAbsent(by.get(0), u -> new java.util.TreeMap<>()).merge(event, 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        ctx.json(Map.of("lines", out));
+    }
+
     /** Every sheet below this one (its children, their children ...), by id; never the sheet itself. */
     private static List<String> descendants(String sheet) throws java.sql.SQLException {
         java.util.Set<String> found = new java.util.TreeSet<>();
