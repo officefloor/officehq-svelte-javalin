@@ -31,11 +31,14 @@
     contact: string | null; // their contact, trimmed and lower-cased; null for none
     clashing: boolean; // their name or an alias is in use on another sheet of the sheet's tree
     origin: string | null; // the sheet they were transferred from; null for anyone else
+    retirements: Retirement[]; // past retirements, oldest first: from the retired-from date to the day unretired
     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
     // statement, count in no live total; their other claims still do
   };
   // A hold from a date to a date (inclusive; null: open-ended).
   type Hold = { from: string; to: string | null };
+  // A past retirement: from its retired-from date to the day the person was unretired.
+  type Retirement = { from: string; to: string };
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
@@ -860,6 +863,25 @@
     }
   }
 
+  // Unretire a retired person: no longer retired, the retirement kept as a past one up to the
+  // sheet's today. Anyone not retired is refused with an error on the row.
+  async function unretire(person: Person): Promise<void> {
+    if (retiring.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    retiring.add(person.id);
+    const path = base;
+    try {
+      const saved = await postJson<Person>(`${path}/${person.id}/unretire`, {});
+      if (path !== base) return;
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+    } catch {
+      if (path === base) personErrors[person.id] = 'The person could not be unretired.';
+    } finally {
+      retiring.delete(person.id);
+    }
+  }
+
   // Swap the person with the one above or below; the store answers the list in its new order.
   // The top person cannot move up nor the bottom one down: refused with an error on the row.
   async function move(person: Person, direction: 'up' | 'down'): Promise<void> {
@@ -1408,6 +1430,12 @@
             />
             <button type="button" data-testid="person-watch" onclick={() => toggleWatch(person)}>{watched.has(person.id) ? 'Unwatch' : 'Watch'}</button>
             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
+            <button type="button" data-testid="person-unretire" onclick={() => unretire(person)}>Unretire</button>
+            <ul data-testid="person-retirements">
+              {#each person.retirements as r, i (i)}
+                <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
+              {/each}
+            </ul>
             <ul data-testid="person-holds">
               {#each person.holds as h, i (i)}
                 <li data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</li>
