@@ -4,6 +4,7 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -43,6 +44,11 @@ import java.util.regex.Pattern;
  *
  * <p>Opening a claim records who opened it ({@code openedBy}); voiding clears it. Four eyes: the
  * user who opened a claim cannot settle it — that is refused (403) and writes nothing.
+ *
+ * <p>Clerk limit: a user whose role on the sheet is clerk (the default) can settle a claim only
+ * when the due it would freeze is at or below the sheet's clerk limit (none set: no limit; a due
+ * of n/a is within any limit); above it the settle is refused (422) and writes nothing. A steward
+ * settles anything.
  *
  * <p>A claim dated inside a closed period cannot be added, edited, opened, settled or voided, nor
  * edited into one — that is refused (423) and writes nothing.
@@ -270,6 +276,15 @@ public final class ClaimController {
                     : current.stated() && current.statedDue() != null
                     ? new BigDecimal(current.statedDue())
                     : due(new BigDecimal(current.amount()), pct);
+            // Clerk limit: a clerk settles only a claim whose due is at or below it (no due is within any).
+            if (t == Transition.SETTLE && frozen != null
+                    && !SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                if (limit != null && frozen.compareTo(limit) > 0) {
+                    throw new HttpResponseException(422, "a clerk cannot settle a claim whose due is above "
+                            + limit.toPlainString());
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setString(1, t.to);

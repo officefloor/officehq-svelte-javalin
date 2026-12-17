@@ -4,6 +4,7 @@
   import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
   import Rates, { grades, rateOn, sameKey, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
+  import Settings from './Settings.svelte';
   import { session } from '../session.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
@@ -325,6 +326,8 @@
 </script>
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
+
+<Settings {sheetId} {loaded} />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} />
 

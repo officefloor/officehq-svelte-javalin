@@ -106,6 +106,8 @@
         actionErrors[claim.id] =
           e instanceof HttpError && e.status === 403 && action === 'settle'
             ? 'You opened this claim, so someone else must settle it.'
+            : e instanceof HttpError && e.status === 422 && action === 'settle'
+            ? "Its due is above the clerk limit, so only a steward can settle it."
             : e instanceof HttpError && e.status === 423
             ? "The claim's period is closed."
             : e instanceof HttpError && e.status === 409
