@@ -49,6 +49,13 @@
   let retireDates = $state<Record<number, string>>({});
   const retiring = new Set<number>();
   const holding = new Set<number>();
+  // Who backs whom: each link names a person and one of their patrons.
+  type Patron = { personId: number; patronId: number };
+  let patronLinks = $state<Patron[]>([]);
+  // The patron chosen in each person's row, and the error of their last patron added, by person id.
+  let patronChoice = $state<Record<number, string>>({});
+  let patronErrors = $state<Record<number, string>>({});
+  const patronAdding = new Set<number>();
   // Retired people are kept (their claims count in every total) but listed only when asked for.
   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
@@ -127,6 +134,25 @@
   });
   const overdueCount = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.count, 0));
   const overdueTotal = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.total, 0));
+  // Each person's patrons, by name in sorted order, and their backing: the patrons' due-totals added
+  // up, skipping n/a (0.00 with no patrons).
+  const patronsByPerson = $derived.by(() => {
+    const byId = new Map(people.map((p) => [p.id, p]));
+    const by = new Map<number, Person[]>();
+    for (const l of patronLinks) {
+      const patron = byId.get(l.patronId);
+      if (!patron) continue;
+      const list = by.get(l.personId);
+      if (list) list.push(patron);
+      else by.set(l.personId, [patron]);
+    }
+    for (const list of by.values()) list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return by;
+  });
+  function backing(personId: number): number {
+    return (patronsByPerson.get(personId) ?? []).reduce((sum, p) => sum + (dueByPerson.get(p.id) ?? 0), 0);
+  }
+
   const dueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
 
   function showDue(due: number | null | undefined): string {
@@ -185,6 +211,7 @@
     stating.add(person.id);
     const path = base;
     delete personErrors[person.id];
+    delete patronErrors[person.id];
     try {
       const result = await postJson<{ person: Person; claims: Claim[] }>(`${path}/${person.id}/statement`, {});
       if (path !== base) return;
@@ -202,10 +229,45 @@
     }
   }
 
+  async function addPatron(person: Person): Promise<void> {
+    if (patronAdding.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const patronId = Number(patronChoice[person.id] ?? '');
+    if (!patronId) {
+      patronErrors[person.id] = 'Choose a patron.';
+      return;
+    }
+    if (patronId === person.id) {
+      patronErrors[person.id] = 'A person cannot be their own patron.';
+      return;
+    }
+    if (patronLinks.some((l) => l.personId === person.id && l.patronId === patronId)) {
+      patronErrors[person.id] = 'That patron is already named.';
+      return;
+    }
+    patronAdding.add(person.id);
+    const path = base;
+    try {
+      const added = await postJson<Patron>(`${path}/${person.id}/patrons`, { patronId });
+      if (path !== base) return;
+      patronLinks = [...patronLinks, added];
+      delete patronChoice[person.id];
+    } catch (e) {
+      if (path !== base) return;
+      if (e instanceof HttpError && e.status === 409) patronErrors[person.id] = 'That patron is already named.';
+      else if (e instanceof HttpError && e.status === 422) patronErrors[person.id] = 'A person cannot be their own patron.';
+      else patronErrors[person.id] = 'The patron could not be added.';
+    } finally {
+      patronAdding.delete(person.id);
+    }
+  }
+
   async function retire(person: Person): Promise<void> {
     if (retiring.has(person.id)) return;
     const from = (retireDates[person.id] ?? '').trim();
     delete personErrors[person.id];
+    delete patronErrors[person.id];
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
       personErrors[person.id] = 'Type a date as yyyy-mm-dd.';
       return;
@@ -229,6 +291,7 @@
     holding.add(person.id);
     const path = base;
     delete personErrors[person.id];
+    delete patronErrors[person.id];
     try {
       const saved = await postJson<Person>(`${path}/${person.id}/hold`, {});
       if (path !== base) return;
@@ -245,24 +308,29 @@
     const claimsPath = claimsBase;
     const ratesPath = `/api/sheets/${encodeURIComponent(sheetId)}/rates`;
     const periodsPath = `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
+    const patronsPath = `/api/sheets/${encodeURIComponent(sheetId)}/patrons`;
     void loaded;
     let current = true;
     people = [];
     claims = [];
     rateList = [];
     periods = [];
+    patronLinks = [];
     listError = '';
     personErrors = {};
+    patronChoice = {};
+    patronErrors = {};
     retireDates = {};
     quickError = '';
     resetForm();
-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath)])
-      .then(([list, claimList, rateRows, periodRows]) => {
+    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath)])
+      .then(([list, claimList, rateRows, periodRows, patronRows]) => {
         if (current) {
           people = list;
           claims = claimList;
           rateList = rateRows;
           periods = periodRows;
+          patronLinks = patronRows;
         }
       })
       .catch(() => {
@@ -398,7 +466,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -415,6 +483,8 @@
           <td data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
           <td data-testid="person-hold">{person.held ? 'yes' : 'no'}</td>
+          <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((p) => p.name).join(', ')}</td>
+          <td data-testid="person-backing">{formatCents(backing(person.id))}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
@@ -429,6 +499,19 @@
             <button type="button" data-testid="person-hold-toggle" onclick={() => toggleHold(person)}>
               {person.held ? 'Release' : 'Hold'}
             </button>
+            <select
+              data-testid="person-patron-select"
+              aria-label="Patron"
+              bind:value={patronChoice[person.id]}
+              onchange={() => delete patronErrors[person.id]}
+            >
+              <option value="">Patron…</option>
+              {#each people.filter((p) => p.id !== person.id) as other (other.id)}
+                <option value={String(other.id)}>{other.name}</option>
+              {/each}
+            </select>
+            <button type="button" data-testid="person-patron-add" onclick={() => addPatron(person)}>Add patron</button>
+            {#if patronErrors[person.id]}<p data-testid="person-patron-error">{patronErrors[person.id]}</p>{/if}
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
