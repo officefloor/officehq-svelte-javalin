@@ -40,6 +40,7 @@ public final class StatementController {
         String user = SheetController.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         Map<String, Object> result = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
             String name;
             String grade;
@@ -127,8 +128,8 @@ public final class StatementController {
                     }
                 }
             }
-            Audit.recordAndCommit(c, Audit.change("STATEMENT", sheet, user,
-                    "name=" + name, "due-total=" + dueTotal, "claims=" + counting));
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("STATEMENT", sheet, user,
+                    "name=" + name, "due-total=" + dueTotal, "claims=" + counting), c, sheet, user, before));
             return Map.of("person", person, "claims", claims);
         });
         ctx.json(result);

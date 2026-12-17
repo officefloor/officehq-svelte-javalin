@@ -81,7 +81,7 @@ public final class PersonController {
         String user = SheetController.user(ctx);
         Fields f = fields(ctx);
         Person person = Database.transaction(c -> {
-            SheetController.today(c, sheet); // the sheet must exist
+            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
             requireNameFree(c, sheet, f.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
@@ -95,8 +95,8 @@ public final class PersonController {
                     keys.next();
                     id = keys.getLong(1);
                 }
-                Audit.recordAndCommit(c, Audit.change("PERSON_ADDED", sheet, user,
-                        "name=" + f.name(), "grade=" + f.grade()));
+                Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_ADDED", sheet, user,
+                        "name=" + f.name(), "grade=" + f.grade()), c, sheet, user, before));
                 return new Person(id, f.name(), f.grade(), 1, 0, null, null);
             }
         });
@@ -115,6 +115,7 @@ public final class PersonController {
         Fields f = fields(ctx);
         int version = version(ctx);
         Person saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             int current;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT version FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
@@ -144,8 +145,8 @@ public final class PersonController {
                 }
             }
             Person after = find(c, sheet, personId);
-            Audit.recordAndCommit(c, Audit.change("PERSON_EDITED", sheet, user,
-                    "name=" + f.name(), "grade=" + f.grade()));
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_EDITED", sheet, user,
+                    "name=" + f.name(), "grade=" + f.grade()), c, sheet, user, before));
             return after;
         });
         ctx.json(saved);

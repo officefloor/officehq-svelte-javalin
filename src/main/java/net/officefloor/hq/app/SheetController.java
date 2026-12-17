@@ -46,7 +46,7 @@ public final class SheetController {
     /** POST /api/sheets/{id}/today {today: "yyyy-mm-dd"} — change the sheet's today. */
     public static void setToday(Context ctx) throws SQLException {
         String id = sheetId(ctx);
-        user(ctx);
+        String user = user(ctx);
         Object raw = ctx.bodyAsClass(Map.class).get("today");
         LocalDate today;
         try {
@@ -54,14 +54,19 @@ public final class SheetController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("today must be a date (yyyy-mm-dd)");
         }
-        try (Connection c = Database.dataSource().getConnection();
-             PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-            ps.setDate(1, Date.valueOf(today));
-            ps.setString(2, id);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("load the sheet first");
+        // No line of its own; followed by the rollup lines when figures move with the date.
+        Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, id);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                ps.setDate(1, Date.valueOf(today));
+                ps.setString(2, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
             }
-        }
+            Audit.recordAndCommit(c, Rollup.lines(c, id, user, before));
+            return null;
+        });
         ctx.json(view(id, today));
     }
 

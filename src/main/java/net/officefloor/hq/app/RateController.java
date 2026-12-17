@@ -85,7 +85,7 @@ public final class RateController {
             }
         }
         Rate rate = Database.transaction(c -> {
-            SheetController.today(c, sheet); // the sheet must exist
+            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
             java.sql.Date fromDate = from == null ? null : java.sql.Date.valueOf(from);
             // Replace the grade's rate for this from-date, or add one when there is none.
             int replaced;
@@ -112,7 +112,7 @@ public final class RateController {
             if (from != null) {
                 line += " from=" + from;
             }
-            Audit.recordAndCommit(c, line);
+            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return new Rate(grade, from == null ? null : from.toString(), shown);
         });
         ctx.json(rate);

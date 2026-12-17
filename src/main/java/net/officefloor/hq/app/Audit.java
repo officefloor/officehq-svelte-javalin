@@ -65,6 +65,14 @@ public final class Audit {
         c.commit();
     }
 
+    /** Finish a change whose records are several lines (none at all is allowed), in order. */
+    public static synchronized void recordAndCommit(Connection c, java.util.List<String> entries) throws SQLException {
+        for (String entry : entries) {
+            record(entry);
+        }
+        c.commit();
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {

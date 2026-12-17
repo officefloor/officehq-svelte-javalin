@@ -90,6 +90,7 @@ public final class ClaimController {
         String user = SheetController.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         Claim claim = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Fields f = fields(ctx, SheetController.today(c, sheet));
             String person = personName(c, sheet, personId);
             long id;
@@ -107,7 +108,7 @@ public final class ClaimController {
                     id = keys.getLong(1);
                 }
             }
-            Audit.recordAndCommit(c, f.audit("CLAIM_ADDED", sheet, user, person));
+            Audit.recordAndCommit(c, Rollup.withLines(f.audit("CLAIM_ADDED", sheet, user, person), c, sheet, user, before));
             return f.toClaim(id, personId, "DRAFT", null, null, null, false, null);
         });
         ctx.status(201).json(claim);
@@ -119,6 +120,7 @@ public final class ClaimController {
         String user = SheetController.user(ctx);
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
         Claim claim = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Fields f = fields(ctx, SheetController.today(c, sheet));
             long personId;
             String person;
@@ -158,7 +160,8 @@ public final class ClaimController {
                     throw new NotFoundResponse("no such claim on this sheet");
                 }
             }
-            Audit.recordAndCommit(c, withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number));
+            Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
+                    c, sheet, user, before));
             return f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue);
         });
         ctx.json(claim);
@@ -193,6 +196,7 @@ public final class ClaimController {
             throw new NotFoundResponse("no such claim action");
         }
         Claim claim = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
             Claim current;
             String person;
             BigDecimal pct;
@@ -261,7 +265,7 @@ public final class ClaimController {
             if (t == Transition.SETTLE) {
                 line += " due=" + (frozen == null ? "n/a" : frozen.toPlainString());
             }
-            Audit.recordAndCommit(c, line);
+            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), t.to, number,
                     money(frozen), openedBy, current.stated(), current.statedDue());
         });
