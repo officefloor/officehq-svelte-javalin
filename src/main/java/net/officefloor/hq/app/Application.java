@@ -88,6 +88,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
+            config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.post("/api/sheets/{id}/rates/import", RateController::importRates);

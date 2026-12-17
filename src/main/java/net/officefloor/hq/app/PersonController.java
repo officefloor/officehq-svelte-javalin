@@ -671,6 +671,90 @@ public final class PersonController {
         ctx.json(new BulkGradeResult(graded.size(), graded));
     }
 
+    record BulkRetireResult(int retired, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-retire {ids, from} — retire the chosen people together from a date
+     * (the sheet's today when blank), in list order, each exactly as the row's retire would, with its
+     * PERSON_RETIRED line and its rollup lines. All in one change: a refusal (an unknown date, or a
+     * person not on the sheet) changes nothing. Answers how many were retired and the people as they
+     * now are; a viewer's retires no one.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        Object rawFrom = body.get("from");
+        String fromText = rawFrom == null ? "" : rawFrom.toString().trim();
+        LocalDate given = null;
+        if (!fromText.isEmpty()) {
+            try {
+                given = LocalDate.parse(fromText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("from must be a date (yyyy-mm-dd)");
+            }
+        }
+        if (!(body.get("ids") instanceof List<?> raw) || raw.isEmpty()) {
+            throw new BadRequestResponse("ids must be a non-empty list of person ids");
+        }
+        java.util.Set<Long> chosen = new java.util.HashSet<>();
+        for (Object o : raw) {
+            try {
+                chosen.add(Long.valueOf(String.valueOf(o).trim()));
+            } catch (NumberFormatException e) {
+                throw new BadRequestResponse("ids must be a list of person ids");
+            }
+        }
+        // A viewer's bulk retire goes through with nothing done: no one is retired.
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user)) {
+                ctx.json(new BulkRetireResult(0, List.of()));
+                return;
+            }
+        }
+        LocalDate givenFrom = given;
+        List<Person> retired = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            List<Long> ordered = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (chosen.contains(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+            if (ordered.size() != chosen.size()) {
+                throw new NotFoundResponse("no such person on this sheet");
+            }
+            LocalDate from = givenFrom != null ? givenFrom : SheetController.today(c, sheet);
+            List<String> lines = new ArrayList<>();
+            List<Person> result = new ArrayList<>();
+            for (long personId : ordered) {
+                Person person = find(c, sheet, personId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setDate(1, java.sql.Date.valueOf(from));
+                    ps.setLong(2, personId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                History.retire(c, sheet, personId, from);
+                lines.add(Audit.change("PERSON_RETIRED", sheet, user, "name=" + person.name(), "from=" + from));
+                lines.addAll(Rollup.lines(c, sheet, user, before));
+                before = Rollup.now(c, sheet);
+                result.add(find(c, sheet, personId));
+            }
+            Audit.recordAndCommit(c, lines);
+            return result;
+        });
+        ctx.json(new BulkRetireResult(retired.size(), retired));
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId}/retire {from} — retire the person from a date (the
      * sheet's today when blank). It does not change the person's version: an open editor stays valid.

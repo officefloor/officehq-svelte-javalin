@@ -146,6 +146,10 @@
   let bulkGraded = $state<number | null>(null);
   let bulkGradeError = $state('');
   let bulkGrading = $state(false);
+  let bulkRetireFrom = $state('');
+  let bulkRetired = $state<number | null>(null);
+  let bulkRetireError = $state('');
+  let bulkRetiring = $state(false);
   // Retired people are kept (their settled and statement-bound claims count in every total; their other open
   // ones too until their retirement date is reached) but listed only when asked for.
   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
@@ -606,6 +610,38 @@
     }
   }
 
+  // Retires every ticked person from the chosen date; the server retires them in list order, each
+  // as the row's retire would, and refuses the whole change if it cannot.
+  async function bulkRetire(): Promise<void> {
+    if (bulkRetiring) return;
+    bulkRetired = null;
+    bulkRetireError = '';
+    const from = bulkRetireFrom.trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      bulkRetireError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    const ids = shownPeople.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    // Retiring a person is the next action on their row: an error left there is gone.
+    for (const id of ids) delete personErrors[id];
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-retire`;
+    const sheetPath = base;
+    bulkRetiring = true;
+    try {
+      const result = await postJson<{ retired: number; people: Person[] }>(path, { ids, from });
+      if (sheetPath !== base) return;
+      const byId = new Map(result.people.map((p) => [p.id, p]));
+      people = people.map((p) => byId.get(p.id) ?? p);
+      selectedPeople = {};
+      bulkRetireFrom = '';
+      bulkRetired = result.retired;
+    } catch {
+      if (sheetPath === base) bulkRetireError = 'The people could not be retired.';
+    } finally {
+      bulkRetiring = false;
+    }
+  }
+
   async function quickAdd(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (quickSaving) return; // a second submit before the first has answered
@@ -1043,6 +1079,9 @@
     selectedPeople = {};
     bulkGraded = null;
     bulkGradeError = '';
+    bulkRetireFrom = '';
+    bulkRetired = null;
+    bulkRetireError = '';
     resetForm();
     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath), getJson<Alias[]>(aliasesPath)])
       .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch, aliasRows]) => {
@@ -1300,6 +1339,11 @@
     <button type="button" data-testid="bulk-grade-apply" onclick={bulkGrade} disabled={bulkGrading}>Grade selected people</button>
     {#if bulkGraded !== null}<span>Graded <strong data-testid="bulk-graded">{bulkGraded}</strong></span>{/if}
     {#if bulkGradeError}<p data-testid="person-error">{bulkGradeError}</p>{/if}
+    <input data-testid="bulk-retire-date" placeholder="yyyy-mm-dd (empty: today)" aria-label="Retire from"
+      bind:value={bulkRetireFrom} oninput={() => (bulkRetireError = '')} />
+    <button type="button" data-testid="bulk-retire" onclick={bulkRetire} disabled={bulkRetiring}>Retire selected people</button>
+    {#if bulkRetired !== null}<span>Retired <strong data-testid="bulk-retired">{bulkRetired}</strong></span>{/if}
+    {#if bulkRetireError}<p data-testid="person-error">{bulkRetireError}</p>{/if}
   </div>
 
   <table data-testid="people-list">
@@ -1310,7 +1354,7 @@
       {#each shownPeople as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
-            bind:checked={selectedPeople[person.id]} onchange={() => (bulkGradeError = '')} /></td>
+            bind:checked={selectedPeople[person.id]} onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
           <td data-testid="person-aliases">{(aliasesByPerson.get(person.id) ?? []).join(', ')}</td>
           <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
