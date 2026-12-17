@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { cents, dueCents } from '../money';
+  import { rateOn, type Rate } from './Rates.svelte';
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -13,11 +14,13 @@
   }
 
   /**
-   * A claim's due in cents: the one frozen when it was settled, otherwise its amount at `rate` (the
-   * person's grade's rate now); null (n/a) when neither is there.
+   * A claim's due in cents: the one frozen when it was settled, otherwise its amount at the rate of
+   * the person's grade in force on the claim's date (`rates` are that grade's rates); null (n/a)
+   * when neither is there.
    */
-  export function claimDueCents(claim: Claim, rate: string | undefined): number | null {
+  export function claimDueCents(claim: Claim, rates: Rate[]): number | null {
     if (claim.due !== null) return cents(claim.due);
+    const rate = rates.length === 0 ? undefined : rateOn(rates, rates[0].grade, claim.date);
     return rate === undefined ? null : dueCents(cents(claim.amount), rate);
   }
 
@@ -33,13 +36,13 @@
     sheetId,
     personId,
     claims,
-    rate,
+    rates,
     onsaved,
   }: {
     sheetId: string;
     personId: number;
     claims: Claim[];
-    rate: string | undefined; // the person's grade's rate; undefined when it has none
+    rates: Rate[]; // the person's grade's rates, each with its from-date
     onsaved: (claim: Claim) => void;
   } = $props();
 
@@ -55,7 +58,7 @@
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
   function dueOf(claim: Claim): string {
-    const due = claimDueCents(claim, rate);
+    const due = claimDueCents(claim, rates);
     return due === null ? 'n/a' : formatCents(due);
   }
 

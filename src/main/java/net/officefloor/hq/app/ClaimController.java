@@ -31,9 +31,10 @@ import java.util.regex.Pattern;
  * <p>Opening a claim gives it the sheet's next number (1, 2, ...; no gaps, never reused); a draft
  * has none and voiding clears it. Audit lines about a numbered claim end with {@code number=<n>}.
  *
- * <p>Settling a claim freezes its due: its amount at its person's grade's rate at that moment,
+ * <p>Settling a claim freezes its due: its amount at its person's grade's rate in force on the
+ * claim's date (the rate whose from-date is the latest on or before it) at that moment,
  * rounded half up to cents, is stored and later rate changes do not alter it. A claim settled while
- * its grade has no rate has no frozen due (shown n/a, and live from then on). The CLAIM_SETTLED line
+ * its grade has no rate in force on its date has no frozen due (shown n/a, and live from then on). The CLAIM_SETTLED line
  * ends with {@code due=<due>} ({@code due=n/a} when there was no rate).
  */
 public final class ClaimController {
@@ -176,7 +177,10 @@ public final class ClaimController {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct "
                             + "FROM claim c JOIN person p ON p.id = c.person_id "
-                            + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                            + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade AND r.from_key = ("
+                            + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = p.grade "
+                            + "AND r2.from_key <= c.claim_date) "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -199,7 +203,7 @@ public final class ClaimController {
                 case VOID -> null;
                 case SETTLE -> current.number();
             };
-            // Settling freezes the due at the rate the person's grade has now; nothing else changes it.
+            // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
             BigDecimal frozen = t == Transition.SETTLE && pct != null
                     ? new BigDecimal(current.amount()).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP)
                     : current.due() == null ? null : new BigDecimal(current.due());

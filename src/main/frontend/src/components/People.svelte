@@ -2,7 +2,8 @@
   import { getJson, postJson, HttpError } from '../api/http';
   import { cents, dueCents, formatCents } from '../money';
   import Claims, { counts, type Claim } from './Claims.svelte';
-  import Rates, { grades, type Grade, type Rate } from './Rates.svelte';
+  import Rates, { grades, rateOn, sameKey, type Grade, type Rate } from './Rates.svelte';
+  import { session } from '../session.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
   // again re-reads the list from the store.
@@ -38,8 +39,9 @@
     return by;
   });
   const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
-  const rates = $derived(new Map(rateList.map((r) => [r.grade, r.pct])));
-  // A person's due-total: their claimed at their grade's rate now; null (n/a) when the grade has
+  // The rate in force on the sheet's today for each grade.
+  const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, session.today)])));
+  // A person's due-total: their claimed at their grade's rate in force today; null (n/a) when the grade has
   // none. It stays live: a settled claim's frozen due is shown on the claim only.
   const dueByPerson = $derived.by(() => {
     const by = new Map<number, number | null>();
@@ -56,7 +58,7 @@
   }
 
   function rateSet(saved: Rate): void {
-    rateList = [...rateList.filter((r) => r.grade !== saved.grade), saved];
+    rateList = [...rateList.filter((r) => !sameKey(r, saved)), saved];
   }
 
   function claimSaved(saved: Claim): void {
@@ -141,7 +143,7 @@
   }
 </script>
 
-<Rates {sheetId} {rates} onset={rateSet} />
+<Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
 <section data-testid="people">
   <h2>People</h2>
@@ -188,7 +190,7 @@
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rate={rates.get(person.grade)} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}
