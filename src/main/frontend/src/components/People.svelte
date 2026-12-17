@@ -16,6 +16,7 @@
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
   import { session, viewToday } from '../session.svelte';
+  import { csvValue, downloadCsv } from '../csv';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
   // again re-reads the list from the store.
@@ -530,12 +531,6 @@
     return due == null ? 'n/a' : formatCents(due);
   }
 
-  // A CSV value: wrapped in double quotes, with any quote inside doubled, when it holds a comma,
-  // a quote or a line break.
-  function csvValue(value: string): string {
-    return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
-  }
-
   // Downloads every person, retired included, in list order with their grade today, retired-from
   // date and due-total as shown.
   function exportPeople(): void {
@@ -561,19 +556,6 @@
       }
     }
     downloadCsv(lines, `claims-${sheetId}.csv`);
-  }
-
-  // Saves the lines, each ended by a line feed, as a CSV file of the given name.
-  function downloadCsv(lines: string[], name: string): void {
-    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   function rateSet(saved: Rate): void {
