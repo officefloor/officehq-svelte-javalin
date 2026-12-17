@@ -38,6 +38,16 @@
     }
     return by;
   });
+
+  // Per period id, its due-total minus that of the period before it by start date; the earliest has none.
+  const changeByPeriod = $derived.by(() => {
+    const ordered = [...periods].sort((a, b) => a.from.localeCompare(b.from));
+    const change = new Map<number, number>();
+    for (let i = 1; i < ordered.length; i++) {
+      change.set(ordered[i].id, (dueByPeriod.get(ordered[i].id) ?? 0) - (dueByPeriod.get(ordered[i - 1].id) ?? 0));
+    }
+    return change;
+  });
 </script>
 
 <section data-testid="summary">
@@ -56,12 +66,13 @@
     </tbody>
   </table>
   <table>
-    <thead><tr><th>Period</th><th>Due</th></tr></thead>
+    <thead><tr><th>Period</th><th>Due</th><th>Change</th></tr></thead>
     <tbody>
       {#each periods as p (p.id)}
         <tr>
           <td>{p.name}</td>
           <td data-testid="summary-period-{p.name}-due-total">{formatCents(dueByPeriod.get(p.id) ?? 0)}</td>
+          <td data-testid="summary-period-{p.name}-change">{changeByPeriod.has(p.id) ? formatCents(changeByPeriod.get(p.id) ?? 0) : ''}</td>
         </tr>
       {/each}
     </tbody>
