@@ -202,6 +202,8 @@
   let rejectReasons = $state<Record<number, string>>({});
   // The date typed to defer each claim until, by claim id.
   let deferDates = $state<Record<number, string>>({});
+  // The new date typed to re-date each claim to, by claim id.
+  let redateDates = $state<Record<number, string>>({});
   // The amount typed to split off each claim, by claim id.
   let splitAmounts = $state<Record<number, string>>({});
   // The person chosen to move each claim to, by claim id.
@@ -320,6 +322,41 @@
             : e instanceof HttpError && (e.status === 422 || e.status === 400)
             ? 'A claim can only be deferred to a date after today.'
             : 'The claim could not be deferred.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // A steward re-dates an OPEN or PENDING claim; the server refuses anyone else, a date after the
+  // person retired, and a claim in a closed period or a new date inside one.
+  async function redate(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const date = (redateDates[claim.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      actionErrors[claim.id] = 'Type the new date as yyyy-mm-dd.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/redate`, { date });
+      if (path === base) {
+        delete redateDates[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'Only a steward can re-date a claim.'
+            : e instanceof HttpError && e.status === 423
+            ? 'The claim or its new date is inside a closed period.'
+            : e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim cannot be re-dated.`
+            : e instanceof HttpError && e.status === 422
+            ? 'That date is after the person retired.'
+            : 'The claim could not be re-dated.';
     } finally {
       changing.delete(claim.id);
     }
@@ -530,6 +567,9 @@
       <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="yyyy-mm-dd"
         bind:value={deferDates[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
+      <input data-testid="claim-date-new" aria-label="New date" placeholder="yyyy-mm-dd"
+        bind:value={redateDates[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-redate" onclick={() => redate(claim)}>Re-date</button>
       <select data-testid="claim-reassign-to" aria-label="Move to" bind:value={reassignTo[claim.id]}
         onchange={() => delete actionErrors[claim.id]}>
         <option value="">Move to…</option>
