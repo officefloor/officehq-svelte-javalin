@@ -51,7 +51,8 @@ import java.util.regex.Pattern;
  *
  * <p>Due-by: fixed when a claim is created, its date plus its person's own terms, else the terms of their grade in force on
  * that date (the sheet's terms when the grade has none of its own); later changes to the terms or to
- * the claim's date leave it as it is.
+ * the claim's date leave it as it is. When that falls on one of the sheet's holidays it is the next day
+ * that is not one ({@link HolidayController#pastHolidays}); holidays added later leave it as it is.
  *
  * <p>Late charge: an OPEN claim past its due-by gains the sheet's
  * late percent in force on each 30-day boundary (due-by plus 30, 60 ... days) of its figure (its bound figure,
@@ -272,7 +273,8 @@ public final class ClaimController {
     static Claim insert(Connection c, String sheet, String user, long personId, Fields f) throws SQLException {
         long id;
         // A claim belongs to the period of the due-by it would be fixed with.
-        LocalDate dueBy = f.date().plusDays(SettingsController.termsOn(c, sheet, personId, f.date()));
+        LocalDate dueBy = HolidayController.pastHolidays(c, sheet,
+                f.date().plusDays(SettingsController.termsOn(c, sheet, personId, f.date())));
         PeriodController.refuseIfClosed(c, sheet, dueBy);
         boolean lateEntry = PeriodController.inSoftClosed(c, sheet, dueBy);
         PersonController.refuseIfRetired(c, sheet, personId, f.date());
@@ -1197,7 +1199,8 @@ public final class ClaimController {
                 }
             }
             History.claim(c, sheet, claimId);
-            LocalDate dueBy = date.plusDays(SettingsController.termsOn(c, sheet, current.personId(), date));
+            LocalDate dueBy = HolidayController.pastHolidays(c, sheet,
+                    date.plusDays(SettingsController.termsOn(c, sheet, current.personId(), date)));
             String number = nextNumber(c, sheet, dueBy);
             long newId;
             try (PreparedStatement ps = c.prepareStatement(

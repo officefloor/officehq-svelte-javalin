@@ -6,6 +6,7 @@
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
   import Delegations from './Delegations.svelte';
+  import Holidays from './Holidays.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { viewToday } from '../session.svelte';
@@ -796,6 +797,7 @@
 
 <Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:policyDate />
 <Delegations {sheetId} {loaded} />
+<Holidays {sheetId} {loaded} />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
