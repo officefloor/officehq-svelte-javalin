@@ -1,0 +1,201 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 374bc77e..0cfc090e 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -5,7 +5,7 @@ import { GRADES, people, pendingDay, reviewDay, bound, cents, counted, counts, d
+ import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
+ import { session } from './session.svelte';
+ import { holidays } from './holidays.svelte';
+-import { shares, sharesOf } from './shares.svelte';
++import { shares, sharesOf, type Share } from './shares.svelte';
+ import { personCutCents } from './pools.svelte';
+ 
+ /** An older version of a rate. `forwardAfter` is null when it applies to every claim, else it is
+@@ -326,9 +326,31 @@ function figuresDue(p: Person, today: string | null): number | null {
+   return list.reduce((sum, c) => sum + (ownDue(c, p) ?? 0), 0) + held.reduce((sum, h) => sum + h.part, 0);
+ }
+ 
+-/** A holder's part of a due, in cents: the due times their share divided by 100, rounded half to even. */
+-function partCents(due: number, share: string): number {
+-  return divHalfEven(due * cents(share), 10000);
++/**
++ * A holder's part of a claim (its due `due`, in cents, owned by `owner`), in cents. A settled claim
++ * keeps its parts as frozen: the frozen due times the share divided by 100, rounded half to even.
++ * Otherwise it is worked out per holder: the claim's amount times their share divided by 100, times
++ * the rate of the holder's own grade in force on the claim's date divided by 100, rounded like the
++ * claim; null when their grade has no rate (it counts as 0, and is not a figure).
++ */
++function partCents(c: Claim, owner: Person, due: number, s: Share): number | null {
++  if (c.due !== null) return divHalfEven(due * cents(s.share), 10000);
++  const holder = people.list.find((x) => x.id === s.personId);
++  if (holder === undefined) return null;
++  const pct = claimRateOn(gradeOn(holder, c.date), c.date, c.added);
++  if (pct === undefined) return null;
++  // cents × hundredths of a share × hundredths of a percent = 1/100000000 of a cent.
++  return roundedBy(BigInt(cents(c.amount)) * BigInt(cents(s.share)) * BigInt(cents(pct)), 100000000n,
++    halfUp(roundingDate(c, owner)));
++}
++
++/** The exact value divided by the divisor, rounded to a whole: half up or half to even. */
++function roundedBy(exact: bigint, divisor: bigint, halfUp: boolean): number {
++  if (exact < 0n) return -roundedBy(-exact, divisor, halfUp);
++  const whole = exact / divisor;
++  const rest = (exact % divisor) * 2n;
++  const up = rest > divisor || (rest === divisor && (halfUp || whole % 2n === 1n));
++  return Number(up ? whole + 1n : whole);
+ }
+ 
+ /** The claim's due less the parts of the people it is shared with, in cents: what its own person
+@@ -336,11 +358,11 @@ function partCents(due: number, share: string): number {
+ export function ownDue(c: Claim, p: Person): number | null {
+   const due = claimDue(c, p);
+   if (due === null) return null;
+-  return sharesOf(c.id).filter((s) => s.personId !== p.id).reduce((rest, s) => rest - partCents(due, s.share), due);
++  return sharesOf(c.id).filter((s) => s.personId !== p.id).reduce((rest, s) => rest - (partCents(c, p, due, s) ?? 0), due);
+ }
+ 
+ /** The person's parts of the claims shared with them that count (by their own person's rules), with
+- *  the claim; a claim of n/a gives no part. */
++ *  the claim; a claim of n/a, or a part at a grade with no rate, gives no part. */
+ export function heldParts(p: Person): { claim: Claim; part: number }[] {
+   const out: { claim: Claim; part: number }[] = [];
+   for (const s of shares.list) {
+@@ -349,7 +371,8 @@ export function heldParts(p: Person): { claim: Claim; part: number }[] {
+     const claim = owner?.claims.find((c) => c.id === s.claimId);
+     if (owner === undefined || claim === undefined || !counts(claim, owner)) continue;
+     const due = claimDue(claim, owner);
+-    if (due !== null) out.push({ claim, part: partCents(due, s.share) });
++    const part = due === null ? null : partCents(claim, owner, due, s);
++    if (part !== null) out.push({ claim, part });
+   }
+   return out;
+ }
+diff --git a/src/main/frontend/src/shares.svelte.ts b/src/main/frontend/src/shares.svelte.ts
+index 0ffc491d..1d72d59d 100644
+--- a/src/main/frontend/src/shares.svelte.ts
++++ b/src/main/frontend/src/shares.svelte.ts
+@@ -1,7 +1,8 @@
+ // The active sheet's claim shares: a claim may be shared with other people of the sheet, each holder
+-// holding a share (two decimals, more than 0.00) of its due. A holder's part is the claim's due times
+-// their share divided by 100, rounded half to even to the cent; the claim's own person counts the due
+-// less the holders' parts. Read with the people (see `loadPeople`).
++// holding a share (two decimals, more than 0.00) of it. A holder's part (worked out by the server) is
++// the claim's amount times their share divided by 100, times the rate of the holder's own grade in
++// force on the claim's date divided by 100, rounded like the claim (0.00 when their grade has no rate);
++// a settled claim keeps its parts as frozen. The claim's own person counts the due less the parts. Read with the people (see `loadPeople`).
+ import { getJson, postJson } from './api/http';
+ 
+ /** One holder's share of a claim, in the order shared. */
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 6bcac6a2..8de6a381 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -890,8 +890,10 @@ public final class PersonController {
+                 // As the rollup counts it: the figure less the parts others hold of it.
+                 BigDecimal own = figure;
+                 for (ShareController.Share share : shares.getOrDefault(claim.id(), List.of())) {
+-                    if (share.personId() != personId) {
+-                        own = own.subtract(ShareController.part(figure, share.share()));
++                    BigDecimal part = share.personId() == personId ? null
++                            : ShareController.part(c, sheet, claim, figure, share);
++                    if (part != null) {
++                        own = own.subtract(part);
+                     }
+                 }
+                 total = total.add(own);
+@@ -924,8 +926,10 @@ public final class PersonController {
+                     continue;
+                 }
+                 for (ShareController.Share share : held) {
+-                    if (share.personId() == personId) {
+-                        total = total.add(ShareController.part(figure, share.share()));
++                    BigDecimal part = share.personId() == personId
++                            ? ShareController.part(c, sheet, claim, figure, share) : null;
++                    if (part != null) {
++                        total = total.add(part);
+                         fixed = true;
+                     }
+                 }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 51f67b25..d3906a3a 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -190,7 +190,10 @@ public final class Rollup {
+                             if (share.personId() == claim.personId()) {
+                                 continue;
+                             }
+-                            BigDecimal part = ShareController.part(figure, share.share());
++                            BigDecimal part = ShareController.part(c, sheet, claim, figure, share);
++                            if (part == null) {
++                                continue;
++                            }
+                             parts.computeIfAbsent(share.personId(), k -> new java.util.ArrayList<>()).add(part);
+                             own = own.subtract(part);
+                         }
+diff --git a/src/main/java/net/officefloor/hq/app/ShareController.java b/src/main/java/net/officefloor/hq/app/ShareController.java
+index dd6e120c..f5c768e4 100644
+--- a/src/main/java/net/officefloor/hq/app/ShareController.java
++++ b/src/main/java/net/officefloor/hq/app/ShareController.java
+@@ -18,8 +18,10 @@ import java.util.regex.Pattern;
+ 
+ /**
+  * A claim shared with other people of its sheet. Each holder holds a share (two decimals, more than
+- * 0.00) of the claim's due: their part is the claim's due times their share divided by 100, rounded
+- * half to even to the cent, and counts in their due-total (and settled-total or open-total) while
++ * 0.00) of the claim: their part is the claim's amount times their share divided by 100, times the
++ * rate of the holder's own grade in force on the claim's date divided by 100, rounded like the claim
++ * (0.00 when their grade has no rate; a settled claim keeps its parts as frozen, see
++ * {@link #part(Connection, String, ClaimController.Claim, BigDecimal, Share)}), and counts in their due-total (and settled-total or open-total) while
+  * the claim counts; the claim's own person counts the due less the holders' parts. A claim's shares
+  * add up to at most 100.00; neither its own person nor a person already holding a share may be
+  * given one, and a SETTLED, VOID or DELETED claim cannot be shared.
+@@ -76,6 +78,49 @@ public final class ShareController {
+         return due.multiply(new BigDecimal(share)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+     }
+ 
++    /**
++     * A holder's part of a counting claim whose figure is {@code figure}. A settled claim (its due
++     * frozen) keeps its parts as frozen: the frozen due times the share divided by 100, rounded half
++     * to even. Otherwise the part is worked out per holder: the claim's amount times the share
++     * divided by 100, times the rate of the holder's own grade in force on the claim's date (as
++     * {@link RateController#pctFor}) divided by 100, rounded like the claim; null when their grade
++     * has no rate (the part counts as 0.00 and is not a figure: it does not keep a due-total from n/a).
++     */
++    static BigDecimal part(Connection c, String sheet, ClaimController.Claim claim, BigDecimal figure, Share share)
++            throws SQLException {
++        if (claim.due() != null) {
++            return part(figure, share.share());
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT " + PersonController.gradeOnSql("c.claim_date") + ", c.amount, c.claim_date, c.added_seq,"
++                        + " COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = c.sheet_id"
++                        + " AND k.person_id = c.person_id AND k.number = c.corrects LIMIT 1), c.claim_date),"
++                        + " COALESCE(s.policy_date, s.today)"
++                        + " FROM claim c JOIN sheet s ON s.id = c.sheet_id JOIN person p ON p.id = ?"
++                        + " WHERE c.id = ? AND c.sheet_id = ?")) {
++            ps.setLong(1, share.personId());
++            ps.setLong(2, claim.id());
++            ps.setString(3, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                String grade = rs.getString(1);
++                BigDecimal pct = grade == null ? null
++                        : RateController.pctFor(c, sheet, grade, rs.getDate(3).toLocalDate(), rs.getLong(4));
++                if (pct == null) {
++                    return null;
++                }
++                java.time.LocalDate roundingDate = rs.getDate(5).toLocalDate();
++                String mode = SettingsController.valueOn(c, sheet, "rounding", roundingDate);
++                RoundingMode rounding = ClaimController.rounding(roundingDate, rs.getDate(6).toLocalDate(),
++                        mode == null ? null : "half-up".equals(mode) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN);
++                return rs.getBigDecimal(2).multiply(new BigDecimal(share.share())).movePointLeft(2)
++                        .multiply(pct).movePointLeft(2).setScale(2, rounding);
++            }
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/shares — shares the claim with a person of the sheet.
+      * Refused (and nothing written) for the claim's own person, a person already holding a share, a
