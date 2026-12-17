@@ -29,7 +29,9 @@ export type PoolMember = {
 
 /** What a cut is worked out from: the pools (with their members), the day taken as the sheet's
  *  today, and the sheet's pot ('' for none). */
-type CutView = { pools: Pool[]; today: string | null; pot: string };
+/** `recordedBy`: for a past day, the day whose end the cuts stand at — only the retirements
+ *  recorded by then count; absent for the sheet as it stands now. */
+type CutView = { pools: Pool[]; today: string | null; pot: string; recordedBy?: string };
 
 /** The view as the sheet stands now. */
 function currentView(): CutView {
@@ -214,11 +216,12 @@ function shareCents(m: PoolMember): number {
   return toCents(m.share);
 }
 
-/** Whether the member is a retired person. */
-function isRetired(m: PoolMember): boolean {
+/** Whether the member is a retired person; with `day`, only a retirement recorded by that day counts. */
+function isRetired(m: PoolMember, day?: string): boolean {
   if (m.personId === null) return false;
   const person = people.list.find((p) => p.id === m.personId);
-  return person !== undefined && retired(person);
+  if (person === undefined || !retired(person)) return false;
+  return day === undefined || person.retiredOn == null || person.retiredOn <= day;
 }
 
 /** Whether the member is a person with a hold in force on the sheet's today. */
@@ -266,8 +269,9 @@ function cutCents(pool: Pool, view: CutView = currentView(), depth = 0): Map<str
   // on hold today gets a cut of 0.00, their share spread over the others in proportion to theirs;
   // the others split the pot by their shares. A pool whose every member is retired shows no cuts.
   const members = pool.members.filter((m) => inForceOn(m, view.today));
-  if (members.length > 0 && members.every(isRetired)) return null;
-  const withCut = members.filter((m) => !onHoldToday(m, view.today) && !isRetired(m));
+  const retiredThen = (m: PoolMember) => isRetired(m, view.recordedBy);
+  if (members.length > 0 && members.every(retiredThen)) return null;
+  const withCut = members.filter((m) => !onHoldToday(m, view.today) && !retiredThen(m));
   const divisor = BigInt(withCut.reduce((sum, m) => sum + shareCents(m), 0));
   for (const m of members) out.set(memberKey(m), 0n);
   if (divisor === 0n) return out;
@@ -304,7 +308,7 @@ export function cuts(pool: Pool): Map<string, string> | null {
  *  its members, the pot and the holds as they were then, with that day as the sheet's today; null
  *  when the pool was not there then or showed no cuts. */
 export function cutsAt(pool: Pool, day: string): Map<string, string> | null {
-  const view: CutView = { pools: allPoolsOn(day), today: day, pot: potOn(day) };
+  const view: CutView = { pools: allPoolsOn(day), today: day, pot: potOn(day), recordedBy: day };
   const then = view.pools.find((p) => p.id === pool.id);
   const out = then === undefined ? null : cutCents(then, view);
   return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));

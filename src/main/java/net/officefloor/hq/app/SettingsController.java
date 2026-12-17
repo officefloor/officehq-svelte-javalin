@@ -46,10 +46,10 @@ import java.util.regex.Pattern;
  * year start month (1 to 12; 1 unless set; not dated; audited as key=fiscal-start-month): a fiscal year
  * runs twelve months from it and is named FY&lt;yyyy&gt; by the calendar year its first day falls in. The default grade (one of the grades; blank is A; not dated; audited as
  * key=default-grade): the grade the quick-add bar gives a new person and an import line with a blank grade
- * takes; changing it changes no one. The permission matrix (not dated): for each of open, settle, void, reassign, close and
- * reopen, the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
+ * takes; changing it changes no one. The permission matrix (not dated): for each of open, settle, void, reassign, close,
+ * reopen and today (changing the sheet's today), the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
  * as key=perm-&lt;action&gt;); a blank entry keeps the standing rule (open, settle, void and close by
- * clerk and steward; reassign and reopen by steward).
+ * clerk and steward; reassign and reopen by steward; today by anyone but a viewer).
  */
 public final class SettingsController {
 
@@ -93,6 +93,7 @@ public final class SettingsController {
         m.put("reassign", STEWARD);
         m.put("close", CLERK + "," + STEWARD);
         m.put("reopen", STEWARD);
+        m.put("today", CLERK + "," + STEWARD);
         return java.util.Collections.unmodifiableMap(m);
     }
 
@@ -422,7 +423,7 @@ public final class SettingsController {
             }
             for (String key : body.permissions().keySet()) {
                 if (!PERMISSION_DEFAULTS.containsKey(key)) {
-                    throw new BadRequestResponse("Choose an action: open, settle, void, reassign, close or reopen.");
+                    throw new BadRequestResponse("Choose an action: open, settle, void, reassign, close, reopen or today.");
                 }
             }
         }

@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.Date;
@@ -49,6 +50,10 @@ public final class SheetController {
             throw new BadRequestResponse("Enter today as a date (YYYY-MM-DD).");
         }
         try (Connection c = Database.dataSource().getConnection()) {
+            // The permission matrix decides which roles may change the sheet's today.
+            if (!SettingsController.allowed(c, id, Audit.user(ctx), "today")) {
+                throw new ConflictResponse("Your role may not change the sheet's today.");
+            }
             // The sheet as it stands at the end of the today it is leaving, for a statement as of
             // a date (Snapshot).
             LocalDate leaving = today(c, id);

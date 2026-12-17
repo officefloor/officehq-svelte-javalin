@@ -21,14 +21,14 @@ export type Role = { user: string; role: string };
 
 // The permission matrix: for each action, the roles that may take it, as a comma separated list.
 // A blank entry keeps the standing rule. Not dated.
-export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 /** The standing rule for each action, used while its entry is blank. */
 export const DEFAULT_PERMISSIONS: Record<PermissionAction, string> = {
-  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward',
+  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward', today: 'clerk,steward',
 };
 const noPermissions = (): Record<PermissionAction, string> =>
-  ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
+  ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' });
 export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[];
   /** The policy date set (YYYY-MM-DD); '' when blank, and the sheet's today is the policy date. */
   policyDate: string;

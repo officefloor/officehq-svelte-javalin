@@ -1058,7 +1058,7 @@ public final class PersonController {
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE person SET retired_from = ?, retired_on = (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) WHERE id = ? AND sheet_id = ?")) {
                 ps.setDate(1, Date.valueOf(from));
                 ps.setLong(2, personId);
                 ps.setString(3, sheet);
@@ -1106,7 +1106,7 @@ public final class PersonController {
                     ps.executeUpdate();
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?")) {
+                        "UPDATE person SET retired_from = NULL, retired_on = NULL WHERE id = ? AND sheet_id = ?")) {
                     ps.setLong(1, personId);
                     ps.setString(2, sheet);
                     ps.executeUpdate();
@@ -1257,7 +1257,7 @@ public final class PersonController {
                         }
                     }
                     try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                            "UPDATE person SET retired_from = ?, retired_on = (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) WHERE id = ? AND sheet_id = ?")) {
                         ps.setDate(1, Date.valueOf(from));
                         ps.setLong(2, personId);
                         ps.setString(3, sheet);
@@ -2319,7 +2319,7 @@ public final class PersonController {
                     + termsOnSql("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
                     + ", contact, origin_sheet, tags,"
                     + " CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) THEN flag_reason END,"
-                    + " approver"
+                    + " approver, retired_on"
                     + " FROM person p";
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
@@ -2383,6 +2383,7 @@ public final class PersonController {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
         Date retired = rs.getDate(8);
+        Date retiredOn = rs.getDate(15);
         int t = rs.getInt(9);
         Integer terms = rs.wasNull() ? null : t;
         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
@@ -2395,7 +2396,7 @@ public final class PersonController {
                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
                 rs.getString(11), retirements.getOrDefault(id, List.of()), ClaimController.tagList(rs.getString(12)),
                 snapshotLines.getOrDefault(id, List.of()), statementLines.getOrDefault(id, List.of()),
-                rs.getString(13), rs.getString(14));
+                rs.getString(13), rs.getString(14), retiredOn == null ? null : retiredOn.toLocalDate().toString());
     }
 
     /** {@code tags}: as typed (comma separated); once checked, as stored (sorted, comma separated; null: none). */
@@ -2452,6 +2453,7 @@ public final class PersonController {
      * {@code statementLines}: one per statement still standing (a cancelled one is gone), including
      * those a merge or transfer brought over, in the order taken, as "<statement date> <due-total>".
      * {@code flag}: the reason of the person's flag while it is in force on the sheet's today; null otherwise.
+     * {@code retiredOn}: the sheet's today the retirement was recorded on; null while not retired (or not recorded).
      * {@code approver}: the user who may approve or reject the person's PENDING claims as a steward may; null for none.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
@@ -2459,7 +2461,7 @@ public final class PersonController {
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
             Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
             List<Retirement> retirements, List<String> tags, List<String> snapshotLines,
-            List<String> statementLines, String flag, String approver) {
+            List<String> statementLines, String flag, String approver, String retiredOn) {
     }
 
     public record AliasRequest(String alias) {

@@ -195,6 +195,8 @@ export type Person = { id: number; name: string;
   statementCount: number; statedTotal: string | null; statementDate: string | null;
   /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
   retiredFrom: string | null;
+  /** The sheet's today the retirement was recorded on; null (or absent) while not retired or not recorded. */
+  retiredOn?: string | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** The person's holds, in the order they were added. */
