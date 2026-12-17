@@ -277,6 +277,14 @@ public final class SettingsController {
             }
             escalateAfter = Integer.parseInt(rawEscalate);
         }
+        String rawSla = body == null || body.reviewSla() == null ? null : body.reviewSla().trim();
+        Integer reviewSla = null;
+        if (rawSla != null && !rawSla.isEmpty()) {
+            if (!DAYS.matcher(rawSla).matches()) {
+                throw new BadRequestResponse("Enter the review SLA as a whole number of days, 0 or more, or leave it blank for none.");
+            }
+            reviewSla = Integer.parseInt(rawSla);
+        }
         String rawParent = body == null || body.parent() == null ? null : body.parent().trim();
         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
         BigDecimal cap = null;
@@ -451,6 +459,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=escalate-after",
                         "value=" + (escalateAfter == null ? "" : escalateAfter.toString()));
+            }
+            if (rawSla != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+                    ps.setObject(1, reviewSla, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=review-sla",
+                        "value=" + (reviewSla == null ? "" : reviewSla.toString()));
             }
             if (rawParent != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
@@ -865,6 +882,20 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's review SLA in days; null when blank (none). */
+    static Integer reviewSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
     /** The sheet's escalation gap in days; null when blank (off). */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
@@ -988,7 +1019,7 @@ public final class SettingsController {
                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
                 dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
                 potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet), alertThresholdString(c, sheet),
-                Objects.toString(escalateAfter(c, sheet), ""));
+                Objects.toString(escalateAfter(c, sheet), ""), Objects.toString(reviewSla(c, sheet), ""));
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
@@ -1026,7 +1057,7 @@ public final class SettingsController {
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
-            String escalateAfter) {
+            String escalateAfter, String reviewSla) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -1040,7 +1071,7 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
             String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold,
-            String escalateAfter) {
+            String escalateAfter, String reviewSla) {
     }
 
     /** A value recorded from a date; a blank value is "". */

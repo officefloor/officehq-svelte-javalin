@@ -75,6 +75,16 @@ export function countsAtEnd(c: Claim, p: Person, end: string): boolean {
 
 const LOG_LINE = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
 
+/** The sheet's today when the claim last went to REVIEW, by its log; null when it never did. */
+export function reviewDay(c: Claim): string | null {
+  let day: string | null = null;
+  for (const line of c.log) {
+    const m = LOG_LINE.exec(line);
+    if (m && m[1] === 'REVIEW') day = m[2];
+  }
+  return day;
+}
+
 /** The claim's status at the end of the day by its log (the last line dated on or before it); null with none. */
 export function statusAt(c: Claim, day: string): ClaimStatus | null {
   let status: ClaimStatus | null = null;

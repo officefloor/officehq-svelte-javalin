@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date and to-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, people, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
+import { GRADES, people, reviewDay, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
 import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
@@ -261,6 +261,14 @@ export function overdueFrom(c: Claim): string {
 /** A claim is overdue when it is OPEN or PENDING, not deferred, and its due-by (plus any grace) is before the sheet's today. */
 export function overdue(c: Claim, today: string | null): boolean {
   return live(c) && !deferred(c, today) && today !== null && overdueFrom(c) < today;
+}
+
+/** A claim is review-late when it is in REVIEW, the sheet has a review SLA, and its review day
+ *  plus the SLA days is before the sheet's today. */
+export function reviewLate(c: Claim, today: string | null): boolean {
+  if (c.status !== 'REVIEW' || today === null || settings.reviewSla === '') return false;
+  const day = reviewDay(c);
+  return day !== null && addDays(day, Number(settings.reviewSla)) < today;
 }
 
 /** A person's overdue claims that count toward the totals (an unbound OPEN or PENDING claim dated within a hold counts in none). */
