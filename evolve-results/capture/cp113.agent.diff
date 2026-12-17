@@ -1,0 +1,171 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 03bb9574..fa3572b1 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -75,6 +75,12 @@
+   let pasteError = $state('');
+   let pasteAdded = $state<number | null>(null);
+   let pasting = $state(false);
++  // The import box: lines of name,grade,terms,contact each add a person; the last import's count
++  // is cleared while the next one runs.
++  let importText = $state('');
++  let importError = $state('');
++  let importAdded = $state<number | null>(null);
++  let importing = $state(false);
+   // The error of the last statement taken on a person, by person id.
+   let personErrors = $state<Record<number, string>>({});
+   // People with a statement still waiting for its answer; a second press meanwhile is ignored.
+@@ -647,6 +653,34 @@
+     }
+   }
+ 
++  async function importPeople(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (importing) return; // a second submit before the first has answered
++    importError = '';
++    importAdded = null;
++    if (!importText.trim()) {
++      importError = 'Paste at least one line of name,grade,terms,contact.';
++      return;
++    }
++    const path = `/api/sheets/${encodeURIComponent(sheetId)}/import-people`;
++    const sheetPath = base;
++    importing = true;
++    try {
++      const result = await postJson<{ added: number; people: Person[] }>(path, { text: importText });
++      if (sheetPath !== base) return;
++      for (const p of result.people) if (!people.some((q) => q.id === p.id)) people.push(p);
++      importText = '';
++      importAdded = result.added;
++    } catch (e) {
++      if (sheetPath !== base) return;
++      if (e instanceof HttpError && e.status === 409)
++        importError = 'Nothing was imported: a line gives a name or contact already in use, or given twice in the paste.';
++      else importError = 'Nothing was imported: every line must be a valid person (name,grade,terms,contact).';
++    } finally {
++      importing = false;
++    }
++  }
++
+   function takeStatement(person: Person): Promise<void> {
+     return statementAction(person, 'statement', 'The statement could not be taken.');
+   }
+@@ -949,6 +983,8 @@
+     quickError = '';
+     pasteError = '';
+     pasteAdded = null;
++    importError = '';
++    importAdded = null;
+     selectedClaims = {};
+     bulkResult = null;
+     bulkError = '';
+@@ -1158,6 +1194,16 @@
+     {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
+   </form>
+ 
++  <form data-testid="import-box" onsubmit={importPeople}>
++    <label>
++      Import people (name,grade,terms,contact per line)
++      <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
++    </label>
++    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
++    {#if importAdded !== null}<span>Added <strong data-testid="import-added">{importAdded}</strong></span>{/if}
++    {#if importError}<p data-testid="import-error">{importError}</p>{/if}
++  </form>
++
+   {#if listError}<p data-testid="people-error">{listError}</p>{/if}
+ 
+   <p>Claimed in total: <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e3ae9fcb..31219bf9 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -62,6 +62,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", AliasController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.post("/api/sheets/{id}/paste-claims", PasteController::paste);
++            config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", ClaimController::fromTemplate);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 0fff9fb5..3f88c493 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -394,6 +394,63 @@ public final class PersonController {
+         }
+     }
+ 
++    record Imported(int added, List<Person> people) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/import-people {text} — lines of {@code name,grade,terms,contact} (the
++     * last two may be absent or blank; blank lines are skipped). Every line is checked with the
++     * person form's rules, and a name or contact given twice in the paste is refused; when any line
++     * is refused nothing is stored. Otherwise each person is added in order, as the form adds them.
++     */
++    public static void importPeople(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Object rawText = ctx.bodyAsClass(Map.class).get("text");
++        List<Fields> lines = new ArrayList<>();
++        Set<String> names = new HashSet<>();
++        Set<String> contacts = new HashSet<>();
++        for (String line : (rawText == null ? "" : rawText.toString()).split("\\r?\\n|\\r")) {
++            if (line.isBlank()) {
++                continue;
++            }
++            String[] parts = line.split(",", -1);
++            if (parts.length < 2 || parts.length > 4) {
++                throw new BadRequestResponse("each line must be name,grade,terms,contact");
++            }
++            Map<String, Object> body = new java.util.HashMap<>();
++            body.put("name", parts[0]);
++            body.put("grade", parts[1]);
++            body.put("terms", parts.length > 2 ? parts[2] : "");
++            body.put("contact", parts.length > 3 ? parts[3] : "");
++            Fields f = fields(body);
++            if (!names.add(f.name().toLowerCase(java.util.Locale.ROOT))) {
++                throw new ConflictResponse("the name " + f.name() + " is given twice in the paste");
++            }
++            if (f.contact() != null && !contacts.add(f.contact())) {
++                throw new ConflictResponse("the contact " + f.contact() + " is given twice in the paste");
++            }
++            lines.add(f);
++        }
++        if (lines.isEmpty()) {
++            throw new BadRequestResponse("paste at least one line");
++        }
++        Imported result = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
++            List<String> audit = new ArrayList<>();
++            List<Person> added = new ArrayList<>();
++            for (Fields f : lines) {
++                Person p = insert(c, sheet, f.name(), f.grade(), f.terms(), f.contact());
++                added.add(p);
++                audit.addAll(Rollup.withLines(addedLine(sheet, user, p), c, sheet, user, before));
++                before = Rollup.now(c, sheet);
++            }
++            Audit.recordAndCommit(c, audit);
++            return new Imported(added.size(), added);
++        });
++        ctx.status(201).json(result);
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId} {name, grade, gradeFrom, terms, version} — edit a person
+      * (terms: blank for none). The
+@@ -831,7 +888,11 @@ public final class PersonController {
+     private static final java.util.regex.Pattern DAYS = java.util.regex.Pattern.compile("\\d{1,5}");
+ 
+     private static Fields fields(Context ctx) {
+-        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        return fields(ctx.bodyAsClass(Map.class));
++    }
++
++    /** The person form's fields from a body of {name, grade, gradeFrom, terms, contact}, checked. */
++    private static Fields fields(Map<?, ?> body) {
+         String name = name(body.get("name"));
+         Object rawGrade = body.get("grade");
+         String grade = rawGrade == null ? "" : rawGrade.toString().trim();
