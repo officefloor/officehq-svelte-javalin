@@ -96,6 +96,11 @@
   let settleResult = $state<{ settled: number; refused: number } | null>(null);
   let settleError = $state('');
   let bulkSettling = $state(false);
+  // The person to move the ticked claims to; the last bulk move's result, cleared while the next one runs.
+  let reassignTo = $state('');
+  let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
+  let reassignError = $state('');
+  let bulkReassigning = $state(false);
   // The people ticked for a bulk grade, by person id; the grade and from-date (blank: the sheet's
   // today) to give them; the last bulk grade's count, cleared while the next one runs.
   let selectedPeople = $state<Record<number, boolean>>({});
@@ -444,6 +449,34 @@
     }
   }
 
+  // Moves every ticked claim to the chosen person; the server moves them in list order, each by the
+  // rules of moving one claim, and refuses those it cannot move.
+  async function bulkReassign(): Promise<void> {
+    if (bulkReassigning) return;
+    reassignResult = null;
+    reassignError = '';
+    const personId = Number(reassignTo);
+    if (!personId) {
+      reassignError = 'Choose the person to move the claims to.';
+      return;
+    }
+    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-reassign`;
+    const sheetPath = base;
+    bulkReassigning = true;
+    try {
+      const result = await postJson<{ reassigned: number; refused: number; claims: Claim[] }>(path, { ids, personId });
+      if (sheetPath !== base) return;
+      for (const c of result.claims) claimSaved(c);
+      selectedClaims = {};
+      reassignResult = { reassigned: result.reassigned, refused: result.refused };
+    } catch {
+      if (sheetPath === base) reassignError = 'The claims could not be moved.';
+    } finally {
+      bulkReassigning = false;
+    }
+  }
+
   // Gives every ticked person the chosen grade from the chosen date; the server grades them in list
   // order, each as the person form would, and refuses the whole change if it cannot.
   async function bulkGrade(): Promise<void> {
@@ -704,6 +737,9 @@
     bulkError = '';
     settleResult = null;
     settleError = '';
+    reassignTo = '';
+    reassignResult = null;
+    reassignError = '';
     selectedPeople = {};
     bulkGraded = null;
     bulkGradeError = '';
@@ -912,6 +948,17 @@
         refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
     {/if}
     {#if settleError}<p data-testid="bulk-settle-error">{settleError}</p>{/if}
+    <select data-testid="bulk-reassign-to" aria-label="Move the selected claims to" bind:value={reassignTo}
+      onchange={() => (reassignError = '')}>
+      <option value="">Move to…</option>
+      {#each people as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+    </select>
+    <button type="button" data-testid="bulk-reassign" onclick={bulkReassign} disabled={bulkReassigning}>Move selected claims</button>
+    {#if reassignResult}
+      <span>Moved <strong data-testid="bulk-reassigned">{reassignResult.reassigned}</strong>,
+        refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong></span>
+    {/if}
+    {#if reassignError}<p data-testid="bulk-reassign-error">{reassignError}</p>{/if}
   </div>
 
   <div data-testid="bulk-people">

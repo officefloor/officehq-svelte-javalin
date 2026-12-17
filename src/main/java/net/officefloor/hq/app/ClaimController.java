@@ -654,6 +654,18 @@ public final class ClaimController {
     private static BulkOutcome bulk(Context ctx, Transition t) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
+        return bulkEach(ctx, claimId -> changeStatus(sheet, user, claimId, t, null));
+    }
+
+    @FunctionalInterface
+    private interface ClaimChange {
+        Claim apply(long claimId) throws SQLException;
+    }
+
+    /** Apply {@code change} to each chosen claim ({ids} in the body) in list order; any not on the sheet or refused counts as refused. */
+    private static BulkOutcome bulkEach(Context ctx, ClaimChange change) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         if (!(body.get("ids") instanceof List<?> raw)) {
             throw new BadRequestResponse("ids must be a list of claim ids");
@@ -694,7 +706,7 @@ public final class ClaimController {
         }
         for (long claimId : ordered) {
             try {
-                changed.add(changeStatus(sheet, user, claimId, t, null));
+                changed.add(change.apply(claimId));
             } catch (HttpResponseException e) {
                 refused++;
             }
@@ -1178,7 +1190,40 @@ public final class ClaimController {
         } catch (NumberFormatException e) {
             throw new BadRequestResponse("personId must name a person on the sheet");
         }
-        Claim moved = Database.transaction(c -> {
+        ctx.json(move(sheet, user, claimId, toId, false));
+    }
+
+    record BulkReassignResult(int reassigned, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-reassign {ids, personId} — move the chosen claims to one person
+     * together, in list order (people in list order, newest claim first within a person), each by
+     * the rules of moving one claim ({@link #reassign}), in its own change with its own
+     * CLAIM_REASSIGNED and rollup lines. A chosen claim already the person's goes through as a
+     * move (it is listed as their newest). Each that cannot be moved is left as it is. Answers how
+     * many were moved and refused, and the claims as they now are.
+     */
+    public static void bulkReassign(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        long toId;
+        try {
+            toId = Long.parseLong(String.valueOf(body.get("personId")).trim());
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("personId must name a person on the sheet");
+        }
+        BulkOutcome o = bulkEach(ctx, claimId -> move(sheet, user, claimId, toId, true));
+        ctx.json(new BulkReassignResult(o.changed().size(), o.refused(), o.changed()));
+    }
+
+    /**
+     * Move one claim to person {@code toId} in its own transaction; a refusal throws and writes
+     * nothing. {@code allowSame} lets a claim already the person's go through as a move.
+     */
+    private static Claim move(String sheet, String user, long claimId, long toId, boolean allowSame) throws SQLException {
+        return Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             SettingsController.refuseUnlessAllowed(c, sheet, user, "reassign");
             Claim current;
@@ -1200,7 +1245,7 @@ public final class ClaimController {
             if (!List.of("DRAFT", "OPEN", "PENDING").contains(current.status())) {
                 throw new ConflictResponse("a " + current.status() + " claim cannot be moved");
             }
-            if (current.personId() == toId) {
+            if (current.personId() == toId && !allowSame) {
                 throw new ConflictResponse("the claim is already this person's");
             }
             if (current.corrects() != null) {
@@ -1236,7 +1281,6 @@ public final class ClaimController {
             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return reassigned;
         });
-        ctx.json(moved);
     }
 
     /**
