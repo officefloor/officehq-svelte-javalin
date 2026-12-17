@@ -127,16 +127,25 @@ public final class Rollup {
     }
 
     /**
-     * The due-total of the sheet's counting claims dated from {@code from} to {@code to} (inclusive):
-     * the sum of their figures, worked out as for a person's due-total (none counting as 0.00).
+     * Each person's due-total of their counting claims dated from {@code from} to {@code to} (inclusive),
+     * by person id, for every person on the sheet (0.00 with none), in the order they were added.
      */
-    static BigDecimal dueBetween(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+    static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
+            throws SQLException {
+        Map<Long, BigDecimal> byPerson = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    byPerson.put(rs.getLong(1), BigDecimal.ZERO.setScale(2));
+                }
+            }
+        }
         Map<String, List<Rate>> rates = rates(c, sheet);
         Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
-        BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
@@ -154,13 +163,13 @@ public final class Rollup {
                             rates.getOrDefault(grade, List.of()), floor,
                             rs.getString(7), rs.getDate(9).toLocalDate(), late,
                             rounding.mode(rs.getDate(8).toLocalDate()));
-                    if (figure != null) {
-                        total = total.add(figure);
+                    if (figure != null && byPerson.containsKey(rs.getLong(1))) {
+                        byPerson.merge(rs.getLong(1), figure, BigDecimal::add);
                     }
                 }
             }
         }
-        return total;
+        return byPerson;
     }
 
     /**

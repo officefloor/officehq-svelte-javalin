@@ -15,6 +15,8 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -25,11 +27,12 @@ import java.util.Map;
  * from-date.
  *
  * <p>A period can be closed: closing fixes its due-total at that moment (later rate changes do not
- * alter it) and writes PERIOD_CLOSED. No claim dated inside a closed period can be added, edited,
+ * alter it), and with it each person's due-total for the period, for every person then on the sheet
+ * (one added later has 0.00 for it), and writes PERIOD_CLOSED. No claim dated inside a closed period can be added, edited,
  * opened, settled or voided — each is refused (423) and writes nothing.
  *
  * <p>A closed period can be reopened, by a steward only (anyone else is refused, 403): its
- * due-total is live again, and PERIOD_REOPENED is written. Reopening an open period is refused (409).
+ * due-total and its people's figures are live again, and PERIOD_REOPENED is written. Reopening an open period is refused (409).
  */
 public final class PeriodController {
 
@@ -37,7 +40,8 @@ public final class PeriodController {
     }
 
     record Period(long id, String name, String from, String to,
-            boolean closed, String closedTotal) { // closedTotal: the due-total fixed when it was closed
+            boolean closed, String closedTotal, // closedTotal: the due-total fixed when it was closed
+            Map<Long, String> personTotals) { // a closed period's figure fixed for each person, by person id; empty when open
     }
 
     /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
@@ -52,6 +56,25 @@ public final class PeriodController {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     periods.add(period(rs));
+                }
+            }
+            Map<Long, Map<Long, String>> fixed = new HashMap<>();
+            try (PreparedStatement fixedPs = c.prepareStatement(
+                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t "
+                            + "JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ?")) {
+                fixedPs.setString(1, sheet);
+                try (ResultSet rs = fixedPs.executeQuery()) {
+                    while (rs.next()) {
+                        fixed.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
+                                .put(rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)));
+                    }
+                }
+            }
+            for (int i = 0; i < periods.size(); i++) {
+                Period p = periods.get(i);
+                if (p.closed()) {
+                    periods.set(i, new Period(p.id(), p.name(), p.from(), p.to(), true, p.closedTotal(),
+                            fixed.getOrDefault(p.id(), Map.of())));
                 }
             }
         }
@@ -115,7 +138,7 @@ public final class PeriodController {
             }
             Audit.recordAndCommit(c, Audit.change("PERIOD_ADDED", sheet, user,
                     "period=" + name, "from=" + from, "to=" + to));
-            return new Period(id, name, from.toString(), to.toString(), false, null);
+            return new Period(id, name, from.toString(), to.toString(), false, null, Map.of());
         });
         ctx.json(period);
     }
@@ -124,7 +147,8 @@ public final class PeriodController {
 
     private static Period period(ResultSet rs) throws SQLException {
         return new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
-                rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.money(rs.getBigDecimal(6)));
+                rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.money(rs.getBigDecimal(6)),
+                Map.of());
     }
 
     /** POST /api/sheets/{id}/periods/{periodId}/close — close a period, fixing its due-total now. */
@@ -149,7 +173,12 @@ public final class PeriodController {
             if (current.closed()) {
                 throw new ConflictResponse("the period is already closed");
             }
-            BigDecimal total = Rollup.dueBetween(c, sheet, LocalDate.parse(current.from()), LocalDate.parse(current.to()));
+            Map<Long, BigDecimal> byPerson = Rollup.dueBetweenByPerson(c, sheet,
+                    LocalDate.parse(current.from()), LocalDate.parse(current.to()));
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (BigDecimal due : byPerson.values()) {
+                total = total.add(due);
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
                 ps.setBigDecimal(1, total);
@@ -159,10 +188,22 @@ public final class PeriodController {
                     throw new ConflictResponse("the period is already closed");
                 }
             }
+            Map<Long, String> personTotals = new LinkedHashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
+                    ps.setLong(1, periodId);
+                    ps.setLong(2, e.getKey());
+                    ps.setBigDecimal(3, e.getValue());
+                    ps.addBatch();
+                    personTotals.put(e.getKey(), ClaimController.money(e.getValue()));
+                }
+                ps.executeBatch();
+            }
             String fixed = ClaimController.money(total);
             Audit.recordAndCommit(c, Audit.change("PERIOD_CLOSED", sheet, user,
                     "period=" + current.name(), "total=" + fixed));
-            return new Period(current.id(), current.name(), current.from(), current.to(), true, fixed);
+            return new Period(current.id(), current.name(), current.from(), current.to(), true, fixed, personTotals);
         });
         ctx.json(period);
     }
@@ -200,8 +241,12 @@ public final class PeriodController {
                     throw new ConflictResponse("the period is not closed");
                 }
             }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+                ps.setLong(1, periodId);
+                ps.executeUpdate();
+            }
             Audit.recordAndCommit(c, Audit.change("PERIOD_REOPENED", sheet, user, "period=" + current.name()));
-            return new Period(current.id(), current.name(), current.from(), current.to(), false, null);
+            return new Period(current.id(), current.name(), current.from(), current.to(), false, null, Map.of());
         });
         ctx.json(period);
     }

@@ -3,6 +3,7 @@
   export type Period = { id: number; name: string; from: string; to: string;
     closed: boolean; // a closed period's due-total is fixed and its claims cannot change
     closedTotal: string | null; // the due-total fixed when it was closed
+    personTotals: Record<string, string>; // a closed period's figure fixed for each person then on the sheet, by person id
   };
 
   /** The period whose dates contain `date`, if any (periods never overlap). */

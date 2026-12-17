@@ -155,18 +155,31 @@
     const due = uncappedByPerson.get(personId) ?? null;
     return due === null || capCents === null ? 0 : Math.max(due - capCents, 0);
   }
-  // A period's due-total: the figures of the counting claims whose date falls in it (none as 0.00);
-  // a closed period's is the one fixed when it was closed.
-  const dueByPeriod = $derived.by(() => {
-    const by = new Map<number, number>();
-    for (const p of periods) if (p.closed && p.closedTotal !== null) by.set(p.id, cents(p.closedTotal));
+  // Each person's due-total for each period, in cents, by period id then person id: the figures of
+  // their counting claims whose date falls in it (none as 0.00); a closed period's are the ones fixed
+  // when it was closed (0.00 for a person added since).
+  const dueByPersonPeriod = $derived.by(() => {
+    const by = new Map<number, Map<number, number>>();
+    for (const p of periods) {
+      const row = new Map<number, number>();
+      for (const person of people) row.set(person.id, p.closed ? cents(p.personTotals?.[person.id] ?? '0.00') : 0);
+      by.set(p.id, row);
+    }
     for (const c of claims) {
       if (!live(c)) continue;
       const period = periodOf(periods, c.date);
       if (!period || period.closed) continue;
+      const row = by.get(period.id)!;
+      if (!row.has(c.personId)) continue;
       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floorCents, late, roundingOf(c)) ?? 0;
-      by.set(period.id, (by.get(period.id) ?? 0) + due);
+      row.set(c.personId, (row.get(c.personId) ?? 0) + due);
     }
+    return by;
+  });
+  // A period's due-total: the sum of the people's figures for it.
+  const dueByPeriod = $derived.by(() => {
+    const by = new Map<number, number>();
+    for (const [id, row] of dueByPersonPeriod) by.set(id, [...row.values()].reduce((sum, d) => sum + d, 0));
     return by;
   });
   // Each person's overdue claims that count in the live totals: how many, and the sum of their dues.
@@ -639,7 +652,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -659,6 +672,9 @@
           <td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>
           <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((p) => p.name).join(', ')}</td>
           <td data-testid="person-backing">{formatCents(backing(person.id))}</td>
+          {#each periods as p (p.id)}
+            <td data-testid="person-period-{p.name}-due-total">{formatCents(dueByPersonPeriod.get(p.id)?.get(person.id) ?? 0)}</td>
+          {/each}
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
