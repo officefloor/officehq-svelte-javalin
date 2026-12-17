@@ -123,7 +123,7 @@ public final class SheetController {
      * on; the sheet itself left out): per person of them, their due-total ("n/a" when none), their
      * overdue-total and their name and aliases as names are compared (the screen trims and counts
      * over the whole tree); each sheet's figures as that sheet shows them, added up: per grade the due-totals of the people
-     * on it (retired people left out; none counted as 0); per status the count of claims in it. The
+     * on it (retired people left out; none counted as 0), and the count of their counted overdue claims; per status the count of claims in it. The
      * screen adds the sheet's own. The
      * family is the tree as it is now; as of a date ({@code asOf}), every sheet of it is taken as it
      * stood at the end of that date, with the date as its today, and the figures include the
@@ -166,7 +166,7 @@ public final class SheetController {
             Rollup.Snapshot s = asOf == null ? Rollup.snapshot(child) : AsOf.snapshot(child, asOf);
             for (Rollup.Figures f : s.people().values()) {
                 members.add(Map.of("due", f.due(), "overdue", ClaimController.money(f.overdue()),
-                        "keys", java.util.List.copyOf(f.keys())));
+                        "keys", java.util.List.copyOf(f.keys()), "overdueCount", f.overdueCount()));
                 if (!f.retired() && f.grade() != null) {
                     java.math.BigDecimal d = "n/a".equals(f.due()) ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(f.due());
                     grades.merge(f.grade(), d, java.math.BigDecimal::add);

@@ -15,10 +15,20 @@
     if (delegations.list.some((d) => d.user === user && activeOn(d, session.today))) return true;
     return settings.roles.some((r) => r.user === user && r.role === 'steward');
   });
-  let pending = $derived(steward ? String(statusCount(people.list, 'PENDING')) : '');
-  let review = $derived(steward ? String(statusCount(people.list, 'REVIEW')) : '');
+
+  // The counts are over the sheet and all its descendants, each sheet on its own today. As of a
+  // date, the server's descendant figures include this sheet's own (as it stood then).
+  let own = $derived(session.asOf === null ? people.list : []);
+  let tree = $derived(session.descendants);
+  let pending = $derived(steward ? String(statusCount(own, 'PENDING') + (tree.statuses['PENDING'] ?? 0)) : '');
+  let review = $derived(steward ? String(statusCount(own, 'REVIEW') + (tree.statuses['REVIEW'] ?? 0)) : '');
   let overdue = $derived(
-    steward ? String(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0)) : '',
+    steward
+      ? String(
+          own.reduce((n, p) => n + overdueClaims(p, session.today).length, 0) +
+            tree.members.reduce((n, m) => n + (m.overdueCount ?? 0), 0),
+        )
+      : '',
   );
 </script>
 

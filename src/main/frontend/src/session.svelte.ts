@@ -31,8 +31,8 @@ export const session = $state<{ user: string | null; sheet: string | null; today
 type SheetResponse = { id: string; today: string; archived: boolean; parent: string; descendants?: Descendants };
 
 /** One person of a descendant sheet: their due-total ('n/a' when none), overdue-total and their
- *  name and aliases as names are compared. */
-export type Member = { due: string; overdue: string; keys: string[] };
+ *  name and aliases as names are compared, and the count of their counted overdue claims. */
+export type Member = { due: string; overdue: string; keys: string[]; overdueCount: number };
 
 /** The figures of the sheet's descendants (the sheet itself left out). */
 export type Descendants = {
