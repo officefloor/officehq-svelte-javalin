@@ -789,10 +789,11 @@ public final class PersonController {
             } else {
                 figure = ClaimController.currentDue(c, sheet, claim.id());
             }
+            // The statement binds the due as shown, late charge and floor included (a figure an
+            // earlier statement bound stays as it is): it no longer follows the sheet's today.
+            figure = ClaimController.withLate(figure, late, claim);
             if (figure != null) {
-                // The statement binds the figure; its total shows the late charge on top, which
-                // keeps following the sheet's today.
-                total = total.add(ClaimController.withLate(figure, late, claim));
+                total = total.add(figure);
                 fixed = true;
             }
             figures.put(claim.id(), figure);

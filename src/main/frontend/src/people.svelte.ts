@@ -19,8 +19,8 @@ export type Claim = { id: number; personId: number;
   due: string | null;
   /** The signed-in user who opened the claim; null until it is opened. */
   openedBy: string | null;
-  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a),
-   *  whether OPEN, PENDING or SETTLED. */
+  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a), the
+   *  due as shown when bound (late charge and floor included), whether OPEN, PENDING or SETTLED. */
   stated: boolean;
   statedDue: string | null;
   /** The due-by, fixed when the claim was created: its date plus its person's own terms, else their grade's then, else the sheet's then. */

@@ -170,16 +170,18 @@ export function isCorrection(c: Claim): boolean {
 
 /**
  * A claim's due, in cents: the figure fixed when it was settled; else the greater of the floor in
- * force on the claim's date and its figure plus its late charge, the figure being the rate figure
- * its person's last statement bound it to (never while PENDING), else live at the rate of the
- * grade its person has in force on the claim's date. A correction has no floor and no late
+ * force on the claim's date and its figure plus its late charge, the figure being live at the
+ * rate of the grade its person has in force on the claim's date; while its person's last statement
+ * binds it, the due that statement bound (as shown then, late charge and floor included). A correction has no floor and no late
  * charge. Null with no figure.
  */
 export function claimDue(c: Claim, p: Person, candidate?: { grade: Grade; pct: string }): number | null {
   if (c.due !== null) return cents(c.due);
   const grade = gradeOn(p, c.date);
   const pct = candidate !== undefined && candidate.grade === grade ? candidate.pct : claimRateOn(grade, c.date, c.added);
-  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp(roundingDate(c, p)));
+  // A statement binds the due as shown then, late charge and floor included: it stays as it is.
+  if (bound(c)) return c.statedDue === null ? null : cents(c.statedDue);
+  const figure = dueCents(cents(c.amount), pct, halfUp(roundingDate(c, p)));
   if (figure === null) return null;
   if (isCorrection(c)) return figure;
   return Math.max(figure + lateCents(c, figure, session.today), cents(floorOn(c.date)));
@@ -192,11 +194,10 @@ function daysBetween(from: string, to: string): number {
 
 /**
  * A claim's late charge, in cents: when it is overdue, for each full 30 days overdue, the late
- * percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure (the
- * bound figure when stated, else the live one) plus the charges of the boundaries before it
- * (compounding), each rounded to the cent by the policy date, the
- * charges added up; a boundary at 0.00 adds nothing. Never bound by a statement; frozen into the
- * due when the claim is settled.
+ * percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its live figure
+ * plus the charges of the boundaries before it (compounding), each rounded to the cent by the
+ * policy date, the charges added up; a boundary at 0.00 adds nothing. A statement binds it into
+ * the claim's due as shown; frozen into the due when the claim is settled.
  */
 export function lateCents(c: Claim, figureCents: number, today: string | null): number {
   if (c.waived || !overdue(c, today) || today === null || isCorrection(c)) return 0;

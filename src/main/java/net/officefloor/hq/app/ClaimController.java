@@ -620,8 +620,7 @@ public final class ClaimController {
         if (t == Transition.OPEN && (note == null || note.trim().isEmpty())) {
             BigDecimal noteThreshold = SettingsController.noteThresholdOn(c, sheet, claimDate);
             if (noteThreshold != null) {
-                BigDecimal figure = figure(c, sheet, claimId);
-                BigDecimal live = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
+                BigDecimal live = shown(c, sheet, claimId, correction, status, claimDate, dueBy);
                 if (live != null && live.compareTo(noteThreshold) > 0) {
                     throw new ConflictResponse("A claim due above the note threshold (" + money(noteThreshold)
                             + ") needs a note before it can be opened.");
@@ -638,8 +637,7 @@ public final class ClaimController {
         if (t == Transition.OPEN) {
             BigDecimal reviewThreshold = SettingsController.reviewThresholdOn(c, sheet, claimDate);
             if (reviewThreshold != null) {
-                BigDecimal figure = figure(c, sheet, claimId);
-                BigDecimal live = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
+                BigDecimal live = shown(c, sheet, claimId, correction, status, claimDate, dueBy);
                 toReview = live != null && live.compareTo(reviewThreshold) > 0;
             }
         }
@@ -654,15 +652,15 @@ public final class ClaimController {
         if (t == Transition.REVIEW) {
             number = nextNumber(c, sheet, dueBy);
         }
-        // Settling fixes the claim's due at the figure it has then: the one a statement bound it
-        // to, else the rate its person's grade has for the claim's date (none when no rate applies).
-        // The late charge it has then, and the floor applied last, are frozen in with it.
+        // Settling fixes the claim's due at the figure it has then: the due a statement bound it
+        // to (its late charge and floor included), else the rate its person's grade has for the
+        // claim's date (none when no rate applies) with the late charge it has then, and the floor
+        // applied last, frozen in with it.
         // Approving fixes it the same way, at the (live) figure it has at that moment.
         BigDecimal due = null;
         if (t == Transition.SETTLE || t == Transition.APPROVE) {
-            BigDecimal figure = figure(c, sheet, claimId);
-            // A correction has no late charge.
-            due = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
+            // A correction has no late charge; a bound claim's due is the one its statement bound.
+            due = shown(c, sheet, claimId, correction, status, claimDate, dueBy);
             // A claim due above the proof threshold in force on its date needs a proof first;
             // checked before the clerk limit, so such a claim never goes to PENDING.
             // The threshold is that of its person's grade on its date when one is set, else the sheet's.
@@ -1686,7 +1684,7 @@ public final class ClaimController {
         }
     }
 
-    /** The claim's figure now: its settled due, else its bound figure when stated, else live. */
+    /** The claim's figure now: its settled due, else its bound due when stated, else live (before late charge and floor). */
     static BigDecimal figureOf(Connection c, String sheet, Claim claim) throws SQLException {
         if (claim.due() != null) {
             return new BigDecimal(claim.due());
@@ -1713,8 +1711,13 @@ public final class ClaimController {
         }
     }
 
-    /** The claim's figure now, ignoring a settled due: its bound figure when stated, else live. */
-    private static BigDecimal figure(Connection c, String sheet, long claimId) throws SQLException {
+    /**
+     * The claim's due as shown now, ignoring a settled due: the due a statement bound it to when
+     * stated (as shown then, its late charge and floor included), else live with its late charge
+     * and floor (a correction has neither).
+     */
+    private static BigDecimal shown(Connection c, String sheet, long claimId, boolean correction, String status,
+            LocalDate claimDate, LocalDate dueBy) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT stated, stated_due FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -1726,7 +1729,8 @@ public final class ClaimController {
                 }
             }
         }
-        return currentDue(c, sheet, claimId);
+        BigDecimal figure = currentDue(c, sheet, claimId);
+        return correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
     }
 
     /**
@@ -1944,8 +1948,15 @@ public final class ClaimController {
         return total;
     }
 
-    /** As above; a correction has no late charge. */
+    /**
+     * As above; a correction has no late charge. A claim a statement binds (and no settling froze)
+     * takes none on top: its bound figure is its due as shown when bound, late charge and floor
+     * included, and no longer follows the sheet's today.
+     */
     static BigDecimal withLate(BigDecimal figure, Late late, Claim claim) {
+        if (bound(claim) && claim.due() == null) {
+            return figure;
+        }
         // A correction, and a voided claim that keeps the figure its settling froze, take no late charge or floor.
         if (claim.amount().startsWith("-") || ("VOID".equals(claim.status()) && claim.due() != null)) {
             return figure;
