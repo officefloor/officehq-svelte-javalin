@@ -697,13 +697,15 @@ public final class ClaimController {
                         t == Transition.SETTLE ? "settled." : "approved.");
             }
         }
-        // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
+        // A clerk settles only a claim whose due is at or below the clerk limit in force (its person's
+        // grade's on the sheet's today when set, else the sheet's; a due of
         // n/a is within any limit); one above it goes to PENDING, for a steward to approve. A
         // steward settles any.
         String to = toReview ? "REVIEW" : t.to;
         String event = toReview ? "CLAIM_REVIEW" : t.event;
         if (t == Transition.SETTLE && due != null) {
-            BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+            BigDecimal limit = SettingsController.clerkLimit(c, sheet,
+                    PersonController.gradeOn(c, personIdOf(c, claimId), SheetController.today(c, sheet)));
             if (limit != null && due.compareTo(limit) > 0
                     && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
                 to = "PENDING";
@@ -1598,7 +1600,7 @@ public final class ClaimController {
      * numbering is in force) and its old number is never given out again; a draft stays unnumbered.
      * It keeps its date, loses any figure a statement bound it to (live again until its new person's next
      * statement) and is listed as its new person's newest claim. A settled or voided claim, a
-     * correction, a claim in a closed period, or a move to a person retired before its date, is
+     * correction past draft, a claim in a closed period, or a move to a person retired before its date, is
      * refused (409) and writes nothing.
      */
     public static void reassign(Context ctx) throws SQLException {
@@ -1668,7 +1670,7 @@ public final class ClaimController {
         if (toId == fromId && !sameAllowed) {
             throw new ConflictResponse("The claim is already this person's.");
         }
-        if (corrects != null) {
+        if (corrects != null && !"DRAFT".equals(status)) {
             throw new ConflictResponse("A correction stays with the person of the claim it corrects.");
         }
         String from = nameOf(c, sheet, fromId);

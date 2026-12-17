@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
+    clerkLimitOn, capOn, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, ownClerkLimitOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
   import { loadInheritedRates } from '../rates.svelte';
@@ -14,6 +14,9 @@
   // dated setting has its own from-date (blank: the sheet's today).
   let limit = $state(clerkLimitOn(session.today));
   let limitChanged = $state(false);
+  // Each grade's own clerk limit; blank: the grade uses the sheet's.
+  let gradeLimit = $state<Record<Grade, string>>({ A: ownClerkLimitOn('A', session.today), B: ownClerkLimitOn('B', session.today), C: ownClerkLimitOn('C', session.today) });
+  let gradeLimitChanged = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let floor = $state(floorOn(session.today));
   let floorChanged = $state(false);
   let terms = $state(String(sheetTermsOn(session.today)));
@@ -69,7 +72,7 @@
   let perms = $state<Record<PermissionAction, string>>({ ...settings.permissions });
   let permsChanged = $state<Record<PermissionAction, boolean>>(noChanges());
   const noFroms = (): Record<DatedKey, string> =>
-    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', rounding: '', 'review-threshold': '' });
+    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', rounding: '', 'review-threshold': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '' });
   let froms = $state<Record<DatedKey, string>>(noFroms());
   let error = $state('');
   let saving = $state(false);
@@ -82,6 +85,7 @@
     try {
       await saveSettings(sheet, {
         clerkLimit: limitChanged ? limit : undefined,
+        gradeClerkLimit: Object.fromEntries(GRADES.map((g) => [g, gradeLimitChanged[g] ? gradeLimit[g] : undefined])),
         floor: floorChanged && floor.trim() !== '' ? floor : undefined,
         terms: termsChanged && terms.trim() !== '' ? terms : undefined,
         policyDate: policyDateChanged ? policyDate : undefined,
@@ -135,6 +139,7 @@
       gradeTermsChanged = { A: false, B: false, C: false };
       gradeGraceChanged = { A: false, B: false, C: false };
       gradeProofChanged = { A: false, B: false, C: false };
+      gradeLimitChanged = { A: false, B: false, C: false };
       permsChanged = noChanges();
       froms = noFroms();
     } catch (e) {
@@ -177,6 +182,16 @@
       from
       <input data-testid="setting-clerk-limit-from" placeholder="blank: the sheet's today" bind:value={froms['clerk-limit']} oninput={() => (error = '')} />
     </label>
+    {#each GRADES as g (g)}
+      <label>
+        Clerk limit for grade {g}
+        <input data-testid="setting-clerk-limit-{g}" inputmode="decimal" placeholder="blank: the sheet's" bind:value={gradeLimit[g]} oninput={() => { error = ''; gradeLimitChanged[g] = true; }} onkeydown={() => { error = ''; gradeLimitChanged[g] = true; }} />
+      </label>
+      <label>
+        from
+        <input data-testid="setting-clerk-limit-{g}-from" placeholder="blank: the sheet's today" bind:value={froms[`clerk-limit-${g}`]} oninput={() => (error = '')} />
+      </label>
+    {/each}
     <label>
       Floor
       <input data-testid="setting-floor" inputmode="decimal" placeholder="least live due" bind:value={floor} oninput={() => { error = ''; floorChanged = true; }} onkeydown={() => { error = ''; floorChanged = true; }} />
@@ -332,6 +347,9 @@
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
   <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{fig(clerkLimitOn(session.today))}</span></p>
+  {#each GRADES as g (g)}
+    <p>Clerk limit in force for grade {g}: <span data-testid="setting-clerk-limit-{g}-current">{fig(ownClerkLimitOn(g, session.today))}</span> (blank: the sheet's)</p>
+  {/each}
   <p>Floor in force: <span data-testid="setting-floor-current">{fig(floorOn(session.today))}</span></p>
   <p>Terms in force: <span data-testid="setting-terms-current">{fig(sheetTermsOn(session.today))}</span> business days</p>
   {#each GRADES as g (g)}

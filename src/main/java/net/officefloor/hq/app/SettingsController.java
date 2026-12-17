@@ -38,7 +38,9 @@ import java.util.regex.Pattern;
  * grace is before the sheet's today, and its late charge's 30-day boundaries count from there; the
  * due-by itself is unchanged. Proof threshold per grade (dated, key proof-threshold-&lt;grade&gt;; blank is
  * none): for a claim, the threshold in force is its person's grade's threshold in force on the claim's
- * date when one is set, else the sheet's. Grace days (a whole number; blank is off; not dated): when the sheet's today is changed,
+ * date when one is set, else the sheet's. Clerk limit per grade (dated, key clerk-limit-&lt;grade&gt;; blank
+ * is none): for a claim, the limit in force is its person's grade's limit on the sheet's today when one
+ * is set, else the sheet's. Grace days (a whole number; blank is off; not dated): when the sheet's today is changed,
  * every open period whose to-date plus the grace days is before the new today is closed. The pot (two
  * decimals; blank is none; not dated): each member of a balanced pool is shown a cut of it. The fiscal
  * year start month (1 to 12; 1 unless set; not dated; audited as key=fiscal-start-month): a fiscal year
@@ -65,7 +67,8 @@ public final class SettingsController {
     /** The settings that carry a figure, each recorded from a from-date. */
     static final List<String> DATED_KEYS = List.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C",
             "late-pct", "cap", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C",
-            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold");
+            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold",
+            "clerk-limit-A", "clerk-limit-B", "clerk-limit-C");
     /** The actions of the permission matrix, in order, each with the roles the standing rule allows. */
     static final Map<String, String> PERMISSION_DEFAULTS = permissionDefaults();
     /** The rounding modes a sheet may set (dated, key rounding; blank is none). */
@@ -117,6 +120,29 @@ public final class SettingsController {
                 throw new BadRequestResponse("Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.");
             }
             limit = new BigDecimal(rawLimit).setScale(2);
+        }
+        // Clerk limit per grade: a blank value removes the grade's own limit (it then uses the sheet's).
+        Map<String, BigDecimal> gradeLimit = new TreeMap<>();
+        Set<String> gradeLimitCleared = new TreeSet<>();
+        if (body != null && body.gradeClerkLimit() != null) {
+            for (Map.Entry<String, String> e : body.gradeClerkLimit().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim();
+                if (!GRADES.contains(grade)) {
+                    throw new BadRequestResponse("Choose a grade: A, B or C.");
+                }
+                if (e.getValue() == null) {
+                    continue;
+                }
+                String raw = e.getValue().trim();
+                if (raw.isEmpty()) {
+                    gradeLimitCleared.add(grade);
+                } else if (!MONEY.matcher(raw).matches()) {
+                    throw new BadRequestResponse("Enter the clerk limit for grade " + grade
+                            + " as an amount of 0.00 or more, with up to two decimals, or leave it blank for the sheet's.");
+                } else {
+                    gradeLimit.put(grade, new BigDecimal(raw).setScale(2));
+                }
+            }
         }
         String rawTerms = body == null || body.terms() == null ? null : body.terms().trim();
         Integer terms = null;
@@ -388,6 +414,13 @@ public final class SettingsController {
             }
             if (rawLimit != null) {
                 recordDated(ctx, c, sheet, "clerk-limit", limit == null ? null : limit.toPlainString(), froms, today);
+            }
+            for (String grade : GRADES_ORDERED) {
+                if (gradeLimit.containsKey(grade)) {
+                    recordDated(ctx, c, sheet, "clerk-limit-" + grade, gradeLimit.get(grade).toPlainString(), froms, today);
+                } else if (gradeLimitCleared.contains(grade)) {
+                    recordDated(ctx, c, sheet, "clerk-limit-" + grade, null, froms, today);
+                }
             }
             if (floor != null) {
                 recordDated(ctx, c, sheet, "floor", floor.toPlainString(), froms, today);
@@ -779,6 +812,20 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
+    /**
+     * The clerk limit in force on the sheet's today for a claim of the grade: the grade's own limit
+     * in force then when one is set (key clerk-limit-&lt;grade&gt;), else the sheet's; null when none.
+     */
+    static BigDecimal clerkLimit(Connection c, String sheet, String grade) throws SQLException {
+        if (grade != null) {
+            String v = valueOn(c, sheet, "clerk-limit-" + grade, SheetController.today(c, sheet));
+            if (v != null) {
+                return new BigDecimal(v).setScale(2);
+            }
+        }
+        return clerkLimit(c, sheet);
+    }
+
     /** The sheet's cap in force on its today: a person's due-total is at most it; null when there is none. */
     static BigDecimal cap(Connection c, String sheet) throws SQLException {
         String v = valueOn(c, sheet, "cap", SheetController.today(c, sheet));
@@ -1141,7 +1188,8 @@ public final class SettingsController {
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
-            String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+            String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+            Map<String, String> gradeClerkLimit) {
     }
 
     public record RoleRequest(String user, String role) {
