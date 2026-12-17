@@ -1,0 +1,64 @@
+{
+  "checkpoint": 2,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp02_sheet-today",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f28d9a5eac61cb11e4207e754dbe694b113d1b48",
+  "reset_sha": "",
+  "preagent_sha": "982e50c976b5cbb4ea6998e7cc0267f91e9790ee",
+  "prev_sha": "982e50c976b5cbb4ea6998e7cc0267f91e9790ee",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.30018320000000004,
+    "input_tokens": 14,
+    "output_tokens": 4774,
+    "cache_read_tokens": 158556,
+    "cache_creation_tokens": 21617,
+    "num_turns": 7,
+    "duration_ms": 70088,
+    "duration_api_ms": 45136,
+    "model": "claude-opus-5-5",
+    "session_id": "d1c82b1d-f89b-4430-b58d-d2891d403d2b",
+    "stop_reason": "success",
+    "result_text": "Each sheet now has its own \"today\". The screen shows it, you can change it there, and it starts as the real date. `bin/e2e` passes.\n\n- **Stored data:** a new migration, `V2__sheet_today.sql`, adds a required `today` column to the `sheet` table. Server code sets it to the real date when a sheet is first loaded. That is the only place the app reads the real clock.\n- **Server:** in `SheetController`, loading a sheet now also returns its `today`. A new endpoint, `POST /api/sheets/{id}/today`, changes the date and refuses anything that isn't a valid `yyyy-mm-dd` date. There's also a helper, `SheetController.today(connection, sheetId)`, that returns a sheet's today.\n- **Front end:** `session.today` holds the loaded sheet's date. `Home.svelte` shows it as `sheet-today`, with a date input (`sheet-today-input`) and a \"Set today\" button (`sheet-today-save`). A refused change shows the existing `sheet-error` message, and that message clears when you edit the input or submit again.\n\nThe app doesn't have any date-based rules or default dates yet, so nothing else needed switching over. When those features are added, they should take their date from `SheetController.today(...)` on the server or `session.today` in the browser, not the real clock.\n\nChanging today writes no audit record. The test doesn't expect one and the request didn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.30018320000000004,
+        "num_turns": 7,
+        "duration_ms": 70088,
+        "duration_api_ms": 45136,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp02.agent.jsonl",
+  "agent_diff_file": "cp02.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
