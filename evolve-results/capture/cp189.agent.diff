@@ -1,0 +1,306 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index c9c70e72..3e2a821b 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -50,6 +50,8 @@
+   let reviewSlaChanged = $state(false);
+   let proofKinds = $state(settings.proofKinds);
+   let proofKindsChanged = $state(false);
++  let defaultGrade = $state(settings.defaultGrade);
++  let defaultGradeChanged = $state(false);
+   let parent = $state(settings.parent);
+   let parentChanged = $state(false);
+   let cap = $state(capOn(session.today));
+@@ -95,6 +97,7 @@
+         escalateAfter: escalateAfterChanged ? escalateAfter : undefined,
+         reviewSla: reviewSlaChanged ? reviewSla : undefined,
+         proofKinds: proofKindsChanged ? proofKinds : undefined,
++        defaultGrade: defaultGradeChanged ? defaultGrade : undefined,
+         fiscalStartMonth: fiscalStartMonthChanged ? fiscalStartMonth : undefined,
+         parent: parentChanged ? parent : undefined,
+         entryDate: entryDateChanged ? entryDate : undefined,
+@@ -117,6 +120,7 @@
+       escalateAfterChanged = false;
+       reviewSlaChanged = false;
+       proofKindsChanged = false;
++      defaultGradeChanged = false;
+       fiscalStartMonthChanged = false;
+       parentChanged = false;
+       entryDateChanged = false;
+@@ -257,6 +261,10 @@
+       Proof kinds
+       <input data-testid="setting-proof-kinds" placeholder="blank: none (e.g. receipt,photo)" bind:value={proofKinds} oninput={() => { error = ''; proofKindsChanged = true; }} onkeydown={() => { error = ''; proofKindsChanged = true; }} />
+     </label>
++    <label>
++      Default grade
++      <input data-testid="setting-default-grade" placeholder="blank: A" bind:value={defaultGrade} oninput={() => { error = ''; defaultGradeChanged = true; }} onkeydown={() => { error = ''; defaultGradeChanged = true; }} />
++    </label>
+     <label>
+       Parent sheet
+       <input data-testid="setting-parent" placeholder="blank: none" bind:value={parent} oninput={() => { error = ''; parentChanged = true; }} onkeydown={() => { error = ''; parentChanged = true; }} />
+@@ -346,6 +354,7 @@
+ 
+   <p>Review SLA: <span data-testid="setting-review-sla-current">{fig(settings.reviewSla)}</span> (blank: none; a claim in review whose review day plus that many days is before today is review-late)</p>
+   <p>Proof kinds: <span data-testid="setting-proof-kinds-current">{settings.proofKinds}</span> (blank: none; a claim due above the proof threshold needs a proof of each kind listed to be settled or approved)</p>
++  <p>Default grade: <span data-testid="setting-default-grade-current">{settings.defaultGrade}</span> (blank: A; the quick-add bar gives a new person it, and an import line with a blank grade takes it)</p>
+   <p>Escalate after: <span data-testid="setting-escalate-after-current">{fig(settings.escalateAfter)}</span> (blank: off; reminding a claim whose previous reminder was at least that many days before today escalates it, once per claim)</p>
+ 
+   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index c5ea3535..e15ec9e6 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -6,7 +6,7 @@
+ // (clerk, the default for any name, steward, or viewer, who can change nothing). The policy date (blank: the sheet's today)
+ // decides how a claim's live figures round: before it half up, on or after it half to even.
+ import { getJson, postJson } from './api/http';
+-import type { Grade } from './people.svelte';
++import { GRADES, type Grade } from './people.svelte';
+ 
+ // The settings that carry a figure are dated: each value is recorded from a from-date, and the
+ // value in force on a date is the one with the latest from-date on or before it; before every
+@@ -69,7 +69,10 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
+   /** The proof kinds (a comma separated list of receipt and photo, not dated); '' when blank (none).
+    *  While set, a claim due above the proof threshold needs a proof of each listed kind to be
+    *  settled or approved. */
+-  proofKinds: string };
++  proofKinds: string;
++  /** The default grade (one of the grades, not dated); '' when blank (A). The quick-add bar gives a
++   *  new person it, and an import line with a blank grade takes it; changing it changes no one. */
++  defaultGrade: string };
+ 
+ /** The kinds a proof can be; a proof added with none chosen is a receipt. */
+ export const PROOF_KINDS = ['receipt', 'photo'] as const;
+@@ -85,7 +88,7 @@ export const DEFAULT_TERMS = 14;
+ 
+ export const DEFAULT_LATE_PCT = '0.00';
+ 
+-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', reviewSla: '', proofKinds: '' });
++export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', reviewSla: '', proofKinds: '', defaultGrade: '' });
+ 
+ const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+ const DAYS = /^\d{1,5}$/;
+@@ -116,6 +119,7 @@ function apply(s: Settings): void {
+   settings.escalateAfter = s.escalateAfter ?? '';
+   settings.reviewSla = s.reviewSla ?? '';
+   settings.proofKinds = s.proofKinds ?? '';
++  settings.defaultGrade = s.defaultGrade ?? '';
+ }
+ 
+ /** The fiscal year (FY<yyyy>) the date (YYYY-MM-DD) falls in, by the sheet's fiscal year start month. */
+@@ -221,14 +225,14 @@ export async function loadSettings(sheet: string): Promise<void> {
+ 
+ /** Forget the settings shown (no sheet loaded). */
+ export function clearSettings(): void {
+-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', reviewSla: '', proofKinds: '' });
++  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', reviewSla: '', proofKinds: '', defaultGrade: '' });
+ }
+ 
+ /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
+  *  it; the floor must be an amount; the terms a whole number of days. */
+-export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string },
++export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; parent?: string; fiscalStartMonth?: string },
+   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
+-  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; from?: Partial<Record<DatedKey, string>> } = {};
++  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; parent?: string; fiscalStartMonth?: string; from?: Partial<Record<DatedKey, string>> } = {};
+   if (changed.clerkLimit !== undefined) {
+     const v = changed.clerkLimit.trim();
+     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
+@@ -356,6 +360,11 @@ export async function saveSettings(sheet: string, changed: { gradeGrace?: Partia
+     }
+     body.proofKinds = v;
+   }
++  if (changed.defaultGrade !== undefined) {
++    const v = changed.defaultGrade.trim();
++    if (v && !(GRADES as readonly string[]).includes(v)) throw new Error('Enter the default grade as A, B or C, or leave it blank for A.');
++    body.defaultGrade = v;
++  }
+   if (changed.parent !== undefined) {
+     const v = changed.parent.trim();
+     if (v && v === sheet.trim()) throw new Error('A sheet cannot be its own parent.');
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 2cb9a8c1..867597d3 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -109,7 +109,7 @@ public final class CloneController {
+                 + " OR last_claim_number <> 0 OR clerk_limit IS NOT NULL OR floor <> 1.00 OR terms <> 14"
+                 + " OR late_pct <> 0.00 OR policy_date IS NOT NULL OR period_numbering_from IS NOT NULL"
+                 + " OR cap IS NOT NULL OR grace_days IS NOT NULL OR archived OR entry_date IS NOT NULL"
+-                + " OR pot IS NOT NULL OR alert_threshold IS NOT NULL OR escalate_after IS NOT NULL OR review_sla IS NOT NULL OR proof_kinds IS NOT NULL OR parent_id IS NOT NULL OR cloned_from IS NOT NULL OR fiscal_start_month <> 1)")) {
++                + " OR pot IS NOT NULL OR alert_threshold IS NOT NULL OR escalate_after IS NOT NULL OR review_sla IS NOT NULL OR proof_kinds IS NOT NULL OR default_grade IS NOT NULL OR parent_id IS NOT NULL OR cloned_from IS NOT NULL OR fiscal_start_month <> 1)")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 3b03aa99..f8e514a4 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -237,7 +237,7 @@ public final class PersonController {
+ 
+     /**
+      * POST /api/sheets/{id}/people/import — body {@code {"text": ...}}: lines of
+-     * {@code name,grade,terms,contact} (the last two may be absent or blank; blank lines skipped).
++     * {@code name,grade,terms,contact} (the last two may be absent or blank; a blank grade is the sheet's default grade; blank lines skipped).
+      * Every line is checked first with the person form's rules, and a name or contact repeated within
+      * the paste is refused too; one failing line refuses the whole import, which then adds and writes
+      * nothing. A line whose name matches a person on the sheet (by name or alias) updates them as the
+@@ -254,6 +254,7 @@ public final class PersonController {
+             List<Long> matched = new ArrayList<>(); // per line: the person it updates, null when it adds
+             try (Connection c = Database.dataSource().getConnection()) {
+                 SheetController.today(c, sheet); // 404 when the sheet does not exist
++                String defaultGrade = SettingsController.defaultGrade(c, sheet);
+                 Set<String> names = new java.util.HashSet<>();
+                 Set<Long> updating = new java.util.HashSet<>();
+                 Set<String> contacts = new java.util.HashSet<>();
+@@ -268,7 +269,8 @@ public final class PersonController {
+                         if (parts.length < 2) {
+                             throw new BadRequestResponse("Enter the line as name,grade,terms,contact.");
+                         }
+-                        PersonRequest p = valid(new PersonRequest(parts[0], parts[1], null, "",
++                        String grade = parts[1].isBlank() ? defaultGrade : parts[1];
++                        PersonRequest p = valid(new PersonRequest(parts[0], grade, null, "",
+                                 parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", null, null));
+                         Object[] found = findByNameOrAlias(c, sheet, p.name());
+                         Long personId = found == null ? null : (Long) found[0];
+diff --git a/src/main/java/net/officefloor/hq/app/QuickAddController.java b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+index 63d111df..102e96f9 100644
+--- a/src/main/java/net/officefloor/hq/app/QuickAddController.java
++++ b/src/main/java/net/officefloor/hq/app/QuickAddController.java
+@@ -13,13 +13,11 @@ import io.javalin.http.Context;
+ /**
+  * The quick-add bar: a name and an amount make a DRAFT claim for the named person (matched as
+  * names are, trimmed and without regard to case, by their name or an alias), dated the sheet's entry date (while set) or else its today, with an empty note. A
+- * name not on the sheet adds the person first, with grade A. The person and claim rules all apply,
++ * name not on the sheet adds the person first, with the sheet's default grade (A when blank). The person and claim rules all apply,
+  * and the whole quick-add is one change: a refusal adds no person and writes nothing.
+  */
+ public final class QuickAddController {
+ 
+-    private static final String NEW_GRADE = "A";
+-
+     private QuickAddController() {
+     }
+ 
+@@ -31,8 +29,12 @@ public final class QuickAddController {
+         String sheet = ctx.pathParam("id").trim();
+         String user = Audit.user(ctx);
+         QuickAddRequest body = ctx.bodyAsClass(QuickAddRequest.class);
++        String newGrade;
++        try (Connection c = Database.dataSource().getConnection()) {
++            newGrade = SettingsController.defaultGrade(c, sheet);
++        }
+         PersonController.PersonRequest who = PersonController.valid(
+-                new PersonController.PersonRequest(body == null ? null : body.name(), NEW_GRADE, null, null, null, null, null, null));
++                new PersonController.PersonRequest(body == null ? null : body.name(), newGrade, null, null, null, null, null, null));
+         // Its own lock and snapshots (not Rollup.tracked), so a new person's ROLLUP line falls
+         // between PERSON_ADDED and CLAIM_ADDED, as it would for the two forms used one after the other.
+         synchronized (Rollup.lock(sheet)) {
+@@ -104,7 +106,7 @@ public final class QuickAddController {
+                 }
+             }
+             if (added) {
+-                Audit.change("PERSON_ADDED", sheet, user, "name=" + personName, "grade=" + NEW_GRADE);
++                Audit.change("PERSON_ADDED", sheet, user, "name=" + personName, "grade=" + who.grade());
+                 // A draft claim moves no figure, so the figures now are those the new person made.
+                 Rollup.Snapshot afterPerson = Rollup.snapshot(sheet);
+                 Rollup.record(ctx, sheet, before, afterPerson);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 7a670f48..4f90eb46 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -42,7 +42,9 @@ import java.util.regex.Pattern;
+  * every open period whose to-date plus the grace days is before the new today is closed. The pot (two
+  * decimals; blank is none; not dated): each member of a balanced pool is shown a cut of it. The fiscal
+  * year start month (1 to 12; 1 unless set; not dated; audited as key=fiscal-start-month): a fiscal year
+- * runs twelve months from it and is named FY&lt;yyyy&gt; by the calendar year its first day falls in. The permission matrix (not dated): for each of open, settle, void, reassign, close and
++ * runs twelve months from it and is named FY&lt;yyyy&gt; by the calendar year its first day falls in. The default grade (one of the grades; blank is A; not dated; audited as
++ * key=default-grade): the grade the quick-add bar gives a new person and an import line with a blank grade
++ * takes; changing it changes no one. The permission matrix (not dated): for each of open, settle, void, reassign, close and
+  * reopen, the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
+  * as key=perm-&lt;action&gt;); a blank entry keeps the standing rule (open, settle, void and close by
+  * clerk and steward; reassign and reopen by steward).
+@@ -303,6 +305,10 @@ public final class SettingsController {
+             }
+             proofKinds = String.join(",", kinds);
+         }
++        String rawDefaultGrade = body == null || body.defaultGrade() == null ? null : body.defaultGrade().trim();
++        if (rawDefaultGrade != null && !rawDefaultGrade.isEmpty() && !GRADES.contains(rawDefaultGrade)) {
++            throw new BadRequestResponse("Enter the default grade as A, B or C, or leave it blank for A.");
++        }
+         String rawParent = body == null || body.parent() == null ? null : body.parent().trim();
+         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
+         BigDecimal cap = null;
+@@ -505,6 +511,14 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=proof-kinds",
+                         "value=" + (proofKinds == null ? "" : proofKinds));
+             }
++            if (rawDefaultGrade != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
++                    ps.setString(1, rawDefaultGrade.isEmpty() ? null : rawDefaultGrade);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=default-grade", "value=" + rawDefaultGrade);
++            }
+             if (rawParent != null) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
+                     ps.setString(1, rawParent.isEmpty() ? null : rawParent);
+@@ -927,6 +941,21 @@ public final class SettingsController {
+         return v.isEmpty() ? List.of() : List.of(v.split(","));
+     }
+ 
++    /** The grade a new person takes when none is given: the sheet's default grade, A when blank. */
++    static String defaultGrade(Connection c, String sheet) throws SQLException {
++        String set = defaultGradeString(c, sheet);
++        return set.isEmpty() ? "A" : set;
++    }
++
++    private static String defaultGradeString(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? Objects.requireNonNullElse(rs.getString(1), "") : "";
++            }
++        }
++    }
++
+     private static String proofKindsString(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+             ps.setString(1, sheet);
+@@ -1074,7 +1103,7 @@ public final class SettingsController {
+                 dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
+                 potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet), alertThresholdString(c, sheet),
+                 Objects.toString(escalateAfter(c, sheet), ""), Objects.toString(reviewSla(c, sheet), ""),
+-                proofKindsString(c, sheet));
++                proofKindsString(c, sheet), defaultGradeString(c, sheet));
+     }
+ 
+     private static String potString(Connection c, String sheet) throws SQLException {
+@@ -1112,7 +1141,7 @@ public final class SettingsController {
+             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
+             String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
+-            String escalateAfter, String reviewSla, String proofKinds) {
++            String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+     }
+ 
+     public record RoleRequest(String user, String role) {
+@@ -1126,7 +1155,7 @@ public final class SettingsController {
+             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
+             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
+             String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold,
+-            String escalateAfter, String reviewSla, String proofKinds) {
++            String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+     }
+ 
+     /** A value recorded from a date; a blank value is "". */
+diff --git a/src/main/resources/db/migration/V104__sheet_default_grade.sql b/src/main/resources/db/migration/V104__sheet_default_grade.sql
+new file mode 100644
+index 00000000..221d46f2
+--- /dev/null
++++ b/src/main/resources/db/migration/V104__sheet_default_grade.sql
+@@ -0,0 +1,4 @@
++-- The sheet's default grade (one of the grades; NULL is blank: A; not dated): the grade the
++-- quick-add bar gives a new person, and the grade of an import line whose grade is blank.
++-- Changing it changes no one.
++ALTER TABLE sheet ADD COLUMN default_grade VARCHAR(1);
