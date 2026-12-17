@@ -95,7 +95,63 @@ public final class ClaimController {
             String statedDue, // the figure it was bound to; null when unbound or it had none
             String corrects, // the number of the claim it corrects; null for an ordinary claim
             long listOrder, // its place in the list: the highest is listed first
-            String dueBy) { // the date it is due by, fixed when it was created
+            String dueBy, // the date it is due by, fixed when it was created
+            List<String> log) { // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
+
+        /** A claim whose log is not loaded yet ({@link #withLog}). */
+        Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
+                String dueBy) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+                    listOrder, dueBy, List.of());
+        }
+
+        Claim withLog(List<String> log) {
+            return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+                    corrects, listOrder, dueBy, List.copyOf(log));
+        }
+    }
+
+    /**
+     * Add a line to a claim's status log: the status it now has, who changed it, the sheet's today
+     * and its due as computed now (after the change).
+     */
+    private static void log(Connection c, String sheet, long claimId, String status, String user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, status);
+            ps.setString(4, user);
+            ps.setDate(5, Date.valueOf(SheetController.today(c, sheet)));
+            ps.setString(6, Rollup.claimDue(c, sheet, claimId));
+            ps.executeUpdate();
+        }
+    }
+
+    /** The claims with their status logs loaded. */
+    static List<Claim> withLogs(Connection c, String sheet, List<Claim> claims) throws SQLException {
+        Map<Long, List<String>> logs = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    logs.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " by "
+                            + rs.getString(3) + " on " + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
+                }
+            }
+        }
+        List<Claim> loaded = new ArrayList<>();
+        for (Claim claim : claims) {
+            loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of())));
+        }
+        return loaded;
+    }
+
+    /** The claim with its status log loaded. */
+    static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
+        return withLogs(c, sheet, List.of(claim)).get(0);
     }
 
     /** GET /api/sheets/{id}/claims — every claim on the sheet, newest first. */
@@ -112,8 +168,8 @@ public final class ClaimController {
                     claims.add(claim(rs));
                 }
             }
+            ctx.json(withLogs(c, sheet, claims));
         }
-        ctx.json(claims);
     }
 
     static final String COLUMNS =
@@ -138,7 +194,7 @@ public final class ClaimController {
             Fields f = fields(ctx, SheetController.today(c, sheet));
             String person = personName(c, sheet, personId);
             refuseUnlessCorrects(c, sheet, personId, f);
-            Claim added = insert(c, sheet, personId, f);
+            Claim added = insert(c, sheet, user, personId, f);
             Audit.recordAndCommit(c, Rollup.withLines(f.audit("CLAIM_ADDED", sheet, user, person), c, sheet, user, before));
             return added;
         });
@@ -150,7 +206,8 @@ public final class ClaimController {
      * period, or (422) when it is dated after the person's retirement date. The caller records the
      * CLAIM_ADDED line ({@link Fields#audit}) and commits.
      */
-    static Claim insert(Connection c, String sheet, long personId, Fields f) throws SQLException {
+    static Claim insert(Connection c, String sheet, String user, long personId, Fields f) throws SQLException {
+        long id;
         PeriodController.refuseIfClosed(c, sheet, f.date());
         PersonController.refuseIfRetired(c, sheet, personId, f.date());
         LocalDate dueBy = f.date().plusDays(SettingsController.termsOn(c, sheet, personId, f.date()));
@@ -167,10 +224,11 @@ public final class ClaimController {
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                long id = keys.getLong(1);
-                return f.toClaim(id, personId, "DRAFT", null, null, null, false, null, listOrder(c, id), dueBy.toString());
+                id = keys.getLong(1);
             }
         }
+        log(c, sheet, id, "DRAFT", user);
+        return withLog(c, sheet, f.toClaim(id, personId, "DRAFT", null, null, null, false, null, listOrder(c, id), dueBy.toString()));
     }
 
     /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edit a claim. */
@@ -237,7 +295,7 @@ public final class ClaimController {
             }
             Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
                     c, sheet, user, before));
-            return f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy);
+            return withLog(c, sheet, f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy));
         });
         ctx.json(claim);
     }
@@ -436,9 +494,11 @@ public final class ClaimController {
             if (t == Transition.REJECT) {
                 line += " reason=" + reason;
             }
+            log(c, sheet, claimId, to, user);
+            Claim changed = withLog(c, sheet, new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), to, number,
+                    money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects(), current.listOrder(), current.dueBy()));
             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
-            return new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), to, number,
-                    money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects(), current.listOrder(), current.dueBy());
+            return changed;
         });
     }
 
@@ -516,9 +576,10 @@ public final class ClaimController {
             String line = withNumber(Audit.change("CLAIM_REASSIGNED", sheet, user,
                     "person=" + to, "amount=" + current.amount(), "date=" + current.date()), current.number())
                     + " from=" + from + " to=" + to;
+            Claim reassigned = withLog(c, sheet, new Claim(claimId, toId, current.amount(), current.date(), current.note(), current.status(),
+                    current.number(), current.due(), current.openedBy(), false, null, current.corrects(), listOrder, current.dueBy()));
             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
-            return new Claim(claimId, toId, current.amount(), current.date(), current.note(), current.status(),
-                    current.number(), current.due(), current.openedBy(), false, null, current.corrects(), listOrder, current.dueBy());
+            return reassigned;
         });
         ctx.json(moved);
     }

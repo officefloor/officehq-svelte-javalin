@@ -139,9 +139,10 @@ public final class StatementController {
                     }
                 }
             }
+            List<ClaimController.Claim> logged = ClaimController.withLogs(c, sheet, claims);
             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("STATEMENT", sheet, user,
                     "name=" + name, "due-total=" + dueTotal, "claims=" + counting), c, sheet, user, before));
-            return Map.of("person", person, "claims", claims);
+            return Map.of("person", person, "claims", logged);
         });
         ctx.json(result);
     }

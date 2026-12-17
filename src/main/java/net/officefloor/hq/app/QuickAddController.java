@@ -51,7 +51,7 @@ public final class QuickAddController {
                 before = Rollup.now(c, sheet);
             }
             ClaimController.Fields f = new ClaimController.Fields(amount, SheetController.today(c, sheet), "");
-            ClaimController.Claim claim = ClaimController.insert(c, sheet, person.id(), f);
+            ClaimController.Claim claim = ClaimController.insert(c, sheet, user, person.id(), f);
             lines.addAll(Rollup.withLines(f.audit("CLAIM_ADDED", sheet, user, person.name()), c, sheet, user, before));
             Audit.recordAndCommit(c, lines);
             return new Result(person, personAdded, claim);

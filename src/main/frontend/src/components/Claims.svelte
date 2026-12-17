@@ -12,6 +12,7 @@
     corrects: string | null; // a correction (a negative amount): the number of the settled claim it corrects
     listOrder: number; // its place in the list: the highest is listed first (a moved claim takes a new one)
     dueBy: string; // the date it is due by (yyyy-mm-dd), fixed when it was created from its grade's terms
+    log: string[]; // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
   };
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
@@ -369,6 +370,9 @@
       {:else}
         <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
       {/if}
+      <ol class="claim-log" aria-label="Status log">
+        {#each claim.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+      </ol>
       {#if actionErrors[claim.id]}<p data-testid="claim-error">{actionErrors[claim.id]}</p>{/if}
     </li>
   {/each}

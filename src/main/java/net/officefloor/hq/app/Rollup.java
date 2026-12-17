@@ -153,6 +153,33 @@ public final class Rollup {
     }
 
     /**
+     * One claim's due as the screen shows it now (whatever its status, and whether or not its person is
+     * held), worked out as for a counting claim's figure; "n/a" for none.
+     */
+    static String claimDue(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
+                        + ClaimController.ROUND_ON + ", c.due_by FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such claim on this sheet");
+                }
+                LocalDate date = rs.getDate(3).toLocalDate();
+                String grade = PersonController.gradeOn(
+                        PersonController.grades(c, sheet).getOrDefault(rs.getLong(1), List.of()), date);
+                BigDecimal figure = figure(rs.getBigDecimal(2), date, rs.getBigDecimal(4),
+                        rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates(c, sheet).getOrDefault(grade, List.of()),
+                        SettingsController.floor(c, sheet), rs.getString(7), rs.getDate(9).toLocalDate(),
+                        ClaimController.Late.of(c, sheet),
+                        ClaimController.Rounding.of(c, sheet).mode(rs.getDate(8).toLocalDate()));
+                return figure == null ? "n/a" : ClaimController.money(figure);
+            }
+        }
+    }
+
+    /**
      * A counting claim's figure: its frozen due, else its bound figure, else its live due, with the late
      * charge of an overdue OPEN claim on top; null for none.
      */
