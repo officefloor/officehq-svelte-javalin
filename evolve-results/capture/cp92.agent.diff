@@ -1,0 +1,103 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 55ed0704..269e89a5 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -399,7 +399,9 @@
+     } catch (e) {
+       if (path === base)
+         actionErrors[claim.id] =
+-          e instanceof HttpError && e.status === 403 && action === 'settle'
++          e instanceof HttpError && e.status === 403 && (action === 'settle' || action === 'approve') && e.detail.includes('last edited')
++            ? `You last edited this claim, so someone else must ${action} it.`
++            : e instanceof HttpError && e.status === 403 && action === 'settle'
+             ? 'You opened this claim, so someone else must settle it.'
+             : e instanceof HttpError && e.status === 403 && claim.openedBy === session.user && action === 'approve'
+             ? 'You opened this claim, so another steward must approve it.'
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 78ec2ff0..eb6ceeca 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -61,7 +61,9 @@ import java.util.regex.Pattern;
+  * it keeps following the sheet's today. Settling freezes the figure with its charge.
+  *
+  * <p>Opening a claim records who opened it ({@code openedBy}); voiding clears it. Four eyes: the
+- * user who opened a claim cannot settle it — that is refused (403) and writes nothing.
++ * user who opened a claim cannot settle it — that is refused (403) and writes nothing. Nor can the
++ * user who last edited it ({@code edited_by}, set by the claim form or the row's amount entry)
++ * settle or approve it.
+  *
+  * <p>Clerk limit: a user whose role on the sheet is clerk (the default) can settle a claim only
+  * when the due it would freeze is at or below the sheet's clerk limit (none set: no limit; a due
+@@ -441,7 +443,7 @@ public final class ClaimController {
+             refuseIfRefUsed(c, sheet, f.ref(), claimId);
+             // Saving the editor releases its lock.
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?"
++                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?, edited_by = ?"
+                             + (releaseLock ? ", locked_by = NULL" : "") + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                 ps.setBigDecimal(1, f.amount());
+                 ps.setDate(2, Date.valueOf(f.date()));
+@@ -449,8 +451,9 @@ public final class ClaimController {
+                 ps.setObject(4, f.corrects());
+                 ps.setString(5, f.ref());
+                 ps.setString(6, f.tags());
+-                ps.setLong(7, claimId);
+-                ps.setString(8, sheet);
++                ps.setString(7, user);
++                ps.setLong(8, claimId);
++                ps.setString(9, sheet);
+                 if (ps.executeUpdate() == 0) {
+                     throw new ConflictResponse("the claim's status changed meanwhile");
+                 }
+@@ -708,8 +711,9 @@ public final class ClaimController {
+             String person;
+             BigDecimal pct;
+             LocalDate roundOn;
++            String editedBy;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by, c.stated_na "
++                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by, c.stated_na, c.edited_by "
+                             + "FROM claim c JOIN person p ON p.id = c.person_id "
+                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
+                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
+@@ -729,6 +733,7 @@ public final class ClaimController {
+                     person = rs.getString(6);
+                     pct = rs.getBigDecimal(9);
+                     roundOn = rs.getDate(14).toLocalDate();
++                    editedBy = rs.getString(18);
+                 }
+             }
+             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
+@@ -762,6 +767,9 @@ public final class ClaimController {
+             if (t == Transition.SETTLE && user.equals(current.openedBy())) {
+                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
+             }
++            if (t == Transition.SETTLE && user.equals(editedBy)) {
++                throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
++            }
+             boolean steward = SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user));
+             if ((t == Transition.APPROVE || t == Transition.REJECT) && !steward) {
+                 throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
+@@ -797,6 +805,9 @@ public final class ClaimController {
+             if (t == Transition.APPROVE && user.equals(current.openedBy())) {
+                 throw new ForbiddenResponse("the user who opened a claim cannot approve it");
+             }
++            if (t == Transition.APPROVE && user.equals(editedBy)) {
++                throw new ForbiddenResponse("the user who last edited a claim cannot approve it");
++            }
+             // Opening takes the sheet's next number; voiding and settling keep it (never reused).
+             String number = t == Transition.OPEN ? nextNumber(c, sheet, LocalDate.parse(current.dueBy())) : current.number();
+             String openedBy = t == Transition.OPEN ? user : current.openedBy(); // voiding keeps who opened it
+diff --git a/src/main/resources/db/migration/V59__claim_edited_by.sql b/src/main/resources/db/migration/V59__claim_edited_by.sql
+new file mode 100644
+index 00000000..43e1e2bd
+--- /dev/null
++++ b/src/main/resources/db/migration/V59__claim_edited_by.sql
+@@ -0,0 +1,7 @@
++-- The user who last edited a claim (through the claim form or the row's amount entry); null when it
++-- was never edited. Four eyes: like its opener, that user cannot settle or approve it.
++-- The as-of trigger (V50) is re-created around the change: altering the table would leave it bound
++-- to the table's intermediate copy.
++DROP TRIGGER claim_undo;
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(200);
++CREATE TRIGGER claim_undo AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
