@@ -121,20 +121,22 @@ public final class ClaimController {
             int proofs, // how many proofs it has
             String splitFrom, // the number of the claim it was split off; null for any other claim
             String lockedBy, // the user whose open editor locks it; null when unlocked
-            boolean lateEntry) { // added while its period was soft-closed
+            boolean lateEntry, // added while its period was soft-closed
+            String reminded) { // the last sheet-today a reminder was written; null when never reminded
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-                boolean lateEntry) {
+                boolean lateEntry, String reminded) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
+                    reminded);
         }
     }
 
@@ -163,9 +165,11 @@ public final class ClaimController {
         Map<Long, String> splitFrom = new java.util.HashMap<>();
         Map<Long, String> lockedBy = new java.util.HashMap<>();
         java.util.Set<Long> late = new java.util.HashSet<>();
+        Map<Long, String> reminded = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ? "
-                        + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL OR late_entry)")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ? "
+                        + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL OR late_entry "
+                        + "OR reminded_on IS NOT NULL)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -181,6 +185,9 @@ public final class ClaimController {
                     }
                     if (rs.getBoolean(6)) {
                         late.add(rs.getLong(1));
+                    }
+                    if (rs.getDate(7) != null) {
+                        reminded.put(rs.getLong(1), rs.getDate(7).toLocalDate().toString());
                     }
                 }
             }
@@ -200,7 +207,7 @@ public final class ClaimController {
         for (Claim claim : claims) {
             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
-                    late.contains(claim.id())));
+                    late.contains(claim.id()), reminded.get(claim.id())));
         }
         return loaded;
     }
@@ -844,6 +851,57 @@ public final class ClaimController {
             return changed;
         });
         ctx.json(proved);
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/remind — remind an OPEN or PENDING claim: its reminded
+     * date becomes the sheet's today. Refused when the claim is in any other status, or was already
+     * reminded on the sheet's today (409). Writes REMIND, naming the claim like every claim line.
+     */
+    public static void remind(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Claim reminded = Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            Claim current;
+            String person;
+            LocalDate remindedOn;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name, c.reminded_on FROM claim c "
+                            + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    current = claim(rs);
+                    person = rs.getString(16);
+                    remindedOn = rs.getDate(17) == null ? null : rs.getDate(17).toLocalDate();
+                }
+            }
+            if (!"OPEN".equals(current.status()) && !"PENDING".equals(current.status())) {
+                throw new ConflictResponse("a " + current.status() + " claim cannot be reminded");
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            if (today.equals(remindedOn)) {
+                throw new ConflictResponse("the claim was already reminded today");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setDate(1, Date.valueOf(today));
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            String line = withNumber(Audit.change("REMIND", sheet, user,
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number());
+            Claim changed = withLog(c, sheet, current);
+            Audit.recordAndCommit(c, line);
+            return changed;
+        });
+        ctx.json(reminded);
     }
 
     /** Whether the claim is an OPEN claim deferred to a date after the sheet's today. */

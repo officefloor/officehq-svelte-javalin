@@ -18,6 +18,7 @@
     splitFrom: string | null; // the number of the claim it was split off; null for any other claim
     lockedBy: string | null; // the user whose open editor locks it for everyone else; null when unlocked
     lateEntry: boolean; // added while its period was soft-closed
+    reminded: string | null; // the last sheet-today a reminder was written (yyyy-mm-dd); null when never reminded
   };
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
@@ -466,6 +467,30 @@
     }
   }
 
+  // Remind an OPEN or PENDING claim, once per sheet-today; the server refuses any other.
+  async function remind(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/remind`, {});
+      if (path === base) onsaved(saved);
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'You cannot remind this claim.'
+            : e instanceof HttpError && e.status === 409
+            ? claim.status === 'OPEN' || claim.status === 'PENDING'
+              ? 'The claim was already reminded today.'
+              : `A ${claim.status} claim cannot be reminded.`
+            : 'The reminder could not be written.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
   // Split an amount off an OPEN claim: the server answers the claim as it now is and the new one.
   async function split(claim: Claim): Promise<void> {
     if (changing.has(claim.id)) return;
@@ -641,6 +666,8 @@
       <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
       <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
       <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
+      <span data-testid="claim-reminded">{claim.reminded ?? ''}</span>
+      <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-approve" onclick={() => changeStatus(claim, 'approve')}>Approve</button>
