@@ -67,6 +67,12 @@ export async function setRate(sheet: string, grade: string, pct: string, from: s
   rates.list = ordered([...rates.list.filter((r) => !(r.grade === saved.grade && r.from === saved.from)), saved]);
 }
 
+/** Withdraw the newest version of a grade's rate for a from-date (null: from the beginning of
+ *  time): the version before it applies again, or with none the rate is gone. Only a steward. */
+export async function withdrawRate(sheet: string, grade: Grade, from: string | null): Promise<void> {
+  rates.list = ordered(await postJson<Rate[]>(`${base(sheet)}/withdraw`, { grade, from: from ?? '' }));
+}
+
 /** Import rates, one grade,rate,from,to per line (from and to may be absent or blank): every line
  *  is checked by the rate form's rules first and none is set when one fails; else each is set in
  *  order. Answers how many were set; the rates are re-read from the store. */

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { GRADES, money } from '../people.svelte';
-  import { rates, rateOn, setRate, previewRate, importRates } from '../rates.svelte';
+  import { rates, rateOn, setRate, previewRate, importRates, withdrawRate, type Rate } from '../rates.svelte';
   import { session } from '../session.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -57,6 +57,22 @@
       importError = (e as Error).message;
     } finally {
       importing = false;
+    }
+  }
+
+  let withdrawing = $state(false);
+
+  /** Withdraw the rate's newest version; a refusal shows in the rate form's error. */
+  async function withdraw(r: Rate): Promise<void> {
+    if (withdrawing) return;
+    error = '';
+    withdrawing = true;
+    try {
+      await withdrawRate(sheet, r.grade, r.from);
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      withdrawing = false;
     }
   }
 
@@ -140,6 +156,7 @@
               from <span data-testid="rate-from">{r.from ?? 'the start'}</span>
               {#if r.to !== null}through <span data-testid="rate-to">{r.to}</span>{/if}
               (version <span data-testid="rate-version">{r.version}</span>)
+              <button type="button" data-testid="rate-withdraw" disabled={withdrawing} onclick={() => withdraw(r)}>Withdraw</button>
             </li>
           {/each}
         </ul>

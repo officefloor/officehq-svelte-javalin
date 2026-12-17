@@ -63,6 +63,98 @@ public final class RateController {
     }
 
     /**
+     * POST /api/sheets/{id}/rates/withdraw — body {@code {"grade": ..., "from": ...}} (blank from:
+     * the rate from the beginning of time) withdraws the newest version of that grade's rate for the
+     * from-date: the version before it, when there is one, is in force again; with none the rate is
+     * gone. Only a steward (403); a rate that does not exist is refused (404). Writes RATE_WITHDRAWN.
+     */
+    public static void withdraw(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        WithdrawRequest body = ctx.bodyAsClass(WithdrawRequest.class);
+        String grade = body == null || body.grade() == null ? "" : body.grade().trim();
+        String fromText = body == null || body.from() == null ? "" : body.from().trim();
+        if (!GradeController.isCode(grade)) {
+            throw new BadRequestResponse("Choose a grade.");
+        }
+        LocalDate from = null;
+        if (!fromText.isEmpty()) {
+            try {
+                from = LocalDate.parse(fromText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("Enter the from-date as YYYY-MM-DD.");
+            }
+        }
+        String user = Audit.user(ctx);
+        Object fromParam = from == null ? null : Date.valueOf(from);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such sheet");
+                        }
+                    }
+                }
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new io.javalin.http.ForbiddenResponse("Only a steward can withdraw a rate.");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setObject(3, fromParam, java.sql.Types.DATE);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("There is no such rate to withdraw.");
+                    }
+                }
+                // The version before it, when there is one, becomes the rate in force again.
+                Long previous = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM rate_version WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?"
+                                + " ORDER BY version DESC LIMIT 1")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setObject(3, fromParam, java.sql.Types.DATE);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            previous = rs.getLong(1);
+                        }
+                    }
+                }
+                if (previous != null) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, forward_after)"
+                                    + " SELECT sheet_id, grade, pct, from_date, to_date, version, forward_after"
+                                    + " FROM rate_version WHERE id = ?")) {
+                        ps.setLong(1, previous);
+                        ps.executeUpdate();
+                    }
+                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM rate_version WHERE id = ?")) {
+                        ps.setLong(1, previous);
+                        ps.executeUpdate();
+                    }
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+        List<String> fields = new ArrayList<>(List.of("grade=" + grade));
+        if (from != null) {
+            fields.add("from=" + from);
+        }
+        Audit.change("RATE_WITHDRAWN", sheet, user, fields.toArray(String[]::new));
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(rates(c, sheet));
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/rates/import — body {@code {"text": ...}}: one rate per line as
      * {@code grade,rate,from,to} (from and to may be absent or blank; blank lines are skipped). Every
      * line is checked first by the rate form's rules; when one fails nothing is set. Otherwise each
@@ -470,6 +562,9 @@ public final class RateController {
     }
 
     public record ImportRequest(String text) {
+    }
+
+    public record WithdrawRequest(String grade, String from) {
     }
 
     public record RateRequest(String grade, String pct, String from, String to) {
