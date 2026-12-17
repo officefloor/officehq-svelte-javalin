@@ -341,7 +341,8 @@ public final class PeriodController {
      * old year's last period (the due of their claims that count, belonging to a period of the old
      * year, OPEN or PENDING at that period's end) to their opening for the new year's first period
      * (OPENING_SET) when this rollover generated that period, then writes ROLLOVER (recording the
-     * rollover so {@link #undoRollover(Context)} can take it back). Only a steward (403); a year that is not four digits, or
+     * rollover so {@link #undoRollover(Context)} can take it back), then soft-closes every period of
+     * the old year still open, in start-date order, as a soft close would (PERIOD_SOFT_CLOSED). Only a steward (403); a year that is not four digits, or
      * one with no periods (a period belongs to the fiscal year its from-date falls in), is refused
      * (400). Answers {@code {"made": n, "periods": [...]}}.
      */
@@ -491,6 +492,25 @@ public final class PeriodController {
                         ps.executeBatch();
                     }
                 }
+                // Every period of the old year still open is soft-closed, in start-date order, as a
+                // soft close would.
+                List<Object[]> stillOpen = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?"
+                                + " AND NOT closed ORDER BY from_date, id FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(oldStart));
+                    ps.setDate(3, Date.valueOf(oldEnd));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            stillOpen.add(new Object[] {rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()});
+                        }
+                    }
+                }
+                List<Period> softClosed = new ArrayList<>();
+                for (Object[] p : stillOpen) {
+                    softClosed.add(fix(c, sheet, (Long) p[0], (String) p[1], (LocalDate) p[2], (LocalDate) p[3], true));
+                }
                 c.commit();
                 for (Period p : made) {
                     Audit.change("PERIOD_ADDED", sheet, user, "period=" + p.name(), "from=" + p.from(), "to=" + p.to());
@@ -500,6 +520,9 @@ public final class PeriodController {
                             "amount=" + ClaimController.money(open.get(person)));
                 }
                 Audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made.size());
+                for (Period p : softClosed) {
+                    Audit.change("PERIOD_SOFT_CLOSED", sheet, user, "period=" + p.name(), "total=" + p.closedTotal());
+                }
                 ctx.json(new Generated(made.size(), made));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
