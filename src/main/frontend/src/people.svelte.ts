@@ -13,6 +13,8 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'D
 export type Claim = { id: number; personId: number;
   /** A steward waived its late charge: it bears none from then on. */
   waived: boolean;
+  /** The user a steward assigned the claim's review to; null when none. */
+  reviewAssignee?: string | null;
   /** Its place in the order claims are added: a forward-only rate applies only to claims added after it. */
   added: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** Given when opened: the tree-wide number within the fiscal year of its due-by (FY2026-1, ...; older claims keep 1, 2, ...), or within its period (P1-1, X-1). */
@@ -620,6 +622,16 @@ export async function commentClaim(sheet: string, claimId: number, text: string)
  *  second reminder on the same day. */
 export async function remindClaim(sheet: string, claimId: number): Promise<void> {
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/remind`, {});
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Assign a REVIEW claim to a user; the server refuses a blank user, anyone but a steward and any
+ *  other status. */
+export async function assignClaimReview(sheet: string, claimId: number, user: string): Promise<void> {
+  const u = user.trim();
+  if (!u) throw new Error('Enter the user to assign the review to.');
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/review-assign`, { user: u });
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

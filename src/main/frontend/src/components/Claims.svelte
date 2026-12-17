@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, addClaimProof, remindClaim, waiveClaim, commentClaim, addClaimLine, splitClaim, settlePartClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, addClaimProof, remindClaim, waiveClaim, assignClaimReview, commentClaim, addClaimLine, splitClaim, settlePartClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue, reviewLate } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { getJson } from '../api/http';
@@ -209,6 +209,22 @@
     acting = c.id;
     try {
       await waiveClaim(sheet, c.id);
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  // The user typed on each claim to assign its review to.
+  let reviewUsers = $state<Record<number, string>>({});
+
+  async function assignReview(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await assignClaimReview(sheet, c.id, reviewUsers[c.id] ?? '');
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -507,6 +523,9 @@
       <button type="button" data-testid="claim-proof" disabled={acting === c.id} onclick={() => addProof(c)}>Add proof</button>
       <button type="button" data-testid="claim-remind" disabled={acting === c.id} onclick={() => remind(c)}>Remind</button>
       <button type="button" data-testid="claim-waive" disabled={acting === c.id} onclick={() => waive(c)}>Waive late charge</button>
+      <span>review assigned to <span data-testid="claim-review-assigned">{c.reviewAssignee ?? ''}</span></span>
+      <label>Assign review to <input data-testid="claim-review-user" bind:value={reviewUsers[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-review-assign" disabled={acting === c.id} onclick={() => assignReview(c)}>Assign review</button>
       <label>Comment <input data-testid="claim-comment-text" bind:value={commentTexts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-comment-add" disabled={acting === c.id} onclick={() => comment(c)}>Add comment</button>
       <label>Line <input data-testid="claim-line-label" bind:value={lineLabels[c.id]} oninput={() => delete claimErrors[c.id]} /></label>

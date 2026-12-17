@@ -1125,6 +1125,73 @@ public final class ClaimController {
         }
     }
 
+    /** The body of a review assignment: the user the claim is assigned to. */
+    public record ReviewAssignRequest(String user) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/review-assign — body {@code {"user": name}}: a steward
+     * assigns a REVIEW claim to a user. A blank user is refused (400); anyone but a steward is
+     * refused (403); a claim in any other status is refused (409). A refusal writes nothing.
+     */
+    public static void assignReview(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String user = Audit.user(ctx);
+        ReviewAssignRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ReviewAssignRequest.class);
+        String assignee = body == null || body.user() == null ? "" : body.user().trim();
+        if (assignee.isEmpty()) {
+            throw new BadRequestResponse("Enter the user to assign the review to.");
+        }
+        if (assignee.length() > 200) {
+            throw new BadRequestResponse("A user's name is at most 200 characters.");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String status;
+                String number;
+                LocalDate claimDate;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT status, number, claim_date FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such claim");
+                        }
+                        status = rs.getString(1);
+                        number = rs.getString(2);
+                        claimDate = rs.getDate(3).toLocalDate();
+                    }
+                }
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("Only a steward can assign a review.");
+                }
+                if (!"REVIEW".equals(status)) {
+                    throw new ConflictResponse("Only a claim in review can be assigned.");
+                }
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET review_assignee = ? WHERE id = ?")) {
+                    ps.setString(1, assignee);
+                    ps.setLong(2, claimId);
+                    ps.executeUpdate();
+                }
+                Claim out = claimById(c, claimId);
+                String person = nameOf(c, sheet, out.personId());
+                c.commit();
+                audit("REVIEW_ASSIGNED", sheet, user, person,
+                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number,
+                        "user=" + assignee);
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     private static final Pattern QTY = Pattern.compile("\\d{1,9}");
     private static final Pattern UNIT = Pattern.compile("\\d{1,15}(\\.\\d{1,2})?|\\.\\d{1,2}");
 
@@ -2605,7 +2672,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq, waived, proof_photos, held";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq, waived, proof_photos, held, review_assignee";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -2638,7 +2705,7 @@ public final class ClaimController {
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
                 tagList(rs.getString(22)), rs.getString(23), comments,
-                (Integer) rs.getObject(24), lines, rs.getLong(25), rs.getBoolean(26), rs.getInt(27), rs.getBoolean(28));
+                (Integer) rs.getObject(24), lines, rs.getLong(25), rs.getBoolean(26), rs.getInt(27), rs.getBoolean(28), rs.getString(29));
     }
 
     /** The claim's place in the order claims are added (see {@link RateController#pctFor}). */
@@ -3000,7 +3067,19 @@ public final class ClaimController {
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
             String voidReason, List<String> comments, Integer batch, List<String> lines, long added, boolean waived,
-            int proofPhotos, boolean held) {
+            int proofPhotos, boolean held, String reviewAssignee) {
+        /** A claim with no review assignee. */
+        public Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
+                String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+                String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
+                String voidReason, List<String> comments, Integer batch, List<String> lines, long added, boolean waived,
+                int proofPhotos, boolean held) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+                    dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
+                    voidReason, comments, batch, lines, added, waived, proofPhotos, held, null);
+        }
+
         /** A claim that is not held. */
         public Claim(long id, long personId, String amount, String date, String note, String status,
                 String number, String due, String openedBy, boolean stated, String statedDue, String corrects,

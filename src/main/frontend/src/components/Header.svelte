@@ -26,6 +26,13 @@
     return d === null ? 'n/a' : money(d);
   });
   let myOverdue = $derived(me ? money(overdueCents(me, session.today)) : '');
+  // The sheet's REVIEW claims assigned to the signed-in user, as names are compared.
+  let myReviews = $derived.by(() => {
+    const user = session.user === null ? '' : nameKey(session.user);
+    if (user === '') return 0;
+    return people.list.reduce((n, p) => n + p.claims.filter((c) => c.status === 'REVIEW'
+      && c.reviewAssignee != null && nameKey(c.reviewAssignee) === user).length, 0);
+  });
   // The due-totals of the crews that person leads, added up; nothing when they lead none.
   let myCrewDue = $derived.by(() => {
     if (!me) return '';
@@ -45,4 +52,5 @@
   <span>Mine due <strong data-testid="my-due-total">{fig(myDue)}</strong></span>
   <span>Mine overdue <strong data-testid="my-overdue-total">{fig(myOverdue)}</strong></span>
   <span>Crew due <strong data-testid="my-crew-due-total">{fig(myCrewDue)}</strong></span>
+  <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
 </header>
