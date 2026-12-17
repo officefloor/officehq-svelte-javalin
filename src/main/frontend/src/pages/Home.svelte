@@ -1,6 +1,6 @@
 <script lang="ts">
   import { locale, saveLocale, LOCALES } from '../locale.svelte';
-  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, clearAsOf } from '../session.svelte';
+  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, clearAsOf, setPreview, clearPreview } from '../session.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
@@ -37,6 +37,9 @@
   let asOfInput = $state('');
   let asOfError = $state('');
   let showingAsOf = $state(false);
+  let previewInput = $state('');
+  let previewError = $state('');
+  let showingPreview = $state(false);
   let localeInput = $state('en');
   let localeError = $state('');
   let savingLocale = $state(false);
@@ -77,6 +80,25 @@
   function submitAsOf(event: SubmitEvent): void {
     event.preventDefault();
     void asOf(asOfInput);
+  }
+
+  async function preview(date: string | null): Promise<void> {
+    if (showingPreview) return; // a second press before the first has answered
+    previewError = '';
+    showingPreview = true;
+    try {
+      if (date === null) await clearPreview();
+      else await setPreview(date);
+    } catch (e) {
+      previewError = (e as Error).message;
+    } finally {
+      showingPreview = false;
+    }
+  }
+
+  function submitPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    void preview(previewInput);
   }
 
   async function archive(): Promise<void> {
@@ -177,7 +199,7 @@
     <p data-testid="home-empty">No sheet loaded.</p>
   {:else}
     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
-    <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
+    <p>Today <strong data-testid="sheet-today">{session.sheetToday}</strong></p>
     <p>
       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
@@ -208,6 +230,16 @@
       <button type="button" data-testid="asof-clear" disabled={showingAsOf} onclick={() => asOf(null)}>Clear</button>
       <span>Showing as of <strong data-testid="sheet-asof">{session.asOf ?? ''}</strong></span>
       {#if asOfError}<p role="alert" data-testid="asof-error">{asOfError}</p>{/if}
+    </form>
+    <form data-testid="preview-form" onsubmit={submitPreview}>
+      <label>
+        Preview as if today were
+        <input data-testid="preview-date" placeholder="YYYY-MM-DD" bind:value={previewInput} oninput={() => (previewError = '')} />
+      </label>
+      <button type="submit" data-testid="preview-set" disabled={showingPreview}>Preview</button>
+      <button type="button" data-testid="preview-clear" disabled={showingPreview} onclick={() => preview(null)}>Clear</button>
+      <span>Previewing <strong data-testid="sheet-preview">{session.preview ?? ''}</strong></span>
+      {#if previewError}<p role="alert" data-testid="preview-error">{previewError}</p>{/if}
     </form>
 
     {#key session.sheet}

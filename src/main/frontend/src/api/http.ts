@@ -16,10 +16,20 @@ export function setAsOfDate(date: string | null): void {
   asOfDate = date;
 }
 
+// The preview date this screen shows its figures at (as if it were the sheet's today): sent with
+// every request while it is set, so the figures the server works out (other sheets') use it too.
+// A change ignores it: it always uses the sheet's real today.
+let previewDate: string | null = null;
+
+export function setPreviewDate(date: string | null): void {
+  previewDate = date;
+}
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (actingUser !== null) headers.set('X-User', encodeURIComponent(actingUser));
   if (asOfDate !== null) headers.set('X-As-Of', asOfDate);
+  if (previewDate !== null) headers.set('X-Preview', previewDate);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     throw new Error((await message(res)) || `${init?.method ?? 'GET'} ${path} -> ${res.status}`);

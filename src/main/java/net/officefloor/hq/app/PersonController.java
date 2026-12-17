@@ -836,6 +836,7 @@ public final class PersonController {
         boolean fixed = false;
         Map<Long, BigDecimal> figures = new java.util.LinkedHashMap<>();
         ClaimController.Late late = ClaimController.late(c, sheet);
+        Map<Long, List<ShareController.Share>> shares = ShareController.bySheet(c, sheet);
         for (ClaimController.Claim claim : claims) {
             if (!ClaimController.counts(claim, holds)) {
                 continue;
@@ -852,10 +853,49 @@ public final class PersonController {
             // earlier statement bound stays as it is): it no longer follows the sheet's today.
             figure = ClaimController.withLate(figure, late, claim);
             if (figure != null) {
-                total = total.add(figure);
+                // As the rollup counts it: the figure less the parts others hold of it.
+                BigDecimal own = figure;
+                for (ShareController.Share share : shares.getOrDefault(claim.id(), List.of())) {
+                    if (share.personId() != personId) {
+                        own = own.subtract(ShareController.part(figure, share.share()));
+                    }
+                }
+                total = total.add(own);
                 fixed = true;
             }
             figures.put(claim.id(), figure);
+        }
+        // Their parts of other people's counting claims shared with them, as the rollup counts them.
+        Map<Long, List<Hold>> allHolds = countingHoldsBySheet(c, sheet, today);
+        for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.claimsBySheet(c, sheet).entrySet()) {
+            if (e.getKey() == personId) {
+                continue;
+            }
+            for (ClaimController.Claim claim : e.getValue()) {
+                List<ShareController.Share> held = shares.getOrDefault(claim.id(), List.of());
+                if (held.stream().noneMatch(sh -> sh.personId() == personId)
+                        || !ClaimController.counts(claim, allHolds.getOrDefault(e.getKey(), List.of()))) {
+                    continue;
+                }
+                BigDecimal figure;
+                if (claim.due() != null) {
+                    figure = new BigDecimal(claim.due());
+                } else if (ClaimController.bound(claim)) {
+                    figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+                } else {
+                    figure = ClaimController.currentDue(c, sheet, claim.id());
+                }
+                figure = ClaimController.withLate(figure, late, claim);
+                if (figure == null) {
+                    continue;
+                }
+                for (ShareController.Share share : held) {
+                    if (share.personId() == personId) {
+                        total = total.add(ShareController.part(figure, share.share()));
+                        fixed = true;
+                    }
+                }
+            }
         }
         // As the screen shows it: n/a when the grade in force today has no rate today and no
         // counting claim has a figure.

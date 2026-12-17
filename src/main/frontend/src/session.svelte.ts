@@ -1,5 +1,5 @@
 // Who is signed in and which sheet is active, shared by every component.
-import { postJson, setActingUser, setAsOfDate } from './api/http';
+import { postJson, setActingUser, setAsOfDate, setPreviewDate } from './api/http';
 import { people, loadPeople, releaseClaimLocks } from './people.svelte';
 import { rates, loadRates } from './rates.svelte';
 import { periods, loadPeriods } from './periods.svelte';
@@ -18,11 +18,16 @@ import { locale, loadLocale } from './locale.svelte';
 
 // `today` is the date every figure is worked out at: the sheet's today, or the as-of date while one
 // is set (`asOf`, this screen's own: the sheet is shown as it stood at the end of that date).
+// `sheetToday` is the sheet's today as the sheet shows it (the as-of date under one), the date every
+// change uses; `preview` is this screen's own preview date: while it is set (and no as-of date is),
+// `today` is it, and every figure is worked out as if the sheet's today were that date.
 // `parent` is the sheet's parent sheet id ('' when none).
-export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null; parent: string; descendants: Descendants }>({
+export const session = $state<{ user: string | null; sheet: string | null; today: string | null; sheetToday: string | null; preview: string | null; archived: boolean; asOf: string | null; parent: string; descendants: Descendants }>({
   user: null,
   sheet: null,
   today: null,
+  sheetToday: null,
+  preview: null,
   archived: false,
   asOf: null,
   parent: '',
@@ -57,11 +62,14 @@ export function signIn(name: string): void {
   setActingUser(user);
   session.sheet = null;
   session.today = null;
+  session.sheetToday = null;
+  session.preview = null;
   session.archived = false;
   session.asOf = null;
   session.parent = '';
   session.descendants = noDescendants();
   setAsOfDate(null);
+  setPreviewDate(null);
   people.list = [];
   rates.list = [];
   rates.inherited = [];
@@ -88,7 +96,8 @@ export async function loadSheet(id: string): Promise<void> {
   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
   await Promise.all([loadPeople(res.id), loadRates(res.id), loadPeriods(res.id), loadSettings(res.id), loadDelegations(res.id), loadHolidays(res.id), loadGrades(res.id), loadNotes(res.id), loadVoidReasons(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadTags(res.id), loadLocale()]);
   session.sheet = res.id;
-  session.today = res.today;
+  session.sheetToday = res.today;
+  session.today = figuresDay();
   session.archived = res.archived;
   session.parent = res.parent ?? '';
   session.descendants = res.descendants ?? noDescendants();
@@ -102,8 +111,14 @@ export async function setToday(date: string): Promise<void> {
   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { date: value });
   // A new today may have auto closed periods past their grace days, and moves the plans' next dates.
   await Promise.all([loadPeriods(session.sheet), loadPlans(session.sheet)]);
-  if (res.today !== session.today) releaseClaimLocks();
-  session.today = res.today;
+  if (res.today !== session.sheetToday) releaseClaimLocks();
+  session.sheetToday = res.today;
+  session.today = figuresDay();
+}
+
+/** The date the screen's figures are worked out at: the preview date, else the sheet's today. */
+function figuresDay(): string | null {
+  return session.preview !== null && session.asOf === null ? session.preview : session.sheetToday;
 }
 
 /** Archive the active sheet (a steward only): everything stays visible and every change is refused. */
@@ -148,4 +163,35 @@ async function showAsOf(date: string | null): Promise<void> {
     throw e;
   }
   session.asOf = date;
+}
+
+/** Show every figure on this screen as if the sheet's today were a date, over the sheet's current
+ *  records (this screen only); every change still uses the sheet's real today. */
+export async function setPreview(date: string): Promise<void> {
+  if (session.sheet === null) throw new Error('Load a sheet first.');
+  const value = date.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) {
+    throw new Error('Enter the preview date as a date (YYYY-MM-DD).');
+  }
+  await showPreview(value);
+}
+
+/** Show the figures at the sheet's real today again. */
+export async function clearPreview(): Promise<void> {
+  if (session.sheet === null) throw new Error('Load a sheet first.');
+  await showPreview(null);
+}
+
+async function showPreview(date: string | null): Promise<void> {
+  const was = session.preview;
+  setPreviewDate(date);
+  session.preview = date;
+  try {
+    await loadSheet(session.sheet!);
+  } catch (e) {
+    setPreviewDate(was);
+    session.preview = was;
+    session.today = figuresDay();
+    throw e;
+  }
 }

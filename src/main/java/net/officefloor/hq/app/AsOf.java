@@ -30,6 +30,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class AsOf {
 
     static final String HEADER = "X-As-Of";
+    /** The preview date a screen shows its figures at: a read's figures as if it were the sheet's today. */
+    static final String PREVIEW_HEADER = "X-Preview";
     static final String REFUSAL = "The sheet is shown as of a date: clear the as-of date to change anything.";
 
     private static final AtomicLong NEXT = new AtomicLong();
@@ -51,6 +53,48 @@ public final class AsOf {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("Enter the as-of date as YYYY-MM-DD.");
         }
+    }
+
+    /**
+     * The preview date the screen sent (null when none, and while it shows the sheet as of a date):
+     * its figures are worked out as if the sheet's today were that date, over the sheet's current
+     * records. A change ignores it: it always uses the sheet's real today.
+     */
+    static LocalDate preview(Context ctx) {
+        if (requested(ctx) != null) {
+            return null;
+        }
+        String raw = ctx.header(PREVIEW_HEADER);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("Enter the preview date as YYYY-MM-DD.");
+        }
+    }
+
+    /**
+     * The sheet's figures over its current records, worked out as if its today were {@code date}, on
+     * a copy made for the call and dropped after it: nothing a change of today does happens.
+     */
+    static Rollup.Snapshot previewSnapshot(String sheet, LocalDate date) throws SQLException {
+        String schema;
+        synchronized (DDL) {
+            schema = copy(sheet, date, true);
+        }
+        Rollup.Snapshot[] out = new Rollup.Snapshot[1];
+        try {
+            Database.within(schema, () -> out[0] = Rollup.snapshot(sheet));
+        } catch (SQLException | RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        } finally {
+            drop(schema);
+        }
+        return out[0];
     }
 
     /** Wraps a change: refused while the screen shows the sheet as of a date. */
@@ -134,11 +178,12 @@ public final class AsOf {
     /** Copies the sheet as it stood at the end of {@code date} into a new schema; returns its name. */
     private static String build(String sheet, LocalDate date) throws SQLException {
         synchronized (DDL) {
-            return copy(sheet, date);
+            return copy(sheet, date, false);
         }
     }
 
-    private static String copy(String sheet, LocalDate date) throws SQLException {
+    /** {@code current}: the sheet's records as they are now, whatever the date (a preview). */
+    private static String copy(String sheet, LocalDate date, boolean current) throws SQLException {
         String schema = "ASOF_" + NEXT.incrementAndGet();
         String literal = "'" + sheet.replace("'", "''") + "'";
         try (Connection c = Database.dataSource().getConnection()) {
@@ -152,7 +197,7 @@ public final class AsOf {
                 }
             }
             // Where the sheet as of the date is: now, a snapshot, or nowhere (an empty sheet).
-            String source = today != null && !date.isBefore(today) ? "PUBLIC" : Snapshot.asOf(c, sheet, date);
+            String source = current || (today != null && !date.isBefore(today)) ? "PUBLIC" : Snapshot.asOf(c, sheet, date);
             try (Statement st = c.createStatement()) {
                 st.execute("CREATE SCHEMA " + schema);
                 for (String[] t : Snapshot.tables(c)) {

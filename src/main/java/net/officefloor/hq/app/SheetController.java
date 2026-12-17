@@ -33,7 +33,7 @@ public final class SheetController {
             }
         }
         try (Connection c = Database.dataSource().getConnection()) {
-            ctx.json(view(c, id));
+            ctx.json(view(c, id, AsOf.preview(ctx)));
         }
     }
 
@@ -109,13 +109,19 @@ public final class SheetController {
     /** The sheet as the screen shows it: its id, its today, whether it is archived and its parent sheet
      *  ("" when none; as it is now, even as of a date). */
     static Map<String, Object> view(Connection c, String id) throws SQLException {
+        return view(c, id, null);
+    }
+
+    /** As {@link #view(Connection, String)}; with a {@code preview} date the descendants' figures are
+     *  worked out as if their today were that date, over their current records. */
+    static Map<String, Object> view(Connection c, String id, LocalDate preview) throws SQLException {
         String parent;
         try (Connection p = Database.primary().getConnection()) {
             parent = SettingsController.parent(p, id);
         }
         return Map.of("id", id, "today", today(c, id).toString(), "archived", Archive.is(c, id),
                 "parent", parent == null ? "" : parent, "descendants",
-                descendants(id, Database.isAsOf() ? today(c, id) : null));
+                Database.isAsOf() ? descendants(id, today(c, id)) : descendants(id, null, preview));
     }
 
     /**
@@ -130,10 +136,16 @@ public final class SheetController {
      * sheet's own as of the date too (the screen's own are then left out).
      */
     static Map<String, Object> descendants(String id, LocalDate asOf) throws SQLException {
-        return Database.now(() -> familyFigures(id, asOf));
+        return descendants(id, asOf, null);
     }
 
-    private static Map<String, Object> familyFigures(String id, LocalDate asOf) throws SQLException {
+    /** As {@link #descendants(String, LocalDate)}; with a {@code preview} date (and no as-of date) each
+     *  descendant's figures are worked out over its current records as if its today were that date. */
+    static Map<String, Object> descendants(String id, LocalDate asOf, LocalDate preview) throws SQLException {
+        return Database.now(() -> familyFigures(id, asOf, preview));
+    }
+
+    private static Map<String, Object> familyFigures(String id, LocalDate asOf, LocalDate preview) throws SQLException {
         boolean withOwn = asOf != null;
         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
         seen.add(id);
@@ -163,7 +175,8 @@ public final class SheetController {
         Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
         Map<String, Integer> statuses = new java.util.TreeMap<>();
         for (String child : found) {
-            Rollup.Snapshot s = asOf == null ? Rollup.snapshot(child) : AsOf.snapshot(child, asOf);
+            Rollup.Snapshot s = asOf != null ? AsOf.snapshot(child, asOf)
+                    : preview != null ? AsOf.previewSnapshot(child, preview) : Rollup.snapshot(child);
             for (Rollup.Figures f : s.people().values()) {
                 members.add(Map.of("due", f.due(), "overdue", ClaimController.money(f.overdue()),
                         "keys", java.util.List.copyOf(f.keys()), "overdueCount", f.overdueCount()));
@@ -197,6 +210,7 @@ public final class SheetController {
             }
         }
         LocalDate date = asOf;
+        LocalDate preview = AsOf.preview(ctx);
         ctx.json(Database.now(() -> {
             boolean exists;
             try (Connection p = Database.primary().getConnection();
@@ -208,7 +222,8 @@ public final class SheetController {
             }
             Map<String, String> gradeDue = new java.util.TreeMap<>();
             if (exists) {
-                Rollup.Snapshot s = date == null ? Rollup.snapshot(other) : AsOf.snapshot(other, date);
+                Rollup.Snapshot s = date != null ? AsOf.snapshot(other, date)
+                        : preview != null ? AsOf.previewSnapshot(other, preview) : Rollup.snapshot(other);
                 Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
                 for (Rollup.Figures f : s.people().values()) {
                     if (!f.retired() && f.grade() != null) {
