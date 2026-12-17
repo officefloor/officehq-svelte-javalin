@@ -26,8 +26,8 @@ import java.util.regex.Pattern;
  * OPEN or PENDING claim can be voided (VOID), and a steward may void a SETTLED claim within 7 days of
  * its settling, when it keeps its frozen figure. A clerk's settling of a claim whose due is above the
  * clerk limit puts it in PENDING instead: a steward other than its opener approves it (SETTLED) or
- * rejects it with a reason (back to OPEN). A PENDING claim is handled like an OPEN one, except that
- * no statement binds it: it shows and totals its live figure. Only OPEN, PENDING and SETTLED
+ * rejects it with a reason (back to OPEN). A PENDING claim is handled like an OPEN one, and a
+ * statement binds it like any counting claim: while bound it shows and totals the bound figure. Only OPEN, PENDING and SETTLED
  * claims count toward the totals, and the OPEN and PENDING claims of a person dated within one of
  * their holds, and not bound by a statement, count toward none.
  * <p>
@@ -1627,7 +1627,7 @@ public final class ClaimController {
         }
     }
 
-    /** The claim's figure now: its settled due, else its bound figure when stated (and not PENDING), else live. */
+    /** The claim's figure now: its settled due, else its bound figure when stated, else live. */
     static BigDecimal figureOf(Connection c, String sheet, Claim claim) throws SQLException {
         if (claim.due() != null) {
             return new BigDecimal(claim.due());
@@ -1638,9 +1638,9 @@ public final class ClaimController {
         return currentDue(c, sheet, claim.id());
     }
 
-    /** Whether a statement binds the claim's figure: stated, and not PENDING (which is always live). */
+    /** Whether a statement binds the claim's figure: stated (OPEN, PENDING or SETTLED alike). */
     static boolean bound(Claim claim) {
-        return claim.stated() && !"PENDING".equals(claim.status());
+        return claim.stated();
     }
 
     /** The id of the claim's person. */
@@ -1654,15 +1654,15 @@ public final class ClaimController {
         }
     }
 
-    /** The claim's figure now, ignoring a settled due: its bound figure when stated (and not PENDING), else live. */
+    /** The claim's figure now, ignoring a settled due: its bound figure when stated, else live. */
     private static BigDecimal figure(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT stated, stated_due, status FROM claim WHERE id = ? AND sheet_id = ?")) {
+                "SELECT stated, stated_due FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
-                if (rs.getBoolean(1) && !"PENDING".equals(rs.getString(3))) {
+                if (rs.getBoolean(1)) {
                     return rs.getBigDecimal(2);
                 }
             }

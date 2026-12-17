@@ -17,8 +17,8 @@ export type Claim = { id: number; personId: number;
   due: string | null;
   /** The signed-in user who opened the claim; null until it is opened. */
   openedBy: string | null;
-  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a), except
-   *  while PENDING, when it shows its live figure (bound again if rejected back to OPEN). */
+  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a),
+   *  whether OPEN, PENDING or SETTLED. */
   stated: boolean;
   statedDue: string | null;
   /** The due-by, fixed when the claim was created: its date plus its person's own terms, else their grade's then, else the sheet's then. */
@@ -124,9 +124,9 @@ export function live(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Whether the last statement binds the claim's figure: stated, and not PENDING. */
+/** Whether the last statement binds the claim's figure: stated (OPEN, PENDING or SETTLED alike). */
 export function bound(c: Claim): boolean {
-  return c.stated && c.status !== 'PENDING';
+  return c.stated;
 }
 
 /** The person's claims that count toward the totals. */
