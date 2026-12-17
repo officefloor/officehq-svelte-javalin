@@ -1,0 +1,30 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 0293390e..20917bf1 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { people, money } from '../people.svelte';
++  import { people, money, watchedBy } from '../people.svelte';
+   import { session } from '../session.svelte';
+   import { personDue, overdueCents } from '../rates.svelte';
+   import { crews, crewDueCents } from '../crews.svelte';
+@@ -40,6 +40,10 @@
+     if (led.length === 0) return '';
+     return money(led.reduce((sum, c) => sum + crewDueCents(c, session.today), 0));
+   });
++  // The due-totals of the people the signed-in user watches, added up (n/a skipped); 0.00 when none.
++  let watchedDue = $derived(money(people.list
++    .filter((p) => watchedBy(p, session.user))
++    .reduce((sum, p) => sum + (personDue(p, session.today) ?? 0), 0)));
+ </script>
+ 
+ <header data-testid="header">
+@@ -52,5 +56,6 @@
+   <span>Mine due <strong data-testid="my-due-total">{fig(myDue)}</strong></span>
+   <span>Mine overdue <strong data-testid="my-overdue-total">{fig(myOverdue)}</strong></span>
+   <span>Crew due <strong data-testid="my-crew-due-total">{fig(myCrewDue)}</strong></span>
++  <span>Watched due <strong data-testid="watched-due-total">{fig(watchedDue)}</strong></span>
+   <span>My reviews <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+ </header>
