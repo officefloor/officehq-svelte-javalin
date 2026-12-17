@@ -1655,18 +1655,25 @@ public final class ClaimController {
                 if (pct == null) {
                     return null;
                 }
+                LocalDate roundingDate = rs.getDate(4).toLocalDate();
+                String mode = SettingsController.valueOn(c, sheet, "rounding", roundingDate);
                 BigDecimal due = rs.getBigDecimal(1).multiply(pct).movePointLeft(2)
-                        .setScale(2, rounding(rs.getDate(4).toLocalDate(), rs.getDate(5).toLocalDate()));
+                        .setScale(2, rounding(roundingDate, rs.getDate(5).toLocalDate(), mode == null ? null
+                                : "half-up".equals(mode) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN));
                 return due;
             }
         }
     }
 
     /**
-     * How a claim dated {@code claimDate} rounds its live figures: half up when it is dated before
-     * the policy date, half to even when on or after it.
+     * How a claim dated {@code claimDate} rounds its live figures: by the rounding mode in force on
+     * its date ({@code inForce}) when there is one; with none, half up when it is dated before the
+     * policy date, half to even when on or after it.
      */
-    static RoundingMode rounding(LocalDate claimDate, LocalDate policyDate) {
+    static RoundingMode rounding(LocalDate claimDate, LocalDate policyDate, RoundingMode inForce) {
+        if (inForce != null) {
+            return inForce;
+        }
         return claimDate.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
     }
 
@@ -1806,7 +1813,7 @@ public final class ClaimController {
         }
         long days = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today());
         long periods = days > 0 ? days / 30 : 0;
-        RoundingMode mode = rounding(claimDate, late.policyDate());
+        RoundingMode mode = rounding(claimDate, late.policyDate(), SettingsController.roundingOn(late.history(), claimDate));
         BigDecimal total = figure.setScale(2);
         for (long k = 1; k <= periods; k++) {
             BigDecimal pct = late.pctOn(dueBy.plusDays(30 * k));

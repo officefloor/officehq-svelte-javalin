@@ -2,7 +2,7 @@
 // from-date and to-date), and the dues they give.
 import { getJson, postJson } from './api/http';
 import { GRADES, people, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
-import { settings, graceOn, capOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
+import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
 
@@ -98,8 +98,11 @@ function policyDate(): string | null {
   return settings.policyDate || session.today;
 }
 
-/** Whether a claim dated `date` rounds half up (dated before the policy date); else half to even. */
+/** Whether a claim dated `date` rounds half up: by the rounding mode in force on its date when one
+ *  is; with none, half up when dated before the policy date, else half to even. */
 function halfUp(date: string): boolean {
+  const mode = roundingOn(date);
+  if (mode !== '') return mode === 'half-up';
   const policy = policyDate();
   return policy !== null && date < policy;
 }

@@ -28,7 +28,9 @@ import java.util.regex.Pattern;
  * user name (clerk, the default for any name, or steward). A clerk can settle a claim only when
  * its due is at or below the clerk limit (a due of n/a is within any limit); a steward settles any.
  * The policy date (blank: the sheet's today) decides how a claim's live figures round: a claim
- * dated before it rounds half up, one dated on or after it half to even. Period numbering from (a
+ * dated before it rounds half up, one dated on or after it half to even. The rounding mode (dated, key rounding;
+ * half-up or half-even; blank is none): a claim whose date has one in force rounds every live figure
+ * by it in place of the policy date. Period numbering from (a
  * date; blank is off): while set and the sheet's today is on or after it, a claim opened is
  * numbered within its period. The cap (two decimals; blank is none): a person's due-total is at
  * most it. Grace per grade (dated, key grace-&lt;grade&gt;; blank is none): a claim whose person's grade
@@ -61,9 +63,11 @@ public final class SettingsController {
     /** The settings that carry a figure, each recorded from a from-date. */
     static final List<String> DATED_KEYS = List.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C",
             "late-pct", "cap", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C",
-            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C");
+            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding");
     /** The actions of the permission matrix, in order, each with the roles the standing rule allows. */
     static final Map<String, String> PERMISSION_DEFAULTS = permissionDefaults();
+    /** The rounding modes a sheet may set (dated, key rounding; blank is none). */
+    private static final Set<String> ROUNDING_MODES = Set.of("half-up", "half-even");
     private static final BigDecimal START_FLOOR = new BigDecimal("1.00");
     private static final BigDecimal START_LATE_PCT = new BigDecimal("0.00");
     private static final int START_TERMS = 14;
@@ -274,6 +278,10 @@ public final class SettingsController {
             }
             cap = new BigDecimal(rawCap).setScale(2);
         }
+        String rawRounding = body == null || body.rounding() == null ? null : body.rounding().trim();
+        if (rawRounding != null && !rawRounding.isEmpty() && !ROUNDING_MODES.contains(rawRounding)) {
+            throw new BadRequestResponse("Enter the rounding mode as half-up or half-even, or leave it blank for none.");
+        }
         String rawThreshold = body == null || body.proofThreshold() == null ? null : body.proofThreshold().trim();
         BigDecimal threshold = null;
         if (rawThreshold != null && !rawThreshold.isEmpty()) {
@@ -429,6 +437,9 @@ public final class SettingsController {
             }
             if (rawCap != null) {
                 recordDated(ctx, c, sheet, "cap", cap == null ? null : cap.toPlainString(), froms, today);
+            }
+            if (rawRounding != null) {
+                recordDated(ctx, c, sheet, "rounding", rawRounding.isEmpty() ? null : rawRounding, froms, today);
             }
             if (rawThreshold != null) {
                 recordDated(ctx, c, sheet, "proof-threshold", threshold == null ? null : threshold.toPlainString(), froms,
@@ -716,6 +727,19 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
+    /**
+     * The rounding mode in force on the date, from the history read by {@link #history}; null when
+     * none (the claim then rounds by the policy date).
+     */
+    static java.math.RoundingMode roundingOn(Map<String, java.util.NavigableMap<java.time.LocalDate, String>> history,
+            java.time.LocalDate date) {
+        String v = valueOn(history, "rounding", date);
+        if (v == null) {
+            return null;
+        }
+        return "half-up".equals(v) ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.HALF_EVEN;
+    }
+
     /** The floor in force on the date: a claim's live due is at least it (1.00 before any is recorded). */
     static BigDecimal floorOn(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
         String v = valueOn(c, sheet, "floor", date);
@@ -948,7 +972,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
-            String fiscalStartMonth, String alertThreshold) {
+            String fiscalStartMonth, String alertThreshold, String rounding) {
     }
 
     public record RoleRequest(String user, String role) {

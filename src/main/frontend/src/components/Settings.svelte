@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, graceOn, proofThresholdOn, ownProofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
+    clerkLimitOn, capOn, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
   import { loadInheritedRates } from '../rates.svelte';
@@ -47,6 +47,8 @@
   let parentChanged = $state(false);
   let cap = $state(capOn(session.today));
   let capChanged = $state(false);
+  let rounding = $state(roundingOn(session.today));
+  let roundingChanged = $state(false);
   let proofThreshold = $state(proofThresholdOn(session.today));
   let proofThresholdChanged = $state(false);
   let noteThreshold = $state(noteThresholdOn(session.today));
@@ -56,7 +58,7 @@
   let perms = $state<Record<PermissionAction, string>>({ ...settings.permissions });
   let permsChanged = $state<Record<PermissionAction, boolean>>(noChanges());
   const noFroms = (): Record<DatedKey, string> =>
-    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '' });
+    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', rounding: '' });
   let froms = $state<Record<DatedKey, string>>(noFroms());
   let error = $state('');
   let saving = $state(false);
@@ -77,6 +79,7 @@
         gradeGrace: Object.fromEntries(GRADES.map((g) => [g, gradeGraceChanged[g] ? gradeGrace[g] : undefined])),
         gradeProofThreshold: Object.fromEntries(GRADES.map((g) => [g, gradeProofChanged[g] ? gradeProof[g] : undefined])),
         cap: capChanged ? cap : undefined,
+        rounding: roundingChanged ? rounding : undefined,
         graceDays: graceDaysChanged ? graceDays : undefined,
         pot: potChanged ? pot : undefined,
         alertThreshold: alertThresholdChanged ? alertThreshold : undefined,
@@ -90,6 +93,7 @@
       }, froms);
       latePctChanged = false;
       capChanged = false;
+      roundingChanged = false;
       graceDaysChanged = false;
       if (parentChanged) {
         session.parent = settings.parent;
@@ -237,6 +241,14 @@
       <input data-testid="setting-cap-from" placeholder="blank: the sheet's today" bind:value={froms['cap']} oninput={() => (error = '')} />
     </label>
     <label>
+      Rounding mode
+      <input data-testid="setting-rounding" placeholder="half-up, half-even, blank: none" bind:value={rounding} oninput={() => { error = ''; roundingChanged = true; }} onkeydown={() => { error = ''; roundingChanged = true; }} />
+    </label>
+    <label>
+      from
+      <input data-testid="setting-rounding-from" placeholder="blank: the sheet's today" bind:value={froms['rounding']} oninput={() => (error = '')} />
+    </label>
+    <label>
       Proof threshold
       <input data-testid="setting-proof-threshold" inputmode="decimal" placeholder="blank: none" bind:value={proofThreshold} oninput={() => { error = ''; proofThresholdChanged = true; }} onkeydown={() => { error = ''; proofThresholdChanged = true; }} />
     </label>
@@ -298,6 +310,8 @@
   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
 
   <p>Entry date: <span data-testid="setting-entry-date-current">{settings.entryDate}</span> (blank: off; while set, a new claim with no date takes it in place of the sheet's today)</p>
+
+  <p>Rounding mode in force: <span data-testid="setting-rounding-current">{roundingOn(session.today)}</span> (blank: none; a claim dated with one in force rounds by it, else by the policy date)</p>
 
   <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
 
