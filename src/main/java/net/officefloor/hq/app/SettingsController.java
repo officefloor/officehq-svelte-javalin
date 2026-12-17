@@ -25,7 +25,9 @@ import java.util.regex.Pattern;
  * on a new sheet. The late percent ({@code late-pct}) is charged on an overdue claim's figure for
  * every full 30 days it is overdue: a percent from 0.00 to 100.00 with up to two decimals (never
  * blank), 0.00 on a new sheet. The policy date ({@code policy-date}) decides how claims round (see
- * {@link ClaimController.Rounding}): a date (yyyy-mm-dd), or blank for the sheet's today. A role is assigned to a user name: {@code clerk} (the default for any
+ * {@link ClaimController.Rounding}): a date (yyyy-mm-dd), or blank for the sheet's today. Period
+ * numbering ({@code period-numbering-from}) numbers claims opened within their period from a date
+ * (yyyy-mm-dd) on, or is off when blank. A role is assigned to a user name: {@code clerk} (the default for any
  * name) or {@code steward}. Stewards settle any claim.
  */
 public final class SettingsController {
@@ -43,7 +45,7 @@ public final class SettingsController {
     record Role(String user, String role) {
     }
 
-    record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate, List<Role> roles) { // clerkLimit: null when there is no limit; policyDate: "" when blank
+    record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles) { // clerkLimit: null when there is no limit; policyDate, periodNumberingFrom: "" when blank
     }
 
     /** GET /api/sheets/{id}/settings — the clerk limit and the roles assigned on the sheet. */
@@ -57,6 +59,8 @@ public final class SettingsController {
             String latePct = ClaimController.money(latePct(c, sheet));
             LocalDate policy = policyDate(c, sheet);
             String policyDate = policy == null ? "" : policy.toString();
+            LocalDate numbering = periodNumberingFrom(c, sheet);
+            String numberingFrom = numbering == null ? "" : numbering.toString();
             List<Role> roles = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -67,11 +71,11 @@ public final class SettingsController {
                     }
                 }
             }
-            ctx.json(new Settings(limit, floor, terms, latePct, policyDate, roles));
+            ctx.json(new Settings(limit, floor, terms, latePct, policyDate, numberingFrom, roles));
         }
     }
 
-    /** POST /api/sheets/{id}/settings {key, value} — change a setting (clerk-limit, floor, terms, late-pct or policy-date). */
+    /** POST /api/sheets/{id}/settings {key, value} — change a setting (clerk-limit, floor, terms, late-pct, policy-date or period-numbering-from). */
     public static void set(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
@@ -84,6 +88,7 @@ public final class SettingsController {
             case "terms" -> "terms";
             case "late-pct" -> "late_pct";
             case "policy-date" -> "policy_date";
+            case "period-numbering-from" -> "period_numbering_from";
             default -> throw new BadRequestResponse("no such setting");
         };
         Object rawValue = body.get("value");
@@ -97,7 +102,7 @@ public final class SettingsController {
             int days = Integer.parseInt(text);
             value = days;
             shown = Integer.toString(days);
-        } else if (key.equals("policy-date")) {
+        } else if (key.equals("policy-date") || key.equals("period-numbering-from")) {
             if (text.isEmpty()) {
                 value = null;
                 shown = "";
@@ -106,7 +111,7 @@ public final class SettingsController {
                 try {
                     date = LocalDate.parse(text);
                 } catch (DateTimeParseException e) {
-                    throw new BadRequestResponse("the policy date must be a date (yyyy-mm-dd), or blank");
+                    throw new BadRequestResponse("the " + key.replace('-', ' ') + " must be a date (yyyy-mm-dd), or blank");
                 }
                 value = java.sql.Date.valueOf(date);
                 shown = date.toString();
@@ -218,6 +223,20 @@ public final class SettingsController {
                     throw new NotFoundResponse("load the sheet first");
                 }
                 return rs.getBigDecimal(1);
+            }
+        }
+    }
+
+    /** The sheet's period numbering from-date as set; null when blank (period numbering is off). */
+    static LocalDate periodNumberingFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                java.sql.Date d = rs.getDate(1);
+                return d == null ? null : d.toLocalDate();
             }
         }
     }

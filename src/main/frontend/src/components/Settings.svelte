@@ -16,8 +16,11 @@
     policyDate = $bindable(''),
   }: { sheetId: string; loaded: number; floor?: string; terms?: number; latePct?: string; policyDate?: string } = $props();
 
+  // The period numbering from-date ('' when off): from it on, claims opened are numbered within their period.
+  let numberingFrom = $state('');
+
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; roles: Role[] };
+  type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
 
   const ROLES = ['clerk', 'steward'];
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
@@ -39,6 +42,8 @@
   let lateTouched = false;
   let policyInput = $state('');
   let policyTouched = false;
+  let numberingInput = $state('');
+  let numberingTouched = false;
   let settingsError = $state('');
   let settingsSaving = $state(false);
   let roleUser = $state('');
@@ -64,6 +69,9 @@
     lateTouched = false;
     policyInput = '';
     policyTouched = false;
+    numberingFrom = '';
+    numberingInput = '';
+    numberingTouched = false;
     settingsError = '';
     roleError = '';
     getJson<Settings>(`${path}/settings`)
@@ -80,6 +88,8 @@
           if (!termsTouched) termsInput = String(s.terms);
           if (!lateTouched) lateInput = s.latePct;
           if (!policyTouched) policyInput = s.policyDate;
+          numberingFrom = s.periodNumberingFrom;
+          if (!numberingTouched) numberingInput = s.periodNumberingFrom;
         }
       })
       .catch(() => {
@@ -119,12 +129,18 @@
       settingsError = 'Type the policy date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
       return;
     }
+    const numberingValue = numberingInput.trim();
+    if (numberingValue !== '' && !DATE.test(numberingValue)) {
+      settingsError = 'Type the period numbering date as yyyy-mm-dd, or leave it blank for none.';
+      return;
+    }
     const changes: { key: string; value: string }[] = [];
     if (limitTouched || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
     if (floorValue !== '' && (floorTouched || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
     if (lateValue !== '' && (lateTouched || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
+    if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
     const path = base;
     settingsSaving = true;
     try {
@@ -142,6 +158,10 @@
           policyDate = saved.value;
           policyInput = saved.value;
           policyTouched = false;
+        } else if (saved.key === 'period-numbering-from') {
+          numberingFrom = saved.value;
+          numberingInput = saved.value;
+          numberingTouched = false;
         } else if (saved.key === 'late-pct') {
           latePct = saved.value;
           lateInput = saved.value;
@@ -288,6 +308,24 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-policy-date-current">{policyDate}</strong>{policyDate === '' ? "the sheet's today" : ''}</span>
+    <label>
+      Period numbering from
+      <input
+        data-testid="setting-period-numbering-from"
+        placeholder="blank: off"
+        bind:value={numberingInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          numberingTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          numberingTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-period-numbering-from-current">{numberingFrom}</strong>{numberingFrom === '' ? 'off' : ''}</span>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
   </form>

@@ -4,12 +4,12 @@
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
-    number: number | null; // given when opened; none for a draft or a voided claim
+    number: string | null; // given when opened ("7", or "P2-1"/"X-1" while period numbering is on); none for a draft
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
     openedBy: string | null; // the user who opened it; none for a draft; a voided claim keeps it
     stated: boolean; // bound to a figure by its person's last statement
     statedDue: string | null; // the figure it was bound to; null when unbound or it had none
-    corrects: number | null; // a correction (a negative amount): the number of the settled claim it corrects
+    corrects: string | null; // a correction (a negative amount): the number of the settled claim it corrects
   };
 
   /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
@@ -203,7 +203,7 @@
       return;
     }
     const corrects = formCorrects.trim();
-    if (corrects && !/^\d{1,9}$/.test(corrects)) {
+    if (corrects.length > 220) {
       formError = 'Type the number of the claim it corrects.';
       return;
     }
@@ -263,7 +263,7 @@
   </label>
   <label>
     Corrects
-    <input data-testid="claim-form-corrects" inputmode="numeric" placeholder="claim no." bind:value={formCorrects} oninput={() => (formError = '')} />
+    <input data-testid="claim-form-corrects" placeholder="claim no." bind:value={formCorrects} oninput={() => (formError = '')} />
   </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
