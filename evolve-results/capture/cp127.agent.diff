@@ -1,0 +1,72 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index f7dbd27b..da02f1e3 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -9,11 +9,15 @@
+     statusCounts,
+     dueTotal,
+     overdueTotal,
++    myDue,
++    myOverdue,
+   }: {
+     peopleCount: number; // every person on the sheet, retired included
+     statusCounts: Map<string, number>; // claims by status, as the summary counts them
+     dueTotal: number; // the sheet's due-total, in cents
+     overdueTotal: number; // the sheet's overdue-total, in cents
++    myDue: string; // the signed-in user's own person's due-total, shown; '' with no such person
++    myOverdue: string; // the signed-in user's own person's overdue-total, shown; '' with no such person
+   } = $props();
+ </script>
+ 
+@@ -24,6 +28,8 @@
+   {/each}
+   <span>Due: <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
+   <span>Overdue: <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
++  <span>My due: <strong data-testid="my-due-total">{myDue}</strong></span>
++  <span>My overdue: <strong data-testid="my-overdue-total">{myOverdue}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 74bc745f..3ff769e4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -14,7 +14,7 @@
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
+   import Consolidated from './Consolidated.svelte';
+-  import { viewToday } from '../session.svelte';
++  import { session, viewToday } from '../session.svelte';
+ 
+   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
+   // again re-reads the list from the store.
+@@ -425,6 +425,20 @@
+   // The sheet's due-total: the people's due-totals, n/a being no figure, trimmed.
+   const dueTotal = $derived(trimmedSum([...dueByPerson.values()].filter((d): d is number => d !== null)));
+ 
++  // The signed-in user's own person: the one whose name or an alias is the user's name, compared
++  // without regard to case; null when there is none.
++  const myPerson = $derived.by(() => {
++    const me = session.user.trim().toLowerCase();
++    if (!me) return null;
++    return (
++      people.find((p) => p.name.toLowerCase() === me) ??
++      people.find((p) => (aliasesByPerson.get(p.id) ?? []).some((a) => a.toLowerCase() === me)) ??
++      null
++    );
++  });
++  const myDue = $derived(myPerson ? showDue(dueByPerson.get(myPerson.id)) : '');
++  const myOverdue = $derived(myPerson ? formatCents(overdueByPerson.get(myPerson.id)?.total ?? 0) : '');
++
+   // The summary's figures: each person not retired with their grade today and due-total, and the
+   // sheet's claims counted by status.
+   const summaryGrades = $derived(
+@@ -1225,7 +1239,7 @@
+   }
+ </script>
+ 
+-<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} />
++<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} />
+ <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
+ 
+ <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
