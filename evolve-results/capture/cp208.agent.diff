@@ -1,0 +1,75 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 954e20c0..a1d3b440 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -312,8 +312,9 @@ public final class ClaimController {
+      * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, void, delete or restore the claim.
+      * A DRAFT claim can be deleted (DELETED: it counts nowhere and can only be restored); on the
+      * sheet's today it was deleted it can be restored to DRAFT, on a later day that is refused. A change its
+-     * current status does not allow is refused (409) and writes nothing. Opening gives the claim the
+-     * sheet's next number; a voided claim keeps its number (it is never given out again).
++     * current status does not allow is refused (409) and writes nothing. Settling or approving gives
++     * an unnumbered claim the next number in its sequence (an OPEN, PENDING or REVIEW claim has none);
++     * a voided claim keeps its number (it is never given out again).
+      */
+     public static void changeStatus(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+@@ -735,17 +736,10 @@ public final class ClaimController {
+                 toReview = live != null && live.compareTo(reviewThreshold) > 0;
+             }
+         }
+-        String audited = number;
++        // A claim is numbered when it is settled or approved, not when it is opened.
+         if (t == Transition.OPEN) {
+-            if (!toReview) {
+-                number = nextNumber(c, sheet, dueBy);
+-                audited = number;
+-            }
+             openedBy = user;
+         }
+-        if (t == Transition.REVIEW) {
+-            number = nextNumber(c, sheet, dueBy);
+-        }
+         // Settling fixes the claim's due at the figure it has then: the due a statement bound it
+         // to (its late charge and floor included), else the rate its person's grade has for the
+         // claim's date (none when no rate applies) raised to the floor, with the late charge it has
+@@ -783,6 +777,12 @@ public final class ClaimController {
+             due = frozen;
+         }
+         boolean settles = "SETTLED".equals(to);
++        // Settling (or approving) gives an unnumbered claim the next number in its sequence;
++        // a claim already numbered keeps its number.
++        if (settles && number == null) {
++            number = nextNumber(c, sheet, dueBy);
++        }
++        String audited = number;
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE claim SET status = ?, number = ?, due = ?, opened_by = ?,"
+                         + " void_reason = CASE WHEN ? THEN ? ELSE void_reason END WHERE id = ?")) {
+@@ -1390,7 +1390,7 @@ public final class ClaimController {
+      * POST /api/sheets/{id}/claims/{claimId}/split — body {@code {"amount": "n.nn"}}: splits an amount
+      * (more than 0.00 and less than the claim's amount) off an OPEN claim. The claim keeps the rest of
+      * its amount and loses any figure a statement bound it to; a new OPEN claim of the same person
+-     * with the split-off amount, the same date and note, the next number, opened by the signed-in
++     * with the split-off amount, the same date and note, no number (it is numbered when settled), opened by the signed-in
+      * user, its due-by fixed now from the terms in force on the date, and naming the original's
+      * number as split-from, is listed as the person's newest claim. A claim that is not OPEN, a
+      * deferred claim, one in a closed period, or a user whose role may not open a claim, is refused
+@@ -1477,7 +1477,7 @@ public final class ClaimController {
+             ps.executeUpdate();
+         }
+         LocalDate dueBy = dueByFor(c, sheet, original.personId(), claimDate);
+-        String number = nextNumber(c, sheet, dueBy);
++        String number = null; // numbered when it is settled
+         long newId;
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number,"
+@@ -1509,7 +1509,7 @@ public final class ClaimController {
+         Claim made = claimById(c, newId);
+         return new Split(kept, made, newId, () -> {
+             audit("CLAIM_SPLIT", sheet, user, person, new Valid(rest, claimDate, original.note(), null),
+-                    original.number(), "into=" + number);
++                    original.number(), "into=" + (number == null ? "" : number));
+             audit("CLAIM_OPENED", sheet, user, person, new Valid(part, claimDate, original.note(), null), number);
+         });
+     }
