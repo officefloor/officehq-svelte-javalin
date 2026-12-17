@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, signIn } from '../session.svelte';
   import { postJson } from '../api/http';
+  import People from '../components/People.svelte';
 
   let nameInput = $state('');
   let signinError = $state('');
@@ -8,6 +9,7 @@
   let sheetError = $state('');
   let loading = $state(0);
   let todayInput = $state('');
+  let loaded = $state(0);
 
   type Sheet = { id: string; today: string };
 
@@ -36,6 +38,7 @@
         session.sheetId = sheet.id;
         session.today = sheet.today;
         todayInput = sheet.today;
+        loaded++;
       }
     } catch {
       if (ticket === loading) sheetError = 'The sheet could not be loaded.';
@@ -96,6 +99,8 @@
       </label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
+
+    <People sheetId={session.sheetId} {loaded} />
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}
