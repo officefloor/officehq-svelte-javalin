@@ -1,0 +1,64 @@
+{
+  "checkpoint": 62,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp62_archive-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ba3ab663734dd241801c40c170bae46c102140c2",
+  "reset_sha": "",
+  "preagent_sha": "755af5a642a7e1c49b04b86e382481cc83172267",
+  "prev_sha": "755af5a642a7e1c49b04b86e382481cc83172267",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7244151999999999,
+    "input_tokens": 6,
+    "output_tokens": 829,
+    "cache_read_tokens": 122707,
+    "cache_creation_tokens": 1351,
+    "num_turns": 2,
+    "duration_ms": 12096,
+    "duration_api_ms": 87939,
+    "model": "claude-opus-5-5",
+    "session_id": "ec19861d-8a45-41e3-b871-88bea931cec0",
+    "stop_reason": "success",
+    "result_text": "A steward can now archive a sheet, and once it's archived every change to it is refused. `bin/e2e` passes all 4 tests in the spec.\n\n**What I changed:**\n- **Stored data:** a new migration, `V44__sheet_archived.sql`, adds an `archived` yes/no column to the sheet, defaulting to no.\n- **Server** (`SheetController`, wired up in `Application`):\n  - **Archiving:** a new `POST /api/sheets/{id}/archive` lets a steward archive the sheet and writes `SHEET_ARCHIVED sheet=<id> by=<user>` to the audit file. Anyone else is refused. Archiving a sheet that's already archived is also refused.\n  - **Refusing changes:** a check now runs before every change request, next to the existing viewer check. On an archived sheet it refuses the change before anything is read or written. That covers setting today, people, claims, rates, settings, periods, statements, holds, the paste box and the quick-add bar.\n  - **Bulk actions:** these are handled the way they already are for viewers. Open and settle still go through but refuse every chosen claim, so the screen shows `0` done and `N` refused.\n  - **Loading:** the sheet now returns `archived`, so it shows correctly after a re-load.\n- **Front end** (`Home.svelte`): next to the sheet's today there is an \"Archived: yes/no\" display (`sheet-archived`) and an \"Archive sheet\" button (`sheet-archive`). A refused archive shows the sheet's error.\n\n**Choices you may want to revisit:**\n- Watching or unwatching a person is also refused on an archived sheet, because it saves a change like everything else. Watches are per user, so you might want to allow them.\n- There's no way to un-archive a sheet; the request didn't ask for one.\n- The archive check runs just before each change rather than inside it. A change already in flight when a steward archives the sheet could still go through.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7244151999999999,
+        "num_turns": 2,
+        "duration_ms": 12096,
+        "duration_api_ms": 87939,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp62.agent.jsonl",
+  "agent_diff_file": "cp62.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
