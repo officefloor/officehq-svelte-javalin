@@ -82,6 +82,9 @@
   let watched = $state<Set<number>>(new Set());
   const watchToggling = new Set<number>();
   const holding = new Set<number>();
+  // The person chosen on each person's row to merge them into, by person id.
+  let mergeInto = $state<Record<number, string>>({});
+  const merging = new Set<number>();
   // The hold from- and to-dates typed on each person's row (blank from: the sheet's today; blank to: open-ended).
   let holdFrom = $state<Record<number, string>>({});
   let holdTo = $state<Record<number, string>>({});
@@ -772,6 +775,50 @@
     }
   }
 
+  // Merge the person into the one chosen on their row (a steward only; not into themselves, nor
+  // when either is retired). Their row goes, and the people, claims, patrons and aliases are re-read.
+  async function merge(person: Person): Promise<void> {
+    if (merging.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const intoId = Number(mergeInto[person.id] ?? '');
+    if (!intoId) {
+      personErrors[person.id] = 'Choose the person to merge into.';
+      return;
+    }
+    if (intoId === person.id) {
+      personErrors[person.id] = 'A person cannot be merged into themselves.';
+      return;
+    }
+    merging.add(person.id);
+    const path = base;
+    const sheetPath = `/api/sheets/${encodeURIComponent(sheetId)}`;
+    try {
+      await postJson(`${path}/${person.id}/merge`, { intoId });
+      if (path !== base) return;
+      const [list, claimList, patronRows, aliasRows] = await Promise.all([
+        getJson<Person[]>(path),
+        getJson<Claim[]>(`${sheetPath}/claims`),
+        getJson<Patron[]>(`${sheetPath}/patrons`),
+        getJson<Alias[]>(`${sheetPath}/aliases`),
+      ]);
+      if (path !== base) return;
+      people = list;
+      claims = claimList;
+      patronLinks = patronRows;
+      aliasList = aliasRows;
+      delete mergeInto[person.id];
+      delete selectedPeople[person.id];
+    } catch (e) {
+      if (path !== base) return;
+      if (e instanceof HttpError && e.status === 403) personErrors[person.id] = 'Only a steward may merge people.';
+      else if (e instanceof HttpError && e.status === 422) personErrors[person.id] = 'These people cannot be merged.';
+      else personErrors[person.id] = 'The person could not be merged.';
+    } finally {
+      merging.delete(person.id);
+    }
+  }
+
   $effect(() => {
     const path = base;
     const claimsPath = claimsBase;
@@ -798,6 +845,7 @@
     patronChoice = {};
     patronErrors = {};
     retireDates = {};
+    mergeInto = {};
     quickError = '';
     pasteError = '';
     pasteAdded = null;
@@ -1156,6 +1204,18 @@
               {/each}
             </select>
             <button type="button" data-testid="person-patron-add" onclick={() => addPatron(person)}>Add patron</button>
+            <select
+              data-testid="person-merge-into"
+              aria-label="Merge into"
+              bind:value={mergeInto[person.id]}
+              onchange={() => delete personErrors[person.id]}
+            >
+              <option value="">Merge into…</option>
+              {#each people as other (other.id)}
+                <option value={String(other.id)}>{other.name}</option>
+              {/each}
+            </select>
+            <button type="button" data-testid="person-merge" onclick={() => merge(person)}>Merge</button>
             {#if patronErrors[person.id]}<p data-testid="person-patron-error">{patronErrors[person.id]}</p>{/if}
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>

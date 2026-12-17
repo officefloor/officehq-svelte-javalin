@@ -50,6 +50,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+            config.routes.post("/api/sheets/{id}/people/{personId}/merge", MergeController::merge);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::toggle);
             config.routes.get("/api/sheets/{id}/watches", WatchController::list);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
