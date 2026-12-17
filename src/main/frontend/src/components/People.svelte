@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { claimDueCents, counts, overdue, roundOn, type Claim } from './Claims.svelte';
+  import Claims, { claimDueCents, counts, isOpen, overdue, roundOn, type Claim } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -19,7 +19,7 @@
     statedTotal: string | null; // the last statement's due-total; null before the first
     statementDate: string | null; // the sheet's today when the last statement was taken
     retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
-    held: boolean; // on hold: their OPEN claims count in no live total; SETTLED ones still do
+    held: boolean; // on hold: their OPEN and PENDING claims count in no live total; SETTLED ones still do
   };
 
   let people = $state<Person[]>([]);
@@ -73,9 +73,9 @@
   const claimsBase = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
 
   const heldIds = $derived(new Set(people.filter((p) => p.held).map((p) => p.id)));
-  // Whether a claim counts in the live totals: counting, and not an OPEN claim of a held person.
+  // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim of a held person.
   function live(c: Claim): boolean {
-    return counts(c) && !(c.status === 'OPEN' && heldIds.has(c.personId));
+    return counts(c) && !(isOpen(c) && heldIds.has(c.personId));
   }
 
   const claimsByPerson = $derived.by(() => {

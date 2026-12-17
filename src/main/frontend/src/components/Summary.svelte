@@ -16,7 +16,6 @@
     statusCounts: Map<string, number>; // claims by status
   } = $props();
 
-  // PENDING is listed so the panel covers every status a claim may be reported with; none is made today.
   const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
   const byGrade = $derived.by(() => {

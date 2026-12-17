@@ -2,7 +2,7 @@
   import { cents, dueCents } from '../money';
   import { gradeOn, rateOn, type DatedGrade, type Rate } from './Rates.svelte';
 
-  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     number: string | null; // given when opened ("7", or "P2-1"/"X-1" while period numbering is on); none for a draft
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
@@ -12,9 +12,14 @@
     corrects: string | null; // a correction (a negative amount): the number of the settled claim it corrects
   };
 
-  /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
+  /** Only open (OPEN or PENDING) and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
   export function counts(claim: Claim): boolean {
-    return claim.status === 'OPEN' || claim.status === 'SETTLED';
+    return isOpen(claim) || claim.status === 'SETTLED';
+  }
+
+  /** A claim is open when OPEN, or PENDING a steward's approval (it is handled like an OPEN one). */
+  export function isOpen(claim: Claim): boolean {
+    return claim.status === 'OPEN' || claim.status === 'PENDING';
   }
 
   /**
@@ -45,7 +50,8 @@
     if (claim.due !== null) return cents(claim.due);
     const halfUp = rounding < late.policyDate;
     let figure: number;
-    if (claim.stated && claim.statedDue !== null) {
+    // A PENDING claim is not bound by a statement: it shows its live figure.
+    if (claim.stated && claim.statedDue !== null && claim.status !== 'PENDING') {
       figure = cents(claim.statedDue);
     } else {
       const grade = gradeOn(grades, claim.date);
@@ -69,7 +75,7 @@
 
   /** The late charge in cents on an OPEN claim's figure: the late percent for every full 30 days overdue. */
   function lateCents(claim: Claim, figure: number, late: Late, halfUp: boolean): number {
-    if (claim.status !== 'OPEN' || figure < 0) return 0; // a correction gains no late charge
+    if (!isOpen(claim) || figure < 0) return 0; // a correction gains no late charge
     const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
     if (periods <= 0) return 0;
     const pct = (cents(late.pct) * periods).toString().padStart(3, '0');
@@ -82,9 +88,9 @@
     return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
   }
 
-  /** A claim is overdue when it is OPEN and its due-by is before the sheet's today. */
+  /** A claim is overdue when it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
   export function overdue(claim: Claim, terms: number, today: string): boolean {
-    return claim.status === 'OPEN' && dueBy(claim, terms) < today;
+    return isOpen(claim) && dueBy(claim, terms) < today;
   }
 </script>
 
@@ -92,6 +98,7 @@
   import { HttpError, postJson } from '../api/http';
   import { SIGNED_AMOUNT, formatCents } from '../money';
   import { periodOf, type Period } from './Periods.svelte';
+  import { session } from '../session.svelte';
 
   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
   // claim the server stored back to the owner of the list.
@@ -134,6 +141,8 @@
   let saving = $state(false);
   // The error of the last status action taken on a claim, by claim id.
   let actionErrors = $state<Record<number, string>>({});
+  // The reason typed for rejecting a pending claim, by claim id.
+  let rejectReasons = $state<Record<number, string>>({});
   // Claims with a status action still waiting for its answer; a second press meanwhile is ignored.
   const changing = new Set<number>();
 
@@ -168,25 +177,40 @@
     formError = '';
   }
 
-  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void'): Promise<void> {
+  type Action = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+  const DONE: Record<Action, string> = {
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
+  };
+
+  async function changeStatus(claim: Claim, action: Action): Promise<void> {
     if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const reason = (rejectReasons[claim.id] ?? '').trim();
+    if (action === 'reject' && !reason) {
+      actionErrors[claim.id] = 'Type the reason for rejecting it.';
+      return;
+    }
     changing.add(claim.id);
     const path = base;
-    delete actionErrors[claim.id];
     try {
-      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/${action}`, {});
-      if (path === base) onsaved(saved);
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/${action}`, action === 'reject' ? { reason } : {});
+      if (path === base) {
+        if (action === 'reject') delete rejectReasons[claim.id];
+        onsaved(saved);
+      }
     } catch (e) {
       if (path === base)
         actionErrors[claim.id] =
           e instanceof HttpError && e.status === 403 && action === 'settle'
             ? 'You opened this claim, so someone else must settle it.'
-            : e instanceof HttpError && e.status === 422 && action === 'settle'
-            ? "Its due is above the clerk limit, so only a steward can settle it."
+            : e instanceof HttpError && e.status === 403 && claim.openedBy === session.user && action === 'approve'
+            ? 'You opened this claim, so another steward must approve it.'
+            : e instanceof HttpError && e.status === 403
+            ? `Only a steward can ${action} a pending claim.`
             : e instanceof HttpError && e.status === 423
             ? "The claim's period is closed."
             : e instanceof HttpError && e.status === 409
-            ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
+            ? `A ${claim.status} claim cannot be ${DONE[action]}.`
             : 'The claim could not be changed.';
     } finally {
       changing.delete(claim.id);
@@ -289,6 +313,10 @@
       <span data-testid="claim-status">{claim.status}</span>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-approve" onclick={() => changeStatus(claim, 'approve')}>Approve</button>
+      <input data-testid="claim-reject-reason" aria-label="Reason for rejecting" placeholder="reason"
+        bind:value={rejectReasons[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-reject" onclick={() => changeStatus(claim, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" onclick={() => changeStatus(claim, 'void')}>Void</button>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>

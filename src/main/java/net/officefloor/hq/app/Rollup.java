@@ -19,7 +19,8 @@ import java.util.Objects;
  * due-total, figured exactly as the screen shows them.
  *
  * <ul>
- * <li>A person's claimed is the sum of the amounts of their counting (OPEN or SETTLED) claims.</li>
+ * <li>A person's claimed is the sum of the amounts of their counting (OPEN, PENDING or SETTLED) claims;
+ * a PENDING claim counts as open everywhere, but is never bound by a statement.</li>
  * <li>A person's due-total is the sum of their counting claims' figures (a settled claim's frozen
  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
  * the grade the person had on the claim's date in force on that date, at least the sheet's floor; none counts as 0.00),
@@ -27,7 +28,7 @@ import java.util.Objects;
  * the person has on the sheet's today has no rate in force then and no counting claim has a figure
  * (frozen, bound, or live at the rate of an earlier grade).</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
- * <li>While a person is held, their OPEN claims count in none of these (nor in a period's
+ * <li>While a person is held, their OPEN (and PENDING) claims count in none of these (nor in a period's
  * due-total); their SETTLED claims still do.</li>
  * </ul>
  *
@@ -129,7 +130,7 @@ public final class Rollup {
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + " FROM claim c "
                         + "JOIN person p ON p.id = c.person_id "
-                        + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status = 'OPEN' AND NOT p.held))"
+                        + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status IN ('OPEN', 'PENDING') AND NOT p.held))"
                         + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, java.sql.Date.valueOf(from));
@@ -160,7 +161,8 @@ public final class Rollup {
         if (settled != null) {
             return settled;
         }
-        BigDecimal base = bound != null ? bound : ClaimController.liveDue(amount, rateOn(gradeRates, date), floor, mode);
+        // A PENDING claim is not bound by a statement: it shows its live figure.
+        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.liveDue(amount, rateOn(gradeRates, date), floor, mode);
         return late.withCharge(status, date, base, mode);
     }
 
@@ -210,7 +212,7 @@ public final class Rollup {
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + " FROM claim c "
                         + "JOIN person p ON p.id = c.person_id "
-                        + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status = 'OPEN' AND NOT p.held))")) {
+                        + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status IN ('OPEN', 'PENDING') AND NOT p.held))")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

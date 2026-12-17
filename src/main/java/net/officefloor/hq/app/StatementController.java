@@ -16,8 +16,8 @@ import java.util.Map;
 
 /**
  * A person's statement. Taking one records their due-total at that moment and binds each of their
- * claims that counts (OPEN or SETTLED) to the figure it has then: a settled claim's frozen due, a
- * claim already bound its bound figure, otherwise its amount at the rate of the grade the person had
+ * claims that counts (OPEN, PENDING or SETTLED) to the figure it has then: a settled claim's frozen due, a
+ * claim already bound its bound figure (a PENDING claim its live one: while pending it is not bound), otherwise its amount at the rate of the grade the person had
  * on the claim's date, in force on that date. From then on the claim shows and totals that figure, whatever later
  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
  * does not count (nor, while the person is held, an OPEN one) is left unbound (live again).
@@ -82,13 +82,14 @@ public final class StatementController {
                     while (rs.next()) {
                         String status = rs.getString(2);
                         // While the person is held, their OPEN claims do not count either.
-                        if (!(status.equals("SETTLED") || (status.equals("OPEN") && !held))) {
+                        if (!(status.equals("SETTLED") || (ClaimController.isOpen(status) && !held))) {
                             binds.add(new Bind(rs.getLong(1), false, null));
                             continue;
                         }
                         java.math.RoundingMode mode = rounding.mode(rs.getDate(9).toLocalDate());
                         BigDecimal settled = rs.getBigDecimal(4);
-                        BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
+                        // A PENDING claim is not bound by an earlier statement: it is bound now to its live figure.
+                        BigDecimal bound = rs.getBoolean(5) && !status.equals("PENDING") ? rs.getBigDecimal(6) : null;
                         BigDecimal figure = settled != null ? settled
                                 : bound != null ? bound
                                 : ClaimController.liveDue(rs.getBigDecimal(3), rs.getBigDecimal(7), floor, mode);
