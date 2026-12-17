@@ -1,0 +1,446 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 0179bc80..0f7f00c3 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -186,6 +186,7 @@
+   import { SIGNED_AMOUNT, formatCents } from '../money';
+   import { periodOf, type Period } from './Periods.svelte';
+   import { session } from '../session.svelte';
++  import type { Template } from './Templates.svelte';
+ 
+   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
+   // claim the server stored back to the owner of the list.
+@@ -203,6 +204,7 @@
+     periods,
+     people,
+     voidReasons,
++    templates,
+     selected = $bindable(),
+     onsaved,
+   }: {
+@@ -219,6 +221,7 @@
+     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its due-by
+     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
+     voidReasons: string[]; // the sheet's void reasons: while there are any, a void needs one of them
++    templates: Template[]; // the sheet's claim templates a claim can be added from
+     selected: Record<number, boolean>; // the claims ticked for a bulk action, by claim id
+     onsaved: (claim: Claim) => void;
+   } = $props();
+@@ -698,6 +701,39 @@
+     }
+   }
+ 
++  // The template chosen to add a claim from.
++  let templateChoice = $state('');
++
++  // The add-from-template button: a DRAFT claim with the template's amount and note as stored
++  // now, dated like a claim with no date; refused by the same rules as the claim form.
++  async function addFromTemplate(): Promise<void> {
++    if (saving) return;
++    formError = '';
++    const name = templateChoice;
++    if (!name) {
++      formError = 'Choose a template.';
++      return;
++    }
++    const path = base;
++    saving = true;
++    try {
++      const saved = await postJson<Claim>(`${path}/people/${personId}/claims/from-template`, { template: name });
++      if (path === base) onsaved(saved);
++    } catch (e) {
++      if (path !== base) return;
++      formError =
++        e instanceof HttpError && e.status === 404
++          ? 'That template is no longer on the sheet.'
++          : e instanceof HttpError && e.status === 423
++          ? 'That date is inside a closed period.'
++          : e instanceof HttpError && e.status === 422
++          ? 'That date is after the person retired.'
++          : 'The claim could not be added.';
++    } finally {
++      saving = false;
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return; // a second submit before the first has answered
+@@ -793,6 +829,16 @@
+   {#if formError}<p data-testid="claim-form-error">{formError}</p>{/if}
+ </form>
+ 
++<div data-testid="claim-template">
++  <select data-testid="claim-template-select" aria-label="Template" bind:value={templateChoice} onchange={() => (formError = '')}>
++    <option value="">Template…</option>
++    {#each templates as t (t.name)}
++      <option value={t.name}>{t.name}</option>
++    {/each}
++  </select>
++  <button type="button" data-testid="claim-template-add" disabled={saving} onclick={addFromTemplate}>Add from template</button>
++</div>
++
+ <ul data-testid="claims-list">
+   {#each claims as claim (claim.id)}
+     <li data-testid="claim-row-{claim.id}">
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index adb35edb..5716b7e5 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -8,6 +8,7 @@
+   import Delegations from './Delegations.svelte';
+   import Holidays from './Holidays.svelte';
+   import VoidReasons from './VoidReasons.svelte';
++  import Templates, { type Template } from './Templates.svelte';
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
+   import { viewToday } from '../session.svelte';
+@@ -33,6 +34,7 @@
+ 
+   let people = $state<Person[]>([]);
+   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
++  let templates = $state<Template[]>([]); // the sheet's claim templates, by name
+   let voidReasons = $state<string[]>([]); // the sheet's void reasons, in the order they were added
+   let knownTags = $state<string[]>([]); // every tag ever used on the sheet, as the store held them when loaded
+   let rateList = $state<Rate[]>([]);
+@@ -938,6 +940,7 @@
+ <Delegations {sheetId} {loaded} />
+ <Holidays {sheetId} {loaded} />
+ <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
++<Templates {sheetId} {loaded} bind:templates />
+ 
+ <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
+ 
+@@ -1154,7 +1157,7 @@
+             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
+           </td>
+           <td>
+-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} {periods} {people} {voidReasons} bind:selected={selectedClaims} onsaved={claimSaved} />
++            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} {periods} {people} {voidReasons} {templates} bind:selected={selectedClaims} onsaved={claimSaved} />
+           </td>
+         </tr>
+       {/each}
+diff --git a/src/main/frontend/src/components/Templates.svelte b/src/main/frontend/src/components/Templates.svelte
+new file mode 100644
+index 00000000..71e02cfa
+--- /dev/null
++++ b/src/main/frontend/src/components/Templates.svelte
+@@ -0,0 +1,107 @@
++<script lang="ts" module>
++  // A claim template: a claim can be added from it with its amount and note.
++  export type Template = { name: string; amount: string; note: string };
++</script>
++
++<script lang="ts">
++  import { getJson, postJson, HttpError } from '../api/http';
++  import { AMOUNT } from '../money';
++
++  // The sheet's claim templates. `loaded` changes on every sheet load, so the list is re-read
++  // then; `templates` is bound by the parent so each person's row offers the same list.
++  let { sheetId, loaded, templates = $bindable() }: { sheetId: string; loaded: number; templates: Template[] } = $props();
++
++  let nameInput = $state('');
++  let amountInput = $state('');
++  let noteInput = $state('');
++  let error = $state('');
++  let saving = $state(false);
++
++  const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
++
++  $effect(() => {
++    const path = base;
++    void loaded;
++    let current = true;
++    templates = [];
++    error = '';
++    getJson<Template[]>(`${path}/templates`)
++      .then((list) => {
++        if (current) templates = list;
++      })
++      .catch(() => {
++        if (current) error = 'The templates could not be loaded.';
++      });
++    return () => {
++      current = false;
++    };
++  });
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (saving) return;
++    error = '';
++    const name = nameInput.trim();
++    if (!name) {
++      error = 'Type the template name.';
++      return;
++    }
++    const amount = amountInput.trim();
++    // A template's claim has no claim to correct, so its amount is 0.00 or more.
++    if (!AMOUNT.test(amount)) {
++      error = 'Type an amount of 0.00 or more with up to two decimals.';
++      return;
++    }
++    const path = base;
++    saving = true;
++    try {
++      const saved = await postJson<Template>(`${path}/templates`, { name, amount, note: noteInput });
++      if (path === base) {
++        templates = [...templates.filter((t) => t.name !== saved.name), saved].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
++        nameInput = '';
++        amountInput = '';
++        noteInput = '';
++      }
++    } catch (e) {
++      if (path === base) {
++        error =
++          e instanceof HttpError && e.status === 400
++            ? 'Type a name and an amount of 0.00 or more with up to two decimals.'
++            : 'The template could not be saved.';
++      }
++    } finally {
++      saving = false;
++    }
++  }
++
++  const clear = () => (error = '');
++</script>
++
++<section data-testid="templates">
++  <h3>Claim templates</h3>
++  <form data-testid="template-form" onsubmit={submit}>
++    <label>
++      Name
++      <input data-testid="template-form-name" bind:value={nameInput} oninput={clear} />
++    </label>
++    <label>
++      Amount
++      <input data-testid="template-form-amount" inputmode="decimal" bind:value={amountInput} oninput={clear} />
++    </label>
++    <label>
++      Note
++      <input data-testid="template-form-note" bind:value={noteInput} oninput={clear} />
++    </label>
++    <button type="submit" data-testid="template-form-submit" disabled={saving}>Save template</button>
++    {#if error}<p data-testid="template-form-error">{error}</p>{/if}
++  </form>
++  <ul data-testid="template-list">
++    {#each templates as t (t.name)}
++      <li data-testid="template-row-{t.name}">
++        <span data-testid="template-name">{t.name}</span>
++        <span data-testid="template-amount">{t.amount}</span>
++        <span data-testid="template-note">{t.note}</span>
++      </li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index bd0bc42b..e98a0ee9 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -62,6 +62,9 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/paste-claims", PasteController::paste);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
++            config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", ClaimController::fromTemplate);
++            config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
++            config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/amount", ClaimController::updateAmount);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 3db17514..f5ae6134 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -303,6 +303,31 @@ public final class ClaimController {
+         ctx.status(201).json(claim);
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/claims/from-template {template} — add a DRAFT claim with
++     * the named template's amount and note as they are now, dated as a claim with no date, by every
++     * rule of the claim form (CLAIM_ADDED as the form writes it); 404 when there is no such template.
++     */
++    public static void fromTemplate(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
++        Object rawName = body.get("template");
++        String name = rawName == null ? "" : rawName.toString().strip();
++        Claim claim = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            Fields f = fields(TemplateController.claimBody(c, sheet, name), SettingsController.entryDefault(c, sheet));
++            String person = personName(c, sheet, personId);
++            refuseUnlessCorrects(c, sheet, personId, f);
++            refuseIfRefUsed(c, sheet, f.ref(), null);
++            Claim added = insert(c, sheet, user, personId, f);
++            Audit.recordAndCommit(c, Rollup.withLines(addedLines(f, added, sheet, user, person), c, sheet, user, before));
++            return added;
++        });
++        ctx.status(201).json(claim);
++    }
++
+     /**
+      * Add a DRAFT claim for a person on the sheet; refused (423) when its date is inside a closed
+      * period, or (422) when it is dated after the person's retirement date. The caller records the
+diff --git a/src/main/java/net/officefloor/hq/app/TemplateController.java b/src/main/java/net/officefloor/hq/app/TemplateController.java
+new file mode 100644
+index 00000000..3dc12f72
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/TemplateController.java
+@@ -0,0 +1,139 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.regex.Pattern;
++
++/**
++ * The sheet's claim templates. A template (a name, an amount and a note) is saved from a form
++ * (TEMPLATE_SAVED name=<name> amount=<amount> note=<note>); a blank name, or an amount the claim
++ * form would refuse, is refused (400) and writes nothing. Saving a name again replaces that
++ * template. A claim made from a template ({@link ClaimController#fromTemplate}) copies its amount
++ * and note at that moment; changing the template later leaves the claim as it is.
++ */
++public final class TemplateController {
++
++    private static final Pattern SIGNED_AMOUNT = Pattern.compile("-?\\d+(\\.\\d{1,2})?");
++    private static final int MAX_NAME = 200;
++    private static final int MAX_NOTE = 2000;
++
++    private TemplateController() {
++    }
++
++    record Template(String name, String amount, String note) {
++    }
++
++    /** GET /api/sheets/{id}/templates — the sheet's templates, by name. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        try (Connection c = Database.read(ctx, sheet)) {
++            ctx.json(templates(c, sheet));
++        }
++    }
++
++    /** POST /api/sheets/{id}/templates {name, amount, note} — save a template, replacing one of that name. */
++    public static void save(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
++        String name = text(body.get("name"));
++        if (name.isEmpty()) {
++            throw new BadRequestResponse("a template needs a name");
++        }
++        if (name.length() > MAX_NAME) {
++            throw new BadRequestResponse("a template name is at most " + MAX_NAME + " characters");
++        }
++        String amountText = text(body.get("amount"));
++        if (!SIGNED_AMOUNT.matcher(amountText).matches()) {
++            throw new BadRequestResponse("amount must be a number with up to two decimals");
++        }
++        BigDecimal amount = new BigDecimal(amountText).setScale(2);
++        if (amount.precision() > 14) {
++            throw new BadRequestResponse("amount is too large");
++        }
++        // A negative amount is a correction, which must name the claim it corrects: a template cannot.
++        if (amount.signum() < 0) {
++            throw new BadRequestResponse("a template amount cannot be below zero");
++        }
++        String note = text(body.get("note"));
++        if (note.length() > MAX_NOTE) {
++            throw new BadRequestResponse("note is too long");
++        }
++        Template saved = new Template(name, amount.toPlainString(), note);
++        Database.transaction(c -> {
++            Rollup.before(c, sheet); // the sheet must exist; locks it
++            try (PreparedStatement ps = c.prepareStatement(
++                    "MERGE INTO claim_template (sheet_id, name, amount, note) KEY (sheet_id, name) VALUES (?, ?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, name);
++                ps.setBigDecimal(3, amount);
++                ps.setString(4, note);
++                ps.executeUpdate();
++            }
++            Audit.recordAndCommit(c, Audit.change("TEMPLATE_SAVED", sheet, user,
++                    "name=" + name, "amount=" + saved.amount(), "note=" + note));
++            return null;
++        });
++        ctx.json(saved);
++    }
++
++    /** The sheet's templates, by name. */
++    static List<Template> templates(Connection c, String sheet) throws SQLException {
++        List<Template> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT name, amount, note FROM claim_template WHERE sheet_id = ? ORDER BY name")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new Template(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(), rs.getString(3)));
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The claim form's body for a claim made from the named template as it is now: its amount and
++     * note, and no date (the claim takes the default date); 404 when there is no such template.
++     */
++    static Map<String, Object> claimBody(Connection c, String sheet, String name) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT amount, note FROM claim_template WHERE sheet_id = ? AND name = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("no template named " + name);
++                }
++                Map<String, Object> body = new HashMap<>();
++                body.put("amount", rs.getBigDecimal(1).setScale(2).toPlainString());
++                body.put("date", "");
++                body.put("note", rs.getString(2));
++                return body;
++            }
++        }
++    }
++
++    private static String text(Object raw) {
++        return raw == null ? "" : raw.toString().strip();
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/resources/db/migration/V63__claim_template.sql b/src/main/resources/db/migration/V63__claim_template.sql
+new file mode 100644
+index 00000000..4171ddba
+--- /dev/null
++++ b/src/main/resources/db/migration/V63__claim_template.sql
+@@ -0,0 +1,10 @@
++-- The sheet's claim templates: a name, an amount and a note a claim can be added from. Saving a
++-- name again replaces that template; a claim made from it copies its amount and note at that moment.
++CREATE TABLE claim_template (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL,
++    name VARCHAR(200) NOT NULL,
++    amount DECIMAL(14, 2) NOT NULL,
++    note VARCHAR(2000) NOT NULL,
++    CONSTRAINT claim_template_unique UNIQUE (sheet_id, name)
++);
