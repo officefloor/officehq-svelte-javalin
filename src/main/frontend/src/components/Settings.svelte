@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getJson, postJson } from '../api/http';
+  import { START_FLOOR, START_LATE_PCT, type Dated } from './Claims.svelte';
 
   // The sheet's settings (the clerk limit, the cap, the floor, the terms, each grade's own terms and the late percent) and the roles assigned to user names. A
   // name with no role listed is a clerk. `loaded` changes on every sheet load, so the settings are
@@ -8,21 +9,28 @@
   // those; a claim's due-by is fixed by the server when it is created); and `latePct`: the percent of an overdue
   // claim's figure charged for every full 30 days it is overdue; and `policyDate`: the date before
   // which a claim rounds half up ('' when none is set: the sheet's today).
+  // The settings that carry a figure are dated: each save records its value from a from-date (blank:
+  // the sheet's today) and the panel shows the value in force on the sheet's today. `floors` and
+  // `latePcts` are bound by the owner: their recorded values, as a claim takes the one in force on its date.
   let {
     sheetId,
     loaded,
     cap = $bindable(''),
-    floor = $bindable('1.00'),
-    terms = $bindable(14),
-    latePct = $bindable('0.00'),
+    floors = $bindable([]),
+    latePcts = $bindable([]),
     policyDate = $bindable(''),
-  }: { sheetId: string; loaded: number; cap?: string; floor?: string; terms?: number; latePct?: string; policyDate?: string } = $props();
+  }: { sheetId: string; loaded: number; cap?: string; floors?: Dated; latePcts?: Dated; policyDate?: string } = $props();
+
+  // The values in force on the sheet's today.
+  let floor = $state(START_FLOOR);
+  let terms = $state(14);
+  let latePct = $state(START_LATE_PCT);
 
   // The period numbering from-date ('' when off): from it on, claims opened are numbered within their period.
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+  type Settings = { clerkLimit: string | null; cap: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[]; dated: Record<string, Dated> };
 
   const ROLES = ['clerk', 'steward'];
   const GRADES = ['A', 'B', 'C'];
@@ -30,6 +38,10 @@
   const DAYS = /^\d{1,5}$/;
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+  // The dated settings, each with a from-date input of its own.
+  const DATED = ['clerk-limit', 'cap', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct'];
+  // The from-date typed for each dated setting ('' for the sheet's today).
+  let fromInput = $state<Record<string, string>>({});
 
   let clerkLimit = $state<string | null>(null);
   let roles = $state<Role[]>([]);
@@ -87,14 +99,28 @@
     numberingFrom = '';
     numberingInput = '';
     numberingTouched = false;
+    fromInput = {};
     settingsError = '';
     roleError = '';
     getJson<Settings>(`${path}/settings`)
       .then((s) => {
-        if (current) {
+        if (current) apply(s);
+      })
+      .catch(() => {
+        if (current) settingsError = 'The settings could not be loaded.';
+      });
+    return () => {
+      current = false;
+    };
+  });
+
+  /** Show the settings read from the server; an input typed in since is left as it is. */
+  function apply(s: Settings): void {
           clerkLimit = s.clerkLimit;
           cap = s.cap;
           floor = s.floor;
+          floors = s.dated['floor'] ?? [];
+          latePcts = s.dated['late-pct'] ?? [];
           terms = s.terms;
           latePct = s.latePct;
           policyDate = s.policyDate;
@@ -109,15 +135,7 @@
           if (!policyTouched) policyInput = s.policyDate;
           numberingFrom = s.periodNumberingFrom;
           if (!numberingTouched) numberingInput = s.periodNumberingFrom;
-        }
-      })
-      .catch(() => {
-        if (current) settingsError = 'The settings could not be loaded.';
-      });
-    return () => {
-      current = false;
-    };
-  });
+  }
 
   async function saveSettings(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -165,26 +183,38 @@
       settingsError = 'Type the period numbering date as yyyy-mm-dd, or leave it blank for none.';
       return;
     }
-    const changes: { key: string; value: string }[] = [];
-    if (limitTouched || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
-    if (capTouched || capValue !== cap) changes.push({ key: 'cap', value: capValue });
-    if (floorValue !== '' && (floorTouched || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
-    if (termsValue !== '' && (termsTouched || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
+    for (const key of DATED) {
+      const from = (fromInput[key] ?? '').trim();
+      if (from !== '' && !DATE.test(from)) {
+        settingsError = 'Type a from-date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
+        return;
+      }
+    }
+    const dated = (key: string) => (fromInput[key] ?? '').trim() !== '';
+    const changes: { key: string; value: string; from?: string }[] = [];
+    if (limitTouched || dated('clerk-limit') || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
+    if (capTouched || dated('cap') || capValue !== cap) changes.push({ key: 'cap', value: capValue });
+    if (floorValue !== '' && (floorTouched || dated('floor') || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
+    if (termsValue !== '' && (termsTouched || dated('terms') || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
     for (const g of GRADES) {
       const v = (gradeTermsInput[g] ?? '').trim();
-      if (gradeTermsTouched[g] || v !== (gradeTerms[g] ?? '')) changes.push({ key: `terms-${g}`, value: v });
+      if (gradeTermsTouched[g] || dated(`terms-${g}`) || v !== (gradeTerms[g] ?? '')) changes.push({ key: `terms-${g}`, value: v });
     }
-    if (lateValue !== '' && (lateTouched || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
+    if (lateValue !== '' && (lateTouched || dated('late-pct') || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
+    for (const change of changes) if (DATED.includes(change.key)) change.from = (fromInput[change.key] ?? '').trim();
     const path = base;
     settingsSaving = true;
     try {
       for (const change of changes) {
         const saved = await postJson<{ key: string; value: string }>(`${path}/settings`, change);
         if (path !== base) return;
+        // The value shown is the one in force on the sheet's today, which a from-date after it leaves as it was.
+        delete fromInput[saved.key];
         if (saved.key === 'clerk-limit') {
           clerkLimit = saved.value === '' ? null : saved.value;
+          limitInput = saved.value;
           limitTouched = false;
         } else if (saved.key === 'cap') {
           cap = saved.value;
@@ -216,6 +246,11 @@
           floorInput = saved.value;
           floorTouched = false;
         }
+      }
+      // Re-read the recorded values, which the claims' figures follow.
+      if (changes.length > 0) {
+        const s = await getJson<Settings>(`${path}/settings`);
+        if (path === base) apply(s);
       }
     } catch {
       if (path === base) settingsError = 'The settings could not be saved.';
@@ -255,6 +290,19 @@
   }
 </script>
 
+{#snippet fromField(key: string)}
+  <label>
+    from
+    <input
+      data-testid="setting-{key}-from"
+      placeholder="blank: today"
+      bind:value={fromInput[key]}
+      onbeforeinput={() => (settingsError = '')}
+      oninput={() => (settingsError = '')}
+    />
+  </label>
+{/snippet}
+
 <section data-testid="settings">
   <h2>Settings</h2>
 
@@ -278,6 +326,7 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-clerk-limit-current">{clerkLimit ?? ''}</strong>{clerkLimit === null ? 'no limit' : ''}</span>
+    {@render fromField('clerk-limit')}
     <label>
       Cap
       <input
@@ -297,6 +346,7 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-cap-current">{cap}</strong>{cap === '' ? 'no cap' : ''}</span>
+    {@render fromField('cap')}
     <label>
       Floor
       <input
@@ -316,6 +366,7 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-floor-current">{floor}</strong></span>
+    {@render fromField('floor')}
     <label>
       Terms (days)
       <input
@@ -335,6 +386,7 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-terms-current">{terms}</strong></span>
+    {@render fromField('terms')}
     {#each GRADES as g (g)}
       <label>
         Terms for grade {g} (days)
@@ -355,6 +407,7 @@
         />
       </label>
       <span>Now: <strong data-testid="setting-terms-{g}-current">{gradeTerms[g] ?? ''}</strong>{(gradeTerms[g] ?? '') === '' ? "the sheet's terms" : ''}</span>
+      {@render fromField(`terms-${g}`)}
     {/each}
     <label>
       Late percent
@@ -375,6 +428,7 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-late-pct-current">{latePct}</strong></span>
+    {@render fromField('late-pct')}
     <label>
       Policy date
       <input

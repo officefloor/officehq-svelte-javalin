@@ -47,7 +47,7 @@ public final class StatementController {
         Map<String, Object> result = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
-            BigDecimal floor = SettingsController.floor(c, sheet);
+            SettingsController.Dated floor = SettingsController.floors(c, sheet);
             ClaimController.Late late = ClaimController.Late.of(c, sheet);
             ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
             String name;
@@ -96,14 +96,14 @@ public final class StatementController {
                         BigDecimal figure = settled != null ? settled
                                 : bound != null ? bound
                                 : na ? null
-                                : ClaimController.liveDue(rs.getBigDecimal(3), rs.getBigDecimal(7), floor, mode);
+                                : ClaimController.liveDue(rs.getBigDecimal(3), rs.getBigDecimal(7), floor.moneyOn(rs.getDate(8).toLocalDate()), mode);
                         if (figure == null && rs.getBoolean(13)) {
                             na = true; // a rate had started for its date, so the one that would apply has ended
                         }
                         if (figure != null) {
                             kept = true;
                         }
-                        BigDecimal charged = late.withCharge(status, rs.getDate(10).toLocalDate(), figure, mode);
+                        BigDecimal charged = late.withCharge(status, rs.getDate(8).toLocalDate(), rs.getDate(10).toLocalDate(), figure, mode);
                         if (charged != null) {
                             total = total.add(charged);
                         }

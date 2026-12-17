@@ -490,15 +490,15 @@ public final class ClaimController {
             // Re-settling freezes the figure the claim would have today as an open claim bound by
             // no statement: today's rates, grades, floor and late charge.
             BigDecimal frozen = t == Transition.RESETTLE
-                    ? Late.of(c, sheet).withCharge("OPEN", LocalDate.parse(current.dueBy()),
-                            liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet), mode), mode)
+                    ? Late.of(c, sheet).withCharge("OPEN", LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
+                            liveDue(new BigDecimal(current.amount()), pct, SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode), mode)
                     : !freezes
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
                     : boundNa(current) ? null // bound to n/a: nothing to freeze, nor a late charge to add to
-                    : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.dueBy()),
+                    : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
                             boundFigure(current) != null
                                     ? boundFigure(current)
-                                    : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet), mode),
+                                    : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode),
                             mode);
             // Clerk limit: a clerk's settle of a claim whose due is above it (no due is within any)
             // sends it to PENDING, for a steward to approve or reject; nothing is frozen yet.
@@ -731,7 +731,7 @@ public final class ClaimController {
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 
-    /** A claim's live due: its due at the percent, but at least the sheet's floor; null without a rate. */
+    /** A claim's live due: its due at the percent, but at least the floor (the sheet's in force on its date); null without a rate. */
     static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode mode) {
         BigDecimal due = due(amount, pct, mode);
         // A correction (a negative amount) has no floor.
@@ -761,18 +761,19 @@ public final class ClaimController {
         }
     }
 
-    /** What the sheet charges on an overdue claim: its late percent and its today. */
-    record Late(BigDecimal pct, LocalDate today) {
+    /** What the sheet charges on an overdue claim: its late percents (by from-date) and its today. */
+    record Late(SettingsController.Dated pcts, LocalDate today) {
 
         static Late of(Connection c, String sheet) throws SQLException {
-            return new Late(SettingsController.latePct(c, sheet), SheetController.today(c, sheet));
+            return new Late(SettingsController.latePcts(c, sheet), SheetController.today(c, sheet));
         }
 
         /**
          * A counting claim's figure with its late charge on top: an OPEN claim whose due-by is before
-         * today gains the late percent of its figure for every full 30 days it is overdue. Null stays null.
+         * today gains the late percent in force on the claim's date ({@code date}) of its figure for every
+         * full 30 days it is overdue. Null stays null.
          */
-        BigDecimal withCharge(String status, LocalDate dueBy, BigDecimal figure, RoundingMode mode) {
+        BigDecimal withCharge(String status, LocalDate date, LocalDate dueBy, BigDecimal figure, RoundingMode mode) {
             // A correction's figure (below zero) gains no late charge.
             if (figure == null || !isOpen(status) || figure.signum() < 0) {
                 return figure;
@@ -781,7 +782,7 @@ public final class ClaimController {
             if (periods <= 0) {
                 return figure;
             }
-            return figure.add(due(figure, pct.multiply(BigDecimal.valueOf(periods)), mode));
+            return figure.add(due(figure, pcts.moneyOn(date).multiply(BigDecimal.valueOf(periods)), mode));
         }
     }
 

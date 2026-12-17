@@ -23,11 +23,11 @@ import java.util.Objects;
  * a PENDING claim counts as open everywhere, but is never bound by a statement.</li>
  * <li>A person's due-total is the sum of their counting claims' figures (a settled claim's frozen
  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
- * the grade the person had on the claim's date in force on that date, at least the sheet's floor; none counts as 0.00),
+ * the grade the person had on the claim's date in force on that date, at least the sheet's floor in force on the claim's date; none counts as 0.00),
  * an overdue OPEN claim's with its late charge on top ({@link ClaimController.Late}). It is n/a when the grade
  * the person has on the sheet's today has no rate in force then and no counting claim has a figure
  * (frozen, bound, or live at the rate of an earlier grade).</li>
- * <li>A due-total (not n/a) above the sheet's cap is the cap.</li>
+ * <li>A due-total (not n/a) above the sheet's cap (in force on its today) is the cap.</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
  * <li>A person's open (OPEN or PENDING) claims dated within one of their holds (from its from-date to its
  * to-date, if any) count in none of these (nor in a period's due-total), unless bound by a statement;
@@ -143,7 +143,7 @@ public final class Rollup {
         }
         Map<String, List<Rate>> rates = rates(c, sheet);
         Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
-        BigDecimal floor = SettingsController.floor(c, sheet);
+        SettingsController.Dated floor = SettingsController.floors(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
@@ -192,7 +192,7 @@ public final class Rollup {
                 BigDecimal figure = figure(rs.getBigDecimal(2), date, rs.getBigDecimal(4),
                         rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rs.getBoolean(5) && rs.getBoolean(10),
                         rates(c, sheet).getOrDefault(grade, List.of()),
-                        SettingsController.floor(c, sheet), rs.getString(7), rs.getDate(9).toLocalDate(),
+                        SettingsController.floors(c, sheet), rs.getString(7), rs.getDate(9).toLocalDate(),
                         ClaimController.Late.of(c, sheet),
                         ClaimController.Rounding.of(c, sheet).mode(rs.getDate(8).toLocalDate()));
                 return figure == null ? "n/a" : ClaimController.money(figure);
@@ -205,7 +205,7 @@ public final class Rollup {
      * charge of an overdue OPEN claim on top; null for none (also when a statement bound it to n/a).
      */
     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound, boolean boundNa,
-            List<Rate> gradeRates, BigDecimal floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode) {
+            List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode) {
         if (settled != null) {
             return settled;
         }
@@ -213,8 +213,8 @@ public final class Rollup {
         if (boundNa && !"PENDING".equals(status)) {
             return null; // bound to n/a (its rate had ended): no figure, nor a late charge to add to
         }
-        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.liveDue(amount, rateOn(gradeRates, date), floor, mode);
-        return late.withCharge(status, dueBy, base, mode);
+        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.liveDue(amount, rateOn(gradeRates, date), floor.moneyOn(date), mode);
+        return late.withCharge(status, date, dueBy, base, mode);
     }
 
     private static Map<String, List<Rate>> rates(Connection c, String sheet) throws SQLException {
@@ -236,7 +236,7 @@ public final class Rollup {
     private static Snapshot snapshot(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         Map<String, List<Rate>> rates = rates(c, sheet);
-        BigDecimal floor = SettingsController.floor(c, sheet);
+        SettingsController.Dated floor = SettingsController.floors(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
         BigDecimal cap = SettingsController.cap(c, sheet);

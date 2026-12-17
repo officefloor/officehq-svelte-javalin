@@ -30,11 +30,26 @@
     return claim.status === 'OPEN' || claim.status === 'PENDING';
   }
 
+  /** A dated setting's recorded values, each from its from-date (yyyy-mm-dd), oldest first. */
+  export type Dated = { from: string; value: string }[];
+
+  /** The value of a dated setting in force on a date: the latest from-date on or before it, else `start`. */
+  export function valueOn(dated: Dated, date: string, start: string): string {
+    let value = start;
+    for (const d of dated) if (d.from <= date) value = d.value;
+    return value;
+  }
+
+  /** A sheet's starting floor and late percent, in force before every from-date. */
+  export const START_FLOOR = '1.00';
+  export const START_LATE_PCT = '0.00';
+
   /**
-   * What the sheet charges on an overdue claim: its late percent and its today; and its
-   * policy date (the sheet's today when none is set), which decides how a claim rounds.
+   * What the sheet charges on an overdue claim: its late percents (the one in force on a claim's
+   * date applies) and its today; and its policy date (the sheet's today when none is set), which
+   * decides how a claim rounds.
    */
-  export type Late = { pct: string; today: string; policyDate: string };
+  export type Late = { pct: Dated; today: string; policyDate: string };
 
   /**
    * The date a claim rounds by: for a correction, the date of the claim it corrects (found by number
@@ -48,13 +63,13 @@
   /**
    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
    * last statement bound it to, otherwise its amount at the rate of the grade the person had on the
-   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's), at least the sheet's floor (`floor`, in
-   * cents); null (n/a) when none is there. An overdue OPEN claim gains the late percent of that
+   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's), at least the sheet's floor in force on the claim's date (`floor`,
+   * its dated floors); null (n/a) when none is there. An overdue OPEN claim gains the late percent of that
    * figure for every full 30 days it is overdue, rounded like a due and added on top; a statement
    * never binds that charge, so it follows the sheet's today. Both roundings are half up when the
    * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
    */
-  export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: number, late: Late, rounding: string): number | null {
+  export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: Dated, late: Late, rounding: string): number | null {
     if (claim.due !== null) return cents(claim.due);
     const halfUp = rounding < late.policyDate;
     let figure: number;
@@ -69,7 +84,7 @@
       if (rate === undefined) return null;
       const amount = cents(claim.amount);
       const due = dueCents(amount, rate, halfUp);
-      figure = amount < 0 ? due : Math.max(due, floor); // a correction has no floor
+      figure = amount < 0 ? due : Math.max(due, cents(valueOn(floor, claim.date, START_FLOOR))); // a correction has no floor
     }
     return figure + lateCents(claim, figure, late, halfUp);
   }
@@ -83,12 +98,12 @@
     return Math.round((utc(to) - utc(from)) / 86_400_000);
   }
 
-  /** The late charge in cents on an OPEN claim's figure: the late percent for every full 30 days overdue. */
+  /** The late charge in cents on an OPEN claim's figure: the late percent in force on its date for every full 30 days overdue. */
   function lateCents(claim: Claim, figure: number, late: Late, halfUp: boolean): number {
     if (!isOpen(claim) || figure < 0) return 0; // a correction gains no late charge
     const periods = Math.floor(daysBetween(claim.dueBy, late.today) / 30);
     if (periods <= 0) return 0;
-    const pct = (cents(late.pct) * periods).toString().padStart(3, '0');
+    const pct = (cents(valueOn(late.pct, claim.date, START_LATE_PCT)) * periods).toString().padStart(3, '0');
     return dueCents(figure, `${pct.slice(0, -2)}.${pct.slice(-2)}`, halfUp);
   }
 
@@ -126,9 +141,9 @@
     claims: Claim[];
     rates: Rate[]; // the sheet's rates, each with its grade and from-date
     grades: DatedGrade[]; // the person's grades, each with its from-date
-    floor: number; // the sheet's floor in cents: the least a live due may be
+    floor: Dated; // the sheet's floors: the one in force on a claim's date is the least its live due may be
     today: string; // the sheet's today
-    latePct: string; // the sheet's late percent: charged on an overdue claim for every full 30 days
+    latePct: Dated; // the sheet's late percents: the one in force on a claim's date is charged on it, overdue, for every full 30 days
     policyDate: string; // the sheet's policy date in force (its today when none is set)
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
