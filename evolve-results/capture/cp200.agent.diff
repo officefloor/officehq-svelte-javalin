@@ -1,0 +1,70 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index f8872f51..4d90fad8 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -69,8 +69,8 @@ export type Claim = { id: number; personId: number;
+ export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle' | 'delete' | 'restore' | 'review';
+ 
+ /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and an
+- *  OPEN or PENDING claim dated within one of its person's holds, or of a person whose retirement
+- *  date the sheet's today has reached, counts toward none, unless a statement binds it. */
++ *  OPEN or PENDING claim of a person whose retirement date the sheet's today has reached counts
++ *  toward none, unless a statement binds it. Holds take nothing out of the totals. */
+ export function counts(c: Claim, p: Person): boolean {
+   return countsAs(c, c.status, p);
+ }
+@@ -105,11 +105,12 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
+   return status;
+ }
+ 
+-// A hold takes out only a claim still OPEN or PENDING now; one since settled or voided counts by its status then.
++// Retirement takes out only a claim still OPEN or PENDING now; one since settled or voided counts by
++// its status then. A hold takes nothing out of the totals: it only keeps a held person out of pool cuts.
+ function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
+   return status === 'SETTLED'
+     || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
+-      && (bound(c) || !live(c) || (!c.held && !retiredBy(p, session.today) && !p.holds.some((h) => covers(h, c.date)))));
++      && (bound(c) || !live(c) || !retiredBy(p, session.today)));
+ }
+ 
+ /** Whether the claim counts toward claimed: as `counts`, except that a hold (the person's or the
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2ea9fed4..954e20c0 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
+  * clerk limit puts it in PENDING instead: a steward other than its opener approves it (SETTLED) or
+  * rejects it with a reason (back to OPEN). A PENDING claim is handled like an OPEN one, and a
+  * statement binds it like any counting claim: while bound it shows and totals the bound figure. Only OPEN, PENDING and SETTLED
+- * claims count toward the totals, and the OPEN and PENDING claims of a person dated within one of
+- * their holds, and not bound by a statement, count toward none.
++ * claims count toward the totals, and the OPEN and PENDING claims of a retired person, not bound by
++ * a statement, count toward none. Holds take nothing out of the totals (only out of pool cuts).
+  * <p>
+  * A claim with a negative amount is a correction: it names, by number, a SETTLED claim of the same
+  * person that it corrects, and is refused otherwise. Its due is its amount times the rate, rounded
+@@ -2462,7 +2462,7 @@ public final class ClaimController {
+     /** The sheet's claims grouped by person, each list newest first. */
+     /**
+      * Whether the claim counts toward the totals: SETTLED, or OPEN or PENDING unless it is deferred,
+-     * or dated within one of its person's holds and not bound by a statement.
++     * or its person is retired and it is not bound by a statement. Holds do not take it out.
+      */
+     static boolean counts(Claim claim, List<PersonController.Hold> holds) {
+         return countsAs(claim, claim.status(), holds);
+@@ -2520,11 +2520,11 @@ public final class ClaimController {
+         if (claim.deferred()) {
+             return false;
+         }
+-        // A hold takes out only a claim that is still OPEN or PENDING now; one since settled or
+-        // voided counts as usual by its status then.
++        // Retirement takes out only a claim that is still OPEN or PENDING now; one since settled or
++        // voided counts as usual by its status then. A hold (the person's or the claim's) takes
++        // nothing out of the totals: it only keeps a held person out of the pools' cuts.
+         boolean liveNow = "OPEN".equals(claim.status()) || "PENDING".equals(claim.status());
+-        // A held claim is taken out exactly as a held person's claims are.
+-        return bound(claim) || !liveNow || (!claim.held() && holds.stream().noneMatch(h -> h.covers(claim.date())));
++        return bound(claim) || !liveNow || holds.stream().noneMatch(h -> h == PersonController.RETIRED);
+     }
+ 
+     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
