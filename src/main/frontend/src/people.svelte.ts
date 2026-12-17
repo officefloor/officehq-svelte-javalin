@@ -649,6 +649,19 @@ export async function splitClaim(sheet: string, claimId: number, amount: string)
   if (p) p.claims = [saved.split, ...p.claims.map((c) => (c.id === claimId ? saved.original : c))];
 }
 
+/** Part-settle an OPEN claim: the amount is split off as splitClaim does and the new claim settled
+ *  at once by the signed-in user (PENDING when the clerk limit says so). The server refuses the
+ *  whole action when the split or the settle would be refused; the four-eyes and proof rules are
+ *  judged on the original claim. */
+export async function settlePartClaim(sheet: string, claimId: number, amount: string): Promise<void> {
+  const a = amount.trim();
+  if (!a) throw new Error('Enter the amount to settle.');
+  const saved = await postJson<{ original: Claim; split: Claim }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/settle-part`, { amount: a });
+  const p = people.list.find((x) => x.id === saved.original.personId);
+  if (p) p.claims = [saved.split, ...p.claims.map((c) => (c.id === claimId ? saved.original : c))];
+}
+
 /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward's); it keeps its
  *  number and date, loses any figure a statement bound it to, and is listed as its new person's
  *  newest claim. The server refuses a settled or voided claim, and a user whose role the permission matrix does not allow to reassign. */

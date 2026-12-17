@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, addClaimProof, remindClaim, waiveClaim, commentClaim, addClaimLine, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, addClaimProof, remindClaim, waiveClaim, commentClaim, addClaimLine, splitClaim, settlePartClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue, reviewLate } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { getJson } from '../api/http';
@@ -134,6 +134,23 @@
     try {
       await splitClaim(sheet, c.id, splitAmounts[c.id] ?? '');
       delete splitAmounts[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  // The amount typed to part-settle each claim.
+  let settlePartAmounts = $state<Record<number, string>>({});
+
+  async function settlePart(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await settlePartClaim(sheet, c.id, settlePartAmounts[c.id] ?? '');
+      delete settlePartAmounts[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -446,6 +463,8 @@
       <button type="button" data-testid="claim-redate" disabled={acting === c.id} onclick={() => redate(c)}>Re-date</button>
       <label>Split off <input data-testid="claim-split-amount" inputmode="decimal" bind:value={splitAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-split" disabled={acting === c.id} onclick={() => split(c)}>Split</button>
+      <label>Settle part <input data-testid="claim-settle-part-amount" inputmode="decimal" bind:value={settlePartAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-settle-part" disabled={acting === c.id} onclick={() => settlePart(c)}>Settle part</button>
       <label>Proof kind
         <select data-testid="claim-proof-kind" bind:value={proofKinds[c.id]} onchange={() => delete claimErrors[c.id]}>
           <option value="">— (receipt)</option>
