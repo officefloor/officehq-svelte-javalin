@@ -109,7 +109,7 @@
   }
 
   /** The days from one date (yyyy-mm-dd) to another. */
-  function daysBetween(from: string, to: string): number {
+  export function daysBetween(from: string, to: string): number {
     const utc = (d: string) => {
       const [y, m, day] = d.split('-').map(Number);
       return Date.UTC(y, m - 1, day);

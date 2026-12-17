@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { byListOrder, claimDueCents, counts, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
+  import Claims, { byListOrder, claimDueCents, counts, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -119,6 +119,18 @@
     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
     return (c.stated && status === 'OPEN') || !isOpen(c) || !heldOn(c);
   }
+
+  // Whether a person is active: an open (OPEN or PENDING) claim that counts in the live totals, dated
+  // within the 30 days up to and including the sheet's today.
+  const activePeople = $derived.by(() => {
+    const active = new Set<number>();
+    for (const c of claims) {
+      if (!isOpen(c) || !live(c)) continue;
+      const age = daysBetween(c.date, session.today);
+      if (age >= 0 && age < 30) active.add(c.personId);
+    }
+    return active;
+  });
 
   const claimsByPerson = $derived.by(() => {
     const by = new Map<number, Claim[]>();
@@ -249,7 +261,7 @@
   // The summary's figures: each person not retired with their grade today and due-total, and the
   // sheet's claims counted by status.
   const summaryGrades = $derived(
-    people.filter((p) => p.retiredFrom === null).map((p) => ({ grade: gradeNow(p), due: dueByPerson.get(p.id) ?? null })),
+    people.filter((p) => p.retiredFrom === null).map((p) => ({ grade: gradeNow(p), due: dueByPerson.get(p.id) ?? null, active: activePeople.has(p.id) })),
   );
   const statusCounts = $derived.by(() => {
     const by = new Map<string, number>();
@@ -760,7 +772,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -778,6 +790,7 @@
           <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
           <td data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+          <td data-testid="person-active">{activePeople.has(person.id) ? 'yes' : 'no'}</td>
           <td data-testid="person-watched">{watched.has(person.id) ? 'yes' : 'no'}</td>
           <td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>
           <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((p) => p.name).join(', ')}</td>
