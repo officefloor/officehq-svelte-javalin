@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e146f244e8ee9339c0833fc48cfd6592e816f7c1",
+  "reset_sha": "",
+  "preagent_sha": "3dc88fd4cb045c1c2a20ef4375290f00df5d5eaf",
+  "prev_sha": "3dc88fd4cb045c1c2a20ef4375290f00df5d5eaf",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2620202,
+    "input_tokens": 12,
+    "output_tokens": 3994,
+    "cache_read_tokens": 128141,
+    "cache_creation_tokens": 19558,
+    "num_turns": 6,
+    "duration_ms": 68781,
+    "duration_api_ms": 39101,
+    "model": "claude-opus-5-5",
+    "session_id": "b66a7333-c7c7-4f77-bec0-260ab14b9e70",
+    "stop_reason": "success",
+    "result_text": "I've added sign-in and sheet loading on the one screen at `/`, and `bin/e2e` passes. In the test, two users (uma and vic) each sign in, load the same sheet, re-load it and see their own name and the sheet id.\n\n- **Signing in:** you type a name, with no password, and the screen then shows who is signed in. The browser remembers the name and sends it to the server with every request.\n- **Loading a sheet:** you type an id and press Load. The server records the sheet the first time its id is loaded, so a new id starts empty, and the screen then shows the active sheet id.\n- **Errors:** submitting a blank name or blank sheet id, or a sheet that fails to load, shows an error under that form. The error goes away as soon as you type in the form again or resubmit it.\n\nNew files and changes:\n- `src/main/resources/db/migration/V1__sheet.sql`: the sheet table (id, who first loaded it, and when).\n- `SheetController.java`: the load endpoint `POST /api/sheets/{id}/load`, registered in `Application.java`. It refuses a request with no signed-in name.\n- `src/main/frontend/src/session.svelte.ts`: holds the signed-in name and the active sheet id.\n- `api/http.ts`: now sends the signed-in name with each request.\n- `pages/Home.svelte`: the sign-in and sheet forms.\n\nThe test doesn't name the error elements, so I chose `signin-error` and `sheet-error` myself. Because test ids are permanent once they exist, check that those names suit you.\n\nThe sign-in only lives in the open page: reloading the browser tab signs you out and you have to type your name again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2620202,
+        "num_turns": 6,
+        "duration_ms": 68781,
+        "duration_api_ms": 39101,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
