@@ -9,6 +9,7 @@
   import Holidays from './Holidays.svelte';
   import VoidReasons from './VoidReasons.svelte';
   import Templates, { type Template } from './Templates.svelte';
+  import Pools from './Pools.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { viewToday } from '../session.svelte';
@@ -941,6 +942,7 @@
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Templates {sheetId} {loaded} bind:templates />
+<Pools {sheetId} {loaded} {people} />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
