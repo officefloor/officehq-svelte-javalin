@@ -292,7 +292,7 @@ public final class ClaimController {
     }
 
     /** Refuses (409) a change to a claim whose editor another user has open. */
-    private static void refuseIfLockedByOther(String lockedBy, String user) {
+    static void refuseIfLockedByOther(String lockedBy, String user) {
         if (lockedBy != null && !lockedBy.equals(user)) {
             throw new ConflictResponse("The claim is being edited by " + lockedBy + ".");
         }
@@ -497,6 +497,11 @@ public final class ClaimController {
 
     /** The body of a claim action: {@code reason} is the reason a rejection gives, or the void reason chosen. */
     public record ActionRequest(String reason) {
+    }
+
+    /** Opens the DRAFT claim by every rule of its open button, as the user; refusals are thrown. */
+    static Claim open(Connection c, String sheet, long claimId, String user) throws SQLException {
+        return changeStatus(c, sheet, claimId, Transition.OPEN, user, null);
     }
 
     private static Claim changeStatus(Connection c, String sheet, long claimId, Transition t, String user,

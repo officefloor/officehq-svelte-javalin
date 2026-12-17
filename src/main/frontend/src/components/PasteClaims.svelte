@@ -30,7 +30,7 @@
     Paste claims (name,amount,date,note per line)
     <textarea data-testid="paste-claims" rows="4" bind:value={text} oninput={() => (error = '')}></textarea>
   </label>
-  <button type="submit" data-testid="paste-submit" disabled={saving}>Add pasted claims</button>
-  {#if added !== null}<span>Added <strong data-testid="paste-added">{added}</strong></span>{/if}
+  <button type="submit" data-testid="paste-submit" disabled={saving}>Add and open pasted claims</button>
+  {#if added !== null}<span>Lines through <strong data-testid="paste-added">{added}</strong></span>{/if}
   {#if error}<p role="alert" data-testid="paste-error">{error}</p>{/if}
 </form>
