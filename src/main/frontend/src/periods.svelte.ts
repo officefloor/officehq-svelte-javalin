@@ -18,7 +18,10 @@ export type Period = { id: number; name: string; from: string; to: string;
   /** Each person's opening balance for it (part of their carried figure), by person id. */
   personOpenings: Record<string, string>;
   /** Locked by a steward: it cannot be reopened until unlocked. */
-  locked: boolean };
+  locked: boolean;
+  /** When closed (or soft-closed): every pool member's cut fixed at closing, by pool id (a crew's
+   *  id negated) then member key; a pool that showed no cuts then has none. */
+  poolCuts?: Record<string, Record<string, string>> };
 
 /** Every period of the sheet, by from-date. */
 export const periods = $state<{ list: Period[] }>({ list: [] });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { pools, addPoolMember, totalCents, cuts, cutsAt, formatCents, memberKey, type Pool, type MemberChoice } from '../pools.svelte';
+  import { pools, addPoolMember, totalCents, cuts, cutsFor, formatCents, memberKey, type Pool, type MemberChoice } from '../pools.svelte';
   import { people } from '../people.svelte';
   import { periods } from '../periods.svelte';
   import { session } from '../session.svelte';
@@ -20,11 +20,14 @@
 
   const total = $derived(totalCents(pool));
   const cutOf = $derived(cuts(pool));
-  // Every period that has ended by the sheet's today, with each member's cut as it stood at its end.
+  // Every period that has ended by the sheet's today or is closed, with each member's cut as it
+  // stood at its end, or as fixed at closing for a closed period.
   const history = $derived(
     session.today === null
       ? []
-      : periods.list.filter((p) => p.to <= (session.today as string)).map((p) => ({ name: p.name, cuts: cutsAt(pool, p.to) }))
+      : periods.list
+          .filter((p) => p.closed || p.to <= (session.today as string))
+          .map((p) => ({ name: p.name, cuts: cutsFor(pool, p) }))
   );
 
   async function submit(event: SubmitEvent): Promise<void> {

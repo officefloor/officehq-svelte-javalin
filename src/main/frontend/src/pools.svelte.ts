@@ -5,12 +5,14 @@
 // above. A pool is a member of at most one pool, never contains itself, and a chain of pools is at
 // most three deep. A crew is also a pool (see {@link crewPool}), listed after the pools; a pool and
 // a crew never share a name. For every period that has ended, each member is also shown their cut
-// as it stood at the end of that period (see {@link cutsAt}).
+// as it stood at the end of that period (see {@link cutsAt}); for a closed or soft-closed period, the
+// cut fixed at closing instead (see {@link cutsFor}).
 import { getJson, postJson } from './api/http';
 import { crews, personName, type Crew } from './crews.svelte';
 import { people, retired, covers } from './people.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
+import type { Period } from './periods.svelte';
 
 /** A member: a person (personId) or another pool (poolId), the other null; its from- and to-date
  *  (inclusive, YYYY-MM-DD) are null when not given. */
@@ -306,6 +308,17 @@ export function cutsAt(pool: Pool, day: string): Map<string, string> | null {
   const then = view.pools.find((p) => p.id === pool.id);
   const out = then === undefined ? null : cutCents(then, view);
   return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));
+}
+
+/** Each member's cut (two decimals, by member key) for the period: when it is closed (or
+ *  soft-closed), the figures fixed at closing (null when the pool showed no cuts then); otherwise
+ *  as it stood at the end of its last day ({@link cutsAt}). */
+export function cutsFor(pool: Pool, period: Period): Map<string, string> | null {
+  if (period.closed) {
+    const fixed = period.poolCuts?.[String(pool.id)];
+    return fixed === undefined ? null : new Map(Object.entries(fixed));
+  }
+  return cutsAt(pool, period.to);
 }
 
 function formatBig(cents: bigint): string {
