@@ -1,0 +1,64 @@
+{
+  "checkpoint": 29,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp29_reopen-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "13601f9921b42e2c07274864eb3825a06824274b",
+  "reset_sha": "",
+  "preagent_sha": "b7c11628ba601c48b41de632d1cc3bfae192bf50",
+  "prev_sha": "b7c11628ba601c48b41de632d1cc3bfae192bf50",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.41404360000000007,
+    "input_tokens": 18,
+    "output_tokens": 4650,
+    "cache_read_tokens": 266338,
+    "cache_creation_tokens": 33463,
+    "num_turns": 10,
+    "duration_ms": 156986,
+    "duration_api_ms": 51647,
+    "model": "claude-opus-5-5",
+    "session_id": "32917e76-5e16-4dd6-aaf9-9b60d0525e23",
+    "stop_reason": "success",
+    "result_text": "Stewards can now reopen a closed period, and all 4 acceptance tests pass under `bin/e2e`.\n\n**Server** (`PeriodController.java`): there's a new endpoint, `POST /api/sheets/{id}/periods/{periodId}/reopen`, registered in `Application.java`.\n- **Who can reopen:** anyone who isn't a steward is refused with a 403. Reopening a period that is already open is refused with a 409. A refused reopen writes nothing to the store or the audit file.\n- **What reopening does:** it clears the period's closed flag and its fixed due-total, then writes `PERIOD_REOPENED sheet=<id> by=<user> period=<name>`.\n- **No migration needed:** the existing `closed` and `closed_total` columns cover it.\n\n**Front end** (`Periods.svelte`, `People.svelte`): each period row now has a `period-reopen` button. A refusal shows on the row's `period-error`, with a different message for \"not a steward\" and \"not closed\". The screen already computes live totals for open periods. So once a period is reopened, its due-total comes from its claims' current figures again, with bound claims at their bound figure.\n\nThe Reopen button shows on every period, open ones included. The test presses it a second time on an already-open period and expects an error, so the button has to be there to click.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.41404360000000007,
+        "num_turns": 10,
+        "duration_ms": 156986,
+        "duration_api_ms": 51647,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp29.agent.jsonl",
+  "agent_diff_file": "cp29.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
