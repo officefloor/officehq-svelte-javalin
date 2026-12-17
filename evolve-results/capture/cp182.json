@@ -1,0 +1,64 @@
+{
+  "checkpoint": 182,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp182_claim-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be held and released with a toggle on the claim (CLAIM_HELD and\nCLAIM_RELEASED naming the claim; any other status is refused with an error on the claim). A held\nclaim leaves every live total exactly as a held person's claims do (a figure bound by a statement\nstays in). Show held yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "75e7068f08ff3513cbc081aa1dc060ff395801e1",
+  "reset_sha": "",
+  "preagent_sha": "187a06f1b989654c28c11f89d718371e4a6cfc29",
+  "prev_sha": "187a06f1b989654c28c11f89d718371e4a6cfc29",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7862878,
+    "input_tokens": 36,
+    "output_tokens": 8447,
+    "cache_read_tokens": 789579,
+    "cache_creation_tokens": 57411,
+    "num_turns": 19,
+    "duration_ms": 213865,
+    "duration_api_ms": 95161,
+    "model": "claude-opus-5-5",
+    "session_id": "c3c1b107-ee5a-4445-92cd-8143b88e32c9",
+    "stop_reason": "success",
+    "result_text": "Claims can now be held and released, and all four acceptance tests in `bin/e2e` pass.\n\n**How it works**\n- **The toggle:** each claim row has a Hold/Release button (`claim-hold`) and shows held yes/no (`claim-held`).\n- **Allowed and refused:** only an OPEN or PENDING claim can be held or released. Any other status, such as a draft, gets an error on the claim (`claim-error`), and nothing is written to the store or the audit file.\n- **Audit:** each toggle writes `CLAIM_HELD` or `CLAIM_RELEASED` with the person, amount, date and number.\n- **Totals:** a held OPEN or PENDING claim drops out of every live total, the same way a held person's claims do. If a statement has fixed its figure, it stays in. A claim that is held and then settled counts normally again, as it does for a held person. The server and the screen both compute totals, so I put the same rule in both.\n\n**What changed**\n- **Database:** a new migration, `V100__claim_held.sql`, adds a `held` column to the claim table (off by default).\n- **Server:** the claim now carries `held`, there is a new `ClaimController.hold` endpoint at `POST /api/sheets/{id}/claims/{claimId}/hold`, and the counting rule in `countsAs` respects it.\n- **Front end:** the claim type has a `held` field, `people.svelte.ts` has a `holdClaim` call and the same counting rule, and `Claims.svelte` has the button and the yes/no display.\n\n**Decision for you:** holding a claim is allowed even when it falls in a closed period, unlike deferring, which is blocked there. The request doesn't mention closed periods and no test covers it. If holds should be blocked there too, it's a one-line check in `hold`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7862878,
+        "num_turns": 19,
+        "duration_ms": 213865,
+        "duration_api_ms": 95161,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp182.agent.jsonl",
+  "agent_diff_file": "cp182.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
