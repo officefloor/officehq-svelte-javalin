@@ -973,6 +973,9 @@
         <span>score <span data-testid="person-score">{personScore(p, session.today)}</span></span>
         <span>band <span data-testid="person-band">{scoreBand(personScore(p, session.today), settings.scoreMid, settings.scoreHigh)}</span></span>
         <span>open <span data-testid="person-open-total">{fig(money(openCents(p)))}</span></span>
+        {#each ['OPEN', 'SETTLED'] as st (st)}
+          <span>{st.toLowerCase()} claims <span data-testid="person-claims-{st}-count">{p.claims.filter((c) => c.status === st).length}</span></span>
+        {/each}
         <span>cut <span data-testid="person-cut-total">{fig(personCutTotal(p.id))}</span></span>
         {#each periods.list as pd (pd.id)}
           <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{fig(money(personPeriodDue(pd, p)))}</span></span>

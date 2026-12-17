@@ -244,11 +244,11 @@ export function retired(p: Person): boolean {
 }
 
 /** The person's timeline: one line per dated thing about them, in date order; on one date their
- *  grade changes, then claims (in the order added), then holds, then retirements, then unretirements. */
+ *  grade changes, then claims (as listed, newest first), then holds, then retirements, then unretirements. */
 export function timeline(p: Person): string[] {
   const items: { date: string; rank: number; line: string }[] = [];
   for (const g of p.grades ?? []) items.push({ date: g.from, rank: 0, line: `${g.from} grade ${g.grade}` });
-  for (const c of [...(p.claims ?? [])].reverse()) {
+  for (const c of p.claims ?? []) {
     items.push({ date: c.date, rank: 1, line: `${c.date} claim ${c.amount} ${c.status}` });
   }
   for (const h of p.holds ?? []) {
