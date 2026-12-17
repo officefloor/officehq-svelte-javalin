@@ -162,6 +162,7 @@ public final class PeriodController {
         long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
         Period period = Database.transaction(c -> {
             Rollup.before(c, sheet); // locks the sheet
+            SettingsController.refuseUnlessAllowed(c, sheet, user, "close");
             Period current;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT " + COLUMNS + " FROM period WHERE id = ? AND sheet_id = ?")) {
@@ -219,9 +220,7 @@ public final class PeriodController {
         long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
         Period period = Database.transaction(c -> {
             Rollup.before(c, sheet); // locks the sheet
-            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
-                throw new ForbiddenResponse("only a steward can reopen a period");
-            }
+            SettingsController.refuseUnlessAllowed(c, sheet, user, "reopen");
             Period current;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT " + COLUMNS + " FROM period WHERE id = ? AND sheet_id = ?")) {

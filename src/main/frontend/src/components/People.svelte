@@ -110,7 +110,8 @@
     if (status === undefined || deferred(c, session.today)) return false;
     if (status === 'SETTLED') return true;
     if (status !== 'OPEN' && status !== 'PENDING') return false;
-    return (c.stated && status === 'OPEN') || !heldOn(c);
+    // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
+    return (c.stated && status === 'OPEN') || !isOpen(c) || !heldOn(c);
   }
 
   const claimsByPerson = $derived.by(() => {

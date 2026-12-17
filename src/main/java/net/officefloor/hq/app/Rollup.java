@@ -189,10 +189,11 @@ public final class Rollup {
      * SQL true when the claim {@code claim} (its alias) counted at the end of a date (three parameters, each
      * that date): see {@link #dueBetweenByPerson}.
      */
+    // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
     private static String countedAtEnd(String claim) {
         String at = statusAtEnd(claim);
         return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND ((" + claim + ".stated AND "
-                + at + " = 'OPEN') OR NOT " + PersonController.heldOn(claim) + ")))"
+                + at + " = 'OPEN') OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR NOT " + PersonController.heldOn(claim) + ")))"
                 + " AND NOT " + PersonController.deferred(claim) + ")";
     }
 

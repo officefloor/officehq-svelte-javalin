@@ -489,6 +489,10 @@ public final class ClaimController {
             if (!t.from.contains(current.status())) {
                 throw new ConflictResponse("a " + current.status() + " claim cannot be changed to " + t.to);
             }
+            // The permission matrix: the roles that may open, settle or void.
+            if (t == Transition.OPEN || t == Transition.SETTLE || t == Transition.VOID) {
+                SettingsController.refuseUnlessAllowed(c, sheet, user, t.name().toLowerCase(java.util.Locale.ROOT));
+            }
             // A deferred claim cannot be settled until the sheet's today reaches the date it is deferred until.
             if (t == Transition.SETTLE && isDeferred(c, sheet, claimId)) {
                 throw new ConflictResponse("a deferred claim cannot be settled before the date it is deferred until");
@@ -736,9 +740,7 @@ public final class ClaimController {
         }
         Claim moved = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
-            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
-                throw new ForbiddenResponse("only a steward can move a claim to another person");
-            }
+            SettingsController.refuseUnlessAllowed(c, sheet, user, "reassign");
             Claim current;
             String from;
             try (PreparedStatement ps = c.prepareStatement(

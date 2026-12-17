@@ -30,9 +30,12 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[]; dated: Record<string, Dated> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
+  // The permission matrix: for each action, the roles that may take it ('' keeps the standing rule).
+  const ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+  const STANDING: Record<string, string> = { open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward' };
   const GRADES = ['A', 'B', 'C'];
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const DAYS = /^\d{1,5}$/;
@@ -69,6 +72,10 @@
   let policyTouched = false;
   let numberingInput = $state('');
   let numberingTouched = false;
+  // Each action's roles as set ('' for the standing rule), and their inputs.
+  let permissions = $state<Record<string, string>>({});
+  let permInput = $state<Record<string, string>>({});
+  let permTouched: Record<string, boolean> = {};
   let settingsError = $state('');
   let settingsSaving = $state(false);
   let roleUser = $state('');
@@ -107,6 +114,9 @@
     numberingInput = '';
     numberingTouched = false;
     fromInput = {};
+    permissions = {};
+    permInput = {};
+    permTouched = {};
     settingsError = '';
     roleError = '';
     getJson<Settings>(`${path}/settings`)
@@ -144,6 +154,8 @@
           if (!policyTouched) policyInput = s.policyDate;
           numberingFrom = s.periodNumberingFrom;
           if (!numberingTouched) numberingInput = s.periodNumberingFrom;
+          permissions = { ...(s.permissions ?? {}) };
+          for (const a of ACTIONS) if (!permTouched[a]) permInput[a] = permissions[a] ?? '';
   }
 
   async function saveSettings(event: SubmitEvent): Promise<void> {
@@ -197,6 +209,13 @@
       settingsError = 'Type the period numbering date as yyyy-mm-dd, or leave it blank for none.';
       return;
     }
+    for (const a of ACTIONS) {
+      const v = (permInput[a] ?? '').trim();
+      if (v !== '' && !v.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
+        settingsError = `Type who may ${a} as roles (clerk, steward) separated by commas, or leave it blank for the standing rule.`;
+        return;
+      }
+    }
     for (const key of DATED) {
       const from = (fromInput[key] ?? '').trim();
       if (from !== '' && !DATE.test(from)) {
@@ -218,6 +237,10 @@
     if (lateValue !== '' && (lateTouched || dated('late-pct') || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
+    for (const a of ACTIONS) {
+      const v = (permInput[a] ?? '').trim();
+      if (permTouched[a] || v !== (permissions[a] ?? '')) changes.push({ key: `perm-${a}`, value: v });
+    }
     for (const change of changes) if (DATED.includes(change.key)) change.from = (fromInput[change.key] ?? '').trim();
     const path = base;
     settingsSaving = true;
@@ -256,6 +279,11 @@
           numberingFrom = saved.value;
           numberingInput = saved.value;
           numberingTouched = false;
+        } else if (saved.key.startsWith('perm-')) {
+          const a = saved.key.slice('perm-'.length);
+          permissions[a] = saved.value;
+          permInput[a] = saved.value;
+          permTouched[a] = false;
         } else if (saved.key === 'late-pct') {
           latePct = saved.value;
           lateInput = saved.value;
@@ -504,6 +532,27 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-period-numbering-from-current">{numberingFrom}</strong>{numberingFrom === '' ? 'off' : ''}</span>
+    <h3>Who may</h3>
+    {#each ACTIONS as a (a)}
+      <label>
+        {a}
+        <input
+          data-testid="setting-perm-{a}"
+          placeholder="blank: {STANDING[a]}"
+          bind:value={permInput[a]}
+          onbeforeinput={() => {
+            // also when clearing a field that is already blank, which changes no value
+            settingsError = '';
+            permTouched[a] = true;
+          }}
+          oninput={() => {
+            settingsError = '';
+            permTouched[a] = true;
+          }}
+        />
+      </label>
+      <span>Now: <strong data-testid="setting-perm-{a}-current">{permissions[a] ?? ''}</strong>{(permissions[a] ?? '') === '' ? STANDING[a] : ''}</span>
+    {/each}
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
   </form>

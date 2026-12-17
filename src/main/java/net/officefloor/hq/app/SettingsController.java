@@ -50,6 +50,9 @@ public final class SettingsController {
     private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+    /** The actions of the permission matrix ({@code perm-<action>}), and those the standing rule keeps to stewards. */
+    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    private static final Set<String> STEWARD_ONLY = Set.of("reassign", "reopen");
 
     private SettingsController() {
     }
@@ -62,7 +65,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
-            Map<String, List<Entry>> dated) { // clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions) { // clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -156,7 +159,11 @@ public final class SettingsController {
             }
             BigDecimal thresholdValue = proofThresholds(c, sheet).moneyOn(today);
             String threshold = thresholdValue == null ? "" : ClaimController.money(thresholdValue);
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, roles, recorded));
+            Map<String, String> permissions = new TreeMap<>();
+            for (String action : ACTIONS) {
+                permissions.put(action, permissionSet(c, sheet, action));
+            }
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, roles, recorded, permissions));
         }
     }
 
@@ -175,6 +182,10 @@ public final class SettingsController {
         String text = rawValue == null ? "" : rawValue.toString().trim();
         if (key.equals("policy-date") || key.equals("period-numbering-from")) {
             setUndated(ctx, sheet, user, key, text);
+            return;
+        }
+        if (key.startsWith("perm-") && ACTIONS.contains(key.substring("perm-".length()))) {
+            setPermission(ctx, sheet, user, key.substring("perm-".length()), text);
             return;
         }
         if (!DATED.contains(key)) {
@@ -277,6 +288,74 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", key, "value", shown));
+    }
+
+    /**
+     * Save an action's entry in the permission matrix: a comma separated list of roles, or blank for
+     * the standing rule. Not dated.
+     */
+    private static void setPermission(Context ctx, String sheet, String user, String action, String text) throws SQLException {
+        List<String> parts = new ArrayList<>();
+        if (!text.isEmpty()) {
+            for (String part : text.split(",", -1)) {
+                String role = part.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!ROLES.contains(role)) {
+                    throw new BadRequestResponse("the roles for " + action + " must be clerk or steward, separated by commas, or blank");
+                }
+                if (!parts.contains(role)) {
+                    parts.add(role);
+                }
+            }
+        }
+        String shown = String.join(",", parts);
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (shown.isEmpty()) {
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, action);
+                    ps.executeUpdate();
+                }
+            } else {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, action);
+                    ps.setString(3, shown);
+                    ps.executeUpdate();
+                }
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=perm-" + action, "value=" + shown));
+            return null;
+        });
+        ctx.json(Map.of("key", "perm-" + action, "value", shown));
+    }
+
+    /** An action's entry in the permission matrix as set: "" when blank (the standing rule). */
+    private static String permissionSet(Connection c, String sheet, String action) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, action);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : "";
+            }
+        }
+    }
+
+    /** Whether a role may take an action: by the permission matrix, else the standing rule. */
+    static boolean allowed(Connection c, String sheet, String role, String action) throws SQLException {
+        String set = permissionSet(c, sheet, action);
+        if (set.isEmpty()) {
+            return STEWARD.equals(role) || !STEWARD_ONLY.contains(action);
+        }
+        return List.of(set.split(",")).contains(role);
+    }
+
+    /** Refuse (403) a user whose role may not take an action. */
+    static void refuseUnlessAllowed(Connection c, String sheet, String user, String action) throws SQLException {
+        if (!allowed(c, sheet, role(c, sheet, user), action)) {
+            throw new io.javalin.http.ForbiddenResponse("a " + role(c, sheet, user) + " may not " + action + " here");
+        }
     }
 
     /** The terms for a person's claim dated {@code date}: those of the grade in force on it in force on that date, else the sheet's terms in force on that date. */
