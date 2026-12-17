@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, view, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue, periodOf } from '../periods.svelte';
@@ -572,6 +572,13 @@
   <PasteClaims {sheet} />
   <ImportPeople {sheet} />
 
+  <fieldset>
+    <legend>Columns</legend>
+    {#each COLUMNS as c (c)}
+      <label><input type="checkbox" data-testid="column-{c}" checked={columnShown(c)}
+        onchange={(e) => setColumnShown(c, e.currentTarget.checked)} /> {c}</label>
+    {/each}
+  </fieldset>
   <label><input type="checkbox" data-testid="show-retired" bind:checked={view.showRetired} /> Show retired</label>
   <label>
     Sort by
@@ -682,7 +689,7 @@
           checked={selection.people.includes(p.id)}
           onchange={(e) => togglePersonSelected(p.id, e.currentTarget.checked)} />
         <span data-testid="person-name">{p.name}</span>
-        <span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>
+        {#if columnShown('aliases')}<span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>{/if}
         <span>clashing <span data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</span></span>
         <label>
           Alias
@@ -700,12 +707,12 @@
         </label>
         <button type="button" data-testid="person-inline-grade-save" disabled={inlineSaving === p.id}
           onclick={() => saveInlineGrade(p)}>Save grade</button>
-        <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
-        <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
+        {#if columnShown('terms')}<span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>{/if}
+        {#if columnShown('contact')}<span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>{/if}
         <span>tags <span data-testid="person-tags">{(p.tags ?? []).join(', ')}</span></span>
         <span>from sheet <span data-testid="person-origin">{p.origin ?? ''}</span></span>
-        <span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(p)))}</span></span>
-        <span>due <span data-testid="person-due-total">{fig(shownDue(personDue(p, session.today)))}</span></span>
+        {#if columnShown('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(p)))}</span></span>{/if}
+        {#if columnShown('due-total')}<span>due <span data-testid="person-due-total">{fig(shownDue(personDue(p, session.today)))}</span></span>{/if}
         <span>snapshots {#each p.snapshotLines ?? [] as line, i (i)}<span data-testid="person-snapshot-line">{line}</span>{#if i < (p.snapshotLines ?? []).length - 1}; {/if}{/each}</span>
         <span>settled <span data-testid="person-settled-total">{fig(money(settledCents(p)))}</span></span>
         <span>open <span data-testid="person-open-total">{fig(money(openCents(p)))}</span></span>
@@ -716,20 +723,20 @@
         <span>aged 0-30 <span data-testid="person-aged-0-30">{fig(money(aged.upTo30))}</span></span>
         <span>31-60 <span data-testid="person-aged-31-60">{fig(money(aged.upTo60))}</span></span>
         <span>61+ <span data-testid="person-aged-61">{fig(money(aged.over60))}</span></span>
-        <span>excess <span data-testid="person-excess">{fig(money(personExcess(p, session.today)))}</span></span>
-        <span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>
-        <span>overdue due <span data-testid="person-overdue-total">{fig(money(overdueCents(p, session.today)))}</span></span>
-        <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
-        <span>last stated <span data-testid="person-stated-total">{fig(p.statedTotal ?? '')}</span></span>
-        <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
-        <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
+        {#if columnShown('excess')}<span>excess <span data-testid="person-excess">{fig(money(personExcess(p, session.today)))}</span></span>{/if}
+        {#if columnShown('overdue-count')}<span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>{/if}
+        {#if columnShown('overdue-total')}<span>overdue due <span data-testid="person-overdue-total">{fig(money(overdueCents(p, session.today)))}</span></span>{/if}
+        {#if columnShown('statement-count')}<span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>{/if}
+        {#if columnShown('stated-total')}<span>last stated <span data-testid="person-stated-total">{fig(p.statedTotal ?? '')}</span></span>{/if}
+        {#if columnShown('statement-date')}<span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>{/if}
+        {#if columnShown('retired')}<span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>{/if}
         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
         <ul>
           {#each p.retirements as r, i (i)}
             <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
           {/each}
         </ul>
-        <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
+        {#if columnShown('hold')}<span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>{/if}
         <span>active <span data-testid="person-active">{active(p, session.today) ? 'yes' : 'no'}</span></span>
         <ul>
           {#each p.holds as h, i (i)}
@@ -767,8 +774,8 @@
         <button type="button" data-testid="person-move-down" disabled={moving === p.id} onclick={() => move(p, 'down')}>Move down</button>
         <button type="button" data-testid="person-retire" disabled={retiring === p.id} onclick={() => retire(p)}>Retire</button>
         <button type="button" data-testid="person-unretire" disabled={retiring === p.id} onclick={() => unretire(p)}>Unretire</button>
-        <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
-        <span>backing <span data-testid="person-backing">{fig(backing(p))}</span></span>
+        {#if columnShown('patrons')}<span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>{/if}
+        {#if columnShown('backing')}<span>backing <span data-testid="person-backing">{fig(backing(p))}</span></span>{/if}
         <label>
           Patron
           <select data-testid="person-patron-select" bind:value={patronChoices[p.id]}

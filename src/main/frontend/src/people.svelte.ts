@@ -201,7 +201,24 @@ export const people = $state<{ list: Person[] }>({ list: [] });
 
 /** Whether the list shows retired people: belongs to the screen, off when it is first opened and
  *  left as it is by loading a sheet. */
-export const view = $state<{ showRetired: boolean; sortBy: SortKey }>({ showRetired: false, sortBy: 'added' });
+export const view = $state<{ showRetired: boolean; sortBy: SortKey; hiddenColumns: Column[] }>({ showRetired: false, sortBy: 'added', hiddenColumns: [] });
+
+/** The people list's columns this user's screen can switch off; a column switched off has no cell. */
+export type Column = 'claimed' | 'due-total' | 'statement-count' | 'stated-total' | 'statement-date' | 'overdue-count'
+  | 'overdue-total' | 'patrons' | 'backing' | 'hold' | 'retired' | 'terms' | 'contact' | 'aliases' | 'excess';
+export const COLUMNS: Column[] = ['claimed', 'due-total', 'statement-count', 'stated-total', 'statement-date', 'overdue-count',
+  'overdue-total', 'patrons', 'backing', 'hold', 'retired', 'terms', 'contact', 'aliases', 'excess'];
+
+/** Whether the column shows on this screen. */
+export function columnShown(c: Column): boolean {
+  return !view.hiddenColumns.includes(c);
+}
+
+/** Switch a column on or off on this screen. */
+export function setColumnShown(c: Column, on: boolean): void {
+  const rest = view.hiddenColumns.filter((x) => x !== c);
+  view.hiddenColumns = on ? rest : [...rest, c];
+}
 
 /** What the people list can be sorted on, on this user's screen only: added is list order. */
 export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
