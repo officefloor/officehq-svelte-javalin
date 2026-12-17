@@ -1,0 +1,64 @@
+{
+  "checkpoint": 65,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp65_void-settled",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b1439206216d91b33dc18dd0c2576f86bf83e841",
+  "reset_sha": "",
+  "preagent_sha": "135706b73c1a97b9f9a3358f78ea72e5a72f18f4",
+  "prev_sha": "135706b73c1a97b9f9a3358f78ea72e5a72f18f4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7876928000000001,
+    "input_tokens": 6,
+    "output_tokens": 729,
+    "cache_read_tokens": 133381,
+    "cache_creation_tokens": 1654,
+    "num_turns": 2,
+    "duration_ms": 9611,
+    "duration_api_ms": 90195,
+    "model": "claude-opus-5-5",
+    "session_id": "0d06ed1d-305d-40b4-9278-b13a8469d478",
+    "stop_reason": "success",
+    "result_text": "A steward can now void a settled claim, but only within 7 days of the day it was settled. All 4 acceptance tests pass with `bin/e2e`.\n\n**Server** (`src/main/java/net/officefloor/hq/app/ClaimController.java`)\n- Void now accepts SETTLED claims as well as DRAFT, OPEN and PENDING.\n- Two new refusals apply to settled claims only. Both write nothing to the store or the audit file:\n  - **Not a steward:** refused with 403.\n  - **Too late:** refused with 422. The settlement date is the claim's most recent SETTLED line in the status log, so a re-settled claim counts from its last settlement. Day 7 is still allowed and day 8 is refused.\n- A claim in a closed period is refused with 423, through the existing closed-period check.\n- Nothing else had to change for the rest of the rule. The voided claim keeps its number and still shows its frozen figure (`claim-due`), and VOID claims already count in no total.\n- When the voided claim was SETTLED, the `CLAIM_VOIDED` audit line ends with `reversed=<frozen figure>`. Voids of other claims write the same line as before.\n\n**Front end** (`src/main/frontend/src/components/Claims.svelte`)\nEach refusal now shows its own message on the claim:\n- \"Only a steward can void a settled claim.\"\n- \"A settled claim can be voided only within 7 days of its settlement.\"\n- \"Your role may not void a claim on this sheet.\" This replaces the old message for a void refused by the sheet's permission settings, which wrongly said \"a pending claim\".\n\nNo database migration was needed: the claim table and status log already hold everything this uses.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7876928000000001,
+        "num_turns": 2,
+        "duration_ms": 9611,
+        "duration_api_ms": 90195,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp65.agent.jsonl",
+  "agent_diff_file": "cp65.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
