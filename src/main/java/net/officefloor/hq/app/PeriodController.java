@@ -210,12 +210,60 @@ public final class PeriodController {
         YearMonth[] of(Connection c, String sheet) throws SQLException;
     }
 
+    /** One period a generate would add: its name and its first and last day. */
+    private record Span(String name, LocalDate from, LocalDate to) {
+    }
+
+    /** The periods to generate, worked out on the generate's transaction. */
+    private interface Spans {
+        List<Span> of(Connection c, String sheet) throws SQLException;
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-quarters — body {@code {"year": yyyy}} adds the four
+     * calendar quarters of that year, named yyyy-Q1 to yyyy-Q4, each from the first day of its first
+     * month to the last day of its third. A quarter whose name is already a period, or whose days
+     * overlap a period on the sheet, is left out. A year that is not four digits is refused (400).
+     * Answers {@code {"made": n, "periods": [...]}}.
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        FiscalYearRequest body = ctx.bodyAsClass(FiscalYearRequest.class);
+        String rawYear = body == null || body.year() == null ? "" : body.year().trim();
+        if (!rawYear.matches("\\d{4}")) {
+            throw new BadRequestResponse("Enter the year as YYYY.");
+        }
+        int year = Integer.parseInt(rawYear);
+        generateSpans(ctx, (c, sheet) -> {
+            List<Span> spans = new ArrayList<>();
+            for (int q = 1; q <= 4; q++) {
+                YearMonth first = YearMonth.of(year, q * 3 - 2);
+                spans.add(new Span(year + "-Q" + q, first.atDay(1), first.plusMonths(2).atEndOfMonth()));
+            }
+            return spans;
+        });
+    }
+
     /**
      * Adds one period per calendar month over the months given, each from the first to the last day
      * of its month and named yyyy-mm, leaving out a month whose name is already a period or whose
      * days overlap one, and answers {@code {"made": n, "periods": [...]}}.
      */
     private static void generate(Context ctx, Months months) throws SQLException {
+        generateSpans(ctx, (c, sheet) -> {
+            List<Span> spans = new ArrayList<>();
+            YearMonth[] range = months.of(c, sheet);
+            for (YearMonth m = range[0]; !m.isAfter(range[1]); m = m.plusMonths(1)) {
+                spans.add(new Span(m.toString(), m.atDay(1), m.atEndOfMonth()));
+            }
+            return spans;
+        });
+    }
+
+    /**
+     * Adds the periods given, in order, leaving out one whose name is already a period or whose days
+     * overlap one, and answers {@code {"made": n, "periods": [...]}}.
+     */
+    private static void generateSpans(Context ctx, Spans spans) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Audit.user(ctx);
         try (Connection c = Database.dataSource().getConnection()) {
@@ -230,11 +278,10 @@ public final class PeriodController {
                     }
                 }
                 List<Period> made = new ArrayList<>();
-                YearMonth[] range = months.of(c, sheet);
-                for (YearMonth m = range[0]; !m.isAfter(range[1]); m = m.plusMonths(1)) {
-                    String name = m.toString();
-                    LocalDate start = m.atDay(1);
-                    LocalDate end = m.atEndOfMonth();
+                for (Span span : spans.of(c, sheet)) {
+                    String name = span.name();
+                    LocalDate start = span.from();
+                    LocalDate end = span.to();
                     try (PreparedStatement ps = c.prepareStatement(
                             "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?)) LIMIT 1")) {
                         ps.setString(1, sheet);

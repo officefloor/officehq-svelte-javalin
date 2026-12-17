@@ -85,6 +85,18 @@ export async function generateFiscalYear(sheet: string, year: string): Promise<n
   return res.made;
 }
 
+/**
+ * Generate the four calendar quarters of <year> as periods named <year>-Q1 to <year>-Q4; a quarter
+ * already named or overlapping a period is left out. Returns how many were made.
+ */
+export async function generateQuarters(sheet: string, year: string): Promise<number> {
+  const y = year.trim();
+  if (!/^\d{4}$/.test(y)) throw new Error('Enter the year as YYYY.');
+  const res = await postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-quarters`, { year: y });
+  periods.list = ordered([...periods.list, ...res.periods]);
+  return res.made;
+}
+
 /** Close a period, fixing its due-total; the server refuses a period already closed. */
 export async function closePeriod(sheet: string, period: Period): Promise<void> {
   const closed = await postJson<Period>(`${base(sheet)}/${period.id}/close`, {});

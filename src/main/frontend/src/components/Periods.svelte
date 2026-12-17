@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { money, people } from '../people.svelte';
   import { fiscalYearOf } from '../settings.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, unlockPeriod, periodDue, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, unlockPeriod, periodDue, periods, type Period } from '../periods.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -85,6 +85,22 @@
     }
   }
 
+  let quarterYear = $state('');
+
+  async function generateQuartersOfYear(): Promise<void> {
+    if (generating) return;
+    genError = '';
+    generated = '';
+    generating = true;
+    try {
+      generated = String(await generateQuarters(sheet, quarterYear));
+    } catch (e) {
+      genError = (e as Error).message;
+    } finally {
+      generating = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -136,6 +152,11 @@
       <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="YYYY" bind:value={fyYear} oninput={() => (genError = '')} />
     </label>
     <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
+    <label>
+      Year
+      <input data-testid="period-generate-quarters-year" inputmode="numeric" placeholder="YYYY" bind:value={quarterYear} oninput={() => (genError = '')} />
+    </label>
+    <button type="button" data-testid="period-generate-quarters" disabled={generating} onclick={generateQuartersOfYear}>Generate quarters</button>
     <span>made <span data-testid="period-generated">{generated}</span></span>
     {#if genError}<p role="alert" data-testid="period-generate-error">{genError}</p>{/if}
   </div>
