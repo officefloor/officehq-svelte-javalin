@@ -1605,7 +1605,36 @@ public final class ClaimController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("date must be a date (yyyy-mm-dd)");
         }
-        Claim redated = Database.transaction(c -> {
+        ctx.json(redateOne(sheet, user, claimId, date));
+    }
+
+    record BulkRedateResult(int redated, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-redate {ids, date} — re-date the chosen claims together, in list
+     * order (people in list order, newest claim first within a person), each by the rules of
+     * re-dating one claim ({@link #redate}), in its own change with its own CLAIM_REDATED and rollup
+     * lines. Each that cannot be re-dated is left as it is. Refused (400) when the date is not a
+     * date. Answers how many were re-dated and refused, and the claims as they now are.
+     */
+    public static void bulkRedate(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Object raw = ctx.bodyAsClass(Map.class).get("date");
+        LocalDate date;
+        try {
+            date = LocalDate.parse(raw == null ? "" : raw.toString().trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("date must be a date (yyyy-mm-dd)");
+        }
+        BulkOutcome o = bulkEach(ctx, claimId -> redateOne(sheet, user, claimId, date));
+        ctx.json(new BulkRedateResult(o.changed().size(), o.refused(), o.changed()));
+    }
+
+    /** Re-date one claim in its own transaction; a refusal throws and writes nothing. */
+    private static Claim redateOne(String sheet, String user, long claimId, LocalDate date) throws SQLException {
+        return Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
                 throw new ForbiddenResponse("only a steward can re-date a claim");
@@ -1654,7 +1683,6 @@ public final class ClaimController {
             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return changed;
         });
-        ctx.json(redated);
     }
 
     record SplitResult(Claim original, Claim created) {

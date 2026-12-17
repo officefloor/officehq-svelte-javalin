@@ -765,7 +765,7 @@ public final class SettingsController {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-grade")
+        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-grade")
                 || path.endsWith("/bulk-retire")) {
             return;
         }

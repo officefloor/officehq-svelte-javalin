@@ -162,6 +162,11 @@
   let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
   let reassignError = $state('');
   let bulkReassigning = $state(false);
+  // The date to re-date the ticked claims to; the last bulk re-date's result, cleared while the next one runs.
+  let redateDate = $state('');
+  let redateResult = $state<{ redated: number; refused: number } | null>(null);
+  let redateError = $state('');
+  let bulkRedating = $state(false);
   // The people ticked for a bulk grade, by person id; the grade and from-date (blank: the sheet's
   // today) to give them; the last bulk grade's count, cleared while the next one runs.
   let selectedPeople = $state<Record<number, boolean>>({});
@@ -675,6 +680,34 @@
       if (sheetPath === base) reassignError = 'The claims could not be moved.';
     } finally {
       bulkReassigning = false;
+    }
+  }
+
+  // Re-dates every ticked claim to the chosen date; the server re-dates them in list order, each by
+  // the rules of re-dating one claim, and refuses those it cannot re-date.
+  async function bulkRedate(): Promise<void> {
+    if (bulkRedating) return;
+    redateResult = null;
+    redateError = '';
+    const date = redateDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      redateError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-redate`;
+    const sheetPath = base;
+    bulkRedating = true;
+    try {
+      const result = await postJson<{ redated: number; refused: number; claims: Claim[] }>(path, { ids, date });
+      if (sheetPath !== base) return;
+      for (const c of result.claims) claimSaved(c);
+      selectedClaims = {};
+      redateResult = { redated: result.redated, refused: result.refused };
+    } catch {
+      if (sheetPath === base) redateError = 'The claims could not be re-dated.';
+    } finally {
+      bulkRedating = false;
     }
   }
 
@@ -1220,6 +1253,9 @@
     reassignTo = '';
     reassignResult = null;
     reassignError = '';
+    redateDate = '';
+    redateResult = null;
+    redateError = '';
     selectedPeople = {};
     bulkGraded = null;
     bulkGradeError = '';
@@ -1484,6 +1520,14 @@
         refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong></span>
     {/if}
     {#if reassignError}<p data-testid="bulk-reassign-error">{reassignError}</p>{/if}
+    <input data-testid="bulk-redate-date" aria-label="Re-date the selected claims to" placeholder="yyyy-mm-dd"
+      bind:value={redateDate} oninput={() => (redateError = '')} />
+    <button type="button" data-testid="bulk-redate" onclick={bulkRedate} disabled={bulkRedating}>Re-date selected claims</button>
+    {#if redateResult}
+      <span>Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
+        refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
+    {/if}
+    {#if redateError}<p data-testid="bulk-redate-error">{redateError}</p>{/if}
   </div>
 
   <div data-testid="plan-generate-box">
