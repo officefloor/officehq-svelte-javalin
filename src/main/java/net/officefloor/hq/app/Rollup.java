@@ -35,7 +35,7 @@ public final class Rollup {
      * One person's figures: due is "n/a" when they have none; overdue is their counted overdue
      * claims' dues; grade is the grade they have in force on the sheet's today; retired is whether
      * they are retired (from any date); score is their score as the screen shows it (their
-     * settled-total divided by 100, minus 5 for each counted overdue claim, rounded half to even).
+     * settled figure, SETTLED claims that correct nothing, divided by 100, minus 5 for each counted overdue claim, rounded half to even).
      */
     record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade, boolean retired,
             java.util.Set<String> keys, long score) {
@@ -196,7 +196,8 @@ public final class Rollup {
                             if (overdue(claim, late)) {
                                 overdueCount++;
                             }
-                            if (figure != null && "SETTLED".equals(claim.status())) {
+                            if (figure != null && "SETTLED".equals(claim.status()) && claim.corrects() == null) {
+                                // A correction does not count toward the score's settled figure.
                                 settled = settled.add(figure);
                             }
                             if (figure != null) {
