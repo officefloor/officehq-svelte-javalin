@@ -10,7 +10,9 @@ export type Period = { id: number; name: string; from: string; to: string;
   /** Soft-closed (with closed): figures fixed, but its claims can still be added and changed. */
   soft: boolean;
   /** When closed: each person's due-total for it, fixed at closing, by person id. */
-  personTotals: Record<string, string> };
+  personTotals: Record<string, string>;
+  /** The most OPEN or PENDING claims a person may have in it, or null for none. */
+  cap: number | null };
 
 /** Every period of the sheet, by from-date. */
 export const periods = $state<{ list: Period[] }>({ list: [] });
@@ -30,17 +32,22 @@ export async function loadPeriods(sheet: string): Promise<void> {
   periods.list = ordered(await getJson<Period[]>(base(sheet)));
 }
 
-/** Add a period; a blank from-date takes the sheet's today. The server refuses a clash. */
-export async function addPeriod(sheet: string, name: string, from: string, to: string): Promise<void> {
+/**
+ * Add a period; a blank from-date takes the sheet's today, a blank cap is none. The server refuses
+ * a clash.
+ */
+export async function addPeriod(sheet: string, name: string, from: string, to: string, cap = ''): Promise<void> {
   const n = name.trim();
   const f = from.trim();
   const t = to.trim();
+  const k = cap.trim();
   if (!n) throw new Error('Enter a period name.');
   if (f && !DATE.test(f)) throw new Error('Enter the from-date as YYYY-MM-DD.');
   if (!t) throw new Error('Enter the to-date.');
   if (!DATE.test(t)) throw new Error('Enter the to-date as YYYY-MM-DD.');
   if (f && t < f) throw new Error('The to-date must be on or after the from-date.');
-  const created = await postJson<Period>(base(sheet), { name: n, from: f, to: t });
+  if (k && (!/^\d+$/.test(k) || Number(k) < 1)) throw new Error('Enter the cap as a whole number of at least 1, or leave it blank.');
+  const created = await postJson<Period>(base(sheet), { name: n, from: f, to: t, cap: k });
   periods.list = ordered([...periods.list, created]);
 }
 

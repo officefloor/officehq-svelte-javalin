@@ -616,6 +616,10 @@ public final class ClaimController {
                 }
             }
         }
+        // A period with a cap takes no more of a person's OPEN or PENDING claims than it allows.
+        if (t == Transition.OPEN) {
+            PeriodController.refuseIfCapped(c, sheet, personIdOf(c, claimId), dueBy);
+        }
         String audited = number;
         if (t == Transition.OPEN) {
             number = nextNumber(c, sheet, dueBy);

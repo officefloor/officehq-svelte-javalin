@@ -8,6 +8,7 @@
   let name = $state('');
   let from = $state('');
   let to = $state('');
+  let cap = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -81,10 +82,11 @@
     error = '';
     saving = true;
     try {
-      await addPeriod(sheet, name, from, to);
+      await addPeriod(sheet, name, from, to, cap);
       name = '';
       from = '';
       to = '';
+      cap = '';
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -102,6 +104,10 @@
       <input data-testid="period-form-from" placeholder="YYYY-MM-DD (blank: today)" bind:value={from} oninput={() => (error = '')} />
     </label>
     <label>To <input data-testid="period-form-to" placeholder="YYYY-MM-DD" bind:value={to} oninput={() => (error = '')} /></label>
+    <label>
+      Cap
+      <input data-testid="period-form-cap" inputmode="numeric" placeholder="open claims per person (blank: none)" bind:value={cap} oninput={() => (error = '')} />
+    </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if error}<p role="alert" data-testid="period-form-error">{error}</p>{/if}
   </form>
@@ -132,6 +138,7 @@
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
         <span data-testid="period-fy">{fiscalYearOf(p.from)}</span>
         <span>due <span data-testid="period-due-total">{money(periodDue(p, people.list))}</span></span>
+        <span>cap <span data-testid="period-cap">{p.cap ?? ''}</span></span>
         <span>closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span></span>
         <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>Close</button>
         <button type="button" data-testid="period-soft-close" disabled={closing[p.id]} onclick={() => softClose(p)}>Soft close</button>
