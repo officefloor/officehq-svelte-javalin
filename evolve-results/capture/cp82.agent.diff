@@ -1,0 +1,58 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 69097001..4dce2c85 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -197,6 +197,26 @@
+     }
+     return by;
+   });
++  // Each person's due-total before the cap split by status: settled (their SETTLED claims that count, at
++  // their frozen figures, corrections included) and open (their OPEN and PENDING claims that count, so
++  // held, deferred and retired-and-excluded ones are left out); a claim with no figure adds nothing.
++  const splitByPerson = $derived.by(() => {
++    const by = new Map<number, { settled: number; open: number }>();
++    for (const p of people) {
++      const acc = { settled: 0, open: 0 };
++      for (const c of claimsByPerson.get(p.id) ?? []) {
++        if (!live(c)) continue;
++        const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c)) ?? 0;
++        if (c.status === 'SETTLED') acc.settled += due;
++        else acc.open += due;
++      }
++      by.set(p.id, acc);
++    }
++    return by;
++  });
++  // The sheet's settled- and open-totals: everyone's figures added up (not trimmed).
++  const settledTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.settled, 0));
++  const openTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.open, 0));
+   // A person's due-total as shown and added up: at most the sheet's cap (n/a is not capped).
+   const dueByPerson = $derived.by(() => {
+     const by = new Map<number, number | null>();
+@@ -843,6 +863,8 @@
+   <p>Due in total: <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
+   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdueCount}</strong> claims,
+     <strong data-testid="rollup-overdue-total">{formatCents(overdueTotal)}</strong> due</p>
++  <p>Settled in total: <strong data-testid="rollup-settled-total">{formatCents(settledTotal)}</strong></p>
++  <p>Open in total: <strong data-testid="rollup-open-total">{formatCents(openTotal)}</strong></p>
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+ 
+@@ -875,7 +897,7 @@
+ 
+   <table data-testid="people-list">
+     <thead>
+-      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
++      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+       {#each shownPeople as person (person.id)}
+@@ -887,6 +909,8 @@
+           <td data-testid="person-terms">{person.terms ?? ''}</td>
+           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
+           <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
++          <td data-testid="person-settled-total">{formatCents(splitByPerson.get(person.id)?.settled ?? 0)}</td>
++          <td data-testid="person-open-total">{formatCents(splitByPerson.get(person.id)?.open ?? 0)}</td>
+           <td data-testid="person-excess">{formatCents(excess(person.id))}</td>
+           <td data-testid="person-overdue-count">{overdueByPerson.get(person.id)?.count ?? 0}</td>
+           <td data-testid="person-overdue-total">{formatCents(overdueByPerson.get(person.id)?.total ?? 0)}</td>
