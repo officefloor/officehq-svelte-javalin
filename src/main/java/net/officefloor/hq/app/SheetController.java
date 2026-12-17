@@ -54,7 +54,7 @@ public final class SheetController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("today must be a date (yyyy-mm-dd)");
         }
-        // No line of its own; followed by the rollup lines when figures move with the date.
+        // No line of its own; the auto closes' lines, then the rollup lines when figures move with the date.
         Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, id);
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
@@ -64,7 +64,10 @@ public final class SheetController {
                     throw new NotFoundResponse("load the sheet first");
                 }
             }
-            Audit.recordAndCommit(c, Rollup.lines(c, id, user, before));
+            // Periods past their grace days close first; their lines come before the rollup lines.
+            java.util.List<String> lines = new java.util.ArrayList<>(PeriodController.autoClose(c, id, user, today));
+            lines.addAll(Rollup.lines(c, id, user, before));
+            Audit.recordAndCommit(c, lines);
             return null;
         });
         ctx.json(view(id, today));

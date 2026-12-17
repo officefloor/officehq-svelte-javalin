@@ -30,7 +30,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -74,6 +74,10 @@
   let policyTouched = false;
   let numberingInput = $state('');
   let numberingTouched = false;
+  // The grace days ('' when off): a today change closes every open period this many days past its to-date.
+  let graceDays = $state('');
+  let graceInput = $state('');
+  let graceTouched = false;
   // Each action's roles as set ('' for the standing rule), and their inputs.
   let permissions = $state<Record<string, string>>({});
   let permInput = $state<Record<string, string>>({});
@@ -115,6 +119,9 @@
     numberingFrom = '';
     numberingInput = '';
     numberingTouched = false;
+    graceDays = '';
+    graceInput = '';
+    graceTouched = false;
     fromInput = {};
     permissions = {};
     permInput = {};
@@ -156,6 +163,8 @@
           if (!policyTouched) policyInput = s.policyDate;
           numberingFrom = s.periodNumberingFrom;
           if (!numberingTouched) numberingInput = s.periodNumberingFrom;
+          graceDays = s.graceDays ?? '';
+          if (!graceTouched) graceInput = graceDays;
           permissions = { ...(s.permissions ?? {}) };
           for (const a of ACTIONS) if (!permTouched[a]) permInput[a] = permissions[a] ?? '';
   }
@@ -211,6 +220,11 @@
       settingsError = 'Type the period numbering date as yyyy-mm-dd, or leave it blank for none.';
       return;
     }
+    const graceValue = graceInput.trim();
+    if (graceValue !== '' && !DAYS.test(graceValue)) {
+      settingsError = 'Type the grace days as a whole number of days, or leave them blank for off.';
+      return;
+    }
     for (const a of ACTIONS) {
       const v = (permInput[a] ?? '').trim();
       if (v !== '' && !v.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
@@ -239,6 +253,7 @@
     if (lateValue !== '' && (lateTouched || dated('late-pct') || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
+    if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
     for (const a of ACTIONS) {
       const v = (permInput[a] ?? '').trim();
       if (permTouched[a] || v !== (permissions[a] ?? '')) changes.push({ key: `perm-${a}`, value: v });
@@ -281,6 +296,10 @@
           numberingFrom = saved.value;
           numberingInput = saved.value;
           numberingTouched = false;
+        } else if (saved.key === 'grace-days') {
+          graceDays = saved.value;
+          graceInput = saved.value;
+          graceTouched = false;
         } else if (saved.key.startsWith('perm-')) {
           const a = saved.key.slice('perm-'.length);
           permissions[a] = saved.value;
@@ -534,6 +553,24 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-period-numbering-from-current">{numberingFrom}</strong>{numberingFrom === '' ? 'off' : ''}</span>
+    <label>
+      Grace days
+      <input
+        data-testid="setting-grace-days"
+        placeholder="blank: off"
+        bind:value={graceInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          graceTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          graceTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-grace-days-current">{graceDays}</strong>{graceDays === '' ? 'off' : ''}</span>
     <h3>Who may</h3>
     {#each ACTIONS as a (a)}
       <label>

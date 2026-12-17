@@ -33,7 +33,9 @@ import java.util.Map;
  * <p>A period can be closed: closing fixes its due-total at that moment (later rate changes do not
  * alter it), and with it each person's due-total for the period, for every person then on the sheet
  * (one added later has 0.00 for it), and writes PERIOD_CLOSED. No claim dated inside a closed period can be added, edited,
- * opened, settled or voided — each is refused (423) and writes nothing.
+ * opened, settled or voided — each is refused (423) and writes nothing. When the sheet's grace days are
+ * set, changing its today closes every open period whose to-date plus the grace days is before the new
+ * today ({@link #autoClose}), each writing PERIOD_CLOSED with {@code auto=yes} at its end.
  *
  * <p>A closed period can be reopened, by a steward only (anyone else is refused, 403): its
  * due-total and its people's figures are live again, and PERIOD_REOPENED is written. Reopening an open period is refused (409).
@@ -178,39 +180,84 @@ public final class PeriodController {
             if (current.closed()) {
                 throw new ConflictResponse("the period is already closed");
             }
-            Map<Long, BigDecimal> byPerson = Rollup.dueBetweenByPerson(c, sheet,
-                    LocalDate.parse(current.from()), LocalDate.parse(current.to()));
-            BigDecimal total = BigDecimal.ZERO.setScale(2);
-            for (BigDecimal due : byPerson.values()) {
-                total = total.add(due);
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
-                ps.setBigDecimal(1, total);
-                ps.setLong(2, periodId);
-                ps.setString(3, sheet);
-                if (ps.executeUpdate() == 0) {
-                    throw new ConflictResponse("the period is already closed");
-                }
-            }
-            Map<Long, String> personTotals = new LinkedHashMap<>();
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
-                for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
-                    ps.setLong(1, periodId);
-                    ps.setLong(2, e.getKey());
-                    ps.setBigDecimal(3, e.getValue());
-                    ps.addBatch();
-                    personTotals.put(e.getKey(), ClaimController.money(e.getValue()));
-                }
-                ps.executeBatch();
-            }
-            String fixed = ClaimController.money(total);
-            Audit.recordAndCommit(c, Audit.change("PERIOD_CLOSED", sheet, user,
-                    "period=" + current.name(), "total=" + fixed));
-            return new Period(current.id(), current.name(), current.from(), current.to(), true, fixed, personTotals);
+            Closed closed = fix(c, sheet, user, current, false);
+            Audit.recordAndCommit(c, closed.line());
+            return closed.period();
         });
         ctx.json(period);
+    }
+
+    record Closed(Period period, String line) {
+    }
+
+    /**
+     * Close an open period within the caller's transaction (the sheet locked): fix its due-total
+     * and each person's figure for it now. Returns the closed period and its PERIOD_CLOSED line
+     * ({@code auto=yes} at its end when closed by a today change), for the caller to record.
+     */
+    private static Closed fix(Connection c, String sheet, String user, Period current, boolean auto) throws SQLException {
+        Map<Long, BigDecimal> byPerson = Rollup.dueBetweenByPerson(c, sheet,
+                LocalDate.parse(current.from()), LocalDate.parse(current.to()));
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal due : byPerson.values()) {
+            total = total.add(due);
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
+            ps.setBigDecimal(1, total);
+            ps.setLong(2, current.id());
+            ps.setString(3, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("the period is already closed");
+            }
+        }
+        Map<Long, String> personTotals = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+            for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
+                ps.setLong(1, current.id());
+                ps.setLong(2, e.getKey());
+                ps.setBigDecimal(3, e.getValue());
+                ps.addBatch();
+                personTotals.put(e.getKey(), ClaimController.money(e.getValue()));
+            }
+            ps.executeBatch();
+        }
+        String fixed = ClaimController.money(total);
+        String line = Audit.change("PERIOD_CLOSED", sheet, user, "period=" + current.name(), "total=" + fixed);
+        if (auto) {
+            line += " auto=yes";
+        }
+        return new Closed(new Period(current.id(), current.name(), current.from(), current.to(), true, fixed, personTotals), line);
+    }
+
+    /**
+     * After the sheet's today is changed to {@code today} (within its transaction): close every open
+     * period whose to-date plus the grace days is before it, by to-date, as a close by hand would.
+     * Returns their PERIOD_CLOSED lines, in order; none when the grace days are blank.
+     */
+    static List<String> autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
+        List<String> lines = new ArrayList<>();
+        Integer grace = SettingsController.graceDays(c, sheet);
+        if (grace == null) {
+            return lines;
+        }
+        List<Period> due = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND closed = FALSE AND DATEADD(DAY, ?, to_date) < ? ORDER BY to_date")) {
+            ps.setString(1, sheet);
+            ps.setInt(2, grace);
+            ps.setDate(3, java.sql.Date.valueOf(today));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    due.add(period(rs));
+                }
+            }
+        }
+        for (Period p : due) {
+            lines.add(fix(c, sheet, user, p, true).line());
+        }
+        return lines;
     }
 
     /** POST /api/sheets/{id}/periods/{periodId}/reopen — reopen a closed period (stewards only). */

@@ -38,7 +38,9 @@ import java.util.regex.Pattern;
  * blank), 0.00 before any is recorded. The policy date ({@code policy-date}) decides how claims round (see
  * {@link ClaimController.Rounding}): a date (yyyy-mm-dd), or blank for the sheet's today. Period
  * numbering ({@code period-numbering-from}) numbers claims opened within their period from a date
- * (yyyy-mm-dd) on, or is off when blank. A role is assigned to a user name: {@code clerk} (the default for any
+ * (yyyy-mm-dd) on, or is off when blank. The grace days ({@code grace-days}: a whole number, blank for off,
+ * not dated) close every open period whose to-date plus the grace days is before a new today
+ * ({@link PeriodController#autoClose}). A role is assigned to a user name: {@code clerk} (the default for any
  * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
  * nothing (see {@link #refuseViewer}).
  */
@@ -69,7 +71,7 @@ public final class SettingsController {
     record Entry(String from, String value) {
     }
 
-    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles,
+    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
             Map<String, List<Entry>> dated, Map<String, String> permissions) { // clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
@@ -144,6 +146,7 @@ public final class SettingsController {
             String policyDate = policy == null ? "" : policy.toString();
             LocalDate numbering = periodNumberingFrom(c, sheet);
             String numberingFrom = numbering == null ? "" : numbering.toString();
+            Integer grace = graceDays(c, sheet);
             List<Role> roles = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -168,7 +171,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, roles, recorded, permissions));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions));
         }
     }
 
@@ -185,6 +188,10 @@ public final class SettingsController {
         String key = rawKey == null ? "" : rawKey.toString().trim();
         Object rawValue = body.get("value");
         String text = rawValue == null ? "" : rawValue.toString().trim();
+        if (key.equals("grace-days")) {
+            setGraceDays(ctx, sheet, user, text);
+            return;
+        }
         if (key.equals("policy-date") || key.equals("period-numbering-from")) {
             setUndated(ctx, sheet, user, key, text);
             return;
@@ -260,6 +267,44 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", key, "value", current[0]));
+    }
+
+    /** Save the grace days: a whole number of days, or blank for off. Not dated. */
+    private static void setGraceDays(Context ctx, String sheet, String user, String text) throws SQLException {
+        Integer value;
+        if (text.isEmpty()) {
+            value = null;
+        } else if (DAYS.matcher(text).matches()) {
+            value = Integer.parseInt(text);
+        } else {
+            throw new BadRequestResponse("the grace days must be a whole number of days, or blank for off");
+        }
+        String shown = value == null ? "" : value.toString();
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                ps.setObject(1, value);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=grace-days", "value=" + shown));
+            return null;
+        });
+        ctx.json(Map.of("key", "grace-days", "value", shown));
+    }
+
+    /** The sheet's grace days; null when blank (auto close is off). */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
     }
 
     /** Save the policy date or the period numbering date: a date, or blank. Neither is dated. */
