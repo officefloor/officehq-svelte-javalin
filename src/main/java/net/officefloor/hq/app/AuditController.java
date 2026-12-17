@@ -17,7 +17,8 @@ import java.util.regex.Pattern;
  * The audit viewer: reads back what the audit file holds for a sheet, newest first. It is not a
  * second record — it only reads the file. With a name, only the lines about that person: those
  * carrying {@code name=<name>} or {@code person=<name>}, compared as names are (case and
- * surrounding spaces ignored); when that person was transferred here, these are followed by the
+ * surrounding spaces ignored); these are followed by the lines about them on each of the sheet's
+ * descendants (each sheet's newest first, the sheets by id); when that person was transferred here, these are followed by the
  * lines about them from the sheet they came from, newest first, as that sheet's file holds them
  * (up to their transfer here — a later namesake there is someone else).
  */
@@ -46,6 +47,21 @@ public final class AuditController {
         }
         Collections.reverse(lines);
         if (!name.isEmpty()) {
+            List<String> descendants;
+            try (Connection c = Database.dataSource().getConnection()) {
+                descendants = ConsolidatedController.descendants(c, sheet);
+            }
+            Collections.sort(descendants);
+            for (String d : descendants) {
+                List<String> theirs = new ArrayList<>();
+                for (String line : Audit.lines(d)) {
+                    if (about(line, name)) {
+                        theirs.add(line);
+                    }
+                }
+                Collections.reverse(theirs);
+                lines.addAll(theirs);
+            }
             String origin = origin(ctx, sheet, name);
             if (origin != null) {
                 lines.addAll(fromOrigin(origin, sheet, name));
