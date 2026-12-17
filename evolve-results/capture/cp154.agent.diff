@@ -1,0 +1,96 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index ff5ceaee..efc924e4 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,9 +1,9 @@
+ <script lang="ts">
+   import { people, GRADES, gradeOn, retired, active, money } from '../people.svelte';
+-  import { periods, periodDue } from '../periods.svelte';
++  import { periods, periodDue, periodClassicDue } from '../periods.svelte';
+   import { personDue } from '../rates.svelte';
+   import { session } from '../session.svelte';
+-  import { STATUSES, statusCount } from '../totals';
++  import { STATUSES, statusCount, sheetClassicDueCents } from '../totals';
+   import { tags, tagDueCents, claimMonths, monthDueCents } from '../tags.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+ 
+@@ -23,6 +23,11 @@
+     return dues.map((p, i) => ({ ...p, change: i === 0 ? null : p.due - dues[i - 1].due }));
+   });
+ 
++  // The classic summary: per period its due-total counting each claim by its status now, and the
++  // sheet's due-total with no trimming.
++  let classicByPeriod = $derived(periods.list.map((p) => ({ name: p.name, due: periodClassicDue(p, people.list) })));
++  let classicDue = $derived(sheetClassicDueCents(people.list, session.today));
++
+   // Per tag ever used on the sheet: the dues of the counted claims carrying it.
+   let byTag = $derived(tags.list.map((t) => ({ tag: t, due: tagDueCents(t, people.list) })));
+ 
+@@ -66,6 +71,15 @@
+       {/each}
+     </tbody>
+   </table>
++  <table data-testid="classic-summary">
++    <thead><tr><th>Classic period</th><th>Due</th></tr></thead>
++    <tbody>
++      {#each classicByPeriod as p (p.name)}
++        <tr><td>{p.name}</td><td data-testid="classic-period-{p.name}-due-total">{money(p.due)}</td></tr>
++      {/each}
++    </tbody>
++    <tfoot><tr><td>Sheet (untrimmed)</td><td data-testid="classic-due-total">{money(classicDue)}</td></tr></tfoot>
++  </table>
+   <table>
+     <thead><tr><th>Status</th><th>Claims</th></tr></thead>
+     <tbody>
+diff --git a/src/main/frontend/src/periods.svelte.ts b/src/main/frontend/src/periods.svelte.ts
+index 31d590c0..27061e7c 100644
+--- a/src/main/frontend/src/periods.svelte.ts
++++ b/src/main/frontend/src/periods.svelte.ts
+@@ -1,7 +1,7 @@
+ // The active sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive,
+ // no two overlapping. A claim belongs to the period whose dates contain its due-by (fixed at creation), or to none.
+ import { getJson, postJson } from './api/http';
+-import { cents, countsAtEnd, type Person } from './people.svelte';
++import { cents, counts, countsAtEnd, type Person } from './people.svelte';
+ import { claimDue, dueBy } from './rates.svelte';
+ 
+ export type Period = { id: number; name: string; from: string; to: string;
+@@ -123,3 +123,22 @@ export function personPeriodDue(period: Period, person: Person): number {
+ export function periodDue(period: Period, list: Person[]): number {
+   return list.reduce((sum, p) => sum + personPeriodDue(period, p), 0);
+ }
++
++/**
++ * A person's classic due-total for a period, in cents: the due, as shown now, of their claims whose
++ * due-by falls in it that count by their status now (OPEN, PENDING and SETTLED, as every live total
++ * counts them); when the period is closed, the figure fixed at closing.
++ */
++export function personPeriodClassicDue(period: Period, person: Person): number {
++  if (period.closed) return personPeriodDue(period, person);
++  let sum = 0;
++  for (const c of person.claims) {
++    if (counts(c, person) && period.from <= dueBy(c) && dueBy(c) <= period.to) sum += claimDue(c, person) ?? 0;
++  }
++  return sum;
++}
++
++/** A period's classic due-total, in cents: the sum of the people's classic figures for it. */
++export function periodClassicDue(period: Period, list: Person[]): number {
++  return list.reduce((sum, p) => sum + personPeriodClassicDue(period, p), 0);
++}
+diff --git a/src/main/frontend/src/totals.ts b/src/main/frontend/src/totals.ts
+index 12e84001..a7ea3b62 100644
+--- a/src/main/frontend/src/totals.ts
++++ b/src/main/frontend/src/totals.ts
+@@ -20,6 +20,11 @@ export function sheetDueCents(list: Person[], today: string | null): number {
+   return trimmedSum(list.map((p) => personDue(p, today)).filter((d): d is number => d !== null));
+ }
+ 
++/** The sheet's classic due-total, in cents: everyone's due-total (n/a is no figure), not trimmed. */
++export function sheetClassicDueCents(list: Person[], today: string | null): number {
++  return list.reduce((sum, p) => sum + (personDue(p, today) ?? 0), 0);
++}
++
+ /** The sheet's overdue-total, in cents: everyone's counted overdue claims' dues, trimmed. */
+ export function sheetOverdueCents(list: Person[], today: string | null): number {
+   return trimmedSum(list.map((p) => overdueCents(p, today)));

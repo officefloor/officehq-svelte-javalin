@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "526c367f231edf173d70e85f78a425798d4481b9",
+  "reset_sha": "",
+  "preagent_sha": "7a54afd8c63818fda1f7d9fb253641956d4ff594",
+  "prev_sha": "7a54afd8c63818fda1f7d9fb253641956d4ff594",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.39172700000000005,
+    "input_tokens": 18,
+    "output_tokens": 3300,
+    "cache_read_tokens": 259195,
+    "cache_creation_tokens": 34227,
+    "num_turns": 10,
+    "duration_ms": 150332,
+    "duration_api_ms": 36158,
+    "model": "claude-opus-5-5",
+    "session_id": "72eb0f97-464f-4c7e-aede-75022ed68cd3",
+    "stop_reason": "success",
+    "result_text": "I've added a classic summary table beside the existing summary, and all 4 acceptance tests pass when run with `bin/e2e`.\n\n**What it shows:**\n- **Per period (`classic-period-<name>-due-total`):** the due of each claim whose due-by date falls in the period, counted by its status now. OPEN, PENDING and SETTLED claims count, and holds and deferrals still leave claims out, the same as the other live totals. A closed period shows the figure fixed when it closed. The existing summary works differently: it counts a claim by the status it had at the end of the period's last day.\n- **Sheet (`classic-due-total`):** everyone's due-total added up, with no trimming. The existing sheet figure drops the highest and lowest person when there are three or more. People with no figure (n/a) add nothing.\n\nThe change is front end only, with no server or stored-data changes, since every figure it needs is already loaded:\n- `periods.svelte.ts`: new `personPeriodClassicDue` and `periodClassicDue`\n- `totals.ts`: new `sheetClassicDueCents`\n- `components/Summary.svelte`: the new table, sitting between the period and status tables",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.39172700000000005,
+        "num_turns": 10,
+        "duration_ms": 150332,
+        "duration_api_ms": 36158,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
