@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
 
-  // The sheet's holidays: a claim's due-by, fixed when it is created, is moved past them. `loaded`
+  // The sheet's holidays: a claim's due-by is moved past them; adding one re-fixes the due-by of claims not settled or void. `loaded`
   // changes on every sheet load, so the list is re-read then.
   let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
 

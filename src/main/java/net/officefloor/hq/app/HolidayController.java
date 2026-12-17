@@ -19,7 +19,10 @@ import java.util.Set;
 /**
  * The sheet's holidays. A date is added to the list (HOLIDAY_ADDED date=<date>); a date already on
  * it is refused (409) and writes nothing. A claim's due-by, fixed when it is created, counts business
- * days past the holidays on the list at that moment ({@link #dueBy}). A holiday added later leaves existing due-by dates as they are.
+ * days past the holidays on the list at that moment ({@link #dueBy}). Adding a holiday re-fixes the due-by of every
+ * claim on the sheet that is not SETTLED or VOID and whose due-by is on or after the new holiday: it is worked out
+ * again from the claim's date, with the terms it was fixed with, over the holidays now on the sheet
+ * ({@link #redate}). HOLIDAY_ADDED is followed by the rollup lines when any figure moved.
  */
 public final class HolidayController {
 
@@ -58,7 +61,7 @@ public final class HolidayController {
             throw new BadRequestResponse("the holiday must be a date (yyyy-mm-dd)");
         }
         Database.transaction(c -> {
-            Rollup.before(c, sheet); // the sheet must exist; locks it
+            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist; locks it
             if (holidays(c, sheet).contains(date)) {
                 throw new ConflictResponse("that date is already a holiday");
             }
@@ -68,10 +71,51 @@ public final class HolidayController {
                 ps.setDate(2, Date.valueOf(date));
                 ps.executeUpdate();
             }
-            Audit.recordAndCommit(c, Audit.change("HOLIDAY_ADDED", sheet, user, "date=" + date));
+            redate(c, sheet, date);
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("HOLIDAY_ADDED", sheet, user, "date=" + date),
+                    c, sheet, user, before));
             return null;
         });
         ctx.status(201).json(Map.of("date", date.toString()));
+    }
+
+    private record Open(long id, long personId, LocalDate date, LocalDate dueBy) {
+    }
+
+    /**
+     * Re-fix the due-by of each claim not SETTLED or VOID whose due-by is on or after {@code holiday}, over
+     * the holidays now on the sheet; a claim whose due-by moves is recorded to its history.
+     */
+    private static void redate(Connection c, String sheet, LocalDate holiday) throws SQLException {
+        List<Open> claims = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, person_id, claim_date, due_by FROM claim WHERE sheet_id = ? AND due_by >= ?"
+                        + " AND status NOT IN ('SETTLED', 'VOID') ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(holiday));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    claims.add(new Open(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()));
+                }
+            }
+        }
+        if (claims.isEmpty()) {
+            return;
+        }
+        Set<LocalDate> days = holidays(c, sheet);
+        for (Open o : claims) {
+            LocalDate dueBy = businessDaysAfter(days, o.date(), SettingsController.termsOn(c, sheet, o.personId(), o.date()));
+            if (dueBy.equals(o.dueBy())) {
+                continue;
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setDate(1, Date.valueOf(dueBy));
+                ps.setLong(2, o.id());
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            History.claim(c, sheet, o.id());
+        }
     }
 
     /**
