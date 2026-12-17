@@ -15,6 +15,7 @@
     log: string[]; // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
     deferredUntil: string | null; // the date it is deferred until (yyyy-mm-dd); null when never deferred
     proofs: number; // its proofs count: one with a due above the proof threshold on its date needs one to be settled or approved
+    splitFrom: string | null; // the number of the claim it was split off; null for any other claim
   };
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
@@ -198,6 +199,8 @@
   let rejectReasons = $state<Record<number, string>>({});
   // The date typed to defer each claim until, by claim id.
   let deferDates = $state<Record<number, string>>({});
+  // The amount typed to split off each claim, by claim id.
+  let splitAmounts = $state<Record<number, string>>({});
   // The person chosen to move each claim to, by claim id.
   let reassignTo = $state<Record<number, string>>({});
   const others = $derived(people.filter((p) => p.id !== personId));
@@ -335,6 +338,43 @@
     }
   }
 
+  // Split an amount off an OPEN claim: the server answers the claim as it now is and the new one.
+  async function split(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const amount = (splitAmounts[claim.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
+      actionErrors[claim.id] = 'Type the amount to split off, with up to two decimals.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<{ original: Claim; created: Claim }>(`${path}/claims/${claim.id}/split`, { amount });
+      if (path === base) {
+        delete splitAmounts[claim.id];
+        onsaved(saved.original);
+        onsaved(saved.created);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'Your role may not open a claim, so you cannot split one.'
+            : e instanceof HttpError && e.status === 409
+            ? deferred(claim, today)
+              ? 'A deferred claim cannot be split.'
+              : `A ${claim.status} claim cannot be split.`
+            : e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
+            : e instanceof HttpError && (e.status === 422 || e.status === 400)
+            ? "The amount split off must be more than 0.00 and less than the claim's."
+            : 'The claim could not be split.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
   // A steward moves the claim to the chosen person; the server refuses anyone else, and a SETTLED or VOID claim.
   async function reassign(claim: Claim): Promise<void> {
     if (changing.has(claim.id)) return;
@@ -467,6 +507,7 @@
       <span data-testid="claim-status">{claim.status}</span>
       <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
+      <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
       <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
       <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
@@ -486,6 +527,9 @@
         {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
       </select>
       <button type="button" data-testid="claim-reassign" onclick={() => reassign(claim)}>Move</button>
+      <input data-testid="claim-split-amount" aria-label="Amount to split off" inputmode="decimal" placeholder="amount"
+        bind:value={splitAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
       {:else}
