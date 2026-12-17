@@ -64,7 +64,8 @@ public final class PersonController {
                               // bound by a statement, count in no live total
             Integer terms, // their own terms in days; null for none
             String contact, // their contact, trimmed and lower-cased; null for none
-            boolean clashing) { // their name or an alias is in use on another sheet of the tree
+            boolean clashing, // their name or an alias is in use on another sheet of the tree
+            String origin) { // the sheet they were transferred from; null for anyone else
 
         /** Whether the person has any hold. */
         public boolean held() {
@@ -78,17 +79,17 @@ public final class PersonController {
 
         Person withGrades(List<DatedGrade> list) {
             return new Person(id, name, grade, list, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing);
+                    retiredFrom, holds, terms, contact, clashing, origin);
         }
 
         Person withHolds(List<Hold> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, list, terms, contact, clashing);
+                    retiredFrom, list, terms, contact, clashing, origin);
         }
 
         Person withClashing(boolean value) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, value);
+                    retiredFrom, holds, terms, contact, value, origin);
         }
     }
 
@@ -266,7 +267,7 @@ public final class PersonController {
 
     private static final String COLUMNS =
             "id, name, " + gradeOn("person.id", "(SELECT s.today FROM sheet s WHERE s.id = person.sheet_id)")
-            + ", version, statement_count, stated_total, statement_date, retired_from, terms, contact FROM person";
+            + ", version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet FROM person";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date date = rs.getDate(7);
@@ -274,7 +275,7 @@ public final class PersonController {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), List.of(), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), List.of(), (Integer) rs.getObject(9),
-                rs.getString(10), false);
+                rs.getString(10), false, rs.getString(11));
     }
 
     /** The person as the store holds them now; refused when there is no such person. */
@@ -363,7 +364,7 @@ public final class PersonController {
                 id = keys.getLong(1);
             }
             recordGrade(c, id, null, grade); // the first grade applies from the beginning of time
-            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms, contact, false);
+            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms, contact, false, null);
         }
     }
 

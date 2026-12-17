@@ -2,7 +2,8 @@
   import { getJson } from '../api/http';
 
   // The audit viewer: the sheet's audit lines as the file holds them, newest first; with a name
-  // in the filter, only the lines about that person. It reads the file — it is not a second record.
+  // in the filter, only the lines about that person (for one transferred here, then those from the sheet
+  // they came from). It reads the file — it is not a second record.
   let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
 
   let filterInput = $state('');

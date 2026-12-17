@@ -2,6 +2,10 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -13,7 +17,9 @@ import java.util.regex.Pattern;
  * The audit viewer: reads back what the audit file holds for a sheet, newest first. It is not a
  * second record — it only reads the file. With a name, only the lines about that person: those
  * carrying {@code name=<name>} or {@code person=<name>}, compared as names are (case and
- * surrounding spaces ignored).
+ * surrounding spaces ignored); when that person was transferred here, these are followed by the
+ * lines about them from the sheet they came from, newest first, as that sheet's file holds them
+ * (up to their transfer here — a later namesake there is someone else).
  */
 public final class AuditController {
 
@@ -24,7 +30,7 @@ public final class AuditController {
     private static final Pattern PERSON_FIELD = Pattern.compile(" (?:name|person)=(.*?)(?= [^ =]+=|$)");
 
     /** GET /api/sheets/{id}/audit?name=... — the sheet's audit lines, newest first. */
-    public static void list(Context ctx) {
+    public static void list(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         if (sheet.isEmpty()) {
             throw new BadRequestResponse("sheet id required");
@@ -39,8 +45,48 @@ public final class AuditController {
             }
         }
         Collections.reverse(lines);
+        if (!name.isEmpty()) {
+            String origin = origin(ctx, sheet, name);
+            if (origin != null) {
+                lines.addAll(fromOrigin(origin, sheet, name));
+            }
+        }
         ctx.json(lines);
     }
+
+    /** The sheet the named person on this sheet was transferred from; null when none was. */
+    private static String origin(Context ctx, String sheet, String name) throws SQLException {
+        try (Connection c = Database.read(ctx, sheet);
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT origin_sheet FROM person WHERE sheet_id = ? AND name_key = ? AND origin_sheet IS NOT NULL")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The origin sheet's lines about the person, newest first, up to their transfer to this sheet. */
+    private static List<String> fromOrigin(String origin, String sheet, String name) {
+        List<String> about = new ArrayList<>();
+        int transfer = -1;
+        for (String line : Audit.lines(origin)) {
+            if (about(line, name)) {
+                about.add(line);
+                if (line.startsWith("PERSON_TRANSFERRED ")
+                        && TO.matcher(line).results().anyMatch(r -> r.group(1).equals(sheet))) {
+                    transfer = about.size();
+                }
+            }
+        }
+        List<String> out = new ArrayList<>(transfer < 0 ? about : about.subList(0, transfer));
+        Collections.reverse(out);
+        return out;
+    }
+
+    /** A to= field; its value runs up to the next " key=" field or the line's end. */
+    private static final Pattern TO = Pattern.compile(" to=(.*?)(?= [^ =]+=|$)");
 
     private static boolean about(String line, String name) {
         Matcher m = PERSON_FIELD.matcher(line);

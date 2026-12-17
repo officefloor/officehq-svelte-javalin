@@ -176,11 +176,11 @@ public final class TransferController {
         }
     }
 
-    /** The person on the other sheet: added there on its today, statements starting at 0. */
+    /** The person on the other sheet: added there on its today, statements starting at 0, naming this sheet as their origin. */
     private static long copyPerson(Connection c, String sheet, String to, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact, added_on, list_position) "
-                        + "SELECT ?, name, grade, terms, contact, ?, "
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, added_on, origin_sheet, list_position) "
+                        + "SELECT ?, name, grade, terms, contact, ?, sheet_id, "
                         + "(SELECT COALESCE(MAX(q.list_position), 0) + 1 FROM person q WHERE q.sheet_id = ?) "
                         + "FROM person WHERE id = ? AND sheet_id = ?",
                 Statement.RETURN_GENERATED_KEYS)) {
