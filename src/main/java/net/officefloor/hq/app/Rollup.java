@@ -149,7 +149,10 @@ public final class Rollup {
                             if (!ClaimController.counts(claim, held)) {
                                 continue;
                             }
-                            claimed = claimed.add(new BigDecimal(claim.amount()));
+                            if (claim.corrects() == null) {
+                                // A correction does not count toward claimed; its due still counts.
+                                claimed = claimed.add(new BigDecimal(claim.amount()));
+                            }
                             BigDecimal figure;
                             if (claim.due() != null) {
                                 figure = new BigDecimal(claim.due());

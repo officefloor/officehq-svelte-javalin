@@ -426,9 +426,10 @@ export function money(total: number): string {
   return `${total < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
-/** The sum of a person's counted (OPEN, PENDING and SETTLED) claims' amounts, in cents. */
+/** The sum of a person's counted (OPEN, PENDING and SETTLED) claims' amounts, in cents, leaving
+ *  out corrections (claims that correct another). */
 export function claimedCents(p: Person): number {
-  return counted(p).reduce((sum, c) => sum + cents(c.amount), 0);
+  return counted(p).filter((c) => !c.corrects).reduce((sum, c) => sum + cents(c.amount), 0);
 }
 
 export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string, corrects: string, ref: string, tags = ''): Promise<void> {
