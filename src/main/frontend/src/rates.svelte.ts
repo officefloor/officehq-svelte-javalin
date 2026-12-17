@@ -6,6 +6,7 @@ import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn 
 import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
 import { shares, sharesOf } from './shares.svelte';
+import { personCutCents } from './pools.svelte';
 
 /** An older version of a rate. `forwardAfter` is null when it applies to every claim, else it is
  *  forward-only: it applies only to claims added after it was saved (a claim's `added` greater). */
@@ -353,19 +354,21 @@ function capCents(): number | null {
 
 /**
  * A person's due-total, in cents, as shown and as every total adds it up: the sum of their
- * figures (see above), at most the sheet's cap. Null (n/a) is not capped.
+ * figures (see above), held to the sheet's cap less their cut total (not below 0). Null (n/a) is
+ * not capped.
  */
 export function personDue(p: Person, today: string | null): number | null {
   const sum = figuresDue(p, today);
   const cap = capCents();
-  return sum === null || cap === null ? sum : Math.min(sum, cap);
+  return sum === null || cap === null ? sum : Math.min(sum, Math.max(cap - Number(personCutCents(p.id)), 0));
 }
 
-/** A person's excess, in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+/** A person's excess, in cents: how far the sum of their figures and their cut total is above the
+ *  cap; 0 otherwise. */
 export function personExcess(p: Person, today: string | null): number {
   const sum = figuresDue(p, today);
   const cap = capCents();
-  return sum === null || cap === null ? 0 : Math.max(sum - cap, 0);
+  return sum === null || cap === null ? 0 : Math.max(sum + Number(personCutCents(p.id)) - cap, 0);
 }
 
 /**

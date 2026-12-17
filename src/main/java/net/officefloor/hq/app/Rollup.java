@@ -146,6 +146,13 @@ public final class Rollup {
             ClaimController.Late late = ClaimController.late(c, sheet);
             Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, today);
             BigDecimal cap = SettingsController.cap(c, sheet);
+            // Per person: their cut total in cents (across every pool showing cuts); the cap covers it.
+            Map<String, Long> cutTotals = new java.util.HashMap<>();
+            if (cap != null) {
+                for (Map<String, Long> cuts : PoolCuts.now(c, sheet).values()) {
+                    cuts.forEach((key, cut) -> cutTotals.merge(key, cut, Long::sum));
+                }
+            }
             // Per person: their name and aliases as names are compared (trimmed, lower-cased).
             Map<Long, java.util.Set<String>> keys = new java.util.HashMap<>();
             try (PreparedStatement ps = c.prepareStatement(
@@ -243,7 +250,9 @@ public final class Rollup {
                         // As the screen shows it: n/a when the grade in force today has no rate
                         // today and no counted claim has a figure.
                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
-                        due = SettingsController.capped(due, cap);
+                        due = SettingsController.capped(due, cap == null ? null
+                                : cap.subtract(BigDecimal.valueOf(cutTotals.getOrDefault(String.valueOf(id), 0L), 2))
+                                        .max(BigDecimal.ZERO.setScale(2)));
                         people.put(id, new Figures(rs.getString(2), claimed,
                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade,
                                 rs.getDate(4) != null, personKeys(rs.getString(2), keys.get(id)),
