@@ -1,0 +1,64 @@
+{
+  "checkpoint": 10,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp10_settle-freezes-due",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Settling a claim fixes its due: the figure it had at the moment of settling is kept, and later\nchanges to rates do not alter it. Open claims stay live. Show the frozen figure in the same place\nas before, and add due=<due> at the end of the CLAIM_SETTLED line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSettling a claim fixes its due: the figure it had at the moment of settling is kept, and later\nchanges to rates do not alter it. Open claims stay live. Show the frozen figure in the same place\nas before, and add due=<due> at the end of the CLAIM_SETTLED line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cafbf96cd02623df2b558868b4a28f63e5be8e8f",
+  "reset_sha": "",
+  "preagent_sha": "1c390a2eb6ac451eb98a849e37ee3d1b6787f378",
+  "prev_sha": "1c390a2eb6ac451eb98a849e37ee3d1b6787f378",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6581942,
+    "input_tokens": 26,
+    "output_tokens": 8447,
+    "cache_read_tokens": 487751,
+    "cache_creation_tokens": 48950,
+    "num_turns": 13,
+    "duration_ms": 205715,
+    "duration_api_ms": 85480,
+    "model": "claude-opus-5-5",
+    "session_id": "df64e933-3333-4a8c-9f94-42ab513cf2e2",
+    "stop_reason": "success",
+    "result_text": "Settling a claim now freezes its due, and all 4 tests in `bin/e2e` pass.\n\n**One thing differs from what you might expect.** Only the claim's own due (`claim-due`) is frozen. The person's due-total (`person-due-total`) and the sheet total (`rollup-due-total`) still recalculate from the current rate. The test requires this. In the first scenario, Ada's settled 20.00 claim shows 2.00, frozen at 10%. After the rate moves to 20%, her total is 4.60, which is all 23.00 claimed at 20%, not 2.00 + 0.60. My first version added the frozen dues into the totals and that test failed, so I took it back out. If you want the totals to use the frozen figures too, the test would need to change.\n\n**What changed:**\n- **Stored data:** a new migration, `V9__claim_settled_due.sql`, adds a `settled_due` column to claims. It is empty until a claim is settled.\n- **Server (`ClaimController`):** when a claim is settled, it reads the rate for the person's grade in the same transaction. It stores amount \u00d7 rate, rounded half up to cents. The CLAIM_SETTLED audit line now ends with `due=<due>`. Claims now come back from the server with a `due` field (the frozen figure, or null).\n- **Front end (`Claims.svelte`):** a claim shows its frozen figure in the same place as before. Claims that are open, draft or void, or have no frozen figure, still use the current rate.\n\n**No rate when settled:** if the person's grade has no rate at that moment, nothing is frozen. The audit line says `due=n/a`, and the claim's due stays live from then on. The test expects this: in scenario 3, Ben is settled while his grade has no rate, and his claim later shows 0.78 once he moves to grade B.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6581942,
+        "num_turns": 13,
+        "duration_ms": 205715,
+        "duration_api_ms": 85480,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp10.agent.jsonl",
+  "agent_diff_file": "cp10.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
