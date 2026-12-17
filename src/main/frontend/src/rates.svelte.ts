@@ -5,7 +5,7 @@ import { GRADES, people, pendingDay, reviewDay, bound, cents, counted, counts, d
 import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
-import { shares, sharesOf } from './shares.svelte';
+import { shares, sharesOf, type Share } from './shares.svelte';
 import { personCutCents } from './pools.svelte';
 
 /** An older version of a rate. `forwardAfter` is null when it applies to every claim, else it is
@@ -326,9 +326,31 @@ function figuresDue(p: Person, today: string | null): number | null {
   return list.reduce((sum, c) => sum + (ownDue(c, p) ?? 0), 0) + held.reduce((sum, h) => sum + h.part, 0);
 }
 
-/** A holder's part of a due, in cents: the due times their share divided by 100, rounded half to even. */
-function partCents(due: number, share: string): number {
-  return divHalfEven(due * cents(share), 10000);
+/**
+ * A holder's part of a claim (its due `due`, in cents, owned by `owner`), in cents. A settled claim
+ * keeps its parts as frozen: the frozen due times the share divided by 100, rounded half to even.
+ * Otherwise it is worked out per holder: the claim's amount times their share divided by 100, times
+ * the rate of the holder's own grade in force on the claim's date divided by 100, rounded like the
+ * claim; null when their grade has no rate (it counts as 0, and is not a figure).
+ */
+function partCents(c: Claim, owner: Person, due: number, s: Share): number | null {
+  if (c.due !== null) return divHalfEven(due * cents(s.share), 10000);
+  const holder = people.list.find((x) => x.id === s.personId);
+  if (holder === undefined) return null;
+  const pct = claimRateOn(gradeOn(holder, c.date), c.date, c.added);
+  if (pct === undefined) return null;
+  // cents × hundredths of a share × hundredths of a percent = 1/100000000 of a cent.
+  return roundedBy(BigInt(cents(c.amount)) * BigInt(cents(s.share)) * BigInt(cents(pct)), 100000000n,
+    halfUp(roundingDate(c, owner)));
+}
+
+/** The exact value divided by the divisor, rounded to a whole: half up or half to even. */
+function roundedBy(exact: bigint, divisor: bigint, halfUp: boolean): number {
+  if (exact < 0n) return -roundedBy(-exact, divisor, halfUp);
+  const whole = exact / divisor;
+  const rest = (exact % divisor) * 2n;
+  const up = rest > divisor || (rest === divisor && (halfUp || whole % 2n === 1n));
+  return Number(up ? whole + 1n : whole);
 }
 
 /** The claim's due less the parts of the people it is shared with, in cents: what its own person
@@ -336,11 +358,11 @@ function partCents(due: number, share: string): number {
 export function ownDue(c: Claim, p: Person): number | null {
   const due = claimDue(c, p);
   if (due === null) return null;
-  return sharesOf(c.id).filter((s) => s.personId !== p.id).reduce((rest, s) => rest - partCents(due, s.share), due);
+  return sharesOf(c.id).filter((s) => s.personId !== p.id).reduce((rest, s) => rest - (partCents(c, p, due, s) ?? 0), due);
 }
 
 /** The person's parts of the claims shared with them that count (by their own person's rules), with
- *  the claim; a claim of n/a gives no part. */
+ *  the claim; a claim of n/a, or a part at a grade with no rate, gives no part. */
 export function heldParts(p: Person): { claim: Claim; part: number }[] {
   const out: { claim: Claim; part: number }[] = [];
   for (const s of shares.list) {
@@ -349,7 +371,8 @@ export function heldParts(p: Person): { claim: Claim; part: number }[] {
     const claim = owner?.claims.find((c) => c.id === s.claimId);
     if (owner === undefined || claim === undefined || !counts(claim, owner)) continue;
     const due = claimDue(claim, owner);
-    if (due !== null) out.push({ claim, part: partCents(due, s.share) });
+    const part = due === null ? null : partCents(claim, owner, due, s);
+    if (part !== null) out.push({ claim, part });
   }
   return out;
 }

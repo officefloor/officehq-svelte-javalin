@@ -1,7 +1,8 @@
 // The active sheet's claim shares: a claim may be shared with other people of the sheet, each holder
-// holding a share (two decimals, more than 0.00) of its due. A holder's part is the claim's due times
-// their share divided by 100, rounded half to even to the cent; the claim's own person counts the due
-// less the holders' parts. Read with the people (see `loadPeople`).
+// holding a share (two decimals, more than 0.00) of it. A holder's part (worked out by the server) is
+// the claim's amount times their share divided by 100, times the rate of the holder's own grade in
+// force on the claim's date divided by 100, rounded like the claim (0.00 when their grade has no rate);
+// a settled claim keeps its parts as frozen. The claim's own person counts the due less the parts. Read with the people (see `loadPeople`).
 import { getJson, postJson } from './api/http';
 
 /** One holder's share of a claim, in the order shared. */

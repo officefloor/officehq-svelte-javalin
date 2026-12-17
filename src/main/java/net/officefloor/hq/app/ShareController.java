@@ -18,8 +18,10 @@ import java.util.regex.Pattern;
 
 /**
  * A claim shared with other people of its sheet. Each holder holds a share (two decimals, more than
- * 0.00) of the claim's due: their part is the claim's due times their share divided by 100, rounded
- * half to even to the cent, and counts in their due-total (and settled-total or open-total) while
+ * 0.00) of the claim: their part is the claim's amount times their share divided by 100, times the
+ * rate of the holder's own grade in force on the claim's date divided by 100, rounded like the claim
+ * (0.00 when their grade has no rate; a settled claim keeps its parts as frozen, see
+ * {@link #part(Connection, String, ClaimController.Claim, BigDecimal, Share)}), and counts in their due-total (and settled-total or open-total) while
  * the claim counts; the claim's own person counts the due less the holders' parts. A claim's shares
  * add up to at most 100.00; neither its own person nor a person already holding a share may be
  * given one, and a SETTLED, VOID or DELETED claim cannot be shared.
@@ -74,6 +76,49 @@ public final class ShareController {
     /** A holder's part of a due: the due times the share divided by 100, rounded half to even. */
     static BigDecimal part(BigDecimal due, String share) {
         return due.multiply(new BigDecimal(share)).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * A holder's part of a counting claim whose figure is {@code figure}. A settled claim (its due
+     * frozen) keeps its parts as frozen: the frozen due times the share divided by 100, rounded half
+     * to even. Otherwise the part is worked out per holder: the claim's amount times the share
+     * divided by 100, times the rate of the holder's own grade in force on the claim's date (as
+     * {@link RateController#pctFor}) divided by 100, rounded like the claim; null when their grade
+     * has no rate (the part counts as 0.00 and is not a figure: it does not keep a due-total from n/a).
+     */
+    static BigDecimal part(Connection c, String sheet, ClaimController.Claim claim, BigDecimal figure, Share share)
+            throws SQLException {
+        if (claim.due() != null) {
+            return part(figure, share.share());
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + PersonController.gradeOnSql("c.claim_date") + ", c.amount, c.claim_date, c.added_seq,"
+                        + " COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = c.sheet_id"
+                        + " AND k.person_id = c.person_id AND k.number = c.corrects LIMIT 1), c.claim_date),"
+                        + " COALESCE(s.policy_date, s.today)"
+                        + " FROM claim c JOIN sheet s ON s.id = c.sheet_id JOIN person p ON p.id = ?"
+                        + " WHERE c.id = ? AND c.sheet_id = ?")) {
+            ps.setLong(1, share.personId());
+            ps.setLong(2, claim.id());
+            ps.setString(3, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                String grade = rs.getString(1);
+                BigDecimal pct = grade == null ? null
+                        : RateController.pctFor(c, sheet, grade, rs.getDate(3).toLocalDate(), rs.getLong(4));
+                if (pct == null) {
+                    return null;
+                }
+                java.time.LocalDate roundingDate = rs.getDate(5).toLocalDate();
+                String mode = SettingsController.valueOn(c, sheet, "rounding", roundingDate);
+                RoundingMode rounding = ClaimController.rounding(roundingDate, rs.getDate(6).toLocalDate(),
+                        mode == null ? null : "half-up".equals(mode) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN);
+                return rs.getBigDecimal(2).multiply(new BigDecimal(share.share())).movePointLeft(2)
+                        .multiply(pct).movePointLeft(2).setScale(2, rounding);
+            }
+        }
     }
 
     /**

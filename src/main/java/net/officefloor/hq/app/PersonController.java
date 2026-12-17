@@ -890,8 +890,10 @@ public final class PersonController {
                 // As the rollup counts it: the figure less the parts others hold of it.
                 BigDecimal own = figure;
                 for (ShareController.Share share : shares.getOrDefault(claim.id(), List.of())) {
-                    if (share.personId() != personId) {
-                        own = own.subtract(ShareController.part(figure, share.share()));
+                    BigDecimal part = share.personId() == personId ? null
+                            : ShareController.part(c, sheet, claim, figure, share);
+                    if (part != null) {
+                        own = own.subtract(part);
                     }
                 }
                 total = total.add(own);
@@ -924,8 +926,10 @@ public final class PersonController {
                     continue;
                 }
                 for (ShareController.Share share : held) {
-                    if (share.personId() == personId) {
-                        total = total.add(ShareController.part(figure, share.share()));
+                    BigDecimal part = share.personId() == personId
+                            ? ShareController.part(c, sheet, claim, figure, share) : null;
+                    if (part != null) {
+                        total = total.add(part);
                         fixed = true;
                     }
                 }

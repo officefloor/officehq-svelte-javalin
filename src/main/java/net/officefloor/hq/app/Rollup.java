@@ -190,7 +190,10 @@ public final class Rollup {
                             if (share.personId() == claim.personId()) {
                                 continue;
                             }
-                            BigDecimal part = ShareController.part(figure, share.share());
+                            BigDecimal part = ShareController.part(c, sheet, claim, figure, share);
+                            if (part == null) {
+                                continue;
+                            }
                             parts.computeIfAbsent(share.personId(), k -> new java.util.ArrayList<>()).add(part);
                             own = own.subtract(part);
                         }
