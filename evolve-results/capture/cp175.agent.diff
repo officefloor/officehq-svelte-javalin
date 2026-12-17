@@ -1,0 +1,188 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index caa9374f..aafd11b2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
++  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
+@@ -460,6 +460,20 @@
+     }
+   }
+ 
++  async function transferUndo(p: Person): Promise<void> {
++    if (transferring === p.id) return;
++    delete personErrors[p.id];
++    delete patronErrors[p.id];
++    transferring = p.id;
++    try {
++      await undoTransfer(sheet, p.id);
++    } catch (e) {
++      personErrors[p.id] = (e as Error).message;
++    } finally {
++      transferring = null;
++    }
++  }
++
+   function reset(): void {
+     editingId = null;
+     name = '';
+@@ -812,6 +826,10 @@
+             oninput={() => delete personErrors[p.id]} />
+         </label>
+         <button type="button" data-testid="person-transfer" disabled={transferring === p.id} onclick={() => transfer(p)}>Transfer</button>
++        {#if p.origin}
++          <button type="button" data-testid="person-transfer-undo" disabled={transferring === p.id}
++            onclick={() => transferUndo(p)}>Undo transfer</button>
++        {/if}
+         {#if patronErrors[p.id]}<p role="alert" data-testid="person-patron-error">{patronErrors[p.id]}</p>{/if}
+         {#if personErrors[p.id]}<p role="alert" data-testid="person-error">{personErrors[p.id]}</p>{/if}
+         <Plans {sheet} person={p} />
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index f807142c..6a9f35ae 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -381,6 +381,14 @@ export async function transferPerson(sheet: string, id: number, toSheet: string)
+   await Promise.all([loadPeople(sheet), loadPools(sheet), loadCrews(sheet), loadPeriods(sheet)]);
+ }
+ 
++/** Undo the transfer that brought the person to this sheet, sending them back: the server refuses
++ *  anyone but a steward, any day but the one they arrived and a person who did not arrive by
++ *  transfer. Re-reads what a transfer re-reads. */
++export async function undoTransfer(sheet: string, id: number): Promise<void> {
++  await postJson<unknown>(`${base(sheet)}/${id}/transfer-undo`, {});
++  await Promise.all([loadPeople(sheet), loadPools(sheet), loadCrews(sheet), loadPeriods(sheet)]);
++}
++
+ /** Merge the person into another on the sheet: the server refuses anyone but a steward, the
+  *  person themselves and either of them retired. Re-reads the people, the pools, the crews and the periods,
+  *  since the merge moves the person's claims, patrons, pool memberships and period totals. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3732536b..52302c9a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -100,6 +100,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/merge", change(Rollup.tracked(PersonController::merge)));
+             // Not Rollup.tracked: it takes both sheets' locks and records each sheet's figures itself.
+             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", change(TransferController::transfer));
++            config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", change(TransferController::undo));
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", change(Rollup.tracked(ClaimController::create)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims/template", change(Rollup.tracked(TemplateController::addClaim)));
+             // Not Rollup.tracked: it takes the lock and records each opening's figures itself.
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index cde4a0e3..75b14417 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -57,11 +57,28 @@ public final class TransferController {
+         if (target.equals(sheet)) {
+             throw new ConflictResponse("A person cannot be transferred to their own sheet.");
+         }
+-        // Both sheets' locks, always taken in the same order.
++        lockBoth(sheet, target, () -> {
++            run(ctx, sheet, target, personId, user);
++        });
++    }
++
++    private interface Locked {
++        void run() throws Exception;
++    }
++
++    /** Runs with both sheets' locks, always taken in the same order. */
++    private static void lockBoth(String sheet, String target, Locked body) throws Exception {
+         String first = sheet.compareTo(target) < 0 ? sheet : target;
+         String second = first.equals(sheet) ? target : sheet;
+         synchronized (Rollup.lock(first)) {
+             synchronized (Rollup.lock(second)) {
++                body.run();
++            }
++        }
++    }
++
++    /** The transfer itself, run with both sheets' locks held: moves the person and records each sheet's lines. */
++    private static String run(Context ctx, String sheet, String target, long personId, String user) throws Exception {
+                 Rollup.Snapshot sourceBefore = Rollup.snapshot(sheet);
+                 Rollup.Snapshot targetBefore = Rollup.snapshot(target);
+                 Moved moved = move(sheet, target, personId, user);
+@@ -74,6 +91,56 @@ public final class TransferController {
+                 }
+                 Rollup.record(ctx, target, targetBefore, Rollup.snapshot(target));
+                 ctx.json(Map.of("name", name, "toSheet", target));
++                return name;
++    }
++
++    /**
++     * POST /api/sheets/{id}/people/{personId}/transfer-undo — undoes the transfer that brought the
++     * person to this sheet: only a steward of this sheet (403), and only on the sheet's today they
++     * arrived, for a person who arrived by transfer (409). The person is transferred back to the
++     * sheet they came from exactly as a transfer does, then this sheet records
++     * {@code PERSON_TRANSFER_UNDONE} followed by its rollup lines.
++     */
++    public static void undo(Context ctx) throws Exception {
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        String user = Audit.user(ctx);
++        String target = arrival(sheet, personId, user);
++        lockBoth(sheet, target, () -> {
++            if (!target.equals(arrival(sheet, personId, user))) {
++                throw new ConflictResponse("The person's transfer changed meanwhile; re-load the sheet.");
++            }
++            Rollup.Snapshot before = Rollup.snapshot(sheet);
++            String name = run(ctx, sheet, target, personId, user);
++            Audit.change("PERSON_TRANSFER_UNDONE", sheet, user, "name=" + name, "to=" + target);
++            Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
++        });
++    }
++
++    /** The sheet the person came from, refusing anyone but a steward, a later day and a person who did not arrive by transfer. */
++    private static String arrival(String sheet, long personId, String user) throws SQLException {
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                throw new ForbiddenResponse("Only a steward can undo a transfer.");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT origin_sheet, arrived_on FROM person WHERE id = ? AND sheet_id = ?")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new NotFoundResponse("No such person");
++                    }
++                    String origin = rs.getString(1);
++                    java.sql.Date arrived = rs.getDate(2);
++                    if (origin == null || arrived == null) {
++                        throw new ConflictResponse("This person did not arrive by transfer.");
++                    }
++                    if (!arrived.toLocalDate().equals(SheetController.today(c, sheet))) {
++                        throw new ConflictResponse("A transfer can only be undone on the day the person arrived.");
++                    }
++                    return origin;
++                }
+             }
+         }
+     }
+@@ -175,10 +242,11 @@ public final class TransferController {
+                     mergedInto = PersonController.mergeRows(c, sheet, target, personId, intoId)[1];
+                 } else {
+                     try (PreparedStatement ps = c.prepareStatement(
+-                            "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1 WHERE id = ?")) {
++                            "UPDATE person SET sheet_id = ?, origin_sheet = ?, arrived_on = ?, version = version + 1 WHERE id = ?")) {
+                         ps.setString(1, target);
+                         ps.setString(2, sheet);
+-                        ps.setLong(3, personId);
++                        ps.setDate(3, java.sql.Date.valueOf(SheetController.today(c, target)));
++                        ps.setLong(4, personId);
+                         ps.executeUpdate();
+                     }
+                 }
+diff --git a/src/main/resources/db/migration/V95__person_arrived_on.sql b/src/main/resources/db/migration/V95__person_arrived_on.sql
+new file mode 100644
+index 00000000..38bea4fc
+--- /dev/null
++++ b/src/main/resources/db/migration/V95__person_arrived_on.sql
+@@ -0,0 +1,2 @@
++-- The sheet's today when the person's latest transfer brought them to this sheet; empty for anyone else.
++ALTER TABLE person ADD COLUMN arrived_on DATE;
