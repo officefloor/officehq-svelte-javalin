@@ -44,6 +44,8 @@
   let potChanged = $state(false);
   let alertThreshold = $state(settings.alertThreshold);
   let alertThresholdChanged = $state(false);
+  let escalateAfter = $state(settings.escalateAfter);
+  let escalateAfterChanged = $state(false);
   let parent = $state(settings.parent);
   let parentChanged = $state(false);
   let cap = $state(capOn(session.today));
@@ -86,6 +88,7 @@
         graceDays: graceDaysChanged ? graceDays : undefined,
         pot: potChanged ? pot : undefined,
         alertThreshold: alertThresholdChanged ? alertThreshold : undefined,
+        escalateAfter: escalateAfterChanged ? escalateAfter : undefined,
         fiscalStartMonth: fiscalStartMonthChanged ? fiscalStartMonth : undefined,
         parent: parentChanged ? parent : undefined,
         entryDate: entryDateChanged ? entryDate : undefined,
@@ -105,6 +108,7 @@
       }
       potChanged = false;
       alertThresholdChanged = false;
+      escalateAfterChanged = false;
       fiscalStartMonthChanged = false;
       parentChanged = false;
       entryDateChanged = false;
@@ -234,6 +238,10 @@
       <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="blank: off" bind:value={alertThreshold} oninput={() => { error = ''; alertThresholdChanged = true; }} onkeydown={() => { error = ''; alertThresholdChanged = true; }} />
     </label>
     <label>
+      Escalate after (days)
+      <input data-testid="setting-escalate-after" inputmode="numeric" placeholder="blank: off" bind:value={escalateAfter} oninput={() => { error = ''; escalateAfterChanged = true; }} onkeydown={() => { error = ''; escalateAfterChanged = true; }} />
+    </label>
+    <label>
       Parent sheet
       <input data-testid="setting-parent" placeholder="blank: none" bind:value={parent} oninput={() => { error = ''; parentChanged = true; }} onkeydown={() => { error = ''; parentChanged = true; }} />
     </label>
@@ -319,6 +327,8 @@
 
   <p>Pot: <span data-testid="setting-pot-current">{fig(settings.pot)}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
   <p>Alert threshold: <span data-testid="setting-alert-threshold-current">{fig(settings.alertThreshold)}</span> (blank: off; a person whose due-total goes above it is alerted in the audit)</p>
+
+  <p>Escalate after: <span data-testid="setting-escalate-after-current">{fig(settings.escalateAfter)}</span> (blank: off; reminding a claim whose previous reminder was at least that many days before today escalates it, once per claim)</p>
 
   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
 

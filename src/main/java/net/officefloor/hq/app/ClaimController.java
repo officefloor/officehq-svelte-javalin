@@ -886,8 +886,9 @@ public final class ClaimController {
                 String number;
                 LocalDate claimDate;
                 LocalDate reminded;
+                boolean escalated;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT status, number, claim_date, reminded FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT status, number, claim_date, reminded, escalated FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, claimId);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -898,6 +899,7 @@ public final class ClaimController {
                         number = rs.getString(2);
                         claimDate = rs.getDate(3).toLocalDate();
                         reminded = rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate();
+                        escalated = rs.getBoolean(5);
                     }
                 }
                 if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
@@ -907,16 +909,25 @@ public final class ClaimController {
                 if (today.equals(reminded)) {
                     throw new ConflictResponse("The claim has already been reminded today.");
                 }
-                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET reminded = ? WHERE id = ?")) {
+                // Escalates once per claim ever: the previous reminder at least the gap before today.
+                Integer gap = SettingsController.escalateAfter(c, sheet);
+                boolean escalate = !escalated && gap != null && reminded != null
+                        && !reminded.plusDays(gap).isAfter(today);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET reminded = ?, escalated = escalated OR ? WHERE id = ?")) {
                     ps.setDate(1, Date.valueOf(today));
-                    ps.setLong(2, claimId);
+                    ps.setBoolean(2, escalate);
+                    ps.setLong(3, claimId);
                     ps.executeUpdate();
                 }
                 Claim out = claimById(c, claimId);
                 String person = nameOf(c, sheet, out.personId());
                 c.commit();
-                audit("REMIND", sheet, user, person,
-                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number);
+                Valid valid = new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects());
+                audit("REMIND", sheet, user, person, valid, number);
+                if (escalate) {
+                    audit("ESCALATE", sheet, user, person, valid, number);
+                }
                 ctx.json(out);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
