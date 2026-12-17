@@ -1,16 +1,10 @@
-<script lang="ts" module>
-  // A pool: a name and its members, each a person (personId) or another pool (poolId) with a share
-  // percent; the other id is null.
-  export type PoolMember = { personId: number | null; poolId: number | null; name: string; share: string };
-  export type Pool = { id: number; name: string; members: PoolMember[] };
-</script>
-
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
-  import { cents, dueCents, formatCents } from '../money';
+  import { cents, formatCents } from '../money';
+  import { keyOf, poolCuts, totalOf as totalWith, type Pool, type PoolMember } from '../pools';
 
-  // The sheet's pools. `loaded` changes on every sheet load, so the list is re-read then. `people`
-  // is every person on the sheet (retired included): the ones a member may be chosen from, and
+  // The sheet's pools, bindable so the people list can add up each person's cuts. `loaded` changes on
+  // every sheet load, so the list is re-read then. `people` is every person on the sheet (retired included): the ones a member may be chosen from, and
   // whether a member is retired (a retired member's share counts as 0.00 toward the total). `pot` is
   // the sheet's pot ('' for none), shared out as cuts among the members of each balanced pool that is
   // a member of none; a pool that is a member of another shares out its cut in the pool above.
@@ -19,12 +13,18 @@
     loaded,
     people,
     pot = '',
-  }: { sheetId: string; loaded: number; people: { id: number; name: string; retiredFrom: string | null }[]; pot?: string } = $props();
+    pools = $bindable([]),
+  }: {
+    sheetId: string;
+    loaded: number;
+    people: { id: number; name: string; retiredFrom: string | null }[];
+    pot?: string;
+    pools?: Pool[];
+  } = $props();
 
   // `member` is the chosen option: a person's id, or `pool:<pool id>`.
   type MemberForm = { member: string; share: string; error: string; saving: boolean };
 
-  let pools = $state<Pool[]>([]);
   let forms = $state<Record<number, MemberForm>>({});
   let nameInput = $state('');
   let error = $state('');
@@ -36,59 +36,11 @@
   // A share in hundredths of a percent: whole cents of the percent string.
   const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
 
-  // A member's key among its pool's members: the person's id, or `pool-<pool name>`.
-  function keyOf(m: PoolMember): string {
-    return m.poolId !== null ? `pool-${m.name}` : String(m.personId);
-  }
-
-  // A member's share in hundredths of a percent; a retired person's counts as 0.
-  function shareOf(m: PoolMember): number {
-    return m.personId !== null && retired.has(m.personId) ? 0 : cents(m.share);
-  }
-
   function totalOf(pool: Pool): number {
-    return pool.members.reduce((sum, m) => sum + shareOf(m), 0);
+    return totalWith(pool, retired);
   }
 
-  // Each member's cut of `potCents` in whole cents, by member key; none (an empty map) when the pool
-  // is not balanced or there is no pot (null). A member's cut is the pot times their share divided by
-  // 100, rounded half to even; a retired member cuts 0.00. The remainder (the pot minus the cuts added
-  // up) goes to the member with the largest share, the earliest added on a tie, so the cuts total the pot.
-  function cutsOf(pool: Pool, potCents: number | null): Map<string, number> {
-    const cuts = new Map<string, number>();
-    if (potCents === null || totalOf(pool) !== 10000) return cuts;
-    let sum = 0;
-    let largest: PoolMember | null = null;
-    for (const m of pool.members) {
-      const share = shareOf(m);
-      const cut = share === 0 ? 0 : dueCents(potCents, m.share);
-      cuts.set(keyOf(m), cut);
-      sum += cut;
-      if (largest === null || share > shareOf(largest)) largest = m;
-    }
-    if (largest !== null) cuts.set(keyOf(largest), (cuts.get(keyOf(largest)) ?? 0) + potCents - sum);
-    return cuts;
-  }
-
-  // Every pool's cuts, by pool id. A pool that is a member of none shares out the sheet's pot; a pool
-  // that is a member of another shares out its cut there (none when the pool above has no cuts).
-  const allCuts = $derived.by(() => {
-    const out = new Map<number, Map<string, number>>();
-    const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.poolId !== null).map((m) => m.poolId)));
-    const share = (pool: Pool, potCents: number | null, seen: Set<number>): void => {
-      if (seen.has(pool.id)) return; // never loops, even on a bad store
-      seen.add(pool.id);
-      const cuts = cutsOf(pool, potCents);
-      out.set(pool.id, cuts);
-      for (const m of pool.members) {
-        const child = m.poolId !== null ? pools.find((p) => p.id === m.poolId) : undefined;
-        if (child) share(child, cuts.get(keyOf(m)) ?? null, seen);
-      }
-    };
-    const seen = new Set<number>();
-    for (const p of pools) if (!nested.has(p.id)) share(p, pot === '' ? null : cents(pot), seen);
-    return out;
-  });
+  const allCuts = $derived(poolCuts(pools, retired, pot));
 
   // Each pool's member form, made when the pool is first shown.
   function withForms(list: Pool[]): Pool[] {

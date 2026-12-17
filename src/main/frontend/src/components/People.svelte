@@ -10,6 +10,7 @@
   import VoidReasons from './VoidReasons.svelte';
   import Templates, { type Template } from './Templates.svelte';
   import Pools from './Pools.svelte';
+  import { personCutTotals, poolCuts, type Pool } from '../pools';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
@@ -52,6 +53,7 @@
   let latePcts = $state<Dated>([]); // the sheet's dated late percents, read and saved by the settings
   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
   let pot = $state(''); // the sheet's pot ('' for none), read and saved by the settings; shared out in the pools
+  let pools = $state<Pool[]>([]); // the sheet's pools, loaded by the pools list
   let graces = $state<Record<string, Dated>>({}); // each grade's dated grace days, read and saved by the settings
   const late = $derived({ pct: latePcts, today: viewToday(), policyDate: policyDate || viewToday(), grace: graces });
   let listError = $state('');
@@ -260,6 +262,11 @@
   });
   // The sheet's settled- and open-totals: everyone's figures added up (not trimmed).
   const settledTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.settled, 0));
+  // Each person's cuts across every pool they are a member of, added up, and everyone's added up.
+  const cutByPerson = $derived(
+    personCutTotals(pools, poolCuts(pools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot)),
+  );
+  const cutTotal = $derived([...cutByPerson.values()].reduce((sum, c) => sum + c, 0));
   const openTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.open, 0));
   // A person's due-total as shown and added up: at most the sheet's cap (n/a is not capped).
   const dueByPerson = $derived.by(() => {
@@ -1162,7 +1169,7 @@
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Templates {sheetId} {loaded} bind:templates />
-<Pools {sheetId} {loaded} {people} {pot} />
+<Pools {sheetId} {loaded} {people} {pot} bind:pools />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
@@ -1247,6 +1254,7 @@
     <strong data-testid="rollup-overdue-total">{formatCents(overdueTotal)}</strong> due</p>
   <p>Settled in total: <strong data-testid="rollup-settled-total">{formatCents(settledTotal)}</strong></p>
   <p>Open in total: <strong data-testid="rollup-open-total">{formatCents(openTotal)}</strong></p>
+  <p>Cuts in total: <strong data-testid="rollup-cut-total">{formatCents(cutTotal)}</strong></p>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
@@ -1291,7 +1299,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -1309,6 +1317,7 @@
           <td data-testid="person-settled-total">{formatCents(splitByPerson.get(person.id)?.settled ?? 0)}</td>
           <td data-testid="person-open-total">{formatCents(splitByPerson.get(person.id)?.open ?? 0)}</td>
           <td data-testid="person-excess">{formatCents(excess(person.id))}</td>
+          <td data-testid="person-cut-total">{formatCents(cutByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-overdue-count">{overdueByPerson.get(person.id)?.count ?? 0}</td>
           <td data-testid="person-overdue-total">{formatCents(overdueByPerson.get(person.id)?.total ?? 0)}</td>
           <td data-testid="person-aged-0-30">{formatCents(agedByPerson.get(person.id)?.[0] ?? 0)}</td>
