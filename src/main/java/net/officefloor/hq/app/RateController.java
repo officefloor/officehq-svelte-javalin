@@ -319,8 +319,9 @@ public final class RateController {
     /**
      * The grade's rate in force on the date: the sheet's own (the latest from-date on or before it,
      * not ended before it); with none, its parent's, then the parent's parent's, up to
-     * {@value #PARENT_LEVELS} levels up. Null when none of them has one. The sheet itself is read
-     * through {@code c} (as of a date, its copy); its parents as they are now.
+     * {@value #PARENT_LEVELS} levels up; then, for a cloned sheet, the sheet it was cloned from and
+     * so on ({@link #ancestors}). Null when none of them has one. The sheet itself is read through
+     * {@code c} (as of a date, its copy); the others as they are now.
      */
     static BigDecimal pctOn(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
         BigDecimal own = ownPctOn(c, sheet, grade, date);
@@ -342,20 +343,47 @@ public final class RateController {
         return null;
     }
 
-    /** The sheet's parent, its parent's parent ... up to {@value #PARENT_LEVELS} levels, nearest first. */
+    /**
+     * The sheets a grade with no rate in force on the sheet looks to, in order: the sheet's parent,
+     * its parent's parent ... up to {@value #PARENT_LEVELS} levels; then, for a sheet that was
+     * cloned, the sheet it was cloned from, that sheet's parents, and its own source, and so on.
+     * The sheet itself is read through {@code c}; the others as they are now.
+     */
     static List<String> ancestors(Connection c, String sheet) throws SQLException {
         List<String> out = new ArrayList<>();
         String parent = SettingsController.parent(c, sheet);
-        if (parent == null) {
+        String source = clonedFrom(c, sheet);
+        if (parent == null && source == null) {
             return out;
         }
         try (Connection p = Database.primary().getConnection()) {
-            while (parent != null && out.size() < PARENT_LEVELS && !parent.equals(sheet) && !out.contains(parent)) {
-                out.add(parent);
-                parent = SettingsController.parent(p, parent);
+            String at = sheet;
+            while (true) {
+                int levels = 0;
+                while (parent != null && levels < PARENT_LEVELS && !parent.equals(sheet) && !out.contains(parent)) {
+                    out.add(parent);
+                    levels++;
+                    parent = SettingsController.parent(p, parent);
+                }
+                if (source == null || source.equals(sheet) || out.contains(source)) {
+                    return out;
+                }
+                out.add(source);
+                at = source;
+                parent = SettingsController.parent(p, at);
+                source = clonedFrom(p, at);
             }
         }
-        return out;
+    }
+
+    /** The sheet the sheet was cloned from; null when it was not cloned. */
+    static String clonedFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
     }
 
     /** The sheet's own rate for the grade in force on the date; null when none. */
@@ -377,7 +405,7 @@ public final class RateController {
     }
 
     /**
-     * GET /api/sheets/{id}/rates/inherited — the rates of the sheet's parents, nearest first (up to
+     * GET /api/sheets/{id}/rates/inherited — the rates of the sheets the sheet looks to ({@link #ancestors}), nearest first (parents up to
      * {@value #PARENT_LEVELS} levels), each with its sheet id and its rates as {@link #list} gives.
      */
     public static void inherited(Context ctx) throws SQLException {

@@ -77,7 +77,8 @@ export async function importRates(sheet: string, text: string): Promise<number> 
 }
 
 /** The grade's rate in force on the date: the sheet's own, else its parent's, then the parent's
- *  parent's, up to three levels up (see `ownRateOn`); undefined with none. */
+ *  parent's, up to three levels up, then (for a cloned sheet) the sheet it was cloned from and so
+ *  on, in the order the server lists them in `inherited` (see `ownRateOn`); undefined with none. */
 export function rateOn(grade: Grade, date: string | null): string | undefined {
   const own = ownRateOn(rates.list, grade, date);
   if (own !== undefined) return own;

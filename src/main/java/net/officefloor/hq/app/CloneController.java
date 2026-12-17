@@ -109,7 +109,7 @@ public final class CloneController {
                 + " OR last_claim_number <> 0 OR clerk_limit IS NOT NULL OR floor <> 1.00 OR terms <> 14"
                 + " OR late_pct <> 0.00 OR policy_date IS NOT NULL OR period_numbering_from IS NOT NULL"
                 + " OR cap IS NOT NULL OR grace_days IS NOT NULL OR archived OR entry_date IS NOT NULL"
-                + " OR pot IS NOT NULL OR alert_threshold IS NOT NULL OR escalate_after IS NOT NULL OR review_sla IS NOT NULL OR proof_kinds IS NOT NULL OR parent_id IS NOT NULL OR fiscal_start_month <> 1)")) {
+                + " OR pot IS NOT NULL OR alert_threshold IS NOT NULL OR escalate_after IS NOT NULL OR review_sla IS NOT NULL OR proof_kinds IS NOT NULL OR parent_id IS NOT NULL OR cloned_from IS NOT NULL OR fiscal_start_month <> 1)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -144,7 +144,8 @@ public final class CloneController {
         copyRows(c, "sheet", "id = ?", source, "", Map.of(
                 "ID", r -> target,
                 "ARCHIVED", r -> false,
-                "LAST_CLAIM_NUMBER", r -> 0), Set.of("CREATED_AT"));
+                "LAST_CLAIM_NUMBER", r -> 0,
+                "CLONED_FROM", r -> source), Set.of("CREATED_AT"));
 
         Map<String, Function<Map<String, Object>, Object>> onTarget = Map.of("SHEET_ID", r -> target);
         for (String table : List.of("setting_dated", "sheet_role", "sheet_permission", "sheet_grade_terms",
