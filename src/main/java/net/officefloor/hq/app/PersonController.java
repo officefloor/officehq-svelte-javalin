@@ -90,13 +90,24 @@ public final class PersonController {
     }
 
     /**
+     * SQL true when the claim {@code claim} (its alias) belongs to a person whose retirement date has
+     * been reached: the sheet's today is on or after it.
+     */
+    static String retiredReached(String claim) {
+        return "EXISTS (SELECT 1 FROM person rp JOIN sheet rs ON rs.id = rp.sheet_id WHERE rp.id = " + claim
+                + ".person_id AND rp.retired_from IS NOT NULL AND rp.retired_from <= rs.today)";
+    }
+
+    /**
      * SQL true when the claim {@code claim} (its alias) counts in the live totals: SETTLED, or open
-     * (OPEN or PENDING) and either bound by a statement or dated within none of its person's holds;
+     * (OPEN or PENDING) and either bound by a statement or dated within none of its person's holds
+     * and its person's retirement date not yet reached ({@link #retiredReached});
      * and not deferred ({@link #deferred}).
      */
     static String countsLive(String claim) {
         return "((" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("
-                + claim + ".stated AND " + claim + ".status = 'OPEN') OR NOT " + heldOn(claim) + ")))"
+                + claim + ".stated AND " + claim + ".status = 'OPEN') OR (NOT " + heldOn(claim) + " AND NOT "
+                + retiredReached(claim) + "))))"
                 + " AND NOT " + deferred(claim) + ")";
     }
 

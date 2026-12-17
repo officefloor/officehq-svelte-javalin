@@ -32,7 +32,8 @@ import java.util.Objects;
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
  * <li>A person's open (OPEN or PENDING) claims dated within one of their holds (from its from-date to its
  * to-date, if any) count in none of these (nor in a period's due-total), unless bound by a statement;
- * their other claims still do.</li>
+ * their other claims still do. So too all of a person's open claims once their retirement date is
+ * reached (the sheet's today on or after it).</li>
  * </ul>
  *
  * <p>A change takes a {@link #before} snapshot first (which locks the sheet, so changes to one sheet
@@ -200,7 +201,8 @@ public final class Rollup {
     private static String countedAtEnd(String claim) {
         String at = statusAtEnd(claim);
         return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND ((" + claim + ".stated AND "
-                + at + " = 'OPEN') OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR NOT " + PersonController.heldOn(claim) + ")))"
+                + at + " = 'OPEN') OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR (NOT " + PersonController.heldOn(claim)
+                + " AND NOT " + PersonController.retiredReached(claim) + "))))"
                 + " AND NOT " + PersonController.deferred(claim) + ")";
     }
 

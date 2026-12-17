@@ -89,7 +89,8 @@
   let settleResult = $state<{ settled: number; refused: number } | null>(null);
   let settleError = $state('');
   let bulkSettling = $state(false);
-  // Retired people are kept (their claims count in every total) but listed only when asked for.
+  // Retired people are kept (their settled and statement-bound claims count in every total; their other open
+  // ones too until their retirement date is reached) but listed only when asked for.
   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
@@ -100,12 +101,19 @@
   function heldOn(c: Claim): boolean {
     return (holdsOf.get(c.personId) ?? []).some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
   }
+  const retiredFromOf = $derived(new Map(people.map((p) => [p.id, p.retiredFrom])));
+  // Whether the claim's person has reached their retirement date (the sheet's today on or after it).
+  function retiredReached(c: Claim): boolean {
+    const from = retiredFromOf.get(c.personId) ?? null;
+    return from !== null && from <= session.today;
+  }
   // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim dated
-  // within a hold of its person, unless a statement binds it; nor a deferred one.
+  // within a hold of its person, or of a person whose retirement date is reached, unless a statement
+  // binds it; nor a deferred one.
   function live(c: Claim): boolean {
     if (!counts(c) || deferred(c, session.today)) return false;
     if (!isOpen(c) || (c.stated && c.status === 'OPEN')) return true;
-    return !heldOn(c);
+    return !heldOn(c) && !retiredReached(c);
   }
 
   // Whether a claim counts in a period's live figures: by the status it had at the end of the period's
@@ -117,7 +125,7 @@
     if (status === 'SETTLED') return true;
     if (status !== 'OPEN' && status !== 'PENDING') return false;
     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
-    return (c.stated && status === 'OPEN') || !isOpen(c) || !heldOn(c);
+    return (c.stated && status === 'OPEN') || !isOpen(c) || (!heldOn(c) && !retiredReached(c));
   }
 
   // Whether a person is active: an open (OPEN or PENDING) claim that counts in the live totals, dated
