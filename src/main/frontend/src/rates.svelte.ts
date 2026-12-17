@@ -157,7 +157,7 @@ function roundingDate(c: Claim, p: Person): string {
 }
 
 /** The rate figure: an amount (in cents) times a rate, divided by 100, rounded to the cent by the
- *  policy date; null with no rate. The floor is applied last, in `claimDue`. */
+ *  policy date; null with no rate. The floor is applied first, in `claimDue`, before the late charge. */
 function dueCents(amountCents: number, pct: string | undefined, up: boolean): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent.
@@ -170,8 +170,8 @@ export function isCorrection(c: Claim): boolean {
 }
 
 /**
- * A claim's due, in cents: the figure fixed when it was settled; else the greater of the floor in
- * force on the claim's date and its figure plus its late charge, the figure being live at the
+ * A claim's due, in cents: the figure fixed when it was settled; else its figure raised to the
+ * floor in force on the claim's date, plus the late charge worked out on that floored figure, the figure being live at the
  * rate of the grade its person has in force on the claim's date; while its person's last statement
  * binds it, the due that statement bound (as shown then, late charge and floor included). A correction has no floor and no late
  * charge. Null with no figure.
@@ -185,7 +185,9 @@ export function claimDue(c: Claim, p: Person, candidate?: { grade: Grade; pct: s
   const figure = dueCents(cents(c.amount), pct, halfUp(roundingDate(c, p)));
   if (figure === null) return null;
   if (isCorrection(c)) return figure;
-  return Math.max(figure + lateCents(c, figure, session.today), cents(floorOn(c.date)));
+  // The floor is applied first; the late charge is worked out on the floored figure.
+  const floored = Math.max(figure, cents(floorOn(c.date)));
+  return floored + lateCents(c, floored, session.today);
 }
 
 /** The days from one date (YYYY-MM-DD) to another. */

@@ -746,8 +746,8 @@ public final class ClaimController {
         }
         // Settling fixes the claim's due at the figure it has then: the due a statement bound it
         // to (its late charge and floor included), else the rate its person's grade has for the
-        // claim's date (none when no rate applies) with the late charge it has then, and the floor
-        // applied last, frozen in with it.
+        // claim's date (none when no rate applies) raised to the floor, with the late charge it has
+        // then on that floored figure, frozen in with it.
         // Approving fixes it the same way, at the (live) figure it has at that moment.
         BigDecimal due = null;
         if (t == Transition.SETTLE || t == Transition.APPROVE) {
@@ -2058,7 +2058,7 @@ public final class ClaimController {
      * {@link RateController#pctFor}):
      * amount × rate ÷ 100, rounded to the cent by the policy date ({@link #rounding}; a correction
      * by the date of the claim it corrects); null when no rate applies. This is the rate figure
-     * alone: the floor is applied last, after the late charge ({@link #withLate}).
+     * alone: the floor is applied first, then the late charge on it ({@link #withLate}).
      */
     static BigDecimal currentDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -2236,8 +2236,8 @@ public final class ClaimController {
      * date (its due-by plus 30, 60, 90 ... days) of the figure plus the charges of the boundaries
      * before it (compounding), each rounded to the cent by the policy
      * date ({@link #rounding}), the charges added up; a boundary whose percent is 0.00 adds nothing.
-     * The floor is applied last: the result is the greater of the floor in force on the claim's
-     * date and the figure plus its late charge. A SETTLED claim's figure is its frozen due, left as
+     * The floor is applied first: the figure is raised to the floor in force on the claim's date,
+     * and the late charge is worked out on that floored figure. A SETTLED claim's figure is its frozen due, left as
      * it is. Null stays null. (A correction has neither; its callers pass it by.)
      */
     static BigDecimal withLate(BigDecimal figure, Late late, String status, LocalDate claimDate, LocalDate dueBy) {
@@ -2250,9 +2250,10 @@ public final class ClaimController {
         if (figure == null || "SETTLED".equals(status)) {
             return figure;
         }
+        // The floor is applied first: the late charge is worked out on the floored figure.
         BigDecimal floor = late.floorOn(claimDate);
-        BigDecimal total = waived ? figure.setScale(2) : lateCharged(figure, late, status, claimDate, dueBy);
-        return total.compareTo(floor) < 0 ? floor : total;
+        BigDecimal floored = figure.compareTo(floor) < 0 ? floor : figure;
+        return waived ? floored.setScale(2) : lateCharged(floored, late, status, claimDate, dueBy);
     }
 
     /** The figure plus its late charge alone (see {@link #withLate}), with no floor. */
