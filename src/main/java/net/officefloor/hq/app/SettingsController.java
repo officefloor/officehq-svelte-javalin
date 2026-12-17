@@ -330,6 +330,14 @@ public final class SettingsController {
             }
             scoreHigh = Integer.parseInt(rawScoreHigh);
         }
+        String rawMaxOpen = body == null || body.maxOpen() == null ? null : body.maxOpen().trim();
+        Integer maxOpen = null;
+        if (rawMaxOpen != null && !rawMaxOpen.isEmpty()) {
+            if (!DAYS.matcher(rawMaxOpen).matches()) {
+                throw new BadRequestResponse("Enter the maximum open claims as a whole number, 0 or more, or leave it blank for none.");
+            }
+            maxOpen = Integer.parseInt(rawMaxOpen);
+        }
         String rawSla = body == null || body.reviewSla() == null ? null : body.reviewSla().trim();
         Integer reviewSla = null;
         if (rawSla != null && !rawSla.isEmpty()) {
@@ -574,6 +582,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=score-high",
                         "value=" + (scoreHigh == null ? "" : scoreHigh.toString()));
+            }
+            if (rawMaxOpen != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
+                    ps.setObject(1, maxOpen, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=max-open",
+                        "value=" + (maxOpen == null ? "" : maxOpen.toString()));
             }
             if (rawSla != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
@@ -1089,7 +1106,13 @@ public final class SettingsController {
         }
     }
 
+    /** The most OPEN or PENDING claims a person may have; null: none. */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        return sheetInt(c, sheet, "max_open");
+    }
+
     /** A whole-number column of the sheet (a score threshold); null when blank. */
+
     private static Integer sheetInt(Connection c, String sheet, String column) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
@@ -1229,7 +1252,7 @@ public final class SettingsController {
                 Objects.toString(escalateAfter(c, sheet), ""), Objects.toString(reviewSla(c, sheet), ""),
                 proofKindsString(c, sheet), defaultGradeString(c, sheet),
                 Objects.toString(sheetInt(c, sheet, "score_mid"), ""), Objects.toString(sheetInt(c, sheet, "score_high"), ""),
-                scoreLog(c, sheet) ? "on" : "");
+                scoreLog(c, sheet) ? "on" : "", Objects.toString(maxOpen(c, sheet), ""));
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
@@ -1268,7 +1291,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
             String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
+            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -1283,7 +1306,7 @@ public final class SettingsController {
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
             String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold,
             String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            String scoreMid, String scoreHigh, String scoreLog) {
+            String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
     }
 
     /** A value recorded from a date; a blank value is "". */

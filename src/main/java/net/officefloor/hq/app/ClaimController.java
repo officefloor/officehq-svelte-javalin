@@ -537,6 +537,26 @@ public final class ClaimController {
     public record ActionRequest(String reason, String on) {
     }
 
+    /** Refuses when the sheet has a maximum of open claims and the person already has that many OPEN or PENDING. */
+    private static void refuseIfAtMaxOpen(Connection c, String sheet, long personId) throws SQLException {
+        Integer max = SettingsController.maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getInt(1) >= max) {
+                    throw new ConflictResponse("The person already has " + max + " open or pending claim"
+                            + (max == 1 ? "" : "s") + ", the sheet's maximum.");
+                }
+            }
+        }
+    }
+
     /** Opens the DRAFT claim by every rule of its open button, as the user; refusals are thrown. */
     static Claim open(Connection c, String sheet, long claimId, String user) throws SQLException {
         return changeStatus(c, sheet, claimId, Transition.OPEN, user, null);
@@ -725,6 +745,10 @@ public final class ClaimController {
         // A period with a cap takes no more of a person's OPEN or PENDING claims than it allows.
         if (t == Transition.OPEN || t == Transition.REVIEW) {
             PeriodController.refuseIfCapped(c, sheet, personIdOf(c, claimId), dueBy);
+        }
+        // The sheet's maximum open claims: a person already at it cannot have another opened.
+        if (t == Transition.OPEN) {
+            refuseIfAtMaxOpen(c, sheet, personIdOf(c, claimId));
         }
         // A claim whose live due is above the review threshold in force on its date goes to
         // REVIEW when opened, with no number yet; a steward's review makes it OPEN.
