@@ -1,0 +1,84 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+new file mode 100644
+index 00000000..f7dbd27b
+--- /dev/null
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -0,0 +1,35 @@
++<script lang="ts">
++  import { formatCents } from '../money';
++  import { statuses } from './Summary.svelte';
++
++  // The header's counters: each repeats a figure shown elsewhere on the screen, taken from the
++  // same values, so they always agree.
++  let {
++    peopleCount,
++    statusCounts,
++    dueTotal,
++    overdueTotal,
++  }: {
++    peopleCount: number; // every person on the sheet, retired included
++    statusCounts: Map<string, number>; // claims by status, as the summary counts them
++    dueTotal: number; // the sheet's due-total, in cents
++    overdueTotal: number; // the sheet's overdue-total, in cents
++  } = $props();
++</script>
++
++<header data-testid="header">
++  <span>People: <strong data-testid="header-people-count">{peopleCount}</strong></span>
++  {#each statuses as s (s)}
++    <span>{s}: <strong data-testid="header-claims-{s}-count">{statusCounts.get(s) ?? 0}</strong></span>
++  {/each}
++  <span>Due: <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
++  <span>Overdue: <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
++</header>
++
++<style>
++  header {
++    display: flex;
++    flex-wrap: wrap;
++    gap: 1rem;
++  }
++</style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0bbef4f1..72c3bdd1 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -6,6 +6,7 @@
+   import Periods, { periodOf, type Period } from './Periods.svelte';
+   import Settings from './Settings.svelte';
+   import Summary from './Summary.svelte';
++  import Header from './Header.svelte';
+   import { session } from '../session.svelte';
+ 
+   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
+@@ -517,6 +518,8 @@
+   }
+ </script>
+ 
++<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} />
++
+ <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
+ 
+ <Settings {sheetId} {loaded} bind:floor bind:latePct bind:policyDate />
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 8f441d18..1961d605 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -1,3 +1,8 @@
++<script lang="ts" module>
++  // Every claim status, in the order the summary and the header list them.
++  export const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
++</script>
++
+ <script lang="ts">
+   import { formatCents } from '../money';
+   import { grades, type Grade } from './Rates.svelte';
+@@ -16,8 +21,6 @@
+     statusCounts: Map<string, number>; // claims by status
+   } = $props();
+ 
+-  const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+-
+   const byGrade = $derived.by(() => {
+     const by = new Map<Grade, { count: number; due: number }>(grades.map((g) => [g, { count: 0, due: 0 }]));
+     for (const row of gradeRows) {
