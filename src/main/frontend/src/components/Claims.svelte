@@ -6,7 +6,7 @@
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     number: number | null; // given when opened; none for a draft or a voided claim
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
-    openedBy: string | null; // the user who opened it; none for a draft or a voided claim
+    openedBy: string | null; // the user who opened it; none for a draft; a voided claim keeps it
   };
 
   /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
@@ -55,6 +55,8 @@
   let saving = $state(false);
   // The error of the last status action taken on a claim, by claim id.
   let actionErrors = $state<Record<number, string>>({});
+  // Claims with a status action still waiting for its answer; a second press meanwhile is ignored.
+  const changing = new Set<number>();
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
@@ -80,6 +82,8 @@
   }
 
   async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void'): Promise<void> {
+    if (changing.has(claim.id)) return;
+    changing.add(claim.id);
     const path = base;
     delete actionErrors[claim.id];
     try {
@@ -93,11 +97,14 @@
             : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
             : 'The claim could not be changed.';
+    } finally {
+      changing.delete(claim.id);
     }
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
     formError = '';
     const amount = formAmount.trim();
     if (!AMOUNT.test(amount)) {

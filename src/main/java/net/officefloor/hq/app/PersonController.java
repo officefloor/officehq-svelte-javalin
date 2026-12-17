@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -26,7 +27,7 @@ public final class PersonController {
     private PersonController() {
     }
 
-    record Person(long id, String name, String grade) {
+    record Person(long id, String name, String grade, int version) {
     }
 
     /** GET /api/sheets/{id}/people — every person on the sheet, in the order added. */
@@ -36,11 +37,11 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                     "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
                 }
             }
         }
@@ -69,35 +70,71 @@ public final class PersonController {
                 }
                 Audit.recordAndCommit(c, Audit.change("PERSON_ADDED", sheet, user,
                         "name=" + f.name(), "grade=" + f.grade()));
-                return new Person(id, f.name(), f.grade());
+                return new Person(id, f.name(), f.grade(), 1);
             }
         });
         ctx.status(201).json(person);
     }
 
-    /** POST /api/sheets/{id}/people/{personId} {name, grade} — edit a person. */
+    /**
+     * POST /api/sheets/{id}/people/{personId} {name, grade, version} — edit a person. {@code version}
+     * is the version the editor loaded; when someone else has saved the person since, the save is
+     * refused (412) and nothing is stored.
+     */
     public static void update(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         Fields f = fields(ctx);
-        Database.transaction(c -> {
+        int version = version(ctx);
+        Person saved = Database.transaction(c -> {
+            int current;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT version FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such person on this sheet");
+                    }
+                    current = rs.getInt(1);
+                }
+            }
+            if (current != version) {
+                throw new HttpResponseException(412, STALE);
+            }
             requireNameFree(c, sheet, f.name(), personId);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE person SET name = ?, grade = ?, version = version + 1"
+                            + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, f.name());
                 ps.setString(2, f.grade());
                 ps.setLong(3, personId);
                 ps.setString(4, sheet);
+                ps.setInt(5, version);
                 if (executeUnique(ps) == 0) {
-                    throw new NotFoundResponse("no such person on this sheet");
+                    throw new HttpResponseException(412, STALE);
                 }
             }
             Audit.recordAndCommit(c, Audit.change("PERSON_EDITED", sheet, user,
                     "name=" + f.name(), "grade=" + f.grade()));
-            return null;
+            return new Person(personId, f.name(), f.grade(), version + 1);
         });
-        ctx.json(new Person(personId, f.name(), f.grade()));
+        ctx.json(saved);
+    }
+
+    private static final String STALE = "someone else has saved this person since it was loaded";
+
+    private static int version(Context ctx) {
+        Object raw = ctx.bodyAsClass(Map.class).get("version");
+        if (raw instanceof Number n) {
+            return n.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("version is required");
+        }
     }
 
     private static final String NAME_IN_USE = "that name is already in use on this sheet";

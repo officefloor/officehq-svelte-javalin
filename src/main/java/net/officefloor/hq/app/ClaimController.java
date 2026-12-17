@@ -216,8 +216,7 @@ public final class ClaimController {
             };
             String openedBy = switch (t) {
                 case OPEN -> user;
-                case VOID -> null;
-                case SETTLE -> current.openedBy();
+                case VOID, SETTLE -> current.openedBy(); // voiding keeps who opened it
             };
             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
             BigDecimal frozen = t == Transition.SETTLE && pct != null

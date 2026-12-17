@@ -9,13 +9,14 @@
   // again re-reads the list from the store.
   let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
 
-  type Person = { id: number; name: string; grade: Grade };
+  type Person = { id: number; name: string; grade: Grade; version: number };
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
   let rateList = $state<Rate[]>([]);
   let listError = $state('');
   let editingId = $state<number | null>(null);
+  let editingVersion = 0; // the version of the person the editor loaded
   let formName = $state('');
   let formGrade = $state<Grade>('A');
   let formError = $state('');
@@ -112,11 +113,30 @@
     editingId = person.id;
     formName = person.name;
     formGrade = person.grade;
+    editingVersion = person.version;
     formError = '';
+  }
+
+  // Someone else saved the person being edited: show what the store holds now in the row and form.
+  async function showCurrent(path: string, id: number): Promise<void> {
+    try {
+      const list = await getJson<Person[]>(path);
+      if (path !== base) return;
+      people = list;
+      const current = list.find((p) => p.id === id);
+      if (current && editingId === id) {
+        formName = current.name;
+        formGrade = current.grade;
+        editingVersion = current.version;
+      }
+    } catch {
+      // the error already shown stands; the values are re-read on the next load
+    }
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered
     formError = '';
     const name = formName.trim();
     if (!name) {
@@ -128,8 +148,8 @@
       formError = 'That name is already in use on this sheet.';
       return;
     }
-    const body = { name, grade: formGrade };
     const id = editingId;
+    const body = id === null ? { name, grade: formGrade } : { name, grade: formGrade, version: editingVersion };
     const path = base;
     saving = true;
     try {
@@ -143,7 +163,10 @@
       if (path === base) resetForm();
     } catch (e) {
       if (path !== base) return;
-      if (e instanceof HttpError && e.status === 409) formError = 'That name is already in use on this sheet.';
+      if (e instanceof HttpError && e.status === 412) {
+        formError = 'Someone else has saved this person since you opened it; these are the current values.';
+        await showCurrent(path, id!);
+      } else if (e instanceof HttpError && e.status === 409) formError = 'That name is already in use on this sheet.';
       else formError = id === null ? 'The person could not be added.' : 'The person could not be saved.';
     } finally {
       saving = false;
