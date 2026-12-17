@@ -1,0 +1,94 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index db2c4391..43ba471a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { people, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+-  import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
++  import { people, quickAdded, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
++  import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, personScore, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { settings } from '../settings.svelte';
+   import { crewmateIds } from '../crews.svelte';
+@@ -335,7 +335,7 @@
+   // other figure on the screen is still over everyone on the sheet.
+   let restricted = $derived(settings.roles.some((r) => r.user === session.user && r.role === 'restricted'));
+   let seen = $derived(restricted ? crewmateIds(session.user) : null);
+-  let visible = $derived(people.list.filter((p) => (view.showRetired || !retired(p)) && (seen === null || seen.has(p.id))));
++  let visible = $derived(people.list.filter((p) => (view.showRetired || !retired(p)) && (seen === null || seen.has(p.id) || quickAdded.ids.includes(p.id))));
+   // The list as this screen sorts it; a stable sort, so equal keys keep list order. Only what is
+   // shown is reordered: positions, rollups and actions in list order use people.list.
+   let shown = $derived.by(() => {
+@@ -880,6 +880,7 @@
+         <span>snapshots {#each p.snapshotLines ?? [] as line, i (i)}<span data-testid="person-snapshot-line">{line}</span>{#if i < (p.snapshotLines ?? []).length - 1}; {/if}{/each}</span>
+         <span>statements {#each p.statementLines ?? [] as line, i (i)}<span data-testid="person-statement-line-line">{line}</span>{#if i < (p.statementLines ?? []).length - 1}; {/if}{/each}</span>
+         <span>settled <span data-testid="person-settled-total">{fig(money(settledCents(p)))}</span></span>
++        <span>score <span data-testid="person-score">{personScore(p, session.today)}</span></span>
+         <span>open <span data-testid="person-open-total">{fig(money(openCents(p)))}</span></span>
+         <span>cut <span data-testid="person-cut-total">{fig(personCutTotal(p.id))}</span></span>
+         {#each periods.list as pd (pd.id)}
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 4d90fad8..36dc93cf 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -241,6 +241,10 @@ export function shownName(p: Person): string {
+ 
+ export const people = $state<{ list: Person[] }>({ list: [] });
+ 
++/** The ids of the people quick-added from this screen since the people were last read from the
++ *  store: a restricted user still sees the person they just added until the sheet is re-read. */
++export const quickAdded = $state<{ ids: number[] }>({ ids: [] });
++
+ /** Whether the list shows retired people: belongs to the screen, off when it is first opened and
+  *  left as it is by loading a sheet. */
+ export const view = $state<{ showRetired: boolean; sortBy: SortKey; hiddenColumns: Column[] }>({ showRetired: false, sortBy: 'added', hiddenColumns: [] });
+@@ -308,6 +312,7 @@ export function toggleSelected(claimId: number, on: boolean): void {
+ /** Re-read the sheet's people from the store; a ticked claim no longer on the sheet is unticked. */
+ export async function loadPeople(sheet: string): Promise<void> {
+   people.list = await getJson<Person[]>(base(sheet));
++  quickAdded.ids = [];
+   const ids = new Set(people.list.flatMap((p) => p.claims.map((c) => c.id)));
+   selection.claims = selection.claims.filter((id) => ids.has(id));
+   const personIds = new Set(people.list.map((p) => p.id));
+@@ -456,7 +461,7 @@ export function patronsOf(p: Person): Person[] {
+ }
+ 
+ /** n / d rounded half to even (d more than 0). */
+-function divHalfEven(n: number, d: number): number {
++export function divHalfEven(n: number, d: number): number {
+   const sign = n < 0 ? -1 : 1;
+   const a = Math.abs(n);
+   const q = Math.floor(a / d);
+@@ -795,6 +800,7 @@ export async function quickAdd(sheet: string, name: string, amount: string): Pro
+   } else {
+     people.list.push(saved);
+   }
++  if (!quickAdded.ids.includes(saved.id)) quickAdded.ids.push(saved.id);
+ }
+ 
+ /** Paste: lines of name,amount,date,note each add an OPEN claim for the named person (or update and
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index ce239161..f81bf69c 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -1,7 +1,7 @@
+ // The active sheet's rates for each grade (a percent with two decimals, each with an optional
+ // from-date and to-date), and the dues they give.
+ import { getJson, postJson } from './api/http';
+-import { GRADES, people, reviewDay, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
++import { GRADES, people, reviewDay, bound, cents, counted, deferred, divHalfEven, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
+ import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
+ import { session } from './session.svelte';
+ import { holidays } from './holidays.svelte';
+@@ -392,3 +392,9 @@ export function previewRate(grade: string, pct: string): { count: number; diffCe
+   }
+   return { count, diffCents };
+ }
++
++/** A person's score: their settled-total divided by 100, minus 5 for each of their counted overdue
++ *  claims, rounded half to even to a whole number. Worked in cents (10000 cents is 1 point). */
++export function personScore(p: Person, today: string | null): number {
++  return divHalfEven(settledCents(p) - 50000 * overdueClaims(p, today).length, 10000) + 0;
++}
