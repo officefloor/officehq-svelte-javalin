@@ -52,6 +52,7 @@ public class Application {
             // Not Rollup.tracked: it takes both sheets' locks and records the clone's figures itself.
             config.routes.post("/api/sheets/{id}/clone", change(CloneController::cloneSheet));
             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
+            config.routes.get("/api/sheets/{id}/search", AsOf.view(SearchController::search));
             config.routes.get("/api/sheets/{id}/holidays", AsOf.view(HolidayController::get));
             config.routes.get("/api/sheets/{id}/tags", AsOf.view(ClaimController::tags));
             config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
