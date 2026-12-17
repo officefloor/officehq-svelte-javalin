@@ -122,6 +122,39 @@
     }
   }
 
+  // The rate import: lines of grade,rate,from,to, all checked before any is set.
+  let importText = $state('');
+  let importSet = $state<number | null>(null);
+  let importError = $state('');
+  let importing = $state(false);
+
+  $effect.pre(() => {
+    void sheetId;
+    importSet = null;
+    importError = '';
+  });
+
+  async function importRates(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return;
+    importError = '';
+    importSet = null;
+    const path = `${base}/import`;
+    importing = true;
+    try {
+      const result = await postJson<{ set: number; rates: Rate[] }>(path, { text: importText });
+      if (path === `${base}/import`) {
+        for (const r of result.rates) onset(r);
+        importSet = result.set;
+        importText = '';
+      }
+    } catch {
+      if (path === `${base}/import`) importError = 'The rates could not be imported: every line must be grade,rate,from,to as the rate form takes it.';
+    } finally {
+      importing = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -189,6 +222,16 @@
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}
+  </form>
+
+  <form data-testid="rate-import-form" onsubmit={importRates}>
+    <label>
+      Paste rates (grade,rate,from,to — one per line)
+      <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-rates-submit" disabled={importing}>Import rates</button>
+    {#if importSet !== null}<span>Set <strong data-testid="import-rates-set">{importSet}</strong></span>{/if}
+    {#if importError}<p data-testid="import-rates-error">{importError}</p>{/if}
   </form>
 
   <form data-testid="rate-preview-form" onsubmit={preview}>
