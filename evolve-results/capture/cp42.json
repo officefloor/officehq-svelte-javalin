@@ -1,0 +1,64 @@
+{
+  "checkpoint": 42,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp42_rate-end-dates",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A rate may carry a to-date as well as a from-date (RATE_SET gains to=<date> at the end when one\nwas given; a to-date before the from-date is refused). A rate applies through its to-date; a claim\ndated after the to-date of the rate that would apply to it, with no later rate in force on the\nclaim's date, has due n/a, and everything that reads due follows (a total skips it, a statement\nbinds n/a, the late charge has nothing to add to).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate may carry a to-date as well as a from-date (RATE_SET gains to=<date> at the end when one\nwas given; a to-date before the from-date is refused). A rate applies through its to-date; a claim\ndated after the to-date of the rate that would apply to it, with no later rate in force on the\nclaim's date, has due n/a, and everything that reads due follows (a total skips it, a statement\nbinds n/a, the late charge has nothing to add to).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4ae5e50d319fcb20a03b1b4c5d7d13cd808e2646",
+  "reset_sha": "",
+  "preagent_sha": "31c30b3c73b2dba055aef947db8bc85f7cbaa34e",
+  "prev_sha": "31c30b3c73b2dba055aef947db8bc85f7cbaa34e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1679574,
+    "input_tokens": 42,
+    "output_tokens": 17468,
+    "cache_read_tokens": 1147387,
+    "cache_creation_tokens": 73619,
+    "num_turns": 22,
+    "duration_ms": 347097,
+    "duration_api_ms": 175343,
+    "model": "claude-opus-5-5",
+    "session_id": "261627bc-2c41-4025-a30c-67d14c2409b9",
+    "stop_reason": "success",
+    "result_text": "All 4 tests in the spec now pass under `bin/e2e`. No other tests exist for the older features, so I couldn't check those for regressions.\n\n**What changed:**\n- **Storing the to-date:** a new migration `V32__rate_to_date.sql` adds `rate.to_date`. The server accepts an optional `to`, refuses a to-date before the from-date (422), and adds ` to=<date>` at the end of `RATE_SET` when one is given. Setting a rate again for the same grade and from-date also replaces its to-date. The rates list sends `to` to the screen.\n- **How due is worked out:** the rate that applies is still the one with the latest from-date on or before the claim's date. If that rate's to-date is before the claim's date, there is no rate, so due is n/a. An earlier rate does not come back into force. The same rule is now used everywhere a rate is looked up:\n  - the server's rollup (person and sheet totals, period totals, a single claim's due);\n  - the rate lookups used when settling and when taking a statement;\n  - the check for whether a grade has a rate on the sheet's today;\n  - the screen's own `rateOn`, which drives `claim-due`, the totals and `rate-current-*`.\n\n  Totals skip these claims, and the late charge has nothing to add to.\n- **Statements:** a statement now binds an ended-rate claim to n/a. A later rate (in the test, 30% from 2026-03-09) does not bring it back until the next statement. This needed a new column, `claim.stated_na`. The API sends such a claim with `statedDue: \"n/a\"`. Settling or approving it freezes nothing, and moving the claim to another person clears the flag.\n- **Screen:** the rate form has a `rate-form-to` field and shows the same refusal error as the server. Each rate row shows `rate-to` when the rate has one.\n\n**Decision for you:** I bound n/a only when the rate that applied had ended. A claim that is n/a because its grade has never had a rate behaves as before: after a statement it is not bound and picks up a rate set later. That matches the existing code, which leaves such claims unbound on purpose. The request (\"a statement binds n/a\") could also be read as binding every n/a. If that's what you want, the change is small, but it would alter that existing behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1679574,
+        "num_turns": 22,
+        "duration_ms": 347097,
+        "duration_api_ms": 175343,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp42.agent.jsonl",
+  "agent_diff_file": "cp42.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
