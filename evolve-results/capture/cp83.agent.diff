@@ -1,0 +1,285 @@
+diff --git a/src/main/frontend/src/components/Holidays.svelte b/src/main/frontend/src/components/Holidays.svelte
+new file mode 100644
+index 00000000..e482c29f
+--- /dev/null
++++ b/src/main/frontend/src/components/Holidays.svelte
+@@ -0,0 +1,85 @@
++<script lang="ts">
++  import { getJson, postJson, HttpError } from '../api/http';
++
++  // The sheet's holidays: a claim's due-by, fixed when it is created, is moved past them. `loaded`
++  // changes on every sheet load, so the list is re-read then.
++  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
++
++  let holidays = $state<string[]>([]);
++  let dateInput = $state('');
++  let error = $state('');
++  let saving = $state(false);
++
++  const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
++  const DATE = /^\d{4}-\d{2}-\d{2}$/;
++
++  $effect(() => {
++    const path = base;
++    void loaded;
++    let current = true;
++    holidays = [];
++    error = '';
++    getJson<string[]>(`${path}/holidays`)
++      .then((list) => {
++        if (current) holidays = list;
++      })
++      .catch(() => {
++        if (current) error = 'The holidays could not be loaded.';
++      });
++    return () => {
++      current = false;
++    };
++  });
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (saving) return;
++    error = '';
++    const date = dateInput.trim();
++    if (!DATE.test(date)) {
++      error = 'Type the holiday as yyyy-mm-dd.';
++      return;
++    }
++    if (holidays.includes(date)) {
++      error = 'That date is already a holiday.';
++      return;
++    }
++    const path = base;
++    saving = true;
++    try {
++      const saved = await postJson<{ date: string }>(`${path}/holidays`, { date });
++      if (path === base) {
++        holidays = [...holidays, saved.date].sort();
++        dateInput = '';
++      }
++    } catch (e) {
++      if (path === base) {
++        error =
++          e instanceof HttpError && e.status === 409
++            ? 'That date is already a holiday.'
++            : 'The holiday could not be added.';
++      }
++    } finally {
++      saving = false;
++    }
++  }
++
++  const clear = () => (error = '');
++</script>
++
++<section data-testid="holidays">
++  <h3>Holidays</h3>
++  <form data-testid="holiday-form" onsubmit={submit}>
++    <label>
++      Date
++      <input data-testid="holiday-date" placeholder="yyyy-mm-dd" bind:value={dateInput} oninput={clear} />
++    </label>
++    <button type="submit" data-testid="holiday-add" disabled={saving}>Add holiday</button>
++    {#if error}<p data-testid="holiday-error">{error}</p>{/if}
++  </form>
++  <ul data-testid="holiday-list">
++    {#each holidays as h (h)}
++      <li data-testid="holiday-row-{h}">{h}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4dce2c85..9f14b3ff 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -6,6 +6,7 @@
+   import Periods, { periodOf, type Period } from './Periods.svelte';
+   import Settings from './Settings.svelte';
+   import Delegations from './Delegations.svelte';
++  import Holidays from './Holidays.svelte';
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
+   import { viewToday } from '../session.svelte';
+@@ -796,6 +797,7 @@
+ 
+ <Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:policyDate />
+ <Delegations {sheetId} {loaded} />
++<Holidays {sheetId} {loaded} />
+ 
+ <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 052cfd3e..28db23f0 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -79,6 +79,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
+             config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
+             config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
++            config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
++            config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 71c01ef3..5d0701b1 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -51,7 +51,8 @@ import java.util.regex.Pattern;
+  *
+  * <p>Due-by: fixed when a claim is created, its date plus its person's own terms, else the terms of their grade in force on
+  * that date (the sheet's terms when the grade has none of its own); later changes to the terms or to
+- * the claim's date leave it as it is.
++ * the claim's date leave it as it is. When that falls on one of the sheet's holidays it is the next day
++ * that is not one ({@link HolidayController#pastHolidays}); holidays added later leave it as it is.
+  *
+  * <p>Late charge: an OPEN claim past its due-by gains the sheet's
+  * late percent in force on each 30-day boundary (due-by plus 30, 60 ... days) of its figure (its bound figure,
+@@ -272,7 +273,8 @@ public final class ClaimController {
+     static Claim insert(Connection c, String sheet, String user, long personId, Fields f) throws SQLException {
+         long id;
+         // A claim belongs to the period of the due-by it would be fixed with.
+-        LocalDate dueBy = f.date().plusDays(SettingsController.termsOn(c, sheet, personId, f.date()));
++        LocalDate dueBy = HolidayController.pastHolidays(c, sheet,
++                f.date().plusDays(SettingsController.termsOn(c, sheet, personId, f.date())));
+         PeriodController.refuseIfClosed(c, sheet, dueBy);
+         boolean lateEntry = PeriodController.inSoftClosed(c, sheet, dueBy);
+         PersonController.refuseIfRetired(c, sheet, personId, f.date());
+@@ -1197,7 +1199,8 @@ public final class ClaimController {
+                 }
+             }
+             History.claim(c, sheet, claimId);
+-            LocalDate dueBy = date.plusDays(SettingsController.termsOn(c, sheet, current.personId(), date));
++            LocalDate dueBy = HolidayController.pastHolidays(c, sheet,
++                    date.plusDays(SettingsController.termsOn(c, sheet, current.personId(), date)));
+             String number = nextNumber(c, sheet, dueBy);
+             long newId;
+             try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/HolidayController.java b/src/main/java/net/officefloor/hq/app/HolidayController.java
+new file mode 100644
+index 00000000..54d94e8e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/HolidayController.java
+@@ -0,0 +1,107 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++/**
++ * The sheet's holidays. A date is added to the list (HOLIDAY_ADDED date=<date>); a date already on
++ * it is refused (409) and writes nothing. A claim's due-by, fixed when it is created, is moved past
++ * the holidays on the list at that moment ({@link #pastHolidays}): when it falls on a holiday it is
++ * the next day that is not one. A holiday added later leaves existing due-by dates as they are.
++ */
++public final class HolidayController {
++
++    private HolidayController() {
++    }
++
++    /** GET /api/sheets/{id}/holidays — the sheet's holidays, earliest first. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        List<String> out = new ArrayList<>();
++        try (Connection c = Database.read(ctx, sheet);
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT holiday FROM sheet_holiday WHERE sheet_id = ? ORDER BY holiday")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getDate(1).toLocalDate().toString());
++                }
++            }
++        }
++        ctx.json(out);
++    }
++
++    /** POST /api/sheets/{id}/holidays {date} — add a holiday to the sheet's list. */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        Object raw = body.get("date");
++        String text = raw == null ? "" : raw.toString().trim();
++        LocalDate date;
++        try {
++            date = LocalDate.parse(text);
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("the holiday must be a date (yyyy-mm-dd)");
++        }
++        Database.transaction(c -> {
++            Rollup.before(c, sheet); // the sheet must exist; locks it
++            if (holidays(c, sheet).contains(date)) {
++                throw new ConflictResponse("that date is already a holiday");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO sheet_holiday (sheet_id, holiday) VALUES (?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setDate(2, Date.valueOf(date));
++                ps.executeUpdate();
++            }
++            Audit.recordAndCommit(c, Audit.change("HOLIDAY_ADDED", sheet, user, "date=" + date));
++            return null;
++        });
++        ctx.status(201).json(Map.of("date", date.toString()));
++    }
++
++    /** The date, or when it falls on one of the sheet's holidays, the next day that is not one. */
++    static LocalDate pastHolidays(Connection c, String sheet, LocalDate date) throws SQLException {
++        Set<LocalDate> holidays = holidays(c, sheet);
++        while (holidays.contains(date)) {
++            date = date.plusDays(1);
++        }
++        return date;
++    }
++
++    private static Set<LocalDate> holidays(Connection c, String sheet) throws SQLException {
++        Set<LocalDate> out = new HashSet<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT holiday FROM sheet_holiday WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getDate(1).toLocalDate());
++                }
++            }
++        }
++        return out;
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/resources/db/migration/V53__sheet_holiday.sql b/src/main/resources/db/migration/V53__sheet_holiday.sql
+new file mode 100644
+index 00000000..91d124ac
+--- /dev/null
++++ b/src/main/resources/db/migration/V53__sheet_holiday.sql
+@@ -0,0 +1,8 @@
++-- The sheet's holidays: a claim's due-by, fixed when it is created, is moved past any holiday on the
++-- list then. A date is on a sheet's list at most once.
++CREATE TABLE sheet_holiday (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL,
++    holiday DATE NOT NULL,
++    CONSTRAINT sheet_holiday_unique UNIQUE (sheet_id, holiday)
++);
