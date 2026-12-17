@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4cac51fc..d0129b47 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -315,9 +315,6 @@
+   }
+   // The sheet's overdue-total: everyone has a figure (0.00 with nothing overdue), trimmed.
+   const overdueTotal = $derived(trimmedSum(people.map((p) => overdueByPerson.get(p.id)?.total ?? 0)));
+-  // Each person's patrons, by name in sorted order, and their backing: the patrons' settled figures
+-  // over their SETTLED claims dated within the 90 days up to and including the sheet's today, each at
+-  // its frozen figure (0.00 with none).
+   // Each person's aliases, sorted as names are compared (without regard to case).
+   const aliasesByPerson = $derived.by(() => {
+     const by = new Map<number, string[]>();
+@@ -333,21 +330,49 @@
+     return by;
+   });
+ 
++  // Each person's patrons with their shares (in hundredths): 100.00 split equally in the order they
++  // were named, each rounded half to even, the remainder to the first-named; listed sorted by name.
++  // Their backing: each patron's settled figure (their SETTLED claims dated within the 90 days up to
++  // and including the sheet's today, each at its frozen figure) times their share divided by 100,
++  // added up and rounded half to even to whole cents (0.00 with none).
++  type ShareOf = { patron: Person; share: number };
++  function splitShares(n: number): number[] {
++    if (n === 0) return [];
++    const q = Math.floor(10000 / n);
++    const r = 10000 % n;
++    const each = 2 * r > n || (2 * r === n && q % 2 === 1) ? q + 1 : q;
++    const shares = Array.from({ length: n }, () => each);
++    shares[0] += 10000 - each * n;
++    return shares;
++  }
+   const patronsByPerson = $derived.by(() => {
+     const byId = new Map(people.map((p) => [p.id, p]));
+-    const by = new Map<number, Person[]>();
++    const named = new Map<number, Person[]>();
+     for (const l of patronLinks) {
+       const patron = byId.get(l.patronId);
+       if (!patron) continue;
+-      const list = by.get(l.personId);
++      const list = named.get(l.personId);
+       if (list) list.push(patron);
+-      else by.set(l.personId, [patron]);
++      else named.set(l.personId, [patron]);
++    }
++    const by = new Map<number, ShareOf[]>();
++    for (const [personId, list] of named) {
++      const shares = splitShares(list.length);
++      const withShares = list.map((patron, i) => ({ patron, share: shares[i] }));
++      withShares.sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0));
++      by.set(personId, withShares);
+     }
+-    for (const list of by.values()) list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+     return by;
+   });
+   function backing(personId: number): number {
+-    return (patronsByPerson.get(personId) ?? []).reduce((sum, p) => sum + recentSettled(p), 0);
++    // Each term is in 1/10000 of a cent; the sum is rounded half to even to whole cents.
++    const total = (patronsByPerson.get(personId) ?? []).reduce((sum, s) => sum + BigInt(recentSettled(s.patron)) * BigInt(s.share), 0n);
++    const negative = total < 0n;
++    const size = negative ? -total : total;
++    const whole = size / 10000n;
++    const rest = size % 10000n;
++    const rounded = rest > 5000n || (rest === 5000n && whole % 2n === 1n) ? whole + 1n : whole;
++    return Number(negative ? -rounded : rounded);
+   }
+   function recentSettled(p: Person): number {
+     let sum = 0;
+@@ -1139,7 +1164,7 @@
+           <td data-testid="person-active">{activePeople.has(person.id) ? 'yes' : 'no'}</td>
+           <td data-testid="person-watched">{watched.has(person.id) ? 'yes' : 'no'}</td>
+           <td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>
+-          <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((p) => p.name).join(', ')}</td>
++          <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((s) => `${s.patron.name} ${formatCents(s.share)}`).join(', ')}</td>
+           <td data-testid="person-backing">{formatCents(backing(person.id))}</td>
+           {#each periods as p (p.id)}
+             <td data-testid="person-period-{p.name}-due-total">{formatCents(dueByPersonPeriod.get(p.id)?.get(person.id) ?? 0)}</td>
+diff --git a/src/main/java/net/officefloor/hq/app/MergeController.java b/src/main/java/net/officefloor/hq/app/MergeController.java
+index 86066737..dc060ebf 100644
+--- a/src/main/java/net/officefloor/hq/app/MergeController.java
++++ b/src/main/java/net/officefloor/hq/app/MergeController.java
+@@ -116,7 +116,7 @@ public final class MergeController {
+ 
+     /** The merged person's patrons join the other's; whoever names the merged person names the other. */
+     private static void movePatrons(Connection c, String sheet, long fromId, long intoId) throws SQLException {
+-        for (long patron : longs(c, "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
++        for (long patron : longs(c, "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named_seq",
+                 sheet, fromId)) {
+             if (patron != intoId && !linked(c, intoId, patron)) {
+                 link(c, sheet, intoId, patron);
+diff --git a/src/main/java/net/officefloor/hq/app/PatronController.java b/src/main/java/net/officefloor/hq/app/PatronController.java
+index f5297869..95ba40c2 100644
+--- a/src/main/java/net/officefloor/hq/app/PatronController.java
++++ b/src/main/java/net/officefloor/hq/app/PatronController.java
+@@ -24,14 +24,14 @@ public final class PatronController {
+     record Patron(long personId, long patronId) {
+     }
+ 
+-    /** GET /api/sheets/{id}/patrons — every patron link on the sheet. */
++    /** GET /api/sheets/{id}/patrons — every patron link on the sheet, each person's in the order named. */
+     public static void list(Context ctx) throws SQLException {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+         List<Patron> links = new ArrayList<>();
+         try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+-                     "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id")) {
++                     "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named_seq")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/resources/db/migration/V66__patron_share_order.sql b/src/main/resources/db/migration/V66__patron_share_order.sql
+new file mode 100644
+index 00000000..99e1c803
+--- /dev/null
++++ b/src/main/resources/db/migration/V66__patron_share_order.sql
+@@ -0,0 +1,4 @@
++-- A person's patrons are kept in the order they were named: their shares of 100.00 are split equally
++-- in that order, the remainder going to the first-named patron.
++CREATE SEQUENCE person_patron_seq;
++ALTER TABLE person_patron ADD COLUMN named_seq BIGINT DEFAULT NEXT VALUE FOR person_patron_seq NOT NULL;
