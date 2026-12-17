@@ -222,8 +222,8 @@ public final class TransferController {
     /** The person on the other sheet: added there on its today, statements starting at 0, naming this sheet as their origin. */
     private static long copyPerson(Connection c, String sheet, String to, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact, added_on, origin_sheet, list_position) "
-                        + "SELECT ?, name, grade, terms, contact, ?, sheet_id, "
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, tags, added_on, origin_sheet, list_position) "
+                        + "SELECT ?, name, grade, terms, contact, tags, ?, sheet_id, "
                         + "(SELECT COALESCE(MAX(q.list_position), 0) + 1 FROM person q WHERE q.sheet_id = ?) "
                         + "FROM person WHERE id = ? AND sheet_id = ?",
                 Statement.RETURN_GENERATED_KEYS)) {
@@ -233,10 +233,20 @@ public final class TransferController {
             ps.setLong(4, personId);
             ps.setString(5, sheet);
             ps.executeUpdate();
+            long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                return keys.getLong(1);
+                id = keys.getLong(1);
             }
+            try (PreparedStatement tags = c.prepareStatement("SELECT tags FROM person WHERE id = ?")) {
+                tags.setLong(1, id);
+                try (ResultSet rs = tags.executeQuery()) {
+                    if (rs.next()) {
+                        ClaimController.remember(c, to, rs.getString(1)); // their tags join the other sheet's list
+                    }
+                }
+            }
+            return id;
         }
     }
 

@@ -138,8 +138,8 @@ public final class CloneController {
         Map<Long, Long> map = new LinkedHashMap<>();
         for (long id : ids) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, terms, contact, added_on, origin_sheet, retired_from, "
-                            + "list_position) SELECT ?, name, grade, terms, contact, added_on, origin_sheet, retired_from, "
+                    "INSERT INTO person (sheet_id, name, grade, terms, contact, tags, added_on, origin_sheet, retired_from, "
+                            + "list_position) SELECT ?, name, grade, terms, contact, tags, added_on, origin_sheet, retired_from, "
                             + "list_position FROM person WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, to);

@@ -30,6 +30,7 @@
     retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
     terms: number | null; // their own terms in days; null for none
     contact: string | null; // their contact, trimmed and lower-cased; null for none
+    tags: string | null; // their tags, lower-cased, sorted and comma separated ("a,b"); null when none
     clashing: boolean; // their name or an alias is in use on another sheet of the sheet's tree
     origin: string | null; // the sheet they were transferred from; null for anyone else
     retirements: Retirement[]; // past retirements, oldest first: from the retired-from date to the day unretired
@@ -69,6 +70,7 @@
   let formGradeFrom = $state(''); // the date the grade applies from (blank: the sheet's today)
   let formTerms = $state(''); // the person's own terms in days (blank: none)
   let formContact = $state(''); // the person's contact (blank: none)
+  let formTags = $state(''); // the person's tags, comma separated (blank: none)
   let formError = $state('');
   let saving = $state(false);
   // The quick-add bar: a name and an amount make a draft claim, adding the person when new.
@@ -460,14 +462,21 @@
   const summaryGrades = $derived(
     people.filter((p) => p.retiredFrom === null).map((p) => ({ grade: gradeNow(p), due: dueByPerson.get(p.id) ?? null, active: activePeople.has(p.id) })),
   );
-  // Every tag ever used on the sheet (those loaded, and any a claim carries since), sorted, each with
-  // its due-total: the figures of the claims that count in the live totals carrying it.
+  // A person's tags, sorted; none when they have none.
+  function personTags(person: Person): string[] {
+    return person.tags ? person.tags.split(',') : [];
+  }
+  // Every tag ever used on the sheet (those loaded, and any a claim or person carries since), sorted,
+  // each with its due-total: the figures of the claims that count in the live totals carrying it, a
+  // claim carrying it when the claim or its person does (counted once).
   const tagDues = $derived.by(() => {
     const by = new Map<string, number>(knownTags.map((t) => [t, 0]));
+    const tagsByPerson = new Map<number, string[]>(people.map((p) => [p.id, personTags(p)]));
+    for (const ts of tagsByPerson.values()) for (const t of ts) if (!by.has(t)) by.set(t, 0);
     for (const c of claims) for (const t of tagsOf(c)) if (!by.has(t)) by.set(t, 0);
     for (const c of claims) {
-      const tags = tagsOf(c);
-      if (tags.length === 0 || !live(c)) continue;
+      const tags = new Set([...tagsOf(c), ...(tagsByPerson.get(c.personId) ?? [])]);
+      if (tags.size === 0 || !live(c)) continue;
       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
       for (const t of tags) by.set(t, (by.get(t) ?? 0) + due);
     }
@@ -1220,6 +1229,7 @@
     formGradeFrom = '';
     formTerms = '';
     formContact = '';
+    formTags = '';
     formError = '';
   }
 
@@ -1230,6 +1240,7 @@
     formGradeFrom = '';
     formTerms = person.terms === null ? '' : String(person.terms);
     formContact = person.contact ?? '';
+    formTags = personTags(person).join(', ');
     editingVersion = person.version;
     formError = '';
   }
@@ -1246,6 +1257,7 @@
         formGrade = gradeNow(current) ?? 'A';
         formTerms = current.terms === null ? '' : String(current.terms);
         formContact = current.contact ?? '';
+        formTags = personTags(current).join(', ');
         editingVersion = current.version;
       }
     } catch {
@@ -1283,8 +1295,8 @@
     const contact = formContact.trim().toLowerCase();
     const id = editingId;
     const body = id === null
-      ? { name, grade: formGrade, gradeFrom, terms, contact }
-      : { name, grade: formGrade, gradeFrom, terms, contact, version: editingVersion };
+      ? { name, grade: formGrade, gradeFrom, terms, contact, tags: formTags }
+      : { name, grade: formGrade, gradeFrom, terms, contact, tags: formTags, version: editingVersion };
     const path = base;
     saving = true;
     try {
@@ -1354,6 +1366,10 @@
     <label>
       Contact
       <input data-testid="person-form-contact" bind:value={formContact} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Tags
+      <input data-testid="person-form-tags" placeholder="comma separated" bind:value={formTags} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save'}
@@ -1463,7 +1479,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>From sheet</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>From sheet</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -1476,6 +1492,7 @@
           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-contact">{person.contact ?? ''}</td>
+          <td data-testid="person-tags">{personTags(person).join(', ')}</td>
           <td data-testid="person-origin">{person.origin ?? ''}</td>
           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
