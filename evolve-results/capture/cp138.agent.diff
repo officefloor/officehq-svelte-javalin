@@ -1,0 +1,121 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ac33f050..25e6b507 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -169,6 +169,10 @@
+   let bulkGraded = $state<number | null>(null);
+   let bulkGradeError = $state('');
+   let bulkGrading = $state(false);
++  // Each row's grade select (by person id; unset: the grade in force on the sheet's today) and
++  // the rows whose grade is being saved.
++  let inlineGrades = $state<Record<number, Grade>>({});
++  const inlineGrading = new Set<number>();
+   let bulkRetireFrom = $state('');
+   let bulkRetired = $state<number | null>(null);
+   let bulkRetireError = $state('');
+@@ -931,6 +935,26 @@
+     }
+   }
+ 
++  // Records the row's chosen grade from the sheet's today, as saving the person form would.
++  async function saveInlineGrade(person: Person): Promise<void> {
++    if (inlineGrading.has(person.id)) return;
++    delete personErrors[person.id];
++    delete patronErrors[person.id];
++    const grade = inlineGrades[person.id] ?? gradeNow(person) ?? 'A';
++    inlineGrading.add(person.id);
++    const path = base;
++    try {
++      const saved = await postJson<Person>(`${path}/${person.id}/grade`, { grade });
++      if (path !== base) return;
++      people = people.map((p) => (p.id === saved.id ? saved : p));
++      delete inlineGrades[person.id];
++    } catch {
++      if (path === base) personErrors[person.id] = 'The grade could not be saved.';
++    } finally {
++      inlineGrading.delete(person.id);
++    }
++  }
++
+   async function retire(person: Person): Promise<void> {
+     if (retiring.has(person.id)) return;
+     const from = (retireDates[person.id] ?? '').trim();
+@@ -1555,6 +1579,17 @@
+               oninput={() => delete personErrors[person.id]}
+             />
+             <button type="button" data-testid="person-watch" onclick={() => toggleWatch(person)}>{watched.has(person.id) ? 'Unwatch' : 'Watch'}</button>
++            <select
++              data-testid="person-inline-grade"
++              aria-label="Grade for {person.name}"
++              value={inlineGrades[person.id] ?? gradeNow(person) ?? 'A'}
++              onchange={(e) => { inlineGrades[person.id] = e.currentTarget.value as Grade; delete personErrors[person.id]; }}
++            >
++              {#each grades as g (g)}
++                <option value={g}>{g}</option>
++              {/each}
++            </select>
++            <button type="button" data-testid="person-inline-grade-save" onclick={() => saveInlineGrade(person)}>Save grade</button>
+             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
+             <button type="button" data-testid="person-unretire" onclick={() => unretire(person)}>Unretire</button>
+             <ul data-testid="person-retirements">
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e771cf98..76ca0e19 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -49,6 +49,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
++            config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::setGrade);
+             config.routes.post("/api/sheets/{id}/people/{personId}/retire", PersonController::retire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/unretire", PersonController::unretire);
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", PersonController::hold);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index e8b8d424..39ba6083 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -638,6 +638,44 @@ public final class PersonController {
+         ctx.json(saved);
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/grade {grade} — the row's grade select: record the
++     * grade from the sheet's today exactly as saving the person form with that grade (from-date
++     * blank) would, with its PERSON_EDITED line and its rollup lines. The person's version moves on,
++     * so an editor opened before it is stale. An unknown grade, or a person not on the sheet, is
++     * refused and changes nothing.
++     */
++    public static void setGrade(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        Object rawGrade = ctx.bodyAsClass(Map.class).get("grade");
++        String grade = rawGrade == null ? "" : rawGrade.toString().trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("grade must be A, B or C");
++        }
++        Person saved = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                if (ps.executeUpdate() == 0) {
++                    throw new NotFoundResponse("no such person on this sheet");
++                }
++            }
++            LocalDate today = SheetController.today(c, sheet);
++            if (!grade.equals(gradeOn(grades(c, personId), today))) {
++                recordGrade(c, personId, today, grade);
++            }
++            Person after = find(c, sheet, personId);
++            String edited = Audit.change("PERSON_EDITED", sheet, user, "name=" + after.name(), "grade=" + after.grade());
++            Audit.recordAndCommit(c, Rollup.withLines(edited, c, sheet, user, before));
++            return after;
++        });
++        ctx.json(saved);
++    }
++
+     record BulkGradeResult(int graded, List<Person> people) {
+     }
+ 
