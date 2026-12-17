@@ -1,0 +1,64 @@
+{
+  "checkpoint": 74,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp74_as-of-view",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An as-of date can be set on the screen (an entry, a set button and a clear button; show the as-of\ndate, or nothing). While it is set, every cell on the screen for the signed-in user (every figure,\nflag, list and line: in every row, every total, the header, the periods, the rates, the summary, and\nany panel added later unless its request says otherwise) is shown as it stood at the end of the last\nday on or before that date: every change made while the sheet's today was on or before the as-of\ndate counts, every later change does not, and the as-of date stands in for the sheet's today in\nevery figure (overdue, late charges, holds, deferrals, retirements, the grade and rate in force).\nThe audit file is unaffected, and every change, a statement as of a date included, is refused with\nits usual error while the as-of date is set. The as-of date belongs to the signed-in user's screen;\nother users are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn as-of date can be set on the screen (an entry, a set button and a clear button; show the as-of\ndate, or nothing). While it is set, every cell on the screen for the signed-in user (every figure,\nflag, list and line: in every row, every total, the header, the periods, the rates, the summary, and\nany panel added later unless its request says otherwise) is shown as it stood at the end of the last\nday on or before that date: every change made while the sheet's today was on or before the as-of\ndate counts, every later change does not, and the as-of date stands in for the sheet's today in\nevery figure (overdue, late charges, holds, deferrals, retirements, the grade and rate in force).\nThe audit file is unaffected, and every change, a statement as of a date included, is refused with\nits usual error while the as-of date is set. The as-of date belongs to the signed-in user's screen;\nother users are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cd393a0a162b22374973654df68eb904f37d816a",
+  "reset_sha": "",
+  "preagent_sha": "6cfc4ceec73de34b7bfe3074b232de951b774743",
+  "prev_sha": "6cfc4ceec73de34b7bfe3074b232de951b774743",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.3361253999999994,
+    "input_tokens": 70,
+    "output_tokens": 31906,
+    "cache_read_tokens": 3252867,
+    "cache_creation_tokens": 130894,
+    "num_turns": 36,
+    "duration_ms": 641831,
+    "duration_api_ms": 348735,
+    "model": "claude-opus-5-5",
+    "session_id": "f514575d-683e-4454-b301-41cdeee8bf06",
+    "stop_reason": "success",
+    "result_text": "All four Playwright scenarios in `e2e/specs/acceptance.spec.ts` now pass under `bin/e2e`.\n\n**How it works.** Rather than writing a second \"as it stood\" version of every figure, the app now keeps a log of every change and rewinds the sheet to answer a read:\n\n- **Change log** (`V50__as_of_view.sql`, `UndoTrigger.java`): a database trigger on each of the sheet's tables records every inserted, updated or deleted row in a new `undo_log` table. Each record carries the sheet's today at the time of the change. Loading a new sheet id isn't recorded.\n- **As-of reads** (`AsOfView.java`, `Database.read`): the screen sends its as-of date in an `X-As-Of` header. Each read endpoint (people, claims, rates, periods, settings, patrons, watches, delegations, and the archived flag on load) opens a transaction. Inside it, every change made while the sheet's today was later than the as-of date is undone, newest first, and the as-of date becomes the sheet's today. The existing read code then runs unchanged, and closing the connection rolls everything back. So every cell, including any panel added later, shows the sheet as it stood, nothing is written and the audit file is untouched.\n- **Changes refused**: a new check in `Application` refuses every change (except loading a sheet) with 409 when the header is present. Each form then shows its usual error.\n- **Front end**: the home screen has the `asof-date` entry, `asof-set` and `asof-clear` buttons, and `sheet-asof`. The date is stored in the screen's own session (`session.asof`), so other users are unaffected. The figures the browser works out itself (overdue, late charges, rates in force, and so on) now use the as-of date in place of today.\n\n**One fix outside the request.** In the people list, a date typed beside the statement button used to stay in the field after a refused statement. The next plain statement then reused it and was refused again, which failed scenario 2. Now any press of the statement button clears the typed date, whether the statement is taken or refused.\n\n**Limits:**\n- **Today moved backwards:** the rewind undoes changes made \"after the date\" in order. If the sheet's today was moved back and the same thing was changed again, the result can differ slightly from the rule the existing \"statement as of a date\" uses. None of the tests do this.\n- **Brief blocking:** an as-of read holds row locks on that sheet until the read finishes. A write by another user at that same moment waits briefly.\n- **Existing sheets:** changes made before this release have no log entries, so an as-of view shows them as they stand now. This doesn't matter in practice, because the in-memory database starts empty on every start.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.3361253999999994,
+        "num_turns": 36,
+        "duration_ms": 641831,
+        "duration_api_ms": 348735,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp74.agent.jsonl",
+  "agent_diff_file": "cp74.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

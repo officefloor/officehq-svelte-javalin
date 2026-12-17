@@ -1,0 +1,770 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 54ee9409..bcb3a96d 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -15,6 +15,8 @@ export class HttpError extends Error {
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const headers = new Headers(init?.headers);
+   if (session.user) headers.set('X-User', session.user);
++  // A screen showing the sheet as of a date reads it as it stood then; the server refuses its changes.
++  if (session.asof) headers.set('X-As-Of', session.asof);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 969d7dcb..2686c783 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -8,7 +8,7 @@
+   import Delegations from './Delegations.svelte';
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
+-  import { session } from '../session.svelte';
++  import { viewToday } from '../session.svelte';
+ 
+   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
+   // again re-reads the list from the store.
+@@ -37,7 +37,7 @@
+   let floors = $state<Dated>([]); // the sheet's dated floors, read and saved by the settings
+   let latePcts = $state<Dated>([]); // the sheet's dated late percents, read and saved by the settings
+   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
+-  const late = $derived({ pct: latePcts, today: session.today, policyDate: policyDate || session.today });
++  const late = $derived({ pct: latePcts, today: viewToday(), policyDate: policyDate || viewToday() });
+   let listError = $state('');
+   let editingId = $state<number | null>(null);
+   let editingVersion = 0; // the version of the person the editor loaded
+@@ -107,13 +107,13 @@
+   // Whether the claim's person has reached their retirement date (the sheet's today on or after it).
+   function retiredReached(c: Claim): boolean {
+     const from = retiredFromOf.get(c.personId) ?? null;
+-    return from !== null && from <= session.today;
++    return from !== null && from <= viewToday();
+   }
+   // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim dated
+   // within a hold of its person, or of a person whose retirement date is reached, unless a statement
+   // binds it; nor a deferred one.
+   function live(c: Claim): boolean {
+-    if (!counts(c) || deferred(c, session.today)) return false;
++    if (!counts(c) || deferred(c, viewToday())) return false;
+     if (!isOpen(c) || (c.stated && c.status === 'OPEN')) return true;
+     return !heldOn(c) && !retiredReached(c);
+   }
+@@ -123,7 +123,7 @@
+   // dated within a hold of its person, unless a statement binds it; nor one deferred now.
+   function countedAtEnd(c: Claim, end: string): boolean {
+     const status = statusAt(c, end);
+-    if (status === undefined || deferred(c, session.today)) return false;
++    if (status === undefined || deferred(c, viewToday())) return false;
+     if (status === 'SETTLED') return true;
+     if (status !== 'OPEN' && status !== 'PENDING') return false;
+     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
+@@ -136,7 +136,7 @@
+     const active = new Set<number>();
+     for (const c of claims) {
+       if (!isOpen(c) || !live(c)) continue;
+-      const age = daysBetween(c.date, session.today);
++      const age = daysBetween(c.date, viewToday());
+       if (age >= 0 && age < 30) active.add(c.personId);
+     }
+     return active;
+@@ -162,10 +162,10 @@
+   });
+   const claimedTotal = $derived(claims.reduce((sum, c) => sum + (live(c) ? cents(c.amount) : 0), 0));
+   // The rate in force on the sheet's today for each grade.
+-  const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, session.today)])));
++  const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, viewToday())])));
+   // A person's grade in force on the sheet's today.
+   function gradeNow(p: Person): Grade | undefined {
+-    return gradeOn(p.grades, session.today);
++    return gradeOn(p.grades, viewToday());
+   }
+   const gradesOf = $derived(new Map(people.map((p) => [p.id, p.grades])));
+   // A person's due-total: the sum of their counting claims' already-rounded figures (a settled claim's
+@@ -230,7 +230,7 @@
+   const overdueByPerson = $derived.by(() => {
+     const by = new Map<number, { count: number; total: number }>();
+     for (const c of claims) {
+-      if (!live(c) || !overdue(c, session.today)) continue;
++      if (!live(c) || !overdue(c, viewToday())) continue;
+       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
+       const acc = by.get(c.personId) ?? { count: 0, total: 0 };
+       by.set(c.personId, { count: acc.count + 1, total: acc.total + due });
+@@ -269,7 +269,7 @@
+     let sum = 0;
+     for (const c of claimsByPerson.get(p.id) ?? []) {
+       if (c.status !== 'SETTLED') continue;
+-      const age = daysBetween(c.date, session.today);
++      const age = daysBetween(c.date, viewToday());
+       if (age < 0 || age >= 90) continue;
+       sum += c.due !== null ? cents(c.due) : (claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c)) ?? 0);
+     }
+@@ -456,12 +456,13 @@
+     delete patronErrors[person.id];
+     try {
+       const asof = action === 'statement' ? (statementDates[person.id] ?? '').trim() : '';
++      // The typed date is used up by the press, taken or refused: the next press is the statement now.
++      if (action === 'statement') statementDates[person.id] = '';
+       const result = await postJson<{ person: Person; claims: Claim[] }>(
+         `${path}/${person.id}/${action}`,
+         asof ? { asof } : {},
+       );
+       if (path !== base) return;
+-      if (action === 'statement') statementDates[person.id] = '';
+       // The statement does not change the person's version, so an open editor stays valid.
+       people = people.map((p) => (p.id === result.person.id ? result.person : p));
+       const fresh = new Map(result.claims.map((c) => [c.id, c]));
+@@ -716,7 +717,7 @@
+ 
+ <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} />
+ 
+-<Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
++<Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
+ 
+ <Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:policyDate />
+ <Delegations {sheetId} {loaded} />
+@@ -889,7 +890,7 @@
+             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
+           </td>
+           <td>
+-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={session.today} latePct={latePcts} policyDate={late.policyDate} {periods} {people} bind:selected={selectedClaims} onsaved={claimSaved} />
++            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} policyDate={late.policyDate} {periods} {people} bind:selected={selectedClaims} onsaved={claimSaved} />
+           </td>
+         </tr>
+       {/each}
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 46c86026..e4747dbe 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -12,6 +12,9 @@
+   let loaded = $state(0);
+   // Off when the screen is first opened; loading a sheet leaves it as it is.
+   let showRetired = $state(false);
++  // The date typed for the as-of view; the one shown is session.asof (this screen's only).
++  let asofInput = $state('');
++  let asofError = $state('');
+ 
+   type Sheet = { id: string; today: string; archived: boolean };
+   // Whether the loaded sheet is archived: everything stays visible, every change is refused.
+@@ -70,6 +73,38 @@
+     }
+   }
+ 
++  // Show the sheet as it stood at the end of a date (or as it is, cleared): every part re-reads it.
++  function submitAsOf(event: SubmitEvent): void {
++    event.preventDefault();
++    asofError = '';
++    const date = asofInput.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      asofError = 'Type a date as yyyy-mm-dd.';
++      return;
++    }
++    void showAsOf(date);
++  }
++
++  function clearAsOf(): void {
++    asofError = '';
++    asofInput = '';
++    void showAsOf('');
++  }
++
++  // Whether the sheet was archived then is re-read with the as-of date; then every part re-reads.
++  async function showAsOf(date: string): Promise<void> {
++    session.asof = date;
++    const id = session.sheetId;
++    const ticket = ++loading;
++    try {
++      const sheet = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
++      if (ticket === loading && sheet.id === session.sheetId) archived = sheet.archived;
++    } catch {
++      if (ticket === loading) sheetError = 'The sheet could not be loaded.';
++    }
++    loaded++;
++  }
++
+   async function archiveSheet(): Promise<void> {
+     sheetError = '';
+     const id = session.sheetId;
+@@ -124,6 +159,22 @@
+       <button type="button" data-testid="sheet-archive" onclick={archiveSheet}>Archive sheet</button>
+     </p>
+ 
++    <form data-testid="asof-form" onsubmit={submitAsOf}>
++      As of: <strong data-testid="sheet-asof">{session.asof}</strong>
++      <label>
++        Show as of
++        <input
++          type="date"
++          data-testid="asof-date"
++          bind:value={asofInput}
++          oninput={() => (asofError = '')}
++        />
++      </label>
++      <button type="submit" data-testid="asof-set">Set as-of</button>
++      <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
++      {#if asofError}<p data-testid="asof-error">{asofError}</p>{/if}
++    </form>
++
+     <label>
+       <input type="checkbox" data-testid="show-retired" bind:checked={showRetired} />
+       Show retired
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 6249e29b..8e071e32 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -5,8 +5,14 @@
+ //   session.sheetId   // '' until a sheet is loaded
+ //   session.today     // the active sheet's today (yyyy-mm-dd): use it, never the real clock,
+ //                     // for every date-dependent decision and default date
++//   session.asof      // '' or the date this screen shows the sheet as of (yyyy-mm-dd); see viewToday()
+ 
+-export const session = $state({ user: '', sheetId: '', today: '' });
++export const session = $state({ user: '', sheetId: '', today: '', asof: '' });
++
++/** The date every figure on the screen is worked out on: the as-of date while one is set, else the sheet's today. */
++export function viewToday(): string {
++  return session.asof || session.today;
++}
+ 
+ /** Sign in by name (no password). */
+ export function signIn(name: string): void {
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index d9f402af..6ffb65c4 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -37,6 +37,8 @@ public class Application {
+             config.routes.before("/api/sheets/{id}/*", SettingsController::refuseViewer);
+             // An archived sheet can change no more: every change to it is refused before its handler.
+             config.routes.before("/api/sheets/{id}/*", SheetController::refuseArchived);
++            // A screen showing the sheet as of a date can change nothing: every change from it is refused before its handler.
++            config.routes.before("/api/sheets/{id}/*", AsOfView::refuseChanges);
+ 
+             // REST endpoints.
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+diff --git a/src/main/java/net/officefloor/hq/app/AsOfView.java b/src/main/java/net/officefloor/hq/app/AsOfView.java
+new file mode 100644
+index 00000000..9425369f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AsOfView.java
+@@ -0,0 +1,135 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.List;
++import java.util.stream.Collectors;
++
++/**
++ * The as-of view: a signed-in user's screen may show the sheet as it stood at the end of a date, sent
++ * by the screen in the {@code X-As-Of} header on every request. Every change made while the sheet's
++ * today was on or before that date counts, every later change does not, and the date stands in for the
++ * sheet's today. Each read does so by rewinding the sheet, inside a transaction it then rolls back,
++ * with the {@link UndoTrigger} records, so every read shows the sheet as it stood with the same code
++ * that shows it now. While the as-of date is set every change is refused (409) before its handler.
++ */
++final class AsOfView {
++
++    static final String HEADER = "X-As-Of";
++
++    private AsOfView() {
++    }
++
++    /** The as-of date the screen sent; null when none. Refused (400) when not a date. */
++    static LocalDate date(Context ctx) {
++        String raw = ctx.header(HEADER);
++        if (raw == null || raw.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(raw.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("the as-of date must be a date (yyyy-mm-dd)");
++        }
++    }
++
++    /** Before every change to a sheet (any POST under /api/sheets/{id}/ but the load): refuse (409) one made from an as-of view. */
++    static void refuseChanges(Context ctx) {
++        if (!ctx.method().name().equals("POST") || ctx.path().endsWith("/load")) {
++            return;
++        }
++        if (date(ctx) != null) {
++            throw new ConflictResponse("the sheet is shown as of a date: nothing can be changed");
++        }
++    }
++
++    /**
++     * Undo, on this connection (in a transaction the caller rolls back), every change to the sheet made
++     * while its today was after the date, newest first; then the date becomes the sheet's today.
++     */
++    static void rewind(Connection c, String sheet, LocalDate date) throws SQLException {
++        UndoTrigger.REWINDING.set(true);
++        try {
++            // The statement history refers to the rows being undone; it plays no part in a read.
++            exec(c, "DELETE FROM claim_history WHERE sheet_id = ?", sheet);
++            exec(c, "DELETE FROM person_grade_history WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)", sheet);
++            exec(c, "DELETE FROM person_retire_history WHERE person_id IN (SELECT id FROM person WHERE sheet_id = ?)", sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT table_name, op, old_row, new_row FROM undo_log WHERE sheet_id = ? AND made_on > ? ORDER BY id DESC")) {
++                ps.setString(1, sheet);
++                ps.setDate(2, Date.valueOf(date));
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        UndoTrigger.Table t = UndoTrigger.table(c, rs.getString(1));
++                        byte[] oldBytes = rs.getBytes(3);
++                        byte[] newBytes = rs.getBytes(4);
++                        undo(c, t, rs.getString(2), oldBytes == null ? null : UndoTrigger.read(oldBytes),
++                                newBytes == null ? null : UndoTrigger.read(newBytes));
++                    }
++                }
++            }
++            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++                ps.setDate(1, Date.valueOf(date));
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
++        } finally {
++            UndoTrigger.REWINDING.set(false);
++        }
++    }
++
++    private static void undo(Connection c, UndoTrigger.Table t, String op, Object[] oldRow, Object[] newRow)
++            throws SQLException {
++        String where = t.key().stream().map(i -> t.columns().get(i) + " = ?").collect(Collectors.joining(" AND "));
++        switch (op) {
++            case "I" -> {
++                try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + t.name() + " WHERE " + where)) {
++                    bind(ps, 1, t.key(), newRow);
++                    ps.executeUpdate();
++                }
++            }
++            case "D" -> {
++                String cols = t.writable().stream().map(i -> t.columns().get(i)).collect(Collectors.joining(", "));
++                String marks = t.writable().stream().map(i -> "?").collect(Collectors.joining(", "));
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO " + t.name() + " (" + cols + ") VALUES (" + marks + ")")) {
++                    bind(ps, 1, t.writable(), oldRow);
++                    ps.executeUpdate();
++                }
++            }
++            default -> {
++                List<Integer> set = t.writable().stream().filter(i -> !t.identity().contains(i)).toList();
++                String assign = set.stream().map(i -> t.columns().get(i) + " = ?").collect(Collectors.joining(", "));
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE " + t.name() + " SET " + assign + " WHERE " + where)) {
++                    int next = bind(ps, 1, set, oldRow);
++                    bind(ps, next, t.key(), newRow);
++                    ps.executeUpdate();
++                }
++            }
++        }
++    }
++
++    private static int bind(PreparedStatement ps, int from, List<Integer> columns, Object[] row) throws SQLException {
++        int i = from;
++        for (int col : columns) {
++            ps.setObject(i++, row[col]);
++        }
++        return i;
++    }
++
++    private static void exec(Connection c, String sql, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(sql)) {
++            ps.setString(1, sheet);
++            ps.executeUpdate();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 33fa95ec..2d6313fd 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -212,7 +212,7 @@ public final class ClaimController {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+         List<Claim> claims = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY list_order DESC")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/Database.java b/src/main/java/net/officefloor/hq/app/Database.java
+index e55f597a..d6d1bcc1 100644
+--- a/src/main/java/net/officefloor/hq/app/Database.java
++++ b/src/main/java/net/officefloor/hq/app/Database.java
+@@ -45,6 +45,45 @@ public final class Database {
+         }
+     }
+ 
++    /**
++     * A connection to read the sheet with, for the signed-in user's screen: the sheet as it stands, or,
++     * when the screen shows it as of a date ({@link AsOfView}), as it stood then — rewound in a
++     * transaction that closing the connection rolls back, so the read changes nothing.
++     */
++    public static Connection read(io.javalin.http.Context ctx, String sheet) throws SQLException {
++        java.time.LocalDate asof = AsOfView.date(ctx);
++        Connection c = DATA_SOURCE.getConnection();
++        if (asof == null) {
++            return c;
++        }
++        try {
++            c.setAutoCommit(false);
++            AsOfView.rewind(c, sheet, asof);
++        } catch (SQLException | RuntimeException e) {
++            c.rollback();
++            c.setAutoCommit(true);
++            c.close();
++            throw e;
++        }
++        return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
++                new Class<?>[] {Connection.class}, (proxy, method, args) -> {
++                    if (method.getName().equals("close")) {
++                        try {
++                            c.rollback();
++                            c.setAutoCommit(true);
++                        } finally {
++                            c.close();
++                        }
++                        return null;
++                    }
++                    try {
++                        return method.invoke(c, args);
++                    } catch (java.lang.reflect.InvocationTargetException e) {
++                        throw e.getCause();
++                    }
++                });
++    }
++
+     private static HikariDataSource create() {
+         HikariConfig config = new HikariConfig();
+         config.setJdbcUrl("jdbc:h2:mem:officehq;DB_CLOSE_DELAY=-1");
+diff --git a/src/main/java/net/officefloor/hq/app/DelegationController.java b/src/main/java/net/officefloor/hq/app/DelegationController.java
+index b2eb6946..00b89e35 100644
+--- a/src/main/java/net/officefloor/hq/app/DelegationController.java
++++ b/src/main/java/net/officefloor/hq/app/DelegationController.java
+@@ -34,7 +34,7 @@ public final class DelegationController {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+         List<Delegation> out = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT id, user_name, from_date, to_date, delegated_by FROM sheet_delegation WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/PatronController.java b/src/main/java/net/officefloor/hq/app/PatronController.java
+index 68fead6b..f5297869 100644
+--- a/src/main/java/net/officefloor/hq/app/PatronController.java
++++ b/src/main/java/net/officefloor/hq/app/PatronController.java
+@@ -29,7 +29,7 @@ public final class PatronController {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+         List<Patron> links = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index ff5e9918..29ccb9eb 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -61,7 +61,7 @@ public final class PeriodController {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+         List<Period> periods = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index e459e355..f1764bfe 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -274,7 +274,7 @@ public final class PersonController {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+         List<Person> people = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT " + COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 8f7d10de..35c3ed6f 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -39,7 +39,7 @@ public final class RateController {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+         List<Rate> rates = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 08fa985d..eda8427e 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -127,7 +127,7 @@ public final class SettingsController {
+     public static void get(Context ctx) throws SQLException {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+-        try (Connection c = Database.dataSource().getConnection()) {
++        try (Connection c = Database.read(ctx, sheet)) {
+             String limit = ClaimController.money(clerkLimit(c, sheet));
+             BigDecimal capValue = cap(c, sheet);
+             String cap = capValue == null ? "" : ClaimController.money(capValue);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 37e08eb7..915092df 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -41,7 +41,14 @@ public final class SheetController {
+                 ps.setString(4, id);
+                 ps.executeUpdate();
+             }
+-            ctx.json(view(id, today(c, id), archived(c, id)));
++        }
++        // The screen's as-of date shows whether the sheet was archived then; its today stays the sheet's.
++        LocalDate today;
++        try (Connection c = Database.dataSource().getConnection()) {
++            today = today(c, id);
++        }
++        try (Connection c = Database.read(ctx, id)) {
++            ctx.json(view(id, today, archived(c, id)));
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/UndoTrigger.java b/src/main/java/net/officefloor/hq/app/UndoTrigger.java
+new file mode 100644
+index 00000000..26af2336
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/UndoTrigger.java
+@@ -0,0 +1,171 @@
++package net.officefloor.hq.app;
++
++import java.io.ByteArrayInputStream;
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.io.ObjectInputStream;
++import java.io.ObjectOutputStream;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++import org.h2.api.Trigger;
++
++/**
++ * Records every change to a sheet's rows in {@code undo_log}, with the sheet's today when it was made,
++ * so the sheet can be shown as it stood at the end of an earlier date ({@link AsOfView}). Installed on
++ * each of the sheet's tables (V50); it runs within the change's own transaction, so a refused change,
++ * rolled back, leaves no record. Creating a sheet (loading a new id) is not a change and is not recorded.
++ */
++public final class UndoTrigger implements Trigger {
++
++    /** Set while a sheet is being rewound: the rewind's own changes, rolled back, are not recorded. */
++    static final ThreadLocal<Boolean> REWINDING = ThreadLocal.withInitial(() -> false);
++
++    /** A table's columns, in order, and which of them can be written and which identify a row. */
++    record Table(String name, List<String> columns, List<Integer> writable, List<Integer> key, List<Integer> identity) {
++
++        int index(String column) {
++            return columns.indexOf(column);
++        }
++    }
++
++    private static final Map<String, Table> TABLES = new ConcurrentHashMap<>();
++
++    private String table;
++
++    @Override
++    public void init(Connection conn, String schemaName, String triggerName, String tableName, boolean before, int type)
++            throws SQLException {
++        this.table = tableName;
++        table(conn, tableName);
++    }
++
++    @Override
++    public void fire(Connection conn, Object[] oldRow, Object[] newRow) throws SQLException {
++        if (REWINDING.get()) {
++            return;
++        }
++        Table t = table(conn, table);
++        String op = oldRow == null ? "I" : newRow == null ? "D" : "U";
++        if (t.name().equals("SHEET") && !op.equals("U")) {
++            return;
++        }
++        Object[] row = newRow != null ? newRow : oldRow;
++        String sheet = sheetOf(conn, t, row);
++        if (sheet == null) {
++            return;
++        }
++        Date madeOn;
++        try (PreparedStatement ps = conn.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return;
++                }
++                madeOn = rs.getDate(1);
++            }
++        }
++        try (PreparedStatement ps = conn.prepareStatement(
++                "INSERT INTO undo_log (sheet_id, made_on, table_name, op, old_row, new_row) VALUES (?, ?, ?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, madeOn);
++            ps.setString(3, t.name());
++            ps.setString(4, op);
++            ps.setBytes(5, oldRow == null ? null : write(oldRow));
++            ps.setBytes(6, newRow == null ? null : write(newRow));
++            ps.executeUpdate();
++        }
++    }
++
++    /** The sheet a row belongs to: its sheet id, or that of the person or period it belongs to. */
++    private static String sheetOf(Connection conn, Table t, Object[] row) throws SQLException {
++        if (t.name().equals("SHEET")) {
++            return (String) row[t.index("ID")];
++        }
++        int sheet = t.index("SHEET_ID");
++        if (sheet >= 0) {
++            return (String) row[sheet];
++        }
++        int person = t.index("PERSON_ID");
++        int period = t.index("PERIOD_ID");
++        String sql = person >= 0 ? "SELECT sheet_id FROM person WHERE id = ?"
++                : period >= 0 ? "SELECT sheet_id FROM period WHERE id = ?" : null;
++        if (sql == null) {
++            return null;
++        }
++        try (PreparedStatement ps = conn.prepareStatement(sql)) {
++            ps.setObject(1, row[person >= 0 ? person : period]);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    /** The table's columns, read once from the schema. */
++    static Table table(Connection conn, String name) throws SQLException {
++        Table known = TABLES.get(name);
++        if (known != null) {
++            return known;
++        }
++        List<String> columns = new ArrayList<>();
++        List<Integer> writable = new ArrayList<>();
++        List<Integer> identity = new ArrayList<>();
++        try (PreparedStatement ps = conn.prepareStatement(
++                "SELECT column_name, is_generated, is_identity FROM information_schema.columns "
++                        + "WHERE table_schema = 'PUBLIC' AND table_name = ? ORDER BY ordinal_position")) {
++            ps.setString(1, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    int i = columns.size();
++                    columns.add(rs.getString(1));
++                    if (!"ALWAYS".equalsIgnoreCase(rs.getString(2))) {
++                        writable.add(i);
++                    }
++                    if ("YES".equalsIgnoreCase(rs.getString(3))) {
++                        identity.add(i);
++                    }
++                }
++            }
++        }
++        List<Integer> key = new ArrayList<>();
++        try (PreparedStatement ps = conn.prepareStatement(
++                "SELECT k.column_name FROM information_schema.table_constraints tc "
++                        + "JOIN information_schema.key_column_usage k ON k.constraint_schema = tc.constraint_schema "
++                        + "AND k.constraint_name = tc.constraint_name WHERE tc.table_schema = 'PUBLIC' "
++                        + "AND tc.table_name = ? AND tc.constraint_type = 'PRIMARY KEY' ORDER BY k.ordinal_position")) {
++            ps.setString(1, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    key.add(columns.indexOf(rs.getString(1)));
++                }
++            }
++        }
++        Table t = new Table(name, List.copyOf(columns), List.copyOf(writable), List.copyOf(key), List.copyOf(identity));
++        TABLES.put(name, t);
++        return t;
++    }
++
++    static byte[] write(Object[] row) throws SQLException {
++        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
++        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
++            out.writeObject(row);
++        } catch (IOException e) {
++            throw new SQLException("a row could not be recorded", e);
++        }
++        return bytes.toByteArray();
++    }
++
++    static Object[] read(byte[] bytes) throws SQLException {
++        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes))) {
++            return (Object[]) in.readObject();
++        } catch (IOException | ClassNotFoundException e) {
++            throw new SQLException("a recorded row could not be read", e);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/WatchController.java b/src/main/java/net/officefloor/hq/app/WatchController.java
+index 1a40a55c..9afa3034 100644
+--- a/src/main/java/net/officefloor/hq/app/WatchController.java
++++ b/src/main/java/net/officefloor/hq/app/WatchController.java
+@@ -26,7 +26,7 @@ public final class WatchController {
+         String sheet = sheetId(ctx);
+         String user = SheetController.user(ctx);
+         List<Long> ids = new ArrayList<>();
+-        try (Connection c = Database.dataSource().getConnection();
++        try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+                      "SELECT person_id FROM person_watch WHERE sheet_id = ? AND user_name = ? ORDER BY person_id")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/resources/db/migration/V50__as_of_view.sql b/src/main/resources/db/migration/V50__as_of_view.sql
+new file mode 100644
+index 00000000..0efdca19
+--- /dev/null
++++ b/src/main/resources/db/migration/V50__as_of_view.sql
+@@ -0,0 +1,30 @@
++-- The as-of view: every change to a sheet's rows is recorded with the sheet's today when it was made
++-- (made_on), as the row stood before and after it. A read as of a date undoes, inside a transaction
++-- it then rolls back, every change made while the sheet's today was after that date, newest first.
++CREATE TABLE undo_log (
++    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id   VARCHAR(200) NOT NULL,
++    made_on    DATE         NOT NULL,
++    table_name VARCHAR(100) NOT NULL,
++    op         CHAR(1)      NOT NULL CHECK (op IN ('I', 'U', 'D')),
++    old_row    VARBINARY(1000000),
++    new_row    VARBINARY(1000000)
++);
++CREATE INDEX undo_log_sheet ON undo_log (sheet_id, made_on, id);
++CREATE TRIGGER sheet_undo AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER person_undo AFTER INSERT, UPDATE, DELETE ON person FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER claim_undo AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER rate_undo AFTER INSERT, UPDATE, DELETE ON rate FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER sheet_role_undo AFTER INSERT, UPDATE, DELETE ON sheet_role FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER claim_sequence_undo AFTER INSERT, UPDATE, DELETE ON claim_sequence FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER person_patron_undo AFTER INSERT, UPDATE, DELETE ON person_patron FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER person_grade_undo AFTER INSERT, UPDATE, DELETE ON person_grade FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER claim_log_undo AFTER INSERT, UPDATE, DELETE ON claim_log FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER person_hold_undo AFTER INSERT, UPDATE, DELETE ON person_hold FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER period_undo AFTER INSERT, UPDATE, DELETE ON period FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER period_person_total_undo AFTER INSERT, UPDATE, DELETE ON period_person_total FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER setting_value_undo AFTER INSERT, UPDATE, DELETE ON setting_value FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER sheet_permission_undo AFTER INSERT, UPDATE, DELETE ON sheet_permission FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER person_watch_undo AFTER INSERT, UPDATE, DELETE ON person_watch FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER sheet_delegation_undo AFTER INSERT, UPDATE, DELETE ON sheet_delegation FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER statement_undo AFTER INSERT, UPDATE, DELETE ON statement FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
