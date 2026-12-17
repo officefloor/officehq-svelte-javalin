@@ -41,6 +41,8 @@
   let fiscalStartMonthChanged = $state(false);
   let pot = $state(settings.pot);
   let potChanged = $state(false);
+  let alertThreshold = $state(settings.alertThreshold);
+  let alertThresholdChanged = $state(false);
   let parent = $state(settings.parent);
   let parentChanged = $state(false);
   let cap = $state(capOn(session.today));
@@ -77,6 +79,7 @@
         cap: capChanged ? cap : undefined,
         graceDays: graceDaysChanged ? graceDays : undefined,
         pot: potChanged ? pot : undefined,
+        alertThreshold: alertThresholdChanged ? alertThreshold : undefined,
         fiscalStartMonth: fiscalStartMonthChanged ? fiscalStartMonth : undefined,
         parent: parentChanged ? parent : undefined,
         entryDate: entryDateChanged ? entryDate : undefined,
@@ -93,6 +96,7 @@
         await loadInheritedRates(sheet);
       }
       potChanged = false;
+      alertThresholdChanged = false;
       fiscalStartMonthChanged = false;
       parentChanged = false;
       entryDateChanged = false;
@@ -217,6 +221,10 @@
       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={pot} oninput={() => { error = ''; potChanged = true; }} onkeydown={() => { error = ''; potChanged = true; }} />
     </label>
     <label>
+      Alert threshold
+      <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="blank: off" bind:value={alertThreshold} oninput={() => { error = ''; alertThresholdChanged = true; }} onkeydown={() => { error = ''; alertThresholdChanged = true; }} />
+    </label>
+    <label>
       Parent sheet
       <input data-testid="setting-parent" placeholder="blank: none" bind:value={parent} oninput={() => { error = ''; parentChanged = true; }} onkeydown={() => { error = ''; parentChanged = true; }} />
     </label>
@@ -285,6 +293,7 @@
   <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</span> (1 to 12; a fiscal year is named FY&lt;yyyy&gt; by the calendar year its first day falls in)</p>
 
   <p>Pot: <span data-testid="setting-pot-current">{settings.pot}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
+  <p>Alert threshold: <span data-testid="setting-alert-threshold-current">{settings.alertThreshold}</span> (blank: off; a person whose due-total goes above it is alerted in the audit)</p>
 
   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
 

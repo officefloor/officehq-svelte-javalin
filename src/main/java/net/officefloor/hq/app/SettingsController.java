@@ -257,6 +257,14 @@ public final class SettingsController {
             }
             pot = new BigDecimal(rawPot).setScale(2);
         }
+        String rawAlert = body == null || body.alertThreshold() == null ? null : body.alertThreshold().trim();
+        BigDecimal alertThreshold = null;
+        if (rawAlert != null && !rawAlert.isEmpty()) {
+            if (!MONEY.matcher(rawAlert).matches()) {
+                throw new BadRequestResponse("Enter the alert threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for off.");
+            }
+            alertThreshold = new BigDecimal(rawAlert).setScale(2);
+        }
         String rawParent = body == null || body.parent() == null ? null : body.parent().trim();
         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
         BigDecimal cap = null;
@@ -401,6 +409,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=pot",
                         "value=" + (pot == null ? "" : pot.toPlainString()));
+            }
+            if (rawAlert != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                    ps.setBigDecimal(1, alertThreshold);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=alert-threshold",
+                        "value=" + (alertThreshold == null ? "" : alertThreshold.toPlainString()));
             }
             if (rawParent != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
@@ -850,6 +867,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's alert threshold; null when blank (off). */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : null;
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         java.time.LocalDate today = SheetController.today(c, sheet);
         Map<String, java.util.NavigableMap<java.time.LocalDate, String>> history = history(c, sheet);
@@ -884,12 +911,17 @@ public final class SettingsController {
                 terms == null ? START_TERMS : Integer.parseInt(terms), latePctOn(history, today).toPlainString(), roles,
                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
                 dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
-                potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet));
+                potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet), alertThresholdString(c, sheet));
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
         BigDecimal p = pot(c, sheet);
         return p == null ? "" : p.setScale(2).toPlainString();
+    }
+
+    private static String alertThresholdString(Connection c, String sheet) throws SQLException {
+        BigDecimal t = alertThreshold(c, sheet);
+        return t == null ? "" : t.setScale(2).toPlainString();
     }
 
     private static String graceString(Connection c, String sheet) throws SQLException {
@@ -916,7 +948,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
-            String fiscalStartMonth) {
+            String fiscalStartMonth, String alertThreshold) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -929,7 +961,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
-            String entryDate, String pot, String parent, int fiscalStartMonth) {
+            String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold) {
     }
 
     /** A value recorded from a date; a blank value is "". */

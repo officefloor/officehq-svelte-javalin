@@ -20,7 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * the audit, after its own lines, by one {@code ROLLUP} line per person whose figures moved (people
  * in the order they were added; a new person counts as moved), then one {@code TOTALS} line when
  * the sheet's totals moved (overdue-totals included, so a new today can move them). A change that moves no figure adds no such line; a refused change
- * adds none.
+ * adds none. When the sheet has an alert threshold, those lines are followed by one {@code ALERT}
+ * line per person (in list order) whose due-total went from at or below it (or none) to above it.
  */
 public final class Rollup {
 
@@ -80,6 +81,31 @@ public final class Rollup {
                     "due-total=" + ClaimController.money(after.dueTotal()),
                     "overdue-total=" + ClaimController.money(after.overdueTotal()));
         }
+        BigDecimal threshold = alertThreshold(sheet);
+        if (threshold == null) {
+            return;
+        }
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before.people().get(e.getKey());
+            if (above(now.due(), threshold) && (was == null || !above(was.due(), threshold))) {
+                Audit.change("ALERT", sheet, user, "name=" + now.name(), "due-total=" + now.due());
+            }
+        }
+    }
+
+    /** The sheet's alert threshold; null when it is off (or the sheet is gone). */
+    private static BigDecimal alertThreshold(String sheet) {
+        try (Connection c = Database.dataSource().getConnection()) {
+            return SettingsController.alertThreshold(c, sheet);
+        } catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /** Whether a due-total ("n/a" when none) is above the threshold. */
+    private static boolean above(String due, BigDecimal threshold) {
+        return !"n/a".equals(due) && new BigDecimal(due).compareTo(threshold) > 0;
     }
 
     /** The sheet's figures now; empty when the sheet does not exist. */
