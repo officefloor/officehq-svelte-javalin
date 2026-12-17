@@ -2,6 +2,7 @@
   import { session, signIn } from '../session.svelte';
   import { postJson } from '../api/http';
   import People from '../components/People.svelte';
+  import AuditViewer from '../components/AuditViewer.svelte';
 
   let nameInput = $state('');
   let signinError = $state('');
@@ -181,6 +182,8 @@
     </label>
 
     <People sheetId={session.sheetId} {loaded} {showRetired} />
+
+    <AuditViewer sheetId={session.sheetId} {loaded} />
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}

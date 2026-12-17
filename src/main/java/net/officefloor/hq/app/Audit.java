@@ -111,6 +111,28 @@ public final class Audit {
         return RESOLVED + onBehalf(c, entry);
     }
 
+    /**
+     * The lines the file holds now for a sheet (its second field is {@code sheet=<id>}), exactly
+     * as written, in file order. Reads under the audit lock so no half-written line is seen.
+     */
+    public static synchronized java.util.List<String> lines(String sheet) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (!Files.exists(FILE)) {
+            return out;
+        }
+        try {
+            for (String line : Files.readAllLines(FILE, StandardCharsets.UTF_8)) {
+                String[] parts = line.split(" ", 3);
+                if (parts.length >= 2 && parts[1].equals("sheet=" + sheet)) {
+                    out.add(line);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out;
+    }
+
     /** Remove the audit file. */
     public static synchronized void clear() {
         try {
