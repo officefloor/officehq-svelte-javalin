@@ -1739,6 +1739,26 @@ public final class PersonController {
             ps.executeUpdate();
         }
         mergeStatements(c, personId, intoId);
+        // Shares held follow the person, except on a claim that is now the other's own or that the
+        // other already holds a share of.
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM claim_share s WHERE s.person_id = ? AND (EXISTS (SELECT 1 FROM claim k"
+                        + " WHERE k.id = s.claim_id AND k.person_id = ?) OR EXISTS (SELECT 1 FROM claim_share x"
+                        + " WHERE x.claim_id = s.claim_id AND x.person_id = ?))")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE claim_share SET person_id = ? WHERE person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM claim_share s WHERE EXISTS (SELECT 1 FROM claim k WHERE k.id = s.claim_id AND k.person_id = s.person_id)")) {
+            ps.executeUpdate();
+        }
         // Dropped with the person.
         for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade", "person_terms",
                 "person_snapshot_line")) {

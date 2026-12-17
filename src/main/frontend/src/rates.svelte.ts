@@ -1,10 +1,11 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date and to-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, people, reviewDay, bound, cents, counted, deferred, divHalfEven, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
+import { GRADES, people, reviewDay, bound, cents, counted, counts, deferred, divHalfEven, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
 import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
+import { shares, sharesOf } from './shares.svelte';
 
 /** An older version of a rate. `forwardAfter` is null when it applies to every claim, else it is
  *  forward-only: it applies only to claims added after it was saved (a claim's `added` greater). */
@@ -306,12 +307,42 @@ export function agedCents(p: Person, today: string | null): { upTo30: number; up
  * A person's due-total, in cents: the sum of their counted claims' (already rounded) figures,
  * 0 with none. Null (n/a) when the grade they have in force on the sheet's today has no rate on
  * it, unless a counted claim has a figure (fixed, or live at an earlier grade's rate): then it is
- * the sum of the figures there are.
+ * the sum of the figures there are. A claim shared with others counts its due less their parts; a
+ * part of a claim shared with the person counts too (and is a figure).
  */
 function figuresDue(p: Person, today: string | null): number | null {
   const list = counted(p);
-  if (rateOn(gradeOn(p, today), today) === undefined && !list.some((c) => claimDue(c, p) !== null)) return null;
-  return list.reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+  const held = heldParts(p);
+  if (rateOn(gradeOn(p, today), today) === undefined && !list.some((c) => claimDue(c, p) !== null) && held.length === 0) return null;
+  return list.reduce((sum, c) => sum + (ownDue(c, p) ?? 0), 0) + held.reduce((sum, h) => sum + h.part, 0);
+}
+
+/** A holder's part of a due, in cents: the due times their share divided by 100, rounded half to even. */
+function partCents(due: number, share: string): number {
+  return divHalfEven(due * cents(share), 10000);
+}
+
+/** The claim's due less the parts of the people it is shared with, in cents: what its own person
+ *  counts. Null with no figure. */
+export function ownDue(c: Claim, p: Person): number | null {
+  const due = claimDue(c, p);
+  if (due === null) return null;
+  return sharesOf(c.id).filter((s) => s.personId !== p.id).reduce((rest, s) => rest - partCents(due, s.share), due);
+}
+
+/** The person's parts of the claims shared with them that count (by their own person's rules), with
+ *  the claim; a claim of n/a gives no part. */
+export function heldParts(p: Person): { claim: Claim; part: number }[] {
+  const out: { claim: Claim; part: number }[] = [];
+  for (const s of shares.list) {
+    if (s.personId !== p.id) continue;
+    const owner = people.list.find((o) => o.id !== p.id && o.claims.some((c) => c.id === s.claimId));
+    const claim = owner?.claims.find((c) => c.id === s.claimId);
+    if (owner === undefined || claim === undefined || !counts(claim, owner)) continue;
+    const due = claimDue(claim, owner);
+    if (due !== null) out.push({ claim, part: partCents(due, s.share) });
+  }
+  return out;
 }
 
 /** The sheet's cap in force on its today, in cents; null when there is none. */
@@ -351,19 +382,22 @@ export function recentSettledCents(p: Person, today: string | null): number {
 
 /**
  * A person's settled-total, in cents: the dues (frozen figures, corrections included) of their
- * SETTLED claims that count. A due of n/a adds nothing.
+ * SETTLED claims that count, less the parts of those they are shared with, plus their parts of the
+ * SETTLED claims shared with them. A due of n/a adds nothing.
  */
 export function settledCents(p: Person): number {
-  return counted(p).filter((c) => c.status === 'SETTLED').reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+  return counted(p).filter((c) => c.status === 'SETTLED').reduce((sum, c) => sum + (ownDue(c, p) ?? 0), 0)
+    + heldParts(p).filter((h) => h.claim.status === 'SETTLED').reduce((sum, h) => sum + h.part, 0);
 }
 
 /**
  * A person's open-total, in cents: the dues of their OPEN and PENDING claims that count (held,
  * deferred and retired-and-excluded claims left out, as from the due-total). With the
- * settled-total it adds up to the due-total before the cap.
+ * settled-total it adds up to the due-total before the cap. Shared claims count as in the settled-total.
  */
 export function openCents(p: Person): number {
-  return counted(p).filter(live).reduce((sum, c) => sum + (claimDue(c, p) ?? 0), 0);
+  return counted(p).filter(live).reduce((sum, c) => sum + (ownDue(c, p) ?? 0), 0)
+    + heldParts(p).filter((h) => live(h.claim)).reduce((sum, h) => sum + h.part, 0);
 }
 
 /**

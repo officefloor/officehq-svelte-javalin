@@ -88,6 +88,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/plans/{planId}/amount", change(PlanController::changeAmount));
             config.routes.post("/api/sheets/{id}/plans/generate", AsOf.guard(Archive.guard(Rollup.tracked(PlanController::generate))));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
+            config.routes.get("/api/sheets/{id}/shares", AsOf.view(ShareController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));
             // Not Rollup.tracked: it takes the lock and records each person's figures itself.
             config.routes.post("/api/sheets/{id}/people/grade", AsOf.guard(PersonController::bulkGrade));
@@ -132,6 +133,7 @@ public class Application {
             // Not Rollup.tracked: a comment moves no figure.
             config.routes.post("/api/sheets/{id}/claims/{claimId}/comments", change(ClaimController::addComment));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lines", change(Rollup.tracked(ClaimController::addLine)));
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/shares", change(Rollup.tracked(ShareController::share)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", change(ClaimController::addProof));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", change(Rollup.tracked(ClaimController::split)));
             // Not Rollup.tracked: it takes the lock and records the split's figures, then the settle's.

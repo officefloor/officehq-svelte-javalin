@@ -6,6 +6,7 @@ import { loadPools } from './pools.svelte';
 import { loadCrews } from './crews.svelte';
 import { loadPeriods } from './periods.svelte';
 import type { ProofKind } from './settings.svelte';
+import { shares, fetchShares } from './shares.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -311,7 +312,9 @@ export function toggleSelected(claimId: number, on: boolean): void {
 
 /** Re-read the sheet's people from the store; a ticked claim no longer on the sheet is unticked. */
 export async function loadPeople(sheet: string): Promise<void> {
-  people.list = await getJson<Person[]>(base(sheet));
+  const [list, shared] = await Promise.all([getJson<Person[]>(base(sheet)), fetchShares(sheet)]);
+  people.list = list;
+  shares.list = shared;
   quickAdded.ids = [];
   const ids = new Set(people.list.flatMap((p) => p.claims.map((c) => c.id)));
   selection.claims = selection.claims.filter((id) => ids.has(id));

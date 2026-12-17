@@ -156,6 +156,41 @@ public final class Rollup {
                     }
                 }
             }
+            // Per counting claim: its figure (null: n/a); per holder: their parts of shared claims.
+            Map<Long, BigDecimal> figures = new java.util.HashMap<>();
+            Map<Long, BigDecimal> owns = new java.util.HashMap<>();
+            Map<Long, List<BigDecimal>> parts = new java.util.HashMap<>();
+            Map<Long, List<ShareController.Share>> shares = ShareController.bySheet(c, sheet);
+            for (Map.Entry<Long, List<ClaimController.Claim>> e : claims.entrySet()) {
+                List<PersonController.Hold> held = holds.getOrDefault(e.getKey(), List.of());
+                for (ClaimController.Claim claim : e.getValue()) {
+                    if (!ClaimController.counts(claim, held)) {
+                        continue;
+                    }
+                    BigDecimal figure;
+                    if (claim.due() != null) {
+                        figure = new BigDecimal(claim.due());
+                    } else if (ClaimController.bound(claim)) {
+                        figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+                    } else {
+                        figure = ClaimController.currentDue(c, sheet, claim.id());
+                    }
+                    figure = ClaimController.withLate(figure, late, claim);
+                    if (figure != null) {
+                        BigDecimal own = figure;
+                        for (ShareController.Share share : shares.getOrDefault(claim.id(), List.of())) {
+                            if (share.personId() == claim.personId()) {
+                                continue;
+                            }
+                            BigDecimal part = ShareController.part(figure, share.share());
+                            parts.computeIfAbsent(share.personId(), k -> new java.util.ArrayList<>()).add(part);
+                            own = own.subtract(part);
+                        }
+                        owns.put(claim.id(), own);
+                    }
+                    figures.put(claim.id(), figure);
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
                             + ", p.retired_from FROM person p WHERE p.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id)")) {
@@ -181,18 +216,10 @@ public final class Rollup {
                             if (!ClaimController.counts(claim, held)) {
                                 continue;
                             }
-                            BigDecimal figure;
-                            if (claim.due() != null) {
-                                figure = new BigDecimal(claim.due());
-                                fixed = true;
-                            } else if (ClaimController.bound(claim)) {
-                                figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
-                                fixed |= figure != null;
-                            } else {
-                                figure = ClaimController.currentDue(c, sheet, claim.id());
-                                fixed |= figure != null;
-                            }
-                            figure = ClaimController.withLate(figure, late, claim);
+                            // The due-total counts the figure less any holders' parts; overdue and
+                            // the score count the whole figure.
+                            BigDecimal figure = figures.get(claim.id());
+                            fixed |= figure != null || claim.due() != null;
                             if (overdue(claim, late)) {
                                 overdueCount++;
                             }
@@ -201,11 +228,16 @@ public final class Rollup {
                                 settled = settled.add(figure);
                             }
                             if (figure != null) {
-                                due = due.add(figure);
+                                due = due.add(owns.get(claim.id()));
                                 if (overdue(claim, late)) {
                                     overdue = overdue.add(figure);
                                 }
                             }
+                        }
+                        // Their parts of claims shared with them.
+                        for (BigDecimal part : parts.getOrDefault(id, List.of())) {
+                            due = due.add(part);
+                            fixed = true;
                         }
                         // As the screen shows it: n/a when the grade in force today has no rate
                         // today and no counted claim has a figure.

@@ -8,6 +8,7 @@
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, addClaimFromTemplate } from '../templates.svelte';
   import { PROOF_KINDS, type ProofKind } from '../settings.svelte';
+  import { shareClaim, sharesOf } from '../shares.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
 
@@ -75,6 +76,32 @@
     try {
       await reassignClaim(sheet, c.id, reassignTo[c.id] ?? null);
       delete reassignTo[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  // The person chosen and the share typed to share each claim with.
+  let shareWith = $state<Record<number, number | null>>({});
+  let sharePcts = $state<Record<number, string>>({});
+
+  /** The claim's holders as shown: <name> <share>, comma and space separated. */
+  function sharesShown(c: Claim): string {
+    return sharesOf(c.id)
+      .map((s) => `${people.list.find((p) => p.id === s.personId)?.name ?? ''} ${s.share}`)
+      .join(', ');
+  }
+
+  async function share(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await shareClaim(sheet, c.id, shareWith[c.id] ?? null, sharePcts[c.id] ?? '');
+      delete shareWith[c.id];
+      delete sharePcts[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -493,6 +520,15 @@
         </select>
       </label>
       <button type="button" data-testid="claim-reassign" disabled={acting === c.id} onclick={() => reassign(c)}>Move</button>
+      <span>shared with <span data-testid="claim-shares">{sharesShown(c)}</span></span>
+      <label>Share with
+        <select data-testid="claim-share-select" bind:value={shareWith[c.id]} onchange={() => delete claimErrors[c.id]}>
+          <option value={null}>—</option>
+          {#each people.list as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+        </select>
+      </label>
+      <label>Share % <input data-testid="claim-share-pct" inputmode="decimal" bind:value={sharePcts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-share-add" disabled={acting === c.id} onclick={() => share(c)}>Share</button>
       {#if claimErrors[c.id]}<p role="alert" data-testid="claim-error">{claimErrors[c.id]}</p>{/if}
       <ol data-testid="claim-log" aria-label="Status log">
         {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
