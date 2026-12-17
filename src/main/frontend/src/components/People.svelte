@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getJson, postJson } from '../api/http';
+  import { getJson, postJson, HttpError } from '../api/http';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
   // again re-reads the list from the store.
@@ -55,11 +55,17 @@
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     formError = '';
-    if (!formName.trim()) {
+    const name = formName.trim();
+    if (!name) {
       formError = 'Type a name.';
       return;
     }
-    const body = { name: formName, grade: formGrade };
+    const taken = people.some((p) => p.id !== editingId && p.name.toLowerCase() === name.toLowerCase());
+    if (taken) {
+      formError = 'That name is already in use on this sheet.';
+      return;
+    }
+    const body = { name, grade: formGrade };
     const id = editingId;
     const path = base;
     saving = true;
@@ -72,8 +78,10 @@
         if (path === base) people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       if (path === base) resetForm();
-    } catch {
-      if (path === base) formError = id === null ? 'The person could not be added.' : 'The person could not be saved.';
+    } catch (e) {
+      if (path !== base) return;
+      if (e instanceof HttpError && e.status === 409) formError = 'That name is already in use on this sheet.';
+      else formError = id === null ? 'The person could not be added.' : 'The person could not be saved.';
     } finally {
       saving = false;
     }

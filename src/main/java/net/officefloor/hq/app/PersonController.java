@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
@@ -14,8 +15,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * People on a sheet: each has a name (required, kept as typed) and a grade (A, B or C). They are
- * listed in the order they were added.
+ * People on a sheet: each has a name and a grade (A, B or C). They are listed in the order they
+ * were added. A name is required, stored without surrounding spaces, and unique on the sheet
+ * compared without regard to case; adding or editing to a name already in use is refused (409).
  */
 public final class PersonController {
 
@@ -52,13 +54,14 @@ public final class PersonController {
         Fields f = fields(ctx);
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // the sheet must exist
+            requireNameFree(c, sheet, f.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setString(2, f.name());
                 ps.setString(3, f.grade());
-                ps.executeUpdate();
+                executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Person(keys.getLong(1), f.name(), f.grade()));
@@ -73,18 +76,49 @@ public final class PersonController {
         SheetController.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         Fields f = fields(ctx);
-        try (Connection c = Database.dataSource().getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
-            ps.setString(1, f.name());
-            ps.setString(2, f.grade());
-            ps.setLong(3, personId);
-            ps.setString(4, sheet);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("no such person on this sheet");
+        try (Connection c = Database.dataSource().getConnection()) {
+            requireNameFree(c, sheet, f.name(), personId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, f.name());
+                ps.setString(2, f.grade());
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                if (executeUnique(ps) == 0) {
+                    throw new NotFoundResponse("no such person on this sheet");
+                }
             }
         }
         ctx.json(new Person(personId, f.name(), f.grade()));
+    }
+
+    private static final String NAME_IN_USE = "that name is already in use on this sheet";
+
+    /** Refuse a name another person on the sheet (other than {@code self}) already has. */
+    private static void requireNameFree(Connection c, String sheet, String name, Long self) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setLong(3, self == null ? -1 : self);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse(NAME_IN_USE);
+                }
+            }
+        }
+    }
+
+    /** Execute a write, turning a lost race on the unique name into the same refusal. */
+    private static int executeUnique(PreparedStatement ps) throws SQLException {
+        try {
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
+                throw new ConflictResponse(NAME_IN_USE);
+            }
+            throw e;
+        }
     }
 
     private record Fields(String name, String grade) {
@@ -93,8 +127,8 @@ public final class PersonController {
     private static Fields fields(Context ctx) {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         Object rawName = body.get("name");
-        String name = rawName == null ? "" : rawName.toString();
-        if (name.isBlank()) {
+        String name = rawName == null ? "" : rawName.toString().strip();
+        if (name.isEmpty()) {
             throw new BadRequestResponse("name is required");
         }
         if (name.length() > 200) {

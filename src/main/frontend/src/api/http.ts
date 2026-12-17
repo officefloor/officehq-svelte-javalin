@@ -2,12 +2,22 @@
 // of a silent `if (res.ok)` that leaves the UI showing stale data.
 import { session } from '../session.svelte';
 
+/** A non-2xx response; `status` lets a caller tell a refusal (e.g. 409) from a failure. */
+export class HttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (session.user) headers.set('X-User', session.user);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
-    throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
+    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
