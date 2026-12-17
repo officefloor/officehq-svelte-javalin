@@ -1,0 +1,196 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index 6dd0ce2b..9266a544 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -1,17 +1,46 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { people, money, cents, GRADES, gradeOn, retired } from '../people.svelte';
+-  import { personDue } from '../rates.svelte';
++  import { people, money, cents, GRADES, gradeOn, retired, nameKey } from '../people.svelte';
++  import { personDue, overdueCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+-  import { STATUSES, sheetDueCents, sheetOverdueCents, statusCount } from '../totals';
++  import { STATUSES, statusCount, trimmedSum } from '../totals';
+ 
+-  // The sheet and all its descendants: this sheet's own figures as the header shows them, plus
+-  // its descendants' (each as that sheet shows it), added up. With no children, its own figures.
+-  // As of a date, every sheet of the tree is taken as it stood then: the server's figures then include this sheet's own.
++  // The sheet and all its descendants. As of a date, every sheet of the tree is taken as it stood
++  // then: the server's figures then include this sheet's own.
+   let own = $derived(session.asOf === null ? people.list : []);
+-  let peopleCount = $derived(own.length + session.descendants.people);
+-  let dueTotal = $derived(money(sheetDueCents(own, session.today) + cents(session.descendants.dueTotal)));
+-  let overdueTotal = $derived(money(sheetOverdueCents(own, session.today) + cents(session.descendants.overdueTotal)));
++
++  // Every person of the tree: their due-total in cents (null: n/a), overdue in cents, and keys.
++  let members = $derived([
++    ...own.map((p) => ({
++      due: personDue(p, session.today),
++      overdue: overdueCents(p, session.today),
++      keys: [nameKey(p.name), ...p.aliases.map(nameKey)],
++    })),
++    ...session.descendants.members.map((m) => ({
++      due: m.due === 'n/a' ? null : cents(m.due),
++      overdue: cents(m.overdue),
++      keys: m.keys,
++    })),
++  ]);
++
++  // Each person once across the tree: people whose names or aliases match are one person.
++  let peopleCount = $derived.by(() => {
++    const parent = members.map((_, i) => i);
++    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
++    const byKey = new Map<string, number>();
++    members.forEach((m, i) => {
++      for (const k of m.keys) {
++        const j = byKey.get(k);
++        if (j === undefined) byKey.set(k, i);
++        else parent[find(i)] = find(j);
++      }
++    });
++    return members.filter((_, i) => find(i) === i).length;
++  });
++
++  // Trimmed once over every person of the tree (n/a is no figure).
++  let dueTotal = $derived(money(trimmedSum(members.map((m) => m.due).filter((d): d is number => d !== null))));
++  let overdueTotal = $derived(money(trimmedSum(members.map((m) => m.overdue))));
+ 
+   // Per grade: the due-totals of the people on it on each sheet's today (retired people left out),
+   // added up over the tree — as the summary shows them per sheet.
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 1bcf639d..6e84cb07 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -30,11 +30,14 @@ export const session = $state<{ user: string | null; sheet: string | null; today
+ 
+ type SheetResponse = { id: string; today: string; archived: boolean; parent: string; descendants?: Descendants };
+ 
+-/** The figures of the sheet's descendants (the sheet itself left out), each sheet's as it shows them, added up. */
++/** One person of a descendant sheet: their due-total ('n/a' when none), overdue-total and their
++ *  name and aliases as names are compared. */
++export type Member = { due: string; overdue: string; keys: string[] };
++
++/** The figures of the sheet's descendants (the sheet itself left out). */
+ export type Descendants = {
+-  people: number;
+-  dueTotal: string;
+-  overdueTotal: string;
++  /** Every person of the descendant sheets. */
++  members: Member[];
+   /** Per grade: the due-totals of the people on it (retired people left out), added up. */
+   gradeDue: Record<string, string>;
+   /** Per status: the count of claims in it. */
+@@ -42,7 +45,7 @@ export type Descendants = {
+ };
+ 
+ function noDescendants(): Descendants {
+-  return { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDue: {}, statuses: {} };
++  return { members: [], gradeDue: {}, statuses: {} };
+ }
+ 
+ /** Sign in by name; there is no password. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 036b8f91..4c4f60c5 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -36,7 +36,8 @@ public final class Rollup {
+      * claims' dues; grade is the grade they have in force on the sheet's today; retired is whether
+      * they are retired (from any date).
+      */
+-    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade, boolean retired) {
++    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade, boolean retired,
++            java.util.Set<String> keys) {
+     }
+ 
+     /** The sheet's figures: per person (in the order they were added), the totals, and per status the
+@@ -143,6 +144,17 @@ public final class Rollup {
+             ClaimController.Late late = ClaimController.late(c, sheet);
+             Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, today);
+             BigDecimal cap = SettingsController.cap(c, sheet);
++            // Per person: their name and aliases as names are compared (trimmed, lower-cased).
++            Map<Long, java.util.Set<String>> keys = new java.util.HashMap<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        keys.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashSet<>()).add(rs.getString(2));
++                    }
++                }
++            }
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
+                             + ", p.retired_from FROM person p WHERE p.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id)")) {
+@@ -191,7 +203,7 @@ public final class Rollup {
+                         due = SettingsController.capped(due, cap);
+                         people.put(id, new Figures(rs.getString(2), claimed,
+                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade,
+-                                rs.getDate(4) != null));
++                                rs.getDate(4) != null, personKeys(rs.getString(2), keys.get(id))));
+                         claimedTotal = claimedTotal.add(claimed);
+                         overdues.add(overdue);
+                         if (!none) {
+@@ -204,6 +216,15 @@ public final class Rollup {
+         return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues), statuses);
+     }
+ 
++    private static java.util.Set<String> personKeys(String name, java.util.Set<String> aliases) {
++        java.util.Set<String> out = new java.util.LinkedHashSet<>();
++        out.add(PersonController.key(name));
++        if (aliases != null) {
++            out.addAll(aliases);
++        }
++        return out;
++    }
++
+     /** The figures added up; with three or more, the single highest and lowest are left out. */
+     static BigDecimal trimmedSum(List<BigDecimal> figures) {
+         BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 9567cd30..9cd2c6bc 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -114,8 +114,9 @@ public final class SheetController {
+ 
+     /**
+      * The figures of the sheet's descendants (the sheets naming it as their parent, theirs, and so
+-     * on; the sheet itself left out), each sheet's figures as that sheet shows them, added up: the
+-     * number of people, the due-total and the overdue-total; per grade the due-totals of the people
++     * on; the sheet itself left out): per person of them, their due-total ("n/a" when none), their
++     * overdue-total and their name and aliases as names are compared (the screen trims and counts
++     * over the whole tree); each sheet's figures as that sheet shows them, added up: per grade the due-totals of the people
+      * on it (retired people left out; none counted as 0); per status the count of claims in it. The
+      * screen adds the sheet's own. The
+      * family is the tree as it is now; as of a date ({@code asOf}), every sheet of it is taken as it
+@@ -152,17 +153,14 @@ public final class SheetController {
+                 }
+             }
+         }
+-        int people = 0;
+-        java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
+-        java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
++        java.util.List<Map<String, Object>> members = new java.util.ArrayList<>();
+         Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+         Map<String, Integer> statuses = new java.util.TreeMap<>();
+         for (String child : found) {
+             Rollup.Snapshot s = asOf == null ? Rollup.snapshot(child) : AsOf.snapshot(child, asOf);
+-            people += s.people().size();
+-            due = due.add(s.dueTotal());
+-            overdue = overdue.add(s.overdueTotal());
+             for (Rollup.Figures f : s.people().values()) {
++                members.add(Map.of("due", f.due(), "overdue", ClaimController.money(f.overdue()),
++                        "keys", java.util.List.copyOf(f.keys())));
+                 if (!f.retired() && f.grade() != null) {
+                     java.math.BigDecimal d = "n/a".equals(f.due()) ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(f.due());
+                     grades.merge(f.grade(), d, java.math.BigDecimal::add);
+@@ -172,8 +170,7 @@ public final class SheetController {
+         }
+         Map<String, String> gradeDue = new java.util.TreeMap<>();
+         grades.forEach((g, d) -> gradeDue.put(g, ClaimController.money(d)));
+-        return Map.of("people", people, "dueTotal", ClaimController.money(due),
+-                "overdueTotal", ClaimController.money(overdue), "gradeDue", gradeDue, "statuses", statuses);
++        return Map.of("members", members, "gradeDue", gradeDue, "statuses", statuses);
+     }
+ 
+     /** The sheet's today: the date every date decision and default date on the sheet uses. */
