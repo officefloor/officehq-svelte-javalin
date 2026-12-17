@@ -82,6 +82,8 @@ public class Application {
             // Not Rollup.tracked: a plan moves no figure until its claims are generated.
             config.routes.post("/api/sheets/{id}/people/{personId}/plans", change(PlanController::create));
             // Like a bulk action, a viewer's generate goes through and makes nothing (PlanController.generate).
+            config.routes.post("/api/sheets/{id}/plans/{planId}/pause", change(PlanController::pause));
+            config.routes.post("/api/sheets/{id}/plans/{planId}/resume", change(PlanController::resume));
             config.routes.post("/api/sheets/{id}/plans/generate", AsOf.guard(Archive.guard(Rollup.tracked(PlanController::generate))));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));

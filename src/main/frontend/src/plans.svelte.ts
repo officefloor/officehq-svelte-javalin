@@ -6,7 +6,7 @@
 import { getJson, postJson } from './api/http';
 import { loadPeople } from './people.svelte';
 
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; nextDates: string[] };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; nextDates: string[]; paused: boolean };
 
 export const plans = $state<{ list: Plan[] }>({ list: [] });
 
@@ -45,4 +45,11 @@ export async function generatePlans(sheet: string): Promise<number> {
   const res = await postJson<{ made: number }>(`${base(sheet)}/plans/generate`, {});
   await Promise.all([loadPeople(sheet), loadPlans(sheet)]);
   return res.made;
+}
+
+/** Pause (on) or resume a plan from the sheet's today; the server refuses pausing a paused plan or resuming a running one. */
+export async function setPlanPaused(sheet: string, planId: number, on: boolean): Promise<void> {
+  const updated = await postJson<Plan>(`${base(sheet)}/plans/${planId}/${on ? 'pause' : 'resume'}`, {});
+  const i = plans.list.findIndex((p) => p.id === planId);
+  if (i >= 0) plans.list[i] = updated;
 }

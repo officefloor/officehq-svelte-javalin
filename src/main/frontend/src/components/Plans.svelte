@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addPlan, plansOf } from '../plans.svelte';
+  import { addPlan, plansOf, setPlanPaused } from '../plans.svelte';
   import type { Person } from '../people.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
@@ -14,6 +14,18 @@
   let adding = $state(false);
 
   let list = $derived(plansOf(person.id));
+
+  // Each plan row's own error, cleared when the next action on that row is taken.
+  let rowErrors = $state<Record<number, string>>({});
+
+  async function pause(planId: number, on: boolean): Promise<void> {
+    rowErrors[planId] = '';
+    try {
+      await setPlanPaused(sheet, planId, on);
+    } catch (e) {
+      rowErrors[planId] = (e as Error).message;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -48,7 +60,11 @@
         {/if}
         to <span data-testid="plan-end">{pl.end}</span>,
         made <span data-testid="plan-generated">{pl.generated}</span>;
-        next <span data-testid="plan-next-dates">{pl.nextDates.join(', ')}</span>
+        next <span data-testid="plan-next-dates">{pl.nextDates.join(', ')}</span>;
+        paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
+        <button type="button" data-testid="plan-pause" onclick={() => pause(pl.id, true)}>Pause</button>
+        <button type="button" data-testid="plan-resume" onclick={() => pause(pl.id, false)}>Resume</button>
+        {#if rowErrors[pl.id]}<p role="alert" data-testid="plan-error">{rowErrors[pl.id]}</p>{/if}
       </li>
     {/each}
   </ul>
