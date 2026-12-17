@@ -1,7 +1,7 @@
 // The active sheet's periods: a name (unique on the sheet) and a from and to date, both inclusive,
 // no two overlapping. A claim belongs to the period whose dates contain its due-by (fixed at creation), or to none.
 import { getJson, postJson } from './api/http';
-import { cents, counts, countsAtEnd, type Person } from './people.svelte';
+import { cents, counts, countsAtEnd, statusAt, type Person } from './people.svelte';
 import { claimDue, dueBy } from './rates.svelte';
 
 export type Period = { id: number; name: string; from: string; to: string;
@@ -115,6 +115,22 @@ export function personPeriodDue(period: Period, person: Person): number {
   let sum = 0;
   for (const c of person.claims) {
     if (countsAtEnd(c, person, period.to) && period.from <= dueBy(c) && dueBy(c) <= period.to) sum += claimDue(c, person) ?? 0;
+  }
+  return sum;
+}
+
+/**
+ * A person's carried figure for a period, in cents: the due, as shown now, of their claims that count
+ * which belong to a period ending before this one starts and were still OPEN or PENDING at the end
+ * of this period's last day by their status logs.
+ */
+export function personPeriodCarried(period: Period, person: Person): number {
+  let sum = 0;
+  for (const c of person.claims) {
+    const home = periodOf(dueBy(c));
+    if (!home || home.to >= period.from) continue;
+    const status = statusAt(c, period.to);
+    if ((status === 'OPEN' || status === 'PENDING') && countsAtEnd(c, person, period.to)) sum += claimDue(c, person) ?? 0;
   }
   return sum;
 }

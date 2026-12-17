@@ -3,7 +3,7 @@
   import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
-  import { periods, personPeriodDue, periodOf } from '../periods.svelte';
+  import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
   import { personCutTotal, sheetCutTotal } from '../pools.svelte';
   import { csvValue, downloadCsv } from '../csv';
@@ -719,6 +719,7 @@
         <span>cut <span data-testid="person-cut-total">{fig(personCutTotal(p.id))}</span></span>
         {#each periods.list as pd (pd.id)}
           <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{fig(money(personPeriodDue(pd, p)))}</span></span>
+          <span>{pd.name} carried <span data-testid="person-period-{pd.name}-carried">{fig(money(personPeriodCarried(pd, p)))}</span></span>
         {/each}
         <span>aged 0-30 <span data-testid="person-aged-0-30">{fig(money(aged.upTo30))}</span></span>
         <span>31-60 <span data-testid="person-aged-31-60">{fig(money(aged.upTo60))}</span></span>
