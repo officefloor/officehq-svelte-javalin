@@ -5,6 +5,7 @@
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
   import ImportOpenings from '../components/ImportOpenings.svelte';
+  import Rollover from '../components/Rollover.svelte';
   import Settings from '../components/Settings.svelte';
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
@@ -220,6 +221,7 @@
       <Crews sheet={session.sheet} />
       <Periods sheet={session.sheet} />
       <ImportOpenings sheet={session.sheet} />
+      <Rollover sheet={session.sheet} />
       <People sheet={session.sheet} />
       <Summary />
       <Duplicates />

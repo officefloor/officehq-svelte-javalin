@@ -136,6 +136,19 @@ export async function importOpenings(sheet: string, text: string): Promise<numbe
   return added;
 }
 
+/**
+ * Roll fiscal year FY<year> over (a steward only): generates the next fiscal year's twelve periods
+ * as generateFiscalYear does and carries each person's open figure into the new year's first period
+ * as an opening. Returns how many periods were made.
+ */
+export async function rollover(sheet: string, year: string): Promise<number> {
+  const y = year.trim();
+  if (!/^\d{4}$/.test(y)) throw new Error('Enter the fiscal year as YYYY.');
+  const { made } = await postJson<{ made: number }>(`${base(sheet)}/rollover`, { year: y });
+  await loadPeriods(sheet);
+  return made;
+}
+
 /** The period whose dates contain the date (for a claim, pass its due-by), or undefined with none. */
 export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
