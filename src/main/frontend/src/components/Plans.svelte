@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addPlan, plansOf, setPlanPaused } from '../plans.svelte';
+  import { addPlan, plansOf, setPlanAmount, setPlanPaused } from '../plans.svelte';
   import type { Person } from '../people.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
@@ -22,6 +22,19 @@
     rowErrors[planId] = '';
     try {
       await setPlanPaused(sheet, planId, on);
+    } catch (e) {
+      rowErrors[planId] = (e as Error).message;
+    }
+  }
+
+  // Each plan row's new-amount entry.
+  let newAmounts = $state<Record<number, string>>({});
+
+  async function saveAmount(planId: number): Promise<void> {
+    rowErrors[planId] = '';
+    try {
+      await setPlanAmount(sheet, planId, newAmounts[planId] ?? '');
+      newAmounts[planId] = '';
     } catch (e) {
       rowErrors[planId] = (e as Error).message;
     }
@@ -64,6 +77,15 @@
         paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
         <button type="button" data-testid="plan-pause" onclick={() => pause(pl.id, true)}>Pause</button>
         <button type="button" data-testid="plan-resume" onclick={() => pause(pl.id, false)}>Resume</button>
+        <label>new amount <input data-testid="plan-amount" bind:value={newAmounts[pl.id]} oninput={() => (rowErrors[pl.id] = '')} /></label>
+        <button type="button" data-testid="plan-amount-save" onclick={() => saveAmount(pl.id)}>Save amount</button>
+        {#if pl.changes.length > 0}
+          <ul>
+            {#each pl.changes as ch, i (i)}
+              <li data-testid="plan-change-line">{ch.date} amount={ch.amount}</li>
+            {/each}
+          </ul>
+        {/if}
         {#if rowErrors[pl.id]}<p role="alert" data-testid="plan-error">{rowErrors[pl.id]}</p>{/if}
       </li>
     {/each}

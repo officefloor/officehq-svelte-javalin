@@ -84,6 +84,7 @@ public class Application {
             // Like a bulk action, a viewer's generate goes through and makes nothing (PlanController.generate).
             config.routes.post("/api/sheets/{id}/plans/{planId}/pause", change(PlanController::pause));
             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", change(PlanController::resume));
+            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", change(PlanController::changeAmount));
             config.routes.post("/api/sheets/{id}/plans/generate", AsOf.guard(Archive.guard(Rollup.tracked(PlanController::generate))));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));

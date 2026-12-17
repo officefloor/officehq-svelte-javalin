@@ -45,6 +45,10 @@ public final class PlanController {
         }
     }
 
+    /** One change of a plan's amount: the sheet's today it was made on and the new amount. */
+    public record Change(String date, String amount) {
+    }
+
     /**
      * One plan as the screen shows it; {@code generated} is how many claims it has made so far, and
      * {@code nextDates} its first five plan dates after the sheet's today and on or before its end.
@@ -52,18 +56,18 @@ public final class PlanController {
      * skipped, not postponed.
      */
     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated, List<String> nextDates, boolean paused, List<Pause> pauses) {
+            int generated, List<String> nextDates, boolean paused, List<Pause> pauses, List<Change> changes) {
 
         Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-                int generated, LocalDate today, List<Pause> pauses) {
+                int generated, LocalDate today, List<Pause> pauses, List<Change> changes) {
             this(id, personId, amount, start, every, day, end, generated,
                     next(start, every, day, end, today, pauses),
-                    !pauses.isEmpty() && pauses.get(pauses.size() - 1).until() == null, pauses);
+                    !pauses.isEmpty() && pauses.get(pauses.size() - 1).until() == null, pauses, changes);
         }
 
         private static List<String> next(String start, Integer every, Integer day, String end, LocalDate today,
                 List<Pause> pauses) {
-            Plan shape = new Plan(0, 0, "", start, every, day, end, 0, List.of(), false, pauses);
+            Plan shape = new Plan(0, 0, "", start, every, day, end, 0, List.of(), false, pauses, List.of());
             return shape.dates(LocalDate.parse(end)).stream().filter(d -> d.isAfter(today)).limit(5)
                     .map(LocalDate::toString).toList();
         }
@@ -162,7 +166,7 @@ public final class PlanController {
                     "amount=" + ClaimController.money(amount), "start=" + start,
                     day != null ? "day=" + day : "every=" + every, "end=" + end);
             ctx.status(201).json(new Plan(id, personId, ClaimController.money(amount), start.toString(), every, day,
-                    end.toString(), 0, today, List.of()));
+                    end.toString(), 0, today, List.of(), List.of()));
         }
     }
 
@@ -276,6 +280,71 @@ public final class PlanController {
         }
     }
 
+    public record AmountRequest(String amount) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/amount — changes the plan's amount from the sheet's today,
+     * by the claim form's rules; claims the plan has already made keep theirs.
+     */
+    public static void changeAmount(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        AmountRequest body = ctx.bodyAsClass(AmountRequest.class);
+        String raw = body == null || body.amount() == null ? "" : body.amount().trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            Plan plan = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
+                    .orElseThrow(() -> new NotFoundResponse("No such plan"));
+            BigDecimal amount = ClaimController.valid(c, sheet,
+                    new ClaimController.ClaimRequest(raw, "", "", null)).amount();
+            LocalDate today = SheetController.today(c, sheet);
+            String user = Audit.user(ctx);
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE plan SET amount = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setBigDecimal(1, amount);
+                    ps.setLong(2, planId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount, by_user) VALUES (?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, planId);
+                    ps.setDate(3, Date.valueOf(today));
+                    ps.setBigDecimal(4, amount);
+                    ps.setString(5, user);
+                    ps.executeUpdate();
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            Audit.change("PLAN_CHANGED", sheet, user, "name=" + personName(c, sheet, plan.personId()),
+                    "start=" + plan.start(), "amount=" + ClaimController.money(amount));
+            ctx.json(plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow());
+        }
+    }
+
+    private static List<Change> changes(Connection c, long planId) throws SQLException {
+        List<Change> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT changed_on, amount FROM plan_change WHERE plan_id = ? ORDER BY id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Change(rs.getDate(1).toLocalDate().toString(),
+                            ClaimController.money(rs.getBigDecimal(2))));
+                }
+            }
+        }
+        return out;
+    }
+
     private static List<Pause> pauses(Connection c, long planId) throws SQLException {
         List<Pause> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -340,7 +409,7 @@ public final class PlanController {
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
                             rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), today,
-                            pauses(c, rs.getLong(1))));
+                            pauses(c, rs.getLong(1)), changes(c, rs.getLong(1))));
                 }
             }
         }
