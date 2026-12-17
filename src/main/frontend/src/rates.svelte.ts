@@ -6,10 +6,16 @@ import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn 
 import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
 
+/** An older version of a rate. `forwardAfter` is null when it applies to every claim, else it is
+ *  forward-only: it applies only to claims added after it was saved (a claim's `added` greater). */
+export type RateVersion = { version: number; pct: string; to: string | null; forwardAfter: number | null };
+
 /** A rate; `from` is null for a rate that applies from the beginning of time, `to` null for one
  *  with no end (else it applies through that date); `version` its version count (it is the newest
- *  version, the one in force). */
-export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version: number };
+ *  version, the one in force); `forwardAfter` as for a version; `older` its older versions, newest
+ *  first. */
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version: number;
+  forwardAfter: number | null; older: RateVersion[] };
 
 /** A parent sheet's rates. */
 export type Inherited = { sheet: string; rates: Rate[] };
@@ -95,6 +101,37 @@ function ownRateOn(list: Rate[], grade: Grade, date: string | null): string | un
   return best.pct;
 }
 
+/** The grade's rate for a claim dated `date` and added as `added` (its place in the order claims
+ *  are added): as `rateOn`, but each rate at its newest version that applies to the claim (a
+ *  forward-only version applies only to claims added after it was saved); a from-date with no
+ *  version that applies to the claim is passed by. */
+function claimRateOn(grade: Grade, date: string, added: number): string | undefined {
+  const own = ownClaimRateOn(rates.list, grade, date, added);
+  if (own !== undefined) return own;
+  for (const parent of rates.inherited) {
+    const pct = ownClaimRateOn(parent.rates, grade, date, added);
+    if (pct !== undefined) return pct;
+  }
+  return undefined;
+}
+
+function applies(v: { forwardAfter: number | null }, added: number): boolean {
+  return v.forwardAfter === null || added > v.forwardAfter;
+}
+
+function ownClaimRateOn(list: Rate[], grade: Grade, date: string, added: number): string | undefined {
+  let best: { from: string | null; v: { pct: string; to: string | null } } | undefined;
+  for (const r of list) {
+    if (r.grade !== grade) continue;
+    if (r.from !== null && r.from > date) continue;
+    if (best !== undefined && (r.from ?? '') <= (best.from ?? '')) continue;
+    const v = applies(r, added) ? r : (r.older ?? []).find((o) => applies(o, added));
+    if (v !== undefined) best = { from: r.from, v };
+  }
+  if (best === undefined || (best.v.to !== null && best.v.to < date)) return undefined;
+  return best.v.pct;
+}
+
 /** The policy date in force: the one set, else the sheet's today. */
 function policyDate(): string | null {
   return settings.policyDate || session.today;
@@ -141,7 +178,7 @@ export function isCorrection(c: Claim): boolean {
 export function claimDue(c: Claim, p: Person, candidate?: { grade: Grade; pct: string }): number | null {
   if (c.due !== null) return cents(c.due);
   const grade = gradeOn(p, c.date);
-  const pct = candidate !== undefined && candidate.grade === grade ? candidate.pct : rateOn(grade, c.date);
+  const pct = candidate !== undefined && candidate.grade === grade ? candidate.pct : claimRateOn(grade, c.date, c.added);
   const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp(roundingDate(c, p)));
   if (figure === null) return null;
   if (isCorrection(c)) return figure;

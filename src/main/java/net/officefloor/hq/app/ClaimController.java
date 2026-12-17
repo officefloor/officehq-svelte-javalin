@@ -140,7 +140,7 @@ public final class ClaimController {
                 }
                 ctx.status(201).json(new Claim(claimId, personId,
                         v.amount().toPlainString(), v.date().toString(), v.note(), "DRAFT", null, null, null,
-                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null, List.of(), null));
+                        false, null, v.corrects(), dueBy.toString(), logOf(c, claimId), null, false, 0, null, null, lateEntry, null, v.ref(), tagList(v.tags()), null, List.of(), null, addedOf(c, claimId)));
             }
         }
     }
@@ -215,7 +215,7 @@ public final class ClaimController {
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
                             rs.getString(12), null, rs.getBoolean(13),
-                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId), null, linesOf(c, claimId)));
+                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId), null, linesOf(c, claimId), addedOf(c, claimId)));
                 }
             }
         }
@@ -1662,8 +1662,9 @@ public final class ClaimController {
     /**
      * The claim's due at the rate in force for its person's grade on the claim's date (the rate with
      * the latest from-date on or before it; an undated rate applies from the beginning of time; none
-     * when that rate's to-date is before the claim's date; with none, a parent sheet's, see
-     * {@link RateController#pctOn}):
+     * when that rate's to-date is before the claim's date; with none, a parent sheet's; a
+     * forward-only rate only when the claim was added after it was saved, see
+     * {@link RateController#pctFor}):
      * amount × rate ÷ 100, rounded to the cent by the policy date ({@link #rounding}; a correction
      * by the date of the claim it corrects); null when no rate applies. This is the rate figure
      * alone: the floor is applied last, after the late charge ({@link #withLate}).
@@ -1672,7 +1673,7 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, " + PersonController.gradeOnSql("c.claim_date") + ", c.claim_date,"
                         + " COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = c.sheet_id AND k.person_id = c.person_id"
-                        + " AND k.number = c.corrects LIMIT 1), c.claim_date), COALESCE(s.policy_date, s.today)"
+                        + " AND k.number = c.corrects LIMIT 1), c.claim_date), COALESCE(s.policy_date, s.today), c.added_seq"
                         + " FROM claim c JOIN sheet s ON s.id = c.sheet_id JOIN person p ON p.id = c.person_id"
                         + " WHERE c.id = ? AND c.sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -1681,7 +1682,7 @@ public final class ClaimController {
                 rs.next();
                 String grade = rs.getString(2);
                 BigDecimal pct = grade == null ? null
-                        : RateController.pctOn(c, sheet, grade, rs.getDate(3).toLocalDate());
+                        : RateController.pctFor(c, sheet, grade, rs.getDate(3).toLocalDate(), rs.getLong(6));
                 if (pct == null) {
                     return null;
                 }
@@ -2134,7 +2135,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -2167,7 +2168,18 @@ public final class ClaimController {
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
                 tagList(rs.getString(22)), rs.getString(23), comments,
-                (Integer) rs.getObject(24), lines);
+                (Integer) rs.getObject(24), lines, rs.getLong(25));
+    }
+
+    /** The claim's place in the order claims are added (see {@link RateController#pctFor}). */
+    private static long addedOf(Connection c, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT added_seq FROM claim WHERE id = ?")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
     }
 
     /**
@@ -2482,16 +2494,16 @@ public final class ClaimController {
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
-            String voidReason, List<String> comments, Integer batch, List<String> lines) {
+            String voidReason, List<String> comments, Integer batch, List<String> lines, long added) {
         /** A claim with no lines. */
         public Claim(long id, long personId, String amount, String date, String note, String status,
                 String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
                 String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
                 String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
-                String voidReason, List<String> comments, Integer batch) {
+                String voidReason, List<String> comments, Integer batch, long added) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
                     dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
-                    voidReason, comments, batch, List.of());
+                    voidReason, comments, batch, List.of(), added);
         }
     }
 }
