@@ -1,0 +1,64 @@
+{
+  "checkpoint": 54,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp54_viewer-role",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A third role, viewer, can be assigned. A viewer sees every screen and figure and can change nothing:\nevery form submission and every action, including changing the sheet's today, a statement, a hold\nand the paste box, is refused with its usual error, writes nothing and changes nothing. A bulk\nbutton (open, settle, reassign, grade, retire, hold, re-date, void) or a generate button (periods, a\nfiscal year, quarters, plans) pressed by a viewer goes through with nothing done: its counts show 0\ndone and every selected item refused, and no error shows; a paste, an import, a rollover and every\nother form or action by a viewer is refused with its error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA third role, viewer, can be assigned. A viewer sees every screen and figure and can change nothing:\nevery form submission and every action, including changing the sheet's today, a statement, a hold\nand the paste box, is refused with its usual error, writes nothing and changes nothing. A bulk\nbutton (open, settle, reassign, grade, retire, hold, re-date, void) or a generate button (periods, a\nfiscal year, quarters, plans) pressed by a viewer goes through with nothing done: its counts show 0\ndone and every selected item refused, and no error shows; a paste, an import, a rollover and every\nother form or action by a viewer is refused with its error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "32d84c87d2ba6af81bcbf86c6a0e0327afcac751",
+  "reset_sha": "",
+  "preagent_sha": "92990e222f96bcbcf8d99b5502fac7cad82f5c13",
+  "prev_sha": "92990e222f96bcbcf8d99b5502fac7cad82f5c13",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6517624,
+    "input_tokens": 26,
+    "output_tokens": 6003,
+    "cache_read_tokens": 525272,
+    "cache_creation_tokens": 53318,
+    "num_turns": 14,
+    "duration_ms": 229556,
+    "duration_api_ms": 72898,
+    "model": "claude-opus-5-5",
+    "session_id": "3aea0eca-a223-4e47-82fe-4349cbd0a694",
+    "stop_reason": "success",
+    "result_text": "I added the viewer role. All 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Assigning it:** the role form now accepts `viewer` alongside `clerk` and `steward`. A new migration, `V39__role_viewer.sql`, rebuilds the `sheet_role` table so the database accepts the new value. The old table had an unnamed check, so it couldn't simply be widened.\n- **Refusing changes:** one check runs before every POST to a sheet's API, apart from loading the sheet and the bulk buttons. If the user is a viewer, the request is turned away (403) before anything is read or written, so the screen shows that form's or action's usual error. That covers adding people and claims, changing the sheet's today, statements, holds, settings, rates, roles, claim actions, quick add and the paste box. The check is `SettingsController.refuseViewer` and is registered in `Application`.\n- **Bulk buttons:** bulk open and bulk settle go through for a viewer with nothing done. The count shows 0 done and every selected claim refused, and no error appears.\n- **Viewing:** a viewer can still load the sheet and see every screen and figure.\n\n**Two things to know**\n- The request also names bulk reassign, grade, retire, hold, re-date and void, generate buttons (periods, fiscal year, quarters, plans), imports and rollovers. None of these exist in this app, so there was nothing to change for them. Any added later under the sheet's API will be refused for viewers automatically. A new bulk or generate button would need to be added to the exceptions in `refuseViewer`, and made to report everything refused, to get the \"0 done, no error\" behaviour.\n- The permission matrix still only accepts `clerk` and `steward`. A viewer is refused before the matrix is checked, so allowing it there would make no difference.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6517624,
+        "num_turns": 14,
+        "duration_ms": 229556,
+        "duration_api_ms": 72898,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp54.agent.jsonl",
+  "agent_diff_file": "cp54.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
