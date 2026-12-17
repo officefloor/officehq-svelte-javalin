@@ -1,0 +1,64 @@
+{
+  "checkpoint": 77,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp77_note-required",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d916e443d65b8a74d4411a2c62d12a1251e202f9",
+  "reset_sha": "",
+  "preagent_sha": "cc01982c6dd04a7f7893f5976c55cc805ef87c0b",
+  "prev_sha": "cc01982c6dd04a7f7893f5976c55cc805ef87c0b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8693394,
+    "input_tokens": 36,
+    "output_tokens": 7555,
+    "cache_read_tokens": 844717,
+    "cache_creation_tokens": 68644,
+    "num_turns": 19,
+    "duration_ms": 199617,
+    "duration_api_ms": 93456,
+    "model": "claude-opus-5-5",
+    "session_id": "b8d075d9-6a76-4b1f-87e6-3a44bd148ee1",
+    "stop_reason": "success",
+    "result_text": "I added the note threshold, and all 4 tests in `bin/e2e` pass.\n\n**Setting** (`SettingsController.java`)\n- `note-threshold` is now a dated setting, saved the same way as the proof threshold. A blank value means there is no threshold.\n- Saving it writes the audit line `SETTING_CHANGED ... key=note-threshold value=<amount>`, with `from=<date>` added when a from-date is given.\n- The settings read now also returns the threshold in force on the sheet's today (`noteThreshold`, empty when there is none).\n\n**Rule** (`ClaimController.changeStatus`)\n- Opening a claim with an empty note is refused (422) when its due is above the threshold in force on the claim's date. The refusal writes nothing to the store or the audit file.\n- The bulk-open button runs each claim through this same step, so a refused claim counts as refused there too.\n- The due checked is the figure the claim shows, including the floor. For example, a 10.00 claim at 10% is raised to the 2.00 floor, so a 1.50 threshold refuses it.\n- A claim with no rate, or one a statement bound to n/a, has no due and is never refused by this rule.\n\n**Front end** (`Settings.svelte`)\n- The settings panel has a new Note threshold field with a from-date, plus `setting-note-threshold` and `setting-note-threshold-current`. I used the same pattern as the proof threshold.\n- The error on the claim and the bulk refused count needed no new code: the existing handling already shows them.\n\nThe rule only applies to the two kinds of opening the request names: one claim at a time, and the bulk button. Splitting a claim also creates an already-open claim, and I left that unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8693394,
+        "num_turns": 19,
+        "duration_ms": 199617,
+        "duration_api_ms": 93456,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp77.agent.jsonl",
+  "agent_diff_file": "cp77.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
