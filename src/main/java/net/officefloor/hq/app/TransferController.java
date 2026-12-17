@@ -37,8 +37,8 @@ import java.util.Map;
  * notes, frozen figures, comments and status logs, listed in the order they had. Each claim that had
  * a number receives the next number of the other sheet, in the order the claims were opened (the
  * sheet's today when each was first opened, then the order they were added); a correction or split
- * claim names its claim by the new number. Figures a statement bound are lost and the statement
- * count starts at 0; references and settle batches are not carried.
+ * claim names its claim by the new number. Figures a statement bound are kept, and so are their
+ * statements (count and last statement); references and settle batches are not carried.
  *
  * <p>The person leaves this sheet entirely: their patron links (either way), pool memberships,
  * holds, watches, statements and closed-period totals are dropped. This sheet writes
@@ -96,6 +96,7 @@ public final class TransferController {
                     throw new HttpResponseException(422, "a retired person cannot be merged");
                 }
                 copyClaims(c, sheet, to, personId, match.id());
+                StatementController.move(c, sheet, personId, to, match.id());
                 List<String> names = new ArrayList<>(aliases);
                 names.add(person.name());
                 for (String alias : names) {
@@ -130,6 +131,7 @@ public final class TransferController {
                 }
             }
             copyClaims(c, sheet, to, personId, arrived);
+            StatementController.move(c, sheet, personId, to, arrived);
             drop(c, personId);
 
             List<String> lines = new ArrayList<>(Rollup.withLines(Audit.change("PERSON_TRANSFERRED", sheet, user,
@@ -271,7 +273,7 @@ public final class TransferController {
     }
 
     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
-            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by";
+            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, stated, stated_due, stated_na";
 
     /** The person's claims, in their list order, on the other sheet. */
     private static void copyClaims(Connection c, String sheet, String to, long personId, long arrived)

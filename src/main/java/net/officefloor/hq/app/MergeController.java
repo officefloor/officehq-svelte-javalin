@@ -16,12 +16,13 @@ import java.util.Map;
 /**
  * Merging a person into another. A steward only (403); merging a person into themselves, or when
  * either of them is retired, is refused (422). The merged person's claims move to the other, their
- * numbers and dates kept, listed after (newer than) the other's claims in the order they were added, each losing
+ * numbers and dates kept, listed after (newer than) the other's claims in the order they were added, each keeping
  * any figure a statement bound it to. The merged person's name and aliases become aliases of the
  * other; their patrons are added to the other's (not the other themselves, no repeats); anyone naming
  * the merged person as patron names the other instead (no repeats); their pool memberships move to the
  * other (the shares added, at most 100.00, where the other is already a member); a closed period's
- * fixed due-total of theirs is added to the other's. Their statements, holds, watchers and contact are
+ * fixed due-total of theirs is added to the other's. Their statements join the other's (the count
+ * added; the other's last statement stays theirs, or, having none, becomes the merged person's). Their holds, watchers and contact are
  * dropped, and the merged person leaves the sheet. Writes PERSON_MERGED {@code from=<name> into=<name>}
  * and the rollup lines.
  */
@@ -60,6 +61,7 @@ public final class MergeController {
             movePools(c, sheet, fromId, intoId);
             movePeriodTotals(c, fromId, intoId);
             PlanController.move(c, fromId, intoId);
+            StatementController.move(c, sheet, fromId, sheet, intoId);
             drop(c, fromId);
             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_MERGED", sheet, user,
                     "from=" + from.name(), "into=" + into.name()), c, sheet, user, before));
@@ -75,7 +77,7 @@ public final class MergeController {
             return;
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, list_order = ? "
+                "UPDATE claim SET person_id = ?, list_order = ? "
                         + "WHERE id = ? AND sheet_id = ?")) {
             for (int i = 0; i < ids.size(); i++) {
                 ps.setLong(1, intoId);

@@ -286,6 +286,70 @@ public final class StatementController {
         ctx.json(result);
     }
 
+    /**
+     * A person's statements follow their claims to another person (a merge, or a transfer, the other
+     * person possibly on another sheet): the receiving person's statement count becomes their own plus
+     * the other's, the other's statements kept first and their own after, so their last statement stays
+     * theirs (or, having none, becomes the other's). Call before the other person is dropped.
+     */
+    static void move(Connection c, String fromSheet, long fromId, String toSheet, long intoId) throws SQLException {
+        int fromCount = 0;
+        String fromTotal = null;
+        Date fromDate = null;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT statement_count, stated_total, statement_date FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, fromId);
+            ps.setString(2, fromSheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    fromCount = rs.getInt(1);
+                    fromTotal = rs.getString(2);
+                    fromDate = rs.getDate(3);
+                }
+            }
+        }
+        if (fromCount <= 0) {
+            return;
+        }
+        // The receiving person's own statements move up past the other's.
+        // (Through negative numbers, so no two rows share a seq on the way.)
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE statement SET seq = -(seq + ?) WHERE sheet_id = ? AND person_id = ? AND seq > 0")) {
+            ps.setInt(1, fromCount);
+            ps.setString(2, toSheet);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE statement SET seq = -seq WHERE sheet_id = ? AND person_id = ? AND seq < 0")) {
+            ps.setString(1, toSheet);
+            ps.setLong(2, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
+                        + "SELECT ?, ?, seq, due_total, statement_date FROM statement "
+                        + "WHERE sheet_id = ? AND person_id = ? AND seq <= ? ORDER BY seq")) {
+            ps.setString(1, toSheet);
+            ps.setLong(2, intoId);
+            ps.setString(3, fromSheet);
+            ps.setLong(4, fromId);
+            ps.setInt(5, fromCount);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET stated_total = CASE WHEN statement_count = 0 THEN ? ELSE stated_total END, "
+                        + "statement_date = CASE WHEN statement_count = 0 THEN ? ELSE statement_date END, "
+                        + "statement_count = statement_count + ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setString(1, fromTotal);
+            ps.setDate(2, fromDate);
+            ps.setInt(3, fromCount);
+            ps.setLong(4, intoId);
+            ps.setString(5, toSheet);
+            ps.executeUpdate();
+        }
+    }
+
     /** The as-of date in the request body ({@code asof}); null when blank or absent. Refused (400) when not a date. */
     private static LocalDate asOf(Context ctx) {
         if (ctx.body().isBlank()) {
