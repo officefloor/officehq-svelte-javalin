@@ -1,0 +1,164 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2237aafa..ad0616b0 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -162,6 +162,11 @@
+   let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
+   let reassignError = $state('');
+   let bulkReassigning = $state(false);
++  // The date to re-date the ticked claims to; the last bulk re-date's result, cleared while the next one runs.
++  let redateDate = $state('');
++  let redateResult = $state<{ redated: number; refused: number } | null>(null);
++  let redateError = $state('');
++  let bulkRedating = $state(false);
+   // The people ticked for a bulk grade, by person id; the grade and from-date (blank: the sheet's
+   // today) to give them; the last bulk grade's count, cleared while the next one runs.
+   let selectedPeople = $state<Record<number, boolean>>({});
+@@ -678,6 +683,34 @@
+     }
+   }
+ 
++  // Re-dates every ticked claim to the chosen date; the server re-dates them in list order, each by
++  // the rules of re-dating one claim, and refuses those it cannot re-date.
++  async function bulkRedate(): Promise<void> {
++    if (bulkRedating) return;
++    redateResult = null;
++    redateError = '';
++    const date = redateDate.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      redateError = 'Type a date as yyyy-mm-dd.';
++      return;
++    }
++    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
++    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-redate`;
++    const sheetPath = base;
++    bulkRedating = true;
++    try {
++      const result = await postJson<{ redated: number; refused: number; claims: Claim[] }>(path, { ids, date });
++      if (sheetPath !== base) return;
++      for (const c of result.claims) claimSaved(c);
++      selectedClaims = {};
++      redateResult = { redated: result.redated, refused: result.refused };
++    } catch {
++      if (sheetPath === base) redateError = 'The claims could not be re-dated.';
++    } finally {
++      bulkRedating = false;
++    }
++  }
++
+   // Gives every ticked person the chosen grade from the chosen date; the server grades them in list
+   // order, each as the person form would, and refuses the whole change if it cannot.
+   async function bulkGrade(): Promise<void> {
+@@ -1220,6 +1253,9 @@
+     reassignTo = '';
+     reassignResult = null;
+     reassignError = '';
++    redateDate = '';
++    redateResult = null;
++    redateError = '';
+     selectedPeople = {};
+     bulkGraded = null;
+     bulkGradeError = '';
+@@ -1484,6 +1520,14 @@
+         refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong></span>
+     {/if}
+     {#if reassignError}<p data-testid="bulk-reassign-error">{reassignError}</p>{/if}
++    <input data-testid="bulk-redate-date" aria-label="Re-date the selected claims to" placeholder="yyyy-mm-dd"
++      bind:value={redateDate} oninput={() => (redateError = '')} />
++    <button type="button" data-testid="bulk-redate" onclick={bulkRedate} disabled={bulkRedating}>Re-date selected claims</button>
++    {#if redateResult}
++      <span>Re-dated <strong data-testid="bulk-redated">{redateResult.redated}</strong>,
++        refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
++    {/if}
++    {#if redateError}<p data-testid="bulk-redate-error">{redateError}</p>{/if}
+   </div>
+ 
+   <div data-testid="plan-generate-box">
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index abc8bca4..dace35f7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -94,6 +94,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
++            config.routes.post("/api/sheets/{id}/bulk-redate", ClaimController::bulkRedate);
+             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
+             config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 49f5c9d3..302e87e3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1605,7 +1605,36 @@ public final class ClaimController {
+         } catch (DateTimeParseException e) {
+             throw new BadRequestResponse("date must be a date (yyyy-mm-dd)");
+         }
+-        Claim redated = Database.transaction(c -> {
++        ctx.json(redateOne(sheet, user, claimId, date));
++    }
++
++    record BulkRedateResult(int redated, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/bulk-redate {ids, date} — re-date the chosen claims together, in list
++     * order (people in list order, newest claim first within a person), each by the rules of
++     * re-dating one claim ({@link #redate}), in its own change with its own CLAIM_REDATED and rollup
++     * lines. Each that cannot be re-dated is left as it is. Refused (400) when the date is not a
++     * date. Answers how many were re-dated and refused, and the claims as they now are.
++     */
++    public static void bulkRedate(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Object raw = ctx.bodyAsClass(Map.class).get("date");
++        LocalDate date;
++        try {
++            date = LocalDate.parse(raw == null ? "" : raw.toString().trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("date must be a date (yyyy-mm-dd)");
++        }
++        BulkOutcome o = bulkEach(ctx, claimId -> redateOne(sheet, user, claimId, date));
++        ctx.json(new BulkRedateResult(o.changed().size(), o.refused(), o.changed()));
++    }
++
++    /** Re-date one claim in its own transaction; a refusal throws and writes nothing. */
++    private static Claim redateOne(String sheet, String user, long claimId, LocalDate date) throws SQLException {
++        return Database.transaction(c -> {
+             Rollup.Snapshot before = Rollup.before(c, sheet);
+             if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                 throw new ForbiddenResponse("only a steward can re-date a claim");
+@@ -1654,7 +1683,6 @@ public final class ClaimController {
+             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+             return changed;
+         });
+-        ctx.json(redated);
+     }
+ 
+     record SplitResult(Claim original, Claim created) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 820e368a..ad577cbe 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -765,7 +765,7 @@ public final class SettingsController {
+             return;
+         }
+         String path = ctx.path();
+-        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-grade")
++        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-grade")
+                 || path.endsWith("/bulk-retire")) {
+             return;
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index f4064cc2..c8631f93 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -138,7 +138,7 @@ public final class SheetController {
+             return;
+         }
+         String path = ctx.path();
+-        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
++        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-redate")) {
+             return;
+         }
+         String id = ctx.pathParam("id").trim();
