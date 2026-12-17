@@ -4,6 +4,7 @@
     closed: boolean; // a closed period's due-total is fixed and its claims cannot change
     closedTotal: string | null; // the due-total fixed when it was closed
     personTotals: Record<string, string>; // a closed period's figure fixed for each person then on the sheet, by person id
+    soft: boolean; // soft-closed (with closed): its figures are fixed, but its claims can still change
   };
 
   /** The period whose dates contain `date`, if any (periods never overlap). */
@@ -39,18 +40,23 @@
   // Periods with a close still waiting for its answer; a second press meanwhile is ignored.
   const closing = new Set<number>();
 
-  async function close(period: Period): Promise<void> {
+  // Close a period, or soft-close it (its figures fixed, its claims still open to change).
+  async function close(period: Period, soft = false): Promise<void> {
     if (closing.has(period.id)) return;
     closing.add(period.id);
     const path = base;
     delete actionErrors[period.id];
     try {
-      const saved = await postJson<Period>(`${path}/${period.id}/close`, {});
+      const saved = await postJson<Period>(`${path}/${period.id}/${soft ? 'soft-close' : 'close'}`, {});
       if (path === base) onclosed(saved);
     } catch (e) {
       if (path === base)
         actionErrors[period.id] =
-          e instanceof HttpError && e.status === 409 ? 'The period is already closed.' : 'The period could not be closed.';
+          e instanceof HttpError && e.status === 409
+            ? 'The period is already closed.'
+            : e instanceof HttpError && e.status === 403
+              ? 'You may not close this period.'
+              : 'The period could not be closed.';
     } finally {
       closing.delete(period.id);
     }
@@ -228,11 +234,12 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{formatCents(dueByPeriod.get(p.id) ?? 0)}</td>
-          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</td>
           <td>
-            {#if !p.closed}
+            {#if !p.closed || p.soft}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
             {/if}
+            <button type="button" data-testid="period-soft-close" onclick={() => close(p, true)}>Soft close</button>
             <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
             {#if actionErrors[p.id]}<p data-testid="period-error">{actionErrors[p.id]}</p>{/if}
           </td>

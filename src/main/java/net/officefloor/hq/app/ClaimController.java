@@ -117,19 +117,21 @@ public final class ClaimController {
             String deferredUntil, // the date it is deferred until (it counts from that day on); null when never deferred
             int proofs, // how many proofs it has
             String splitFrom, // the number of the claim it was split off; null for any other claim
-            String lockedBy) { // the user whose open editor locks it; null when unlocked
+            String lockedBy, // the user whose open editor locks it; null when unlocked
+            boolean lateEntry) { // added while its period was soft-closed
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false);
         }
 
-        Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy) {
+        Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                boolean lateEntry) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy);
+                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
         }
     }
 
@@ -156,9 +158,10 @@ public final class ClaimController {
         Map<Long, Integer> proofs = new java.util.HashMap<>();
         Map<Long, String> splitFrom = new java.util.HashMap<>();
         Map<Long, String> lockedBy = new java.util.HashMap<>();
+        java.util.Set<Long> late = new java.util.HashSet<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by FROM claim WHERE sheet_id = ? "
-                        + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL)")) {
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ? "
+                        + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL OR late_entry)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -171,6 +174,9 @@ public final class ClaimController {
                     }
                     if (rs.getString(5) != null) {
                         lockedBy.put(rs.getLong(1), rs.getString(5));
+                    }
+                    if (rs.getBoolean(6)) {
+                        late.add(rs.getLong(1));
                     }
                 }
             }
@@ -189,7 +195,8 @@ public final class ClaimController {
         List<Claim> loaded = new ArrayList<>();
         for (Claim claim : claims) {
             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
-                    proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id())));
+                    proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
+                    late.contains(claim.id())));
         }
         return loaded;
     }
@@ -240,7 +247,7 @@ public final class ClaimController {
             String person = personName(c, sheet, personId);
             refuseUnlessCorrects(c, sheet, personId, f);
             Claim added = insert(c, sheet, user, personId, f);
-            Audit.recordAndCommit(c, Rollup.withLines(f.audit("CLAIM_ADDED", sheet, user, person), c, sheet, user, before));
+            Audit.recordAndCommit(c, Rollup.withLines(addedLines(f, added, sheet, user, person), c, sheet, user, before));
             return added;
         });
         ctx.status(201).json(claim);
@@ -254,10 +261,11 @@ public final class ClaimController {
     static Claim insert(Connection c, String sheet, String user, long personId, Fields f) throws SQLException {
         long id;
         PeriodController.refuseIfClosed(c, sheet, f.date());
+        boolean lateEntry = PeriodController.inSoftClosed(c, sheet, f.date());
         PersonController.refuseIfRetired(c, sheet, personId, f.date());
         LocalDate dueBy = f.date().plusDays(SettingsController.termsOn(c, sheet, personId, f.date()));
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -266,6 +274,7 @@ public final class ClaimController {
             ps.setString(5, f.note());
             ps.setObject(6, f.corrects());
             ps.setDate(7, Date.valueOf(dueBy));
+            ps.setBoolean(8, lateEntry);
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
@@ -274,6 +283,16 @@ public final class ClaimController {
         }
         log(c, sheet, id, "DRAFT", user);
         return withLog(c, sheet, f.toClaim(id, personId, "DRAFT", null, null, null, false, null, listOrder(c, id), dueBy.toString()));
+    }
+
+    /** The lines a claim's adding writes: CLAIM_ADDED, then LATE_ENTRY naming it when it is a late entry. */
+    static List<String> addedLines(Fields f, Claim added, String sheet, String user, String person) {
+        List<String> lines = new ArrayList<>();
+        lines.add(f.audit("CLAIM_ADDED", sheet, user, person));
+        if (added.lateEntry()) {
+            lines.add(f.audit("LATE_ENTRY", sheet, user, person));
+        }
+        return lines;
     }
 
     /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edit a claim. */

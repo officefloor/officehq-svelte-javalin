@@ -61,8 +61,9 @@ public final class PasteController {
                 PersonController.Person person = people.get(i);
                 ClaimController.Fields f = fields.get(i);
                 // insert refuses a date inside a closed period or after the person's retirement.
-                claims.add(ClaimController.insert(c, sheet, user, person.id(), f));
-                audit.addAll(Rollup.withLines(f.audit("CLAIM_ADDED", sheet, user, person.name()), c, sheet, user, before));
+                ClaimController.Claim added = ClaimController.insert(c, sheet, user, person.id(), f);
+                claims.add(added);
+                audit.addAll(Rollup.withLines(ClaimController.addedLines(f, added, sheet, user, person.name()), c, sheet, user, before));
                 before = Rollup.now(c, sheet);
             }
             Audit.recordAndCommit(c, audit);

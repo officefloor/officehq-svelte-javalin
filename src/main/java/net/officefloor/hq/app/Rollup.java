@@ -99,8 +99,13 @@ public final class Rollup {
     /** The change's own line followed by its rollup lines. */
     static List<String> withLines(String entry, Connection c, String sheet, String user, Snapshot before)
             throws SQLException {
-        List<String> all = new ArrayList<>();
-        all.add(entry);
+        return withLines(List.of(entry), c, sheet, user, before);
+    }
+
+    /** {@link #withLines(String, Connection, String, String, Snapshot)} with several entry lines. */
+    static List<String> withLines(List<String> entries, Connection c, String sheet, String user, Snapshot before)
+            throws SQLException {
+        List<String> all = new ArrayList<>(entries);
         all.addAll(lines(c, sheet, user, before));
         return all;
     }

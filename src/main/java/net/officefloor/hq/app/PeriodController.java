@@ -38,7 +38,12 @@ import java.util.Map;
  * today ({@link #autoClose}), each writing PERIOD_CLOSED with {@code auto=yes} at its end.
  *
  * <p>A closed period can be reopened, by a steward only (anyone else is refused, 403): its
- * due-total and its people's figures are live again, and PERIOD_REOPENED is written. Reopening an open period is refused (409).
+ * due-total and its people's figures are live again, and PERIOD_REOPENED is written.
+ *
+ * <p>A period can instead be soft-closed: its figures are fixed as a close fixes them (writing
+ * PERIOD_SOFT_CLOSED), but claims dated inside it can still be added, edited, opened, settled and
+ * voided; a claim added meanwhile is a late entry (LATE_ENTRY after its CLAIM_ADDED). A soft-closed
+ * period can be closed (fixing its figures afresh) or reopened like a closed one. Reopening an open period is refused (409).
  */
 public final class PeriodController {
 
@@ -47,7 +52,8 @@ public final class PeriodController {
 
     record Period(long id, String name, String from, String to,
             boolean closed, String closedTotal, // closedTotal: the due-total fixed when it was closed
-            Map<Long, String> personTotals) { // a closed period's figure fixed for each person, by person id; empty when open
+            Map<Long, String> personTotals, // a closed period's figure fixed for each person, by person id; empty when open
+            boolean soft) { // soft-closed: its figures are fixed, but its claims can still change
     }
 
     /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
@@ -80,7 +86,7 @@ public final class PeriodController {
                 Period p = periods.get(i);
                 if (p.closed()) {
                     periods.set(i, new Period(p.id(), p.name(), p.from(), p.to(), true, p.closedTotal(),
-                            fixed.getOrDefault(p.id(), Map.of())));
+                            fixed.getOrDefault(p.id(), Map.of()), p.soft()));
                 }
             }
         }
@@ -144,7 +150,7 @@ public final class PeriodController {
             }
             Audit.recordAndCommit(c, Audit.change("PERIOD_ADDED", sheet, user,
                     "period=" + name, "from=" + from, "to=" + to));
-            return new Period(id, name, from.toString(), to.toString(), false, null, Map.of());
+            return new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false);
         });
         ctx.json(period);
     }
@@ -201,7 +207,7 @@ public final class PeriodController {
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
-                        added.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false, null, Map.of()));
+                        added.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false, null, Map.of(), false));
                     }
                 }
                 lines.add(Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last));
@@ -212,16 +218,33 @@ public final class PeriodController {
         ctx.json(made);
     }
 
-    private static final String COLUMNS = "id, name, from_date, to_date, closed, closed_total";
+    private static final String COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft";
 
     private static Period period(ResultSet rs) throws SQLException {
         return new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.money(rs.getBigDecimal(6)),
-                Map.of());
+                Map.of(), rs.getBoolean(7));
     }
 
     /** POST /api/sheets/{id}/periods/{periodId}/close — close a period, fixing its due-total now. */
     public static void close(Context ctx) throws SQLException {
+        closeOrSoft(ctx, false);
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/soft-close — soft-close an open period: fix its
+     * due-total and each person's figure for it now, as a close would, but leave its claims open to
+     * change. Refused (409) when the period is closed or soft-closed already. Writes PERIOD_SOFT_CLOSED.
+     */
+    public static void softClose(Context ctx) throws SQLException {
+        closeOrSoft(ctx, true);
+    }
+
+    /**
+     * Close (or soft-close) a period. Closing a soft-closed period fixes its figures afresh; closing a
+     * closed one, or soft-closing any closed or soft-closed one, is refused (409).
+     */
+    private static void closeOrSoft(Context ctx, boolean soft) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
         long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
@@ -240,10 +263,16 @@ public final class PeriodController {
                     current = period(rs);
                 }
             }
-            if (current.closed()) {
+            if (current.closed() && (soft || !current.soft())) {
                 throw new ConflictResponse("the period is already closed");
             }
-            Closed closed = fix(c, sheet, user, current, false);
+            if (current.closed()) { // closing a soft-closed period: its figures are fixed afresh
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+                    ps.setLong(1, current.id());
+                    ps.executeUpdate();
+                }
+            }
+            Closed closed = fix(c, sheet, user, current, false, soft);
             Audit.recordAndCommit(c, closed.line());
             return closed.period();
         });
@@ -258,7 +287,7 @@ public final class PeriodController {
      * and each person's figure for it now. Returns the closed period and its PERIOD_CLOSED line
      * ({@code auto=yes} at its end when closed by a today change), for the caller to record.
      */
-    private static Closed fix(Connection c, String sheet, String user, Period current, boolean auto) throws SQLException {
+    private static Closed fix(Connection c, String sheet, String user, Period current, boolean auto, boolean soft) throws SQLException {
         Map<Long, BigDecimal> byPerson = Rollup.dueBetweenByPerson(c, sheet,
                 LocalDate.parse(current.from()), LocalDate.parse(current.to()));
         BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -266,10 +295,11 @@ public final class PeriodController {
             total = total.add(due);
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
-            ps.setBigDecimal(1, total);
-            ps.setLong(2, current.id());
-            ps.setString(3, sheet);
+                "UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ? AND sheet_id = ? AND (closed = FALSE OR soft = TRUE)")) {
+            ps.setBoolean(1, soft);
+            ps.setBigDecimal(2, total);
+            ps.setLong(3, current.id());
+            ps.setString(4, sheet);
             if (ps.executeUpdate() == 0) {
                 throw new ConflictResponse("the period is already closed");
             }
@@ -287,11 +317,11 @@ public final class PeriodController {
             ps.executeBatch();
         }
         String fixed = ClaimController.money(total);
-        String line = Audit.change("PERIOD_CLOSED", sheet, user, "period=" + current.name(), "total=" + fixed);
+        String line = Audit.change(soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED", sheet, user, "period=" + current.name(), "total=" + fixed);
         if (auto) {
             line += " auto=yes";
         }
-        return new Closed(new Period(current.id(), current.name(), current.from(), current.to(), true, fixed, personTotals), line);
+        return new Closed(new Period(current.id(), current.name(), current.from(), current.to(), true, fixed, personTotals, soft), line);
     }
 
     /**
@@ -318,7 +348,7 @@ public final class PeriodController {
             }
         }
         for (Period p : due) {
-            lines.add(fix(c, sheet, user, p, true).line());
+            lines.add(fix(c, sheet, user, p, true, false).line());
         }
         return lines;
     }
@@ -347,7 +377,7 @@ public final class PeriodController {
                 throw new ConflictResponse("the period is not closed");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE")) {
+                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE")) {
                 ps.setLong(1, periodId);
                 ps.setString(2, sheet);
                 if (ps.executeUpdate() == 0) {
@@ -359,7 +389,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.recordAndCommit(c, Audit.change("PERIOD_REOPENED", sheet, user, "period=" + current.name()));
-            return new Period(current.id(), current.name(), current.from(), current.to(), false, null, Map.of());
+            return new Period(current.id(), current.name(), current.from(), current.to(), false, null, Map.of(), false);
         });
         ctx.json(period);
     }
@@ -367,7 +397,7 @@ public final class PeriodController {
     /** Refuse (423) a change to a claim dated inside a closed period of the sheet. */
     static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name FROM period WHERE sheet_id = ? AND closed AND from_date <= ? AND to_date >= ?")) {
+                "SELECT name FROM period WHERE sheet_id = ? AND closed AND NOT soft AND from_date <= ? AND to_date >= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, java.sql.Date.valueOf(date));
             ps.setDate(3, java.sql.Date.valueOf(date));
@@ -375,6 +405,19 @@ public final class PeriodController {
                 if (rs.next()) {
                     throw new HttpResponseException(HttpStatus.LOCKED.getCode(), "the period " + rs.getString(1) + " is closed");
                 }
+            }
+        }
+    }
+
+    /** Whether the date is inside a soft-closed period of the sheet (a claim added there is a late entry). */
+    static boolean inSoftClosed(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM period WHERE sheet_id = ? AND closed AND soft AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, java.sql.Date.valueOf(date));
+            ps.setDate(3, java.sql.Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
             }
         }
     }

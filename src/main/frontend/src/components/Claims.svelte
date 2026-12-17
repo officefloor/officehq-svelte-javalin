@@ -17,6 +17,7 @@
     proofs: number; // its proofs count: one with a due above the proof threshold on its date needs one to be settled or approved
     splitFrom: string | null; // the number of the claim it was split off; null for any other claim
     lockedBy: string | null; // the user whose open editor locks it for everyone else; null when unlocked
+    lateEntry: boolean; // added while its period was soft-closed
   };
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
@@ -626,6 +627,7 @@
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-period">{periodOf(periods, claim.date)?.name ?? ''}</span>
+      <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>
       <span data-testid="claim-due-by">{claim.dueBy}</span>
       <span data-testid="claim-overdue">{overdue(claim, today) ? 'yes' : 'no'}</span>
