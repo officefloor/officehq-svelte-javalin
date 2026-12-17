@@ -63,6 +63,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/grades", AsOf.view(GradeController::get));
             // Not Rollup.tracked: retiring a grade moves no figure.
             config.routes.post("/api/sheets/{id}/grades/retire", change(GradeController::retire));
+            config.routes.post("/api/sheets/{id}/grades", change(GradeController::add));
             // Rollup.tracked, and each person's figures recorded after their own change as well.
             config.routes.post("/api/sheets/{id}/grades/merge", change(Rollup.tracked(GradeController::merge)));
             config.routes.get("/api/sheets/{id}/tags", AsOf.view(ClaimController::tags));

@@ -363,8 +363,8 @@ public final class SettingsController {
             proofKinds = String.join(",", kinds);
         }
         String rawDefaultGrade = body == null || body.defaultGrade() == null ? null : body.defaultGrade().trim();
-        if (rawDefaultGrade != null && !rawDefaultGrade.isEmpty() && !GRADES.contains(rawDefaultGrade)) {
-            throw new BadRequestResponse("Enter the default grade as A, B or C, or leave it blank for A.");
+        if (rawDefaultGrade != null && !rawDefaultGrade.isEmpty() && !GradeController.isCode(rawDefaultGrade)) {
+            throw new BadRequestResponse("Enter the default grade as one of the grades, or leave it blank for A.");
         }
         String rawParent = body == null || body.parent() == null ? null : body.parent().trim();
         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
@@ -436,6 +436,10 @@ public final class SettingsController {
             }
             if (rawParent != null && !rawParent.isEmpty()) {
                 checkParent(sheet, rawParent);
+            }
+            if (rawDefaultGrade != null && !rawDefaultGrade.isEmpty()
+                    && !GradeController.grades(c, sheet).contains(rawDefaultGrade)) {
+                throw new BadRequestResponse("Enter the default grade as one of the grades, or leave it blank for A.");
             }
             // Every from-date is checked before anything is written.
             java.time.LocalDate today = SheetController.today(c, sheet);

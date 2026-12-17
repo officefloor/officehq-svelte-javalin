@@ -148,7 +148,7 @@ public final class CloneController {
                 "CLONED_FROM", r -> source), Set.of("CREATED_AT"));
 
         Map<String, Function<Map<String, Object>, Object>> onTarget = Map.of("SHEET_ID", r -> target);
-        for (String table : List.of("setting_dated", "sheet_role", "sheet_permission", "sheet_grade_terms",
+        for (String table : List.of("setting_dated", "sheet_role", "sheet_permission", "sheet_grade", "sheet_grade_terms",
                 "rate", "rate_version", "sheet_holiday", "sheet_grade_retired", "sheet_void_reason", "claim_template", "sheet_tag")) {
             copyRows(c, table, "sheet_id = ?", source, "ORDER BY 1", onTarget, Set.of());
         }

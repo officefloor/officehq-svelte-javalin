@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
     clerkLimitOn, capOn, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, ownClerkLimitOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
-  import { GRADES, type Grade } from '../people.svelte';
+  import { BASE_GRADES as GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
   import { loadInheritedRates } from '../rates.svelte';
 

@@ -8,7 +8,8 @@ import { loadPeriods } from './periods.svelte';
 import type { ProofKind } from './settings.svelte';
 import { shares, fetchShares } from './shares.svelte';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade's code: A, B, C or one added to the sheet (one to three capital letters). */
+export type Grade = string;
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 export type Claim = { id: number; personId: number;
   /** A steward waived its late charge: it bears none from then on. */
@@ -226,7 +227,12 @@ export function retired(p: Person): boolean {
   return p.retiredFrom !== null;
 }
 
-export const GRADES: Grade[] = ['A', 'B', 'C'];
+/** The grades every sheet has; the sheet's own settings per grade cover these. */
+export const BASE_GRADES: readonly Grade[] = ['A', 'B', 'C'];
+
+/** The active sheet's grades, in the order they are listed: A, B and C, then those added to it.
+ *  Kept up to date in place by grades.svelte.ts. */
+export const GRADES: Grade[] = $state([...BASE_GRADES]);
 
 /** The person's grade in force on the date: the recorded one with the latest from-date on or
  *  before it, else their first grade. */
@@ -286,7 +292,7 @@ function checked(name: string, grade: string, terms: string, contact: string, ta
     { name: string; grade: string; terms: string; contact: string; tags: string } {
   const n = name.trim();
   if (!n) throw new Error('Enter a name.');
-  if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
+  if (!GRADES.includes(grade)) throw new Error('Choose one of the grades.');
   const t = terms.trim();
   if (t && !/^\d{1,5}$/.test(t)) throw new Error('Enter the terms as a whole number of days, 0 or more, or leave them blank.');
   return { name: n, grade, terms: t, contact: contact.trim().toLowerCase(), tags: normalTags(tags).join(',') };
@@ -779,7 +785,7 @@ export async function bulkRedate(sheet: string, date: string): Promise<{ redated
  *  every person. Answers how many were changed. */
 export async function bulkGrade(sheet: string, grade: string, gradeFrom: string): Promise<number> {
   if (selection.people.length === 0) throw new Error('Tick the people to grade.');
-  if (!GRADES.includes(grade as Grade)) throw new Error('Choose a grade: A, B or C.');
+  if (!GRADES.includes(grade)) throw new Error('Choose one of the grades.');
   const from = gradeFrom.trim();
   if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error("Enter the grade's from-date as YYYY-MM-DD.");
   const { graded } = await postJson<{ graded: number }>(`/api/sheets/${encodeURIComponent(sheet)}/people/grade`,

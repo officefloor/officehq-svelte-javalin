@@ -413,7 +413,7 @@ export async function saveSettings(sheet: string, changed: { gradeGrace?: Partia
   }
   if (changed.defaultGrade !== undefined) {
     const v = changed.defaultGrade.trim();
-    if (v && !(GRADES as readonly string[]).includes(v)) throw new Error('Enter the default grade as A, B or C, or leave it blank for A.');
+    if (v && !(GRADES as readonly string[]).includes(v)) throw new Error('Enter the default grade as one of the grades, or leave it blank for A.');
     body.defaultGrade = v;
   }
   if (changed.parent !== undefined) {

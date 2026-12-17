@@ -25,7 +25,6 @@ import java.util.Set;
  */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final java.util.regex.Pattern TERMS = java.util.regex.Pattern.compile("\\d{1,5}");
 
     private PersonController() {
@@ -183,6 +182,7 @@ public final class PersonController {
         // Its own lock and snapshots (not Rollup.tracked), so each person's figures follow them.
         synchronized (Rollup.lock(sheet)) {
             try (Connection c = Database.dataSource().getConnection()) {
+                GradeController.refuseUnknown(c, sheet, form.grade());
                 if (GradeController.isRetired(c, sheet, form.grade())) {
                     LocalDate today = SheetController.today(c, sheet);
                     for (long personId : selected) {
@@ -686,8 +686,8 @@ public final class PersonController {
         if (name.isEmpty()) {
             throw new BadRequestResponse("Enter a name.");
         }
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("Choose a grade: A, B or C.");
+        if (!GradeController.isCode(grade)) {
+            throw new BadRequestResponse("Choose a grade.");
         }
         String from = body == null || body.gradeFrom() == null ? "" : body.gradeFrom().trim();
         if (!from.isEmpty()) {

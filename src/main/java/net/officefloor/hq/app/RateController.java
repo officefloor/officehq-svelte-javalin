@@ -29,7 +29,6 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d+(\\.\\d{1,2})?|\\.\\d{1,2}");
 
     private RateController() {
@@ -96,6 +95,12 @@ public final class RateController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             requireSheet(c, sheet);
+            List<String> grades = GradeController.grades(c, sheet);
+            for (int i = 0; i < lines.size(); i++) {
+                if (!grades.contains(lines.get(i).grade())) {
+                    throw new BadRequestResponse("Line " + (i + 1) + ": choose one of the sheet's grades.");
+                }
+            }
         }
         // Its own lock and snapshots (not Rollup.tracked), so each rate's rollup lines follow its
         // RATE_SET line, as when each is set through the form.
@@ -119,8 +124,8 @@ public final class RateController {
         String raw = rawPct == null ? "" : rawPct.trim();
         String fromText = rawFrom == null ? "" : rawFrom.trim();
         String toText = rawTo == null ? "" : rawTo.trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("Choose a grade: A, B or C.");
+        if (!GradeController.isCode(grade)) {
+            throw new BadRequestResponse("Choose a grade.");
         }
         if (raw.isEmpty()) {
             throw new BadRequestResponse("Enter a rate.");
@@ -185,6 +190,7 @@ public final class RateController {
                         }
                     }
                 }
+                GradeController.refuseUnknown(c, sheet, grade);
                 // The rate it replaces, if any, is kept as an older version; the rate row becomes
                 // the newest version, one more than it.
                 version = 1;
