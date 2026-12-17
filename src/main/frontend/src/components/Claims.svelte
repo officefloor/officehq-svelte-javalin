@@ -24,6 +24,7 @@
     voidReason: string | null; // the reason from the sheet's list it was voided with; null when none
     comments: string[]; // its comments, oldest first: "<user> on <date>: <text>"
     batch: number | null; // the number of the bulk settle batch that settled it; null when none
+    lines: string[]; // its lines, in the order they were added: "<label> <qty> x <unit>"; its amount is their total
   };
 
   /** A claim's tags, sorted; none when it has none. */
@@ -183,7 +184,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { HttpError, postJson } from '../api/http';
-  import { SIGNED_AMOUNT, formatCents } from '../money';
+  import { AMOUNT, SIGNED_AMOUNT, formatCents } from '../money';
   import { periodOf, type Period } from './Periods.svelte';
   import { session } from '../session.svelte';
   import type { Template } from './Templates.svelte';
@@ -247,6 +248,10 @@
   let redateDates = $state<Record<number, string>>({});
   // The comment typed for each claim, by claim id.
   let commentTexts = $state<Record<number, string>>({});
+  // The line typed for each claim (label, quantity, unit amount), by claim id.
+  let lineLabels = $state<Record<number, string>>({});
+  let lineQtys = $state<Record<number, string>>({});
+  let lineUnits = $state<Record<number, string>>({});
   // The amount typed to split off each claim, by claim id.
   let splitAmounts = $state<Record<number, string>>({});
   // The amount typed in each claim's row to change it to, by claim id.
@@ -556,6 +561,54 @@
     }
   }
 
+  // Add the typed line to a DRAFT claim; its amount becomes its lines' total. A blank label, a
+  // quantity that is not a whole number of at least 1 or a unit amount that is not a number with up
+  // to two decimals is refused, here and by the server.
+  async function addLine(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const label = (lineLabels[claim.id] ?? '').trim();
+    const qty = (lineQtys[claim.id] ?? '').trim();
+    const unit = (lineUnits[claim.id] ?? '').trim();
+    if (label === '') {
+      actionErrors[claim.id] = 'Type the label of the line.';
+      return;
+    }
+    if (!/^\d{1,9}$/.test(qty) || Number(qty) < 1) {
+      actionErrors[claim.id] = 'Type a quantity that is a whole number, at least 1.';
+      return;
+    }
+    if (!AMOUNT.test(unit)) {
+      actionErrors[claim.id] = 'Type a unit amount with up to two decimals.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/lines`, { label, qty, unit });
+      if (path === base) {
+        delete lineLabels[claim.id];
+        delete lineQtys[claim.id];
+        delete lineUnits[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 409 && claim.status === 'DRAFT'
+            ? 'Another user is editing this claim.'
+            : e instanceof HttpError && e.status === 409
+            ? 'Only a DRAFT claim can have lines added.'
+            : e instanceof HttpError && e.status === 403
+            ? 'Your role may not edit a claim on this sheet.'
+            : 'The line could not be added.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
   // Remind an OPEN or PENDING claim, once per sheet-today; the server refuses any other.
   async function remind(claim: Claim): Promise<void> {
     if (changing.has(claim.id)) return;
@@ -691,6 +744,8 @@
             ? 'Another user is editing this claim.'
             : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim cannot be edited; void it and add a new one.`
+            : e instanceof HttpError && e.status === 422 && e.detail.includes('lines')
+            ? "A claim with lines has their total as its amount."
             : e instanceof HttpError && e.status === 422 && claim.corrects !== null
             ? 'That is not a settled claim of this person.'
             : e instanceof HttpError && e.status === 422
@@ -791,6 +846,8 @@
           ? 'Another user is editing this claim.'
           : 'Only a DRAFT claim can be edited; void it and add a new one.';
       else if (path === base && e instanceof HttpError && e.status === 423) formError = 'That date is inside a closed period.';
+      else if (path === base && e instanceof HttpError && e.status === 422 && e.detail.includes('lines'))
+        formError = 'A claim with lines has their total as its amount.';
       else if (path === base && e instanceof HttpError && e.status === 422)
         formError = corrects ? 'That is not a settled claim of this person.' : 'That date is after the person retired.';
       else if (path === base) formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
@@ -915,6 +972,16 @@
       <ol class="claim-comments" aria-label="Comments">
         {#each claim.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
       </ol>
+      <ol class="claim-lines" aria-label="Lines">
+        {#each claim.lines ?? [] as line, i (i)}<li data-testid="claim-lines-line">{line}</li>{/each}
+      </ol>
+      <input data-testid="claim-line-label" aria-label="Line label" placeholder="label"
+        bind:value={lineLabels[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <input data-testid="claim-line-qty" aria-label="Line quantity" inputmode="numeric" placeholder="qty"
+        bind:value={lineQtys[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <input data-testid="claim-line-unit" aria-label="Line unit amount" inputmode="decimal" placeholder="unit"
+        bind:value={lineUnits[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-line-add" onclick={() => addLine(claim)}>Add line</button>
       <input data-testid="claim-comment-text" aria-label="Comment" placeholder="comment"
         bind:value={commentTexts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-comment-add" onclick={() => addComment(claim)}>Comment</button>

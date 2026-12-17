@@ -332,7 +332,9 @@ public final class TransferController {
                     "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) "
                             + "SELECT ?, ?, status, by_user, on_date, due FROM claim_log WHERE claim_id = ? ORDER BY id",
                     "INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text) "
-                            + "SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE claim_id = ? ORDER BY id")) {
+                            + "SELECT ?, ?, by_user, on_date, text FROM claim_comment WHERE claim_id = ? ORDER BY id",
+                    "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit) "
+                            + "SELECT ?, ?, label, qty, unit FROM claim_line WHERE claim_id = ? ORDER BY id")) {
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
                     ps.setString(1, to);
                     ps.setLong(2, copy);
@@ -348,6 +350,7 @@ public final class TransferController {
             for (String sql : List.of(
                     "DELETE FROM claim_log WHERE claim_id = ?",
                     "DELETE FROM claim_comment WHERE claim_id = ?",
+                    "DELETE FROM claim_line WHERE claim_id = ?",
                     "DELETE FROM claim_history WHERE claim_id = ?",
                     "DELETE FROM claim WHERE id = ?")) {
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
