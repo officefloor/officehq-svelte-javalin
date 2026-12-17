@@ -705,6 +705,7 @@
         <span>from sheet <span data-testid="person-origin">{p.origin ?? ''}</span></span>
         <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
         <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
+        <span>snapshots {#each p.snapshotLines ?? [] as line, i (i)}<span data-testid="person-snapshot-line">{line}</span>{#if i < (p.snapshotLines ?? []).length - 1}; {/if}{/each}</span>
         <span>settled <span data-testid="person-settled-total">{money(settledCents(p))}</span></span>
         <span>open <span data-testid="person-open-total">{money(openCents(p))}</span></span>
         <span>cut <span data-testid="person-cut-total">{personCutTotal(p.id)}</span></span>

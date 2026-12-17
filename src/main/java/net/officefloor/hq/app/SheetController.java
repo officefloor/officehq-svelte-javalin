@@ -68,6 +68,12 @@ public final class SheetController {
                         throw new NotFoundResponse("No such sheet");
                     }
                 }
+                // Each person's snapshot line for the day being left.
+                if (figures != null) {
+                    for (Map.Entry<Long, Rollup.Figures> f : figures.people().entrySet()) {
+                        PersonController.addSnapshotLine(c, f.getKey(), leaving, f.getValue().due());
+                    }
+                }
                 // A new today gives up every claim editor's lock.
                 if (!date.equals(was)) {
                     ClaimController.releaseLocks(c, id);

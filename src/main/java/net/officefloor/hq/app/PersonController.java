@@ -918,6 +918,34 @@ public final class PersonController {
         return out;
     }
 
+    /** Each person's snapshot lines on the sheet, by person id, oldest first: "<day> <due-total>". */
+    private static Map<Long, List<String>> snapshotLinesBySheet(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT s.person_id, s.left_day, s.due FROM person_snapshot_line s JOIN person p ON p.id = s.person_id"
+                        + " WHERE p.sheet_id = ? ORDER BY s.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(rs.getDate(2).toLocalDate() + " " + rs.getString(3));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Records a snapshot line for the person: the day being left and their due-total then. */
+    static void addSnapshotLine(Connection c, long personId, LocalDate day, String due) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_snapshot_line (person_id, left_day, due) VALUES (?, ?, ?)")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, Date.valueOf(day));
+            ps.setString(3, due);
+            ps.executeUpdate();
+        }
+    }
+
     /** The body of a bulk retire: the ticked people and the date they are retired from (blank: today). */
     public record BulkRetireRequest(List<Long> personIds, String date) {
     }
@@ -1459,7 +1487,8 @@ public final class PersonController {
         }
         mergeStatements(c, personId, intoId);
         // Dropped with the person.
-        for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade")) {
+        for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade",
+                "person_snapshot_line")) {
             try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
                 ps.setLong(1, personId);
                 ps.executeUpdate();
@@ -1819,12 +1848,13 @@ public final class PersonController {
         Map<Long, List<String>> watchers = watchersBySheet(c, sheet);
         Map<Long, List<String>> aliases = aliasesBySheet(c, sheet);
         Map<Long, List<Retirement>> retirements = retirementsBySheet(c, sheet);
+        Map<Long, List<String>> snapshotLines = snapshotLinesBySheet(c, sheet);
         Set<String> treeKeys = treeKeys(sheet, null);
         try (PreparedStatement ps = c.prepareStatement(COLUMNS + " WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases, retirements, treeKeys));
+                    out.add(person(rs, claims, patrons, grades, holds, watchers, aliases, retirements, snapshotLines, treeKeys));
                 }
             }
         }
@@ -1839,7 +1869,7 @@ public final class PersonController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("No such person");
                 }
-                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet), retirementsBySheet(c, sheet), treeKeys(sheet, null));
+                return person(rs, ClaimController.claimsBySheet(c, sheet), patronsBySheet(c, sheet), gradesBySheet(c, sheet), holdsBySheet(c, sheet), watchersBySheet(c, sheet), aliasesBySheet(c, sheet), retirementsBySheet(c, sheet), snapshotLinesBySheet(c, sheet), treeKeys(sheet, null));
             }
         }
     }
@@ -1863,7 +1893,7 @@ public final class PersonController {
     private static Person person(ResultSet rs, Map<Long, List<ClaimController.Claim>> claims,
             Map<Long, List<Long>> patrons, Map<Long, List<DatedGrade>> grades, Map<Long, List<Hold>> holds,
             Map<Long, List<String>> watchers, Map<Long, List<String>> aliases,
-            Map<Long, List<Retirement>> retirements, Set<String> treeKeys)
+            Map<Long, List<Retirement>> retirements, Map<Long, List<String>> snapshotLines, Set<String> treeKeys)
             throws SQLException {
         long id = rs.getLong(1);
         Date date = rs.getDate(7);
@@ -1878,7 +1908,8 @@ public final class PersonController {
                 aliases.getOrDefault(id, List.of()),
                 treeKeys.contains(key(rs.getString(2)))
                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
-                rs.getString(11), retirements.getOrDefault(id, List.of()), ClaimController.tagList(rs.getString(12)));
+                rs.getString(11), retirements.getOrDefault(id, List.of()), ClaimController.tagList(rs.getString(12)),
+                snapshotLines.getOrDefault(id, List.of()));
     }
 
     /** {@code tags}: as typed (comma separated); once checked, as stored (sorted, comma separated; null: none). */
@@ -1930,12 +1961,14 @@ public final class PersonController {
      * {@code retirements}: the person's past retirements, in the order they were unretired.
      * {@code tags}: the person's tags, sorted; empty for none. A claim counts for a tag in the tag
      * totals when it or its person carries the tag.
+     * {@code snapshotLines}: one per SNAPSHOT written for the person, oldest first, as
+     * "<the day being left> <due-total>".
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
             Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
-            List<Retirement> retirements, List<String> tags) {
+            List<Retirement> retirements, List<String> tags, List<String> snapshotLines) {
     }
 
     public record AliasRequest(String alias) {
