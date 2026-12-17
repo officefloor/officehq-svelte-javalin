@@ -14,11 +14,13 @@
     periods,
     dueByPeriod,
     statusCounts,
+    tagDues,
   }: {
     gradeRows: { grade: Grade | undefined; due: number | null; active: boolean }[]; // each person not retired: grade today, due-total and whether active
     periods: Period[];
     dueByPeriod: Map<number, number>;
     statusCounts: Map<string, number>; // claims by status
+    tagDues: [string, number][]; // every tag ever used on the sheet, sorted, with its due-total in cents
   } = $props();
 
   const byGrade = $derived.by(() => {
@@ -67,6 +69,17 @@
         <tr>
           <td>{s}</td>
           <td data-testid="summary-status-{s}-count">{statusCounts.get(s) ?? 0}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Tag</th><th>Due</th></tr></thead>
+    <tbody>
+      {#each tagDues as [tag, due] (tag)}
+        <tr>
+          <td>{tag}</td>
+          <td data-testid="tag-{tag}-due-total">{formatCents(due)}</td>
         </tr>
       {/each}
     </tbody>

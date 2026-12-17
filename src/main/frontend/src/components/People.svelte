@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { byListOrder, claimDueCents, counts, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
+  import Claims, { byListOrder, claimDueCents, counts, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -31,6 +31,7 @@
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
+  let knownTags = $state<string[]>([]); // every tag ever used on the sheet, as the store held them when loaded
   let rateList = $state<Rate[]>([]);
   let periods = $state<Period[]>([]); // by from-date
   let cap = $state(''); // the sheet's cap ('' for none), read and saved by the settings
@@ -329,6 +330,19 @@
   const summaryGrades = $derived(
     people.filter((p) => p.retiredFrom === null).map((p) => ({ grade: gradeNow(p), due: dueByPerson.get(p.id) ?? null, active: activePeople.has(p.id) })),
   );
+  // Every tag ever used on the sheet (those loaded, and any a claim carries since), sorted, each with
+  // its due-total: the figures of the claims that count in the live totals carrying it.
+  const tagDues = $derived.by(() => {
+    const by = new Map<string, number>(knownTags.map((t) => [t, 0]));
+    for (const c of claims) for (const t of tagsOf(c)) if (!by.has(t)) by.set(t, 0);
+    for (const c of claims) {
+      const tags = tagsOf(c);
+      if (tags.length === 0 || !live(c)) continue;
+      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
+      for (const t of tags) by.set(t, (by.get(t) ?? 0) + due);
+    }
+    return [...by.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  });
   const statusCounts = $derived.by(() => {
     const by = new Map<string, number>();
     for (const c of claims) by.set(c.status, (by.get(c.status) ?? 0) + 1);
@@ -659,11 +673,13 @@
     const periodsPath = `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
     const patronsPath = `/api/sheets/${encodeURIComponent(sheetId)}/patrons`;
     const watchesPath = `/api/sheets/${encodeURIComponent(sheetId)}/watches`;
+    const tagsPath = `/api/sheets/${encodeURIComponent(sheetId)}/tags`;
     void loaded;
     let current = true;
     people = [];
     watched = new Set();
     claims = [];
+    knownTags = [];
     rateList = [];
     periods = [];
     patronLinks = [];
@@ -684,8 +700,8 @@
     bulkGraded = null;
     bulkGradeError = '';
     resetForm();
-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath)])
-      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds]) => {
+    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath)])
+      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList]) => {
         if (current) {
           people = list;
           claims = claimList;
@@ -693,6 +709,7 @@
           periods = periodRows;
           patronLinks = patronRows;
           watched = new Set(watchIds);
+          knownTags = tagList;
         }
       })
       .catch(() => {
@@ -804,7 +821,7 @@
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
-<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} />
+<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} />
 
 <section data-testid="people">
   <h2>People</h2>

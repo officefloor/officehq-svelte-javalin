@@ -20,7 +20,13 @@
     lateEntry: boolean; // added while its period was soft-closed
     reminded: string | null; // the last sheet-today a reminder was written (yyyy-mm-dd); null when never reminded
     ref: string | null; // its external reference, unique on the sheet regardless of case; null when none
+    tags: string | null; // its tags, lower-cased, sorted and comma separated ("a,b"); null when none
   };
+
+  /** A claim's tags, sorted; none when it has none. */
+  export function tagsOf(claim: Claim): string[] {
+    return claim.tags ? claim.tags.split(',') : [];
+  }
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
   export function byListOrder(a: Claim, b: Claim): number {
@@ -218,6 +224,7 @@
   let formNote = $state('');
   let formCorrects = $state('');
   let formRef = $state('');
+  let formTags = $state('');
   let formError = $state('');
   let saving = $state(false);
   // The error of the last status action taken on a claim, by claim id.
@@ -281,6 +288,7 @@
     formNote = claim.note;
     formCorrects = claim.corrects === null ? '' : String(claim.corrects);
     formRef = claim.ref ?? '';
+    formTags = tagsOf(claim).join(', ');
     formError = '';
   }
 
@@ -307,6 +315,7 @@
     formNote = '';
     formCorrects = '';
     formRef = '';
+    formTags = '';
     formError = '';
   }
 
@@ -673,7 +682,7 @@
       formError = 'The reference is too long.';
       return;
     }
-    const body = { amount, date, note: formNote, corrects, ref };
+    const body = { amount, date, note: formNote, corrects, ref, tags: formTags };
     const id = editingId;
     const path = base;
     if (id !== null) delete actionErrors[id];
@@ -725,6 +734,10 @@
     Reference
     <input data-testid="claim-form-ref" bind:value={formRef} oninput={() => (formError = '')} />
   </label>
+  <label>
+    Tags
+    <input data-testid="claim-form-tags" placeholder="comma separated" bind:value={formTags} oninput={() => (formError = '')} />
+  </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -739,6 +752,7 @@
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-ref">{claim.ref ?? ''}</span>
+      <span data-testid="claim-tags">{tagsOf(claim).join(', ')}</span>
       <span data-testid="claim-period">{periodOf(periods, claim.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>

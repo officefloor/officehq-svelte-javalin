@@ -125,21 +125,22 @@ public final class ClaimController {
             String lockedBy, // the user whose open editor locks it; null when unlocked
             boolean lateEntry, // added while its period was soft-closed
             String reminded, // the last sheet-today a reminder was written; null when never reminded
-            String ref) { // its external reference; null when it has none
+            String ref, // its external reference; null when it has none
+            String tags) { // its tags, sorted and comma separated ("a,b"); null when it has none
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-                boolean lateEntry, String reminded, String ref) {
+                boolean lateEntry, String reminded, String ref, String tags) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
-                    reminded, ref);
+                    reminded, ref, tags);
         }
     }
 
@@ -170,10 +171,11 @@ public final class ClaimController {
         java.util.Set<Long> late = new java.util.HashSet<>();
         Map<Long, String> reminded = new java.util.HashMap<>();
         Map<Long, String> refs = new java.util.HashMap<>();
+        Map<Long, String> tags = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim WHERE sheet_id = ? "
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags FROM claim WHERE sheet_id = ? "
                         + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL OR late_entry "
-                        + "OR reminded_on IS NOT NULL OR ref IS NOT NULL)")) {
+                        + "OR reminded_on IS NOT NULL OR ref IS NOT NULL OR tags IS NOT NULL)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -196,6 +198,9 @@ public final class ClaimController {
                     if (rs.getString(8) != null) {
                         refs.put(rs.getLong(1), rs.getString(8));
                     }
+                    if (rs.getString(9) != null) {
+                        tags.put(rs.getLong(1), rs.getString(9));
+                    }
                 }
             }
         }
@@ -214,7 +219,7 @@ public final class ClaimController {
         for (Claim claim : claims) {
             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
-                    late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id())));
+                    late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id()), tags.get(claim.id())));
         }
         return loaded;
     }
@@ -286,7 +291,7 @@ public final class ClaimController {
         boolean lateEntry = PeriodController.inSoftClosed(c, sheet, dueBy);
         PersonController.refuseIfRetired(c, sheet, personId, f.date());
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -297,6 +302,7 @@ public final class ClaimController {
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setBoolean(8, lateEntry);
             ps.setString(9, f.ref());
+            ps.setString(10, f.tags());
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
@@ -304,14 +310,21 @@ public final class ClaimController {
             }
         }
         log(c, sheet, id, "DRAFT", user);
+        remember(c, sheet, f.tags());
         return withLog(c, sheet, f.toClaim(id, personId, "DRAFT", null, null, null, false, null, listOrder(c, id), dueBy.toString()));
     }
 
     /** The lines a claim's adding writes: CLAIM_ADDED, then LATE_ENTRY naming it when it is a late entry. */
     static List<String> addedLines(Fields f, Claim added, String sheet, String user, String person) {
         List<String> lines = new ArrayList<>();
-        lines.add(f.ref() == null ? f.audit("CLAIM_ADDED", sheet, user, person)
-                : f.audit("CLAIM_ADDED", sheet, user, person) + " ref=" + f.ref());
+        String line = f.audit("CLAIM_ADDED", sheet, user, person);
+        if (f.ref() != null) {
+            line += " ref=" + f.ref();
+        }
+        if (f.tags() != null) {
+            line += " tags=" + f.tags();
+        }
+        lines.add(line);
         if (added.lateEntry()) {
             lines.add(f.audit("LATE_ENTRY", sheet, user, person));
         }
@@ -333,7 +346,7 @@ public final class ClaimController {
         ctx.json(edit(ctx, (c, sheet, claimId) -> {
             Map<String, Object> stored = new java.util.HashMap<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT claim_date, note, corrects, ref FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT claim_date, note, corrects, ref, tags FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -344,6 +357,7 @@ public final class ClaimController {
                     stored.put("note", rs.getString(2));
                     stored.put("corrects", rs.getString(3));
                     stored.put("ref", rs.getString(4));
+                    stored.put("tags", rs.getString(5));
                 }
             }
             stored.put("amount", body.get("amount"));
@@ -409,20 +423,22 @@ public final class ClaimController {
             refuseIfRefUsed(c, sheet, f.ref(), claimId);
             // Saving the editor releases its lock.
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?"
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?"
                             + (releaseLock ? ", locked_by = NULL" : "") + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount());
                 ps.setDate(2, Date.valueOf(f.date()));
                 ps.setString(3, f.note());
                 ps.setObject(4, f.corrects());
                 ps.setString(5, f.ref());
-                ps.setLong(6, claimId);
-                ps.setString(7, sheet);
+                ps.setString(6, f.tags());
+                ps.setLong(7, claimId);
+                ps.setString(8, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
             History.claim(c, sheet, claimId);
+            remember(c, sheet, f.tags());
             Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
                     c, sheet, user, before));
             return withLog(c, sheet, f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy));
@@ -1257,8 +1273,8 @@ public final class ClaimController {
             String number = nextNumber(c, sheet, dueBy);
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, opened_by, split_from, late_entry) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, opened_by, split_from, late_entry, tags) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, (SELECT tags FROM claim WHERE id = ?))",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, current.personId());
@@ -1271,6 +1287,8 @@ public final class ClaimController {
                 ps.setString(9, current.number());
                 // A late entry when its own due-by is inside a soft-closed period.
                 ps.setBoolean(10, PeriodController.inSoftClosed(c, sheet, dueBy));
+                // It carries the original's tags.
+                ps.setLong(11, claimId);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
@@ -1516,20 +1534,21 @@ public final class ClaimController {
     }
 
     record Fields(BigDecimal amount, LocalDate date, String note, String corrects, // corrects: null when none named
-            String ref) { // ref: the external reference, trimmed; null when none was given
+            String ref, // ref: the external reference, trimmed; null when none was given
+            String tags) { // tags: normalised ({@link ClaimController#tags}); null when none were given
         Fields(BigDecimal amount, LocalDate date, String note) {
-            this(amount, date, note, null, null);
+            this(amount, date, note, null, null, null);
         }
 
         /** These fields with the external reference {@code ref} (blank: none). */
         Fields withRef(String ref) {
-            return new Fields(amount, date, note, corrects, ClaimController.ref(ref));
+            return new Fields(amount, date, note, corrects, ClaimController.ref(ref), tags);
         }
 
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy);
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */
@@ -1599,7 +1618,65 @@ public final class ClaimController {
         if (note.length() > 2000) {
             throw new BadRequestResponse("note is too long");
         }
-        return new Fields(amount, date, note, corrects, ref(body.get("ref")));
+        return new Fields(amount, date, note, corrects, ref(body.get("ref")), tags(body.get("tags")));
+    }
+
+    /**
+     * A claim's tags from comma separated text: each trimmed and lower-cased, blanks and repeats
+     * dropped, sorted and joined with commas ("a,b"); null when there are none.
+     */
+    static String tags(Object raw) {
+        String text = raw == null ? "" : raw.toString();
+        java.util.TreeSet<String> tags = new java.util.TreeSet<>();
+        for (String part : text.split(",")) {
+            String tag = part.strip().toLowerCase(java.util.Locale.ROOT);
+            if (tag.isEmpty()) {
+                continue;
+            }
+            if (tag.length() > 220) {
+                throw new BadRequestResponse("a tag is too long");
+            }
+            tags.add(tag);
+        }
+        if (tags.isEmpty()) {
+            return null;
+        }
+        String joined = String.join(",", tags);
+        if (joined.length() > 2000) {
+            throw new BadRequestResponse("too many tags");
+        }
+        return joined;
+    }
+
+    /** Keep each of {@code tags} (normalised; null: none) on the sheet's list of every tag ever used. */
+    static void remember(Connection c, String sheet, String tags) throws SQLException {
+        if (tags == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)")) {
+            for (String tag : tags.split(",")) {
+                ps.setString(1, sheet);
+                ps.setString(2, tag);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /** GET /api/sheets/{id}/tags — every tag ever used on the sheet's claims, sorted. */
+    public static void tags(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        SheetController.user(ctx);
+        List<String> out = new ArrayList<>();
+        try (Connection c = Database.read(ctx, sheet);
+             PreparedStatement ps = c.prepareStatement("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        ctx.json(out);
     }
 
     /** An external reference with its surrounding spaces removed; null when blank. */
