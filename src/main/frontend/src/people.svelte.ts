@@ -698,6 +698,18 @@ export async function bulkSettle(sheet: string): Promise<{ settled: number; refu
   return result;
 }
 
+/** Void the ticked claims together, with `reason` (needed while the sheet has void reasons): the
+ *  server voids, in list order and by the rules of voiding one claim, each that can be voided and
+ *  leaves the rest as they are. Re-reads the people and unticks every claim. */
+export async function bulkVoid(sheet: string, reason: string): Promise<{ voided: number; refused: number }> {
+  if (selection.claims.length === 0) throw new Error('Tick the claims to void.');
+  const result = await postJson<{ voided: number; refused: number }>(
+    `/api/sheets/${encodeURIComponent(sheet)}/claims/void`, { claimIds: selection.claims, reason });
+  selection.claims = [];
+  await loadPeople(sheet);
+  return result;
+}
+
 /** Move the ticked claims together to one person: the server moves, in list order and by the
  *  rules of moving one claim, each that can be moved and leaves the rest as they are. Re-reads the
  *  people and unticks every claim. */

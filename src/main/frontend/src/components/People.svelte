@@ -1,12 +1,13 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
   import { personCutTotal, sheetCutTotal } from '../pools.svelte';
   import { csvValue, downloadCsv } from '../csv';
+  import { voidReasons } from '../voidReasons.svelte';
   import Claims from './Claims.svelte';
   import QuickAdd from './QuickAdd.svelte';
   import PasteClaims from './PasteClaims.svelte';
@@ -80,6 +81,27 @@
       settleError = (e as Error).message;
     } finally {
       bulkSettling = false;
+    }
+  }
+
+  // Bulk void: the reason chosen (blank: none), and the counts of the last press, cleared while
+  // the next one runs.
+  let voidReason = $state('');
+  let voidResult = $state<{ voided: number; refused: number } | null>(null);
+  let voidError = $state('');
+  let bulkVoiding = $state(false);
+
+  async function voidSelected(): Promise<void> {
+    if (bulkVoiding) return; // the last press has not answered yet
+    voidResult = null;
+    voidError = '';
+    bulkVoiding = true;
+    try {
+      voidResult = await bulkVoid(sheet, voidReasons.list.length > 0 ? voidReason : '');
+    } catch (e) {
+      voidError = (e as Error).message;
+    } finally {
+      bulkVoiding = false;
     }
   }
 
@@ -656,6 +678,26 @@
       <span>refused <span data-testid="bulk-settle-refused">{fig(settleResult.refused)}</span></span>
     {/if}
     {#if settleError}<p role="alert" data-testid="bulk-settle-error">{settleError}</p>{/if}
+  </div>
+
+  <div>
+    {#if voidReasons.list.length > 0}
+      <label>
+        Void reason
+        <select data-testid="bulk-void-reason" bind:value={voidReason} onchange={() => (voidError = '')}>
+          <option value="">—</option>
+          {#each voidReasons.list as r (r)}<option value={r}>{r}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    <button type="button" data-testid="bulk-void" disabled={bulkVoiding} onclick={voidSelected}>
+      Void selected ({selection.claims.length})
+    </button>
+    {#if voidResult}
+      <span>voided <span data-testid="bulk-voided">{fig(voidResult.voided)}</span></span>
+      <span>refused <span data-testid="bulk-void-refused">{fig(voidResult.refused)}</span></span>
+    {/if}
+    {#if voidError}<p role="alert" data-testid="bulk-void-error">{voidError}</p>{/if}
   </div>
 
   <div>

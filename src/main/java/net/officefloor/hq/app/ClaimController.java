@@ -369,11 +369,28 @@ public final class ClaimController {
         ctx.json(Map.of("settled", counts[0], "refused", counts[1]));
     }
 
-    /** Applies the transition to each selected claim in list order: {done, refused}. */
+    /**
+     * POST /api/sheets/{id}/claims/void — body {@code {"claimIds": [...], "reason": "..."}}: voids
+     * each selected claim, in list order, by exactly the rules of voiding one claim (with the reason
+     * given, needed while the sheet has void reasons); each that cannot be voided (or is not on the
+     * sheet) is left as it is. Each voiding is its own change, followed by the figures it moved.
+     * Answers how many were voided and how many refused.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        BulkRequest body = ctx.bodyAsClass(BulkRequest.class);
+        String reason = body == null || body.reason() == null ? "" : body.reason().trim();
+        int[] counts = bulk(ctx, Transition.VOID, body, reason);
+        ctx.json(Map.of("voided", counts[0], "refused", counts[1]));
+    }
+
     private static int[] bulk(Context ctx, Transition t) throws SQLException {
+        return bulk(ctx, t, ctx.bodyAsClass(BulkRequest.class), null);
+    }
+
+    /** Applies the transition to each selected claim in list order: {done, refused}. */
+    private static int[] bulk(Context ctx, Transition t, BulkRequest body, String reason) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Audit.user(ctx);
-        BulkRequest body = ctx.bodyAsClass(BulkRequest.class);
         java.util.Set<Long> selected = new java.util.HashSet<>(
                 body == null || body.claimIds() == null ? List.of() : body.claimIds());
         int opened = 0;
@@ -413,7 +430,7 @@ public final class ClaimController {
                 try (Connection c = Database.dataSource().getConnection()) {
                     c.setAutoCommit(false);
                     try {
-                        changeStatus(c, sheet, claimId, t, user, null);
+                        changeStatus(c, sheet, claimId, t, user, reason);
                         if (t == Transition.SETTLE) {
                             if (batch == null) {
                                 batch = nextBatch(c, sheet);
@@ -494,7 +511,8 @@ public final class ClaimController {
         }
     }
 
-    public record BulkRequest(List<Long> claimIds) {
+    /** {@code reason}: the void reason a bulk void gives (absent for the other bulk actions). */
+    public record BulkRequest(List<Long> claimIds, String reason) {
     }
 
     /** The body of a claim action: {@code reason} is the reason a rejection gives, or the void reason chosen. */

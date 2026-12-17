@@ -113,6 +113,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/settle", AsOf.guard(ClaimController::bulkSettle));
             config.routes.post("/api/sheets/{id}/claims/reassign", AsOf.guard(ClaimController::bulkReassign));
             config.routes.post("/api/sheets/{id}/claims/redate", AsOf.guard(ClaimController::bulkRedate));
+            config.routes.post("/api/sheets/{id}/claims/void", AsOf.guard(ClaimController::bulkVoid));
             // Not Rollup.tracked: it takes the lock and records each line's figures itself.
             config.routes.post("/api/sheets/{id}/claims/paste", change(PasteController::paste));
             config.routes.post("/api/sheets/{id}/claims/{claimId}", change(Rollup.tracked(ClaimController::update)));
