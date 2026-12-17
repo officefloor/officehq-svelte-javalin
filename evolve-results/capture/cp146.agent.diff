@@ -1,0 +1,270 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 15f59013..cb670a80 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -41,6 +41,8 @@
+   let fiscalStartMonthChanged = $state(false);
+   let pot = $state(settings.pot);
+   let potChanged = $state(false);
++  let alertThreshold = $state(settings.alertThreshold);
++  let alertThresholdChanged = $state(false);
+   let parent = $state(settings.parent);
+   let parentChanged = $state(false);
+   let cap = $state(capOn(session.today));
+@@ -77,6 +79,7 @@
+         cap: capChanged ? cap : undefined,
+         graceDays: graceDaysChanged ? graceDays : undefined,
+         pot: potChanged ? pot : undefined,
++        alertThreshold: alertThresholdChanged ? alertThreshold : undefined,
+         fiscalStartMonth: fiscalStartMonthChanged ? fiscalStartMonth : undefined,
+         parent: parentChanged ? parent : undefined,
+         entryDate: entryDateChanged ? entryDate : undefined,
+@@ -93,6 +96,7 @@
+         await loadInheritedRates(sheet);
+       }
+       potChanged = false;
++      alertThresholdChanged = false;
+       fiscalStartMonthChanged = false;
+       parentChanged = false;
+       entryDateChanged = false;
+@@ -216,6 +220,10 @@
+       Pot
+       <input data-testid="setting-pot" inputmode="decimal" placeholder="blank: none" bind:value={pot} oninput={() => { error = ''; potChanged = true; }} onkeydown={() => { error = ''; potChanged = true; }} />
+     </label>
++    <label>
++      Alert threshold
++      <input data-testid="setting-alert-threshold" inputmode="decimal" placeholder="blank: off" bind:value={alertThreshold} oninput={() => { error = ''; alertThresholdChanged = true; }} onkeydown={() => { error = ''; alertThresholdChanged = true; }} />
++    </label>
+     <label>
+       Parent sheet
+       <input data-testid="setting-parent" placeholder="blank: none" bind:value={parent} oninput={() => { error = ''; parentChanged = true; }} onkeydown={() => { error = ''; parentChanged = true; }} />
+@@ -285,6 +293,7 @@
+   <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</span> (1 to 12; a fiscal year is named FY&lt;yyyy&gt; by the calendar year its first day falls in)</p>
+ 
+   <p>Pot: <span data-testid="setting-pot-current">{settings.pot}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
++  <p>Alert threshold: <span data-testid="setting-alert-threshold-current">{settings.alertThreshold}</span> (blank: off; a person whose due-total goes above it is alerted in the audit)</p>
+ 
+   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
+ 
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index e1089195..27786527 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -56,7 +56,10 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
+   parent: string;
+   /** The fiscal year start month (1 to 12, 1 unless set; not dated). A fiscal year runs twelve
+    *  months from it and is named FY<yyyy> by the calendar year its first day falls in. */
+-  fiscalStartMonth: number };
++  fiscalStartMonth: number;
++  /** The alert threshold (two decimals, not dated); '' when blank (off). A person whose due-total
++   *  crosses from at or below it to above it is reported in the audit. */
++  alertThreshold: string };
+ 
+ export const ROLES = ['clerk', 'steward'] as const;
+ /** The roles a user name can be given: a viewer sees everything and can change nothing. */
+@@ -68,7 +71,7 @@ export const DEFAULT_TERMS = 14;
+ 
+ export const DEFAULT_LATE_PCT = '0.00';
+ 
+-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1 });
++export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '' });
+ 
+ const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
+ const DAYS = /^\d{1,5}$/;
+@@ -95,6 +98,7 @@ function apply(s: Settings): void {
+   settings.pot = s.pot ?? '';
+   settings.parent = s.parent ?? '';
+   settings.fiscalStartMonth = s.fiscalStartMonth ?? 1;
++  settings.alertThreshold = s.alertThreshold ?? '';
+ }
+ 
+ /** The fiscal year (FY<yyyy>) the date (YYYY-MM-DD) falls in, by the sheet's fiscal year start month. */
+@@ -188,14 +192,14 @@ export async function loadSettings(sheet: string): Promise<void> {
+ 
+ /** Forget the settings shown (no sheet loaded). */
+ export function clearSettings(): void {
+-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1 });
++  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '' });
+ }
+ 
+ /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
+  *  it; the floor must be an amount; the terms a whole number of days. */
+-export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; parent?: string; fiscalStartMonth?: string },
++export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string },
+   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
+-  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; parent?: string; fiscalStartMonth?: string; from?: Partial<Record<DatedKey, string>> } = {};
++  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; from?: Partial<Record<DatedKey, string>> } = {};
+   if (changed.clerkLimit !== undefined) {
+     const v = changed.clerkLimit.trim();
+     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
+@@ -291,6 +295,11 @@ export async function saveSettings(sheet: string, changed: { gradeGrace?: Partia
+     if (v && !MONEY.test(v)) throw new Error('Enter the pot as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.');
+     body.pot = v;
+   }
++  if (changed.alertThreshold !== undefined) {
++    const v = changed.alertThreshold.trim();
++    if (v && !MONEY.test(v)) throw new Error('Enter the alert threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for off.');
++    body.alertThreshold = v;
++  }
+   if (changed.parent !== undefined) {
+     const v = changed.parent.trim();
+     if (v && v === sheet.trim()) throw new Error('A sheet cannot be its own parent.');
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index fb04f8ea..3cca5b60 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -109,7 +109,7 @@ public final class CloneController {
+                 + " OR last_claim_number <> 0 OR clerk_limit IS NOT NULL OR floor <> 1.00 OR terms <> 14"
+                 + " OR late_pct <> 0.00 OR policy_date IS NOT NULL OR period_numbering_from IS NOT NULL"
+                 + " OR cap IS NOT NULL OR grace_days IS NOT NULL OR archived OR entry_date IS NOT NULL"
+-                + " OR pot IS NOT NULL OR parent_id IS NOT NULL OR fiscal_start_month <> 1)")) {
++                + " OR pot IS NOT NULL OR alert_threshold IS NOT NULL OR parent_id IS NOT NULL OR fiscal_start_month <> 1)")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7d677fe0..dd174f4a 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -20,7 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
+  * the audit, after its own lines, by one {@code ROLLUP} line per person whose figures moved (people
+  * in the order they were added; a new person counts as moved), then one {@code TOTALS} line when
+  * the sheet's totals moved (overdue-totals included, so a new today can move them). A change that moves no figure adds no such line; a refused change
+- * adds none.
++ * adds none. When the sheet has an alert threshold, those lines are followed by one {@code ALERT}
++ * line per person (in list order) whose due-total went from at or below it (or none) to above it.
+  */
+ public final class Rollup {
+ 
+@@ -80,6 +81,31 @@ public final class Rollup {
+                     "due-total=" + ClaimController.money(after.dueTotal()),
+                     "overdue-total=" + ClaimController.money(after.overdueTotal()));
+         }
++        BigDecimal threshold = alertThreshold(sheet);
++        if (threshold == null) {
++            return;
++        }
++        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++            Figures now = e.getValue();
++            Figures was = before.people().get(e.getKey());
++            if (above(now.due(), threshold) && (was == null || !above(was.due(), threshold))) {
++                Audit.change("ALERT", sheet, user, "name=" + now.name(), "due-total=" + now.due());
++            }
++        }
++    }
++
++    /** The sheet's alert threshold; null when it is off (or the sheet is gone). */
++    private static BigDecimal alertThreshold(String sheet) {
++        try (Connection c = Database.dataSource().getConnection()) {
++            return SettingsController.alertThreshold(c, sheet);
++        } catch (SQLException ex) {
++            throw new IllegalStateException(ex);
++        }
++    }
++
++    /** Whether a due-total ("n/a" when none) is above the threshold. */
++    private static boolean above(String due, BigDecimal threshold) {
++        return !"n/a".equals(due) && new BigDecimal(due).compareTo(threshold) > 0;
+     }
+ 
+     /** The sheet's figures now; empty when the sheet does not exist. */
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index df5b6ae1..9ad42e4c 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -257,6 +257,14 @@ public final class SettingsController {
+             }
+             pot = new BigDecimal(rawPot).setScale(2);
+         }
++        String rawAlert = body == null || body.alertThreshold() == null ? null : body.alertThreshold().trim();
++        BigDecimal alertThreshold = null;
++        if (rawAlert != null && !rawAlert.isEmpty()) {
++            if (!MONEY.matcher(rawAlert).matches()) {
++                throw new BadRequestResponse("Enter the alert threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for off.");
++            }
++            alertThreshold = new BigDecimal(rawAlert).setScale(2);
++        }
+         String rawParent = body == null || body.parent() == null ? null : body.parent().trim();
+         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
+         BigDecimal cap = null;
+@@ -402,6 +410,15 @@ public final class SettingsController {
+                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=pot",
+                         "value=" + (pot == null ? "" : pot.toPlainString()));
+             }
++            if (rawAlert != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
++                    ps.setBigDecimal(1, alertThreshold);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=alert-threshold",
++                        "value=" + (alertThreshold == null ? "" : alertThreshold.toPlainString()));
++            }
+             if (rawParent != null) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
+                     ps.setString(1, rawParent.isEmpty() ? null : rawParent);
+@@ -850,6 +867,16 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's alert threshold; null when blank (off). */
++    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getBigDecimal(1) : null;
++            }
++        }
++    }
++
+     private static Settings settings(Connection c, String sheet) throws SQLException {
+         java.time.LocalDate today = SheetController.today(c, sheet);
+         Map<String, java.util.NavigableMap<java.time.LocalDate, String>> history = history(c, sheet);
+@@ -884,7 +911,7 @@ public final class SettingsController {
+                 terms == null ? START_TERMS : Integer.parseInt(terms), latePctOn(history, today).toPlainString(), roles,
+                 policyDateSetString(c, sheet), periodNumberingFromString(c, sheet), gradeTerms, cap == null ? "" : cap,
+                 dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
+-                potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet));
++                potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet), alertThresholdString(c, sheet));
+     }
+ 
+     private static String potString(Connection c, String sheet) throws SQLException {
+@@ -892,6 +919,11 @@ public final class SettingsController {
+         return p == null ? "" : p.setScale(2).toPlainString();
+     }
+ 
++    private static String alertThresholdString(Connection c, String sheet) throws SQLException {
++        BigDecimal t = alertThreshold(c, sheet);
++        return t == null ? "" : t.setScale(2).toPlainString();
++    }
++
+     private static String graceString(Connection c, String sheet) throws SQLException {
+         Integer g = graceDays(c, sheet);
+         return g == null ? "" : g.toString();
+@@ -916,7 +948,7 @@ public final class SettingsController {
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
+             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
+             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
+-            String fiscalStartMonth) {
++            String fiscalStartMonth, String alertThreshold) {
+     }
+ 
+     public record RoleRequest(String user, String role) {
+@@ -929,7 +961,7 @@ public final class SettingsController {
+     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
+             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
+             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
+-            String entryDate, String pot, String parent, int fiscalStartMonth) {
++            String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold) {
+     }
+ 
+     /** A value recorded from a date; a blank value is "". */
+diff --git a/src/main/resources/db/migration/V80__sheet_alert_threshold.sql b/src/main/resources/db/migration/V80__sheet_alert_threshold.sql
+new file mode 100644
+index 00000000..d064e135
+--- /dev/null
++++ b/src/main/resources/db/migration/V80__sheet_alert_threshold.sql
+@@ -0,0 +1,3 @@
++-- The sheet's alert threshold (two decimals, not dated); NULL when blank (off). A person whose
++-- due-total crosses from at or below it to above it is reported by an ALERT audit line.
++ALTER TABLE sheet ADD COLUMN alert_threshold DECIMAL(19, 2);
