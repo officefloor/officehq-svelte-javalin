@@ -3,6 +3,7 @@
   import { people, money } from '../people.svelte';
   import { session } from '../session.svelte';
   import { personDue, overdueCents } from '../rates.svelte';
+  import { crews, crewDueCents } from '../crews.svelte';
   import { STATUSES, sheetDueCents, sheetOverdueCents, statusCount } from '../totals';
 
   // Shown at all times: the sheet's people (retired included), its claims per status, and its totals.
@@ -25,6 +26,13 @@
     return d === null ? 'n/a' : money(d);
   });
   let myOverdue = $derived(me ? money(overdueCents(me, session.today)) : '');
+  // The due-totals of the crews that person leads, added up; nothing when they lead none.
+  let myCrewDue = $derived.by(() => {
+    if (!me) return '';
+    const led = crews.list.filter((c) => c.leadId === me.id);
+    if (led.length === 0) return '';
+    return money(led.reduce((sum, c) => sum + crewDueCents(c, session.today), 0));
+  });
 </script>
 
 <header data-testid="header">
@@ -36,4 +44,5 @@
   <span>Overdue <strong data-testid="header-overdue-total">{fig(overdueTotal)}</strong></span>
   <span>Mine due <strong data-testid="my-due-total">{fig(myDue)}</strong></span>
   <span>Mine overdue <strong data-testid="my-overdue-total">{fig(myOverdue)}</strong></span>
+  <span>Crew due <strong data-testid="my-crew-due-total">{fig(myCrewDue)}</strong></span>
 </header>
