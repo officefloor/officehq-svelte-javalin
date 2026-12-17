@@ -1,0 +1,67 @@
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 15baea69..8c9db74d 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -6,6 +6,7 @@ import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn
+ import { session } from './session.svelte';
+ import { holidays } from './holidays.svelte';
+ import { shares, sharesOf } from './shares.svelte';
++import { personCutCents } from './pools.svelte';
+ 
+ /** An older version of a rate. `forwardAfter` is null when it applies to every claim, else it is
+  *  forward-only: it applies only to claims added after it was saved (a claim's `added` greater). */
+@@ -353,19 +354,21 @@ function capCents(): number | null {
+ 
+ /**
+  * A person's due-total, in cents, as shown and as every total adds it up: the sum of their
+- * figures (see above), at most the sheet's cap. Null (n/a) is not capped.
++ * figures (see above), held to the sheet's cap less their cut total (not below 0). Null (n/a) is
++ * not capped.
+  */
+ export function personDue(p: Person, today: string | null): number | null {
+   const sum = figuresDue(p, today);
+   const cap = capCents();
+-  return sum === null || cap === null ? sum : Math.min(sum, cap);
++  return sum === null || cap === null ? sum : Math.min(sum, Math.max(cap - Number(personCutCents(p.id)), 0));
+ }
+ 
+-/** A person's excess, in cents: how far the sum of their figures is above the cap; 0 otherwise. */
++/** A person's excess, in cents: how far the sum of their figures and their cut total is above the
++ *  cap; 0 otherwise. */
+ export function personExcess(p: Person, today: string | null): number {
+   const sum = figuresDue(p, today);
+   const cap = capCents();
+-  return sum === null || cap === null ? 0 : Math.max(sum - cap, 0);
++  return sum === null || cap === null ? 0 : Math.max(sum + Number(personCutCents(p.id)) - cap, 0);
+ }
+ 
+ /**
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 7939db8a..51f67b25 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -146,6 +146,13 @@ public final class Rollup {
+             ClaimController.Late late = ClaimController.late(c, sheet);
+             Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, today);
+             BigDecimal cap = SettingsController.cap(c, sheet);
++            // Per person: their cut total in cents (across every pool showing cuts); the cap covers it.
++            Map<String, Long> cutTotals = new java.util.HashMap<>();
++            if (cap != null) {
++                for (Map<String, Long> cuts : PoolCuts.now(c, sheet).values()) {
++                    cuts.forEach((key, cut) -> cutTotals.merge(key, cut, Long::sum));
++                }
++            }
+             // Per person: their name and aliases as names are compared (trimmed, lower-cased).
+             Map<Long, java.util.Set<String>> keys = new java.util.HashMap<>();
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -243,7 +250,9 @@ public final class Rollup {
+                         // As the screen shows it: n/a when the grade in force today has no rate
+                         // today and no counted claim has a figure.
+                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
+-                        due = SettingsController.capped(due, cap);
++                        due = SettingsController.capped(due, cap == null ? null
++                                : cap.subtract(BigDecimal.valueOf(cutTotals.getOrDefault(String.valueOf(id), 0L), 2))
++                                        .max(BigDecimal.ZERO.setScale(2)));
+                         people.put(id, new Figures(rs.getString(2), claimed,
+                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade,
+                                 rs.getDate(4) != null, personKeys(rs.getString(2), keys.get(id)),
