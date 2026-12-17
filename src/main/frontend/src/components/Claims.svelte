@@ -95,8 +95,8 @@
    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
    * last statement bound it to, otherwise its amount at the rate of the grade the person had on the
    * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's); null (n/a)
-   * when none is there. An overdue OPEN claim gains the late percent of that figure for every full 30
-   * days it is overdue, rounded like a due and added on top; then the floor in force on the claim's date
+   * when none is there. An overdue OPEN claim gains, for every full 30 days it is overdue, the late
+   * percent of that figure plus the earlier charges (compounding), each rounded like a due, added on top; then the floor in force on the claim's date
    * (`floor`, its dated floors) is applied last: the due is the greater of the two. A statement binds
    * only the rate figure, never the charge or the floor. A correction has neither. Both roundings are half up when the
    * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
@@ -138,17 +138,21 @@
     return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
   }
 
-  /** The late charge in cents on an OPEN claim's figure: for every full 30 days overdue, the late percent in force on that boundary date. */
+  /**
+   * The late charge in cents on an OPEN claim's figure, compounding: for every full 30 days overdue, the
+   * late percent in force on that boundary date of the figure plus the charges of the boundaries before it.
+   */
   function lateCents(claim: Claim, dueBy: string, figure: number, late: Late, halfUp: boolean): number {
     if (!isOpen(claim) || figure < 0) return 0; // a correction gains no late charge
     // The 30-day boundaries are counted from the due-by plus the grace (see graceDueBy).
     const periods = Math.floor(daysBetween(dueBy, late.today) / 30);
     if (periods <= 0) return 0;
-    // Each full 30 days charges the percent in force on its boundary date (due-by + 30, 60 ... days), rounded on its own.
+    // Each full 30 days charges the percent in force on its boundary date (due-by + 30, 60 ... days) of the
+    // figure plus the earlier charges, rounded on its own.
     let charge = 0;
     for (let n = 1; n <= periods; n++) {
       const pct = valueOn(late.pct, addDays(dueBy, 30 * n), START_LATE_PCT);
-      if (cents(pct) !== 0) charge += dueCents(figure, pct, halfUp);
+      if (cents(pct) !== 0) charge += dueCents(figure + charge, pct, halfUp);
     }
     return charge;
   }
