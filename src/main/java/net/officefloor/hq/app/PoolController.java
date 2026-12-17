@@ -10,6 +10,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,18 +22,25 @@ import java.util.regex.Pattern;
  * A member, a person of the sheet with a share percent (up to two decimals, more than 0.00 and at
  * most 100.00), is added from the pool's row (POOL_MEMBER_ADDED pool=<pool> name=<person>
  * share=<share>); a bad share is refused (400), a person already in the pool (409). A person can be
- * in several pools. The pool's total share, whether it is balanced and each member's cut of the sheet's
- * pot ({@link SettingsController#pot}) are worked out by the screen.
+ * in several pools. A member may instead be another pool of the sheet ({@code memberPoolId}; audited by
+ * its name): a pool is a member of at most one pool (409), cannot contain itself through any chain, and a
+ * chain of pools is at most three deep (each refused with 409). The pool's total share, whether it is
+ * balanced and each member's cut are worked out by the screen: a pool that is a member of none shares
+ * out the sheet's pot ({@link SettingsController#pot}); a pool that is a member of another shares out its
+ * cut in the pool above.
  */
 public final class PoolController {
 
     private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+    /** The most pools a chain of pools holds, the top one included. */
+    private static final int MAX_DEPTH = 3;
 
     private PoolController() {
     }
 
-    record Member(long personId, String name, String share) {
+    /** A member: a person ({@code personId}) or a pool ({@code poolId}), the other null. */
+    record Member(Long personId, Long poolId, String name, String share) {
     }
 
     record Pool(long id, String name, List<Member> members) {
@@ -85,17 +93,25 @@ public final class PoolController {
         ctx.status(201).json(added);
     }
 
-    /** POST /api/sheets/{id}/pools/{poolId}/members {personId, share} — add a member to the pool. */
+    /**
+     * POST /api/sheets/{id}/pools/{poolId}/members {personId, share} or {memberPoolId, share} — add a
+     * member (a person or another pool) to the pool.
+     */
     public static void addMember(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
         long poolId = ctx.pathParamAsClass("poolId", Long.class).get();
         Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
-        long personId;
+        Long personId = null;
+        Long memberPoolId = null;
         try {
-            personId = Long.parseLong(text(body.get("personId")));
+            if (!text(body.get("memberPoolId")).isEmpty()) {
+                memberPoolId = Long.parseLong(text(body.get("memberPoolId")));
+            } else {
+                personId = Long.parseLong(text(body.get("personId")));
+            }
         } catch (NumberFormatException e) {
-            throw new BadRequestResponse("choose a person");
+            throw new BadRequestResponse("choose a person or a pool");
         }
         String shareText = text(body.get("share"));
         if (!SHARE.matcher(shareText).matches()) {
@@ -105,30 +121,82 @@ public final class PoolController {
         if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
             throw new BadRequestResponse("a share is more than 0.00 and at most 100.00");
         }
+        Long person = personId;
+        Long child = memberPoolId;
         Member added = Database.transaction(c -> {
             Rollup.before(c, sheet); // the sheet must exist; locks it
             String pool = poolName(c, sheet, poolId);
-            PersonController.Person person = PersonController.find(c, sheet, personId);
+            String name;
+            if (child != null) {
+                name = poolName(c, sheet, child);
+                checkNesting(c, sheet, poolId, child);
+            } else {
+                name = PersonController.find(c, sheet, person).name();
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, share) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share) VALUES (?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, poolId);
-                ps.setLong(3, personId);
-                ps.setBigDecimal(4, share);
+                ps.setObject(3, person);
+                ps.setObject(4, child);
+                ps.setBigDecimal(5, share);
                 try {
                     ps.executeUpdate();
                 } catch (SQLException e) {
                     if ("23505".equals(e.getSQLState())) {
-                        throw new ConflictResponse("that person is already in the pool");
+                        throw new ConflictResponse(child != null
+                                ? "that pool is already a member of a pool" : "that person is already in the pool");
                     }
                     throw e;
                 }
             }
             Audit.recordAndCommit(c, Audit.change("POOL_MEMBER_ADDED", sheet, user,
-                    "pool=" + pool, "name=" + person.name(), "share=" + share.toPlainString()));
-            return new Member(personId, person.name(), share.toPlainString());
+                    "pool=" + pool, "name=" + name, "share=" + share.toPlainString()));
+            return new Member(person, child, name, share.toPlainString());
         });
         ctx.status(201).json(added);
+    }
+
+    /**
+     * Refuses (409) making {@code child} a member of {@code parent} when the child is already a member
+     * of a pool, when the parent is the child or lies within it, or when the chain would be more than
+     * {@link #MAX_DEPTH} pools deep.
+     */
+    private static void checkNesting(Connection c, String sheet, long parent, long child) throws SQLException {
+        Map<Long, Long> above = new HashMap<>(); // pool -> the pool it is a member of
+        Map<Long, List<Long>> below = new HashMap<>(); // pool -> its member pools
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pool_id, member_pool_id FROM pool_member WHERE sheet_id = ? AND member_pool_id IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    above.put(rs.getLong(2), rs.getLong(1));
+                    below.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getLong(2));
+                }
+            }
+        }
+        if (above.containsKey(child)) {
+            throw new ConflictResponse("that pool is already a member of a pool");
+        }
+        int depthAbove = 0; // pools from the parent up to the top, the parent included
+        for (Long p = parent; p != null; p = above.get(p)) {
+            if (p == child) {
+                throw new ConflictResponse("a pool cannot contain itself");
+            }
+            depthAbove++;
+        }
+        if (depthAbove + height(below, child) > MAX_DEPTH) {
+            throw new ConflictResponse("a chain of pools is at most " + MAX_DEPTH + " deep");
+        }
+    }
+
+    /** The pools in the deepest chain from {@code pool} down, the pool included. */
+    private static int height(Map<Long, List<Long>> below, long pool) {
+        int most = 0;
+        for (long p : below.getOrDefault(pool, List.of())) {
+            most = Math.max(most, height(below, p));
+        }
+        return most + 1;
     }
 
     private static String poolName(Connection c, String sheet, long poolId) throws SQLException {
@@ -158,14 +226,16 @@ public final class PoolController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, p.name, m.share FROM pool_member m JOIN person p ON p.id = m.person_id "
+                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share FROM pool_member m "
+                        + "LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id "
                         + "WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     List<Member> list = members.get(rs.getLong(1));
                     if (list != null) {
-                        list.add(new Member(rs.getLong(2), rs.getString(3), rs.getBigDecimal(4).setScale(2).toPlainString()));
+                        list.add(new Member(rs.getObject(2, Long.class), rs.getObject(3, Long.class), rs.getString(4),
+                                rs.getBigDecimal(5).setScale(2).toPlainString()));
                     }
                 }
             }
