@@ -1,0 +1,83 @@
+{
+  "checkpoint": 124,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp124_retired-share-reallocates",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    105,
+    106,
+    113,
+    116,
+    119,
+    120,
+    121,
+    122
+  ],
+  "replaced_tests": [
+    "cp105_pools.spec.ts::pools",
+    "cp106_pool-cuts.spec.ts::pool cuts",
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp113_import-people.spec.ts::import people scenario 2",
+    "cp116_import-upserts.spec.ts::import upserts scenario 1",
+    "cp119_cut-totals.spec.ts::cut totals scenario 2",
+    "cp120_hold-pauses-cuts.spec.ts::hold pauses cuts scenario 3",
+    "cp121_history-follows.spec.ts::history follows scenario 2",
+    "cp122_pool-membership-dated.spec.ts::pool membership dated scenario 1"
+  ],
+  "request": {
+    "spec": "A retired member of a pool is now left out of the cuts and their share is spread over the other\nmembers in proportion to those members' shares (as a held member's is), instead of counting as 0.00:\nthe pool's total share and balance count the retired member's share as given. A pool whose every\nmember is retired shows no cuts; a pool whose members are all held, or held and retired, shows a cut\nof 0.00 for each.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA retired member of a pool is now left out of the cuts and their share is spread over the other\nmembers in proportion to those members' shares (as a held member's is), instead of counting as 0.00:\nthe pool's total share and balance count the retired member's share as given. A pool whose every\nmember is retired shows no cuts; a pool whose members are all held, or held and retired, shows a cut\nof 0.00 for each.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b0c528067942abb9351e8ae9ee8068e692fdc264",
+  "reset_sha": "",
+  "preagent_sha": "57697969524d8b499a96e676a7421492485e9d96",
+  "prev_sha": "57697969524d8b499a96e676a7421492485e9d96",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.40368279999999995,
+    "input_tokens": 6,
+    "output_tokens": 444,
+    "cache_read_tokens": 85827,
+    "cache_creation_tokens": 1782,
+    "num_turns": 2,
+    "duration_ms": 6771,
+    "duration_api_ms": 44831,
+    "model": "claude-opus-5-5",
+    "session_id": "ce63494d-2486-46da-b30f-be9f766a0b12",
+    "stop_reason": "success",
+    "result_text": "All 4 tests in `bin/e2e` pass. A retired member of a pool is now left out of the cuts, and the pot is split over the other members by their shares. Their share still counts toward the pool's total and balance.\n\nHow it behaves now:\n- **One member retired:** a pool of 50/30/20 with the 20 retired still totals 100.00 and shows balanced. A pot of 10.00 is split 6.25 and 3.75 between the others, and the retired member's cut shows 0.00.\n- **Every member retired:** the pool shows no cuts.\n- **All held, or held and retired:** each member shows a cut of 0.00, retired ones included.\n\nThe fix is in `src/main/frontend/src/pools.ts`, plus an updated comment in `Pools.svelte`. The cuts are worked out only on the screen, so the server and the stored data didn't need changing.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.40368279999999995,
+        "num_turns": 2,
+        "duration_ms": 6771,
+        "duration_api_ms": 44831,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp124.agent.jsonl",
+  "agent_diff_file": "cp124.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
