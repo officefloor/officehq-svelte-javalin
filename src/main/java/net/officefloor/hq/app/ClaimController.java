@@ -204,7 +204,7 @@ public final class ClaimController {
                 recordTags(c, sheet, v.tags());
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by, c.stated, c.stated_due, c.due_by, c.deferred_until, c.proofs, c.split_from, c.late_entry, c.reminded FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                    "SELECT c.person_id, p.name, c.status, c.number, c.due, c.opened_by, c.stated, c.stated_due, c.due_by, c.deferred_until, c.proofs, c.split_from, c.late_entry, c.reminded, c.proof_photos FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
                 ps.setLong(1, claimId);
                 try (ResultSet rs = ps.executeQuery()) {
                     rs.next();
@@ -216,7 +216,7 @@ public final class ClaimController {
                             v.corrects(), rs.getDate(9).toLocalDate().toString(), logOf(c, claimId),
                             rs.getDate(10) == null ? null : rs.getDate(10).toLocalDate().toString(), false, rs.getInt(11),
                             rs.getString(12), null, rs.getBoolean(13),
-                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId), null, linesOf(c, claimId), addedOf(c, claimId)));
+                            rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(), v.ref(), tagList(v.tags()), null, commentsOf(c, claimId), null, linesOf(c, claimId), addedOf(c, claimId), false, rs.getInt(15)));
                 }
             }
         }
@@ -519,10 +519,11 @@ public final class ClaimController {
         boolean correction;
         boolean deferred;
         int proofs;
+        int proofPhotos;
         BigDecimal frozen;
         String note;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note, edited_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note, edited_by, proof_photos FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -541,6 +542,7 @@ public final class ClaimController {
                 frozen = rs.getBigDecimal(9);
                 note = rs.getString(10);
                 editedBy = rs.getString(11);
+                proofPhotos = rs.getInt(12);
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
             }
         }
@@ -669,6 +671,17 @@ public final class ClaimController {
             if (proofs == 0 && threshold != null && due != null && due.compareTo(threshold) > 0) {
                 throw new ConflictResponse("A claim due above the proof threshold (" + money(threshold)
                         + ") needs a proof before it can be " + (t == Transition.SETTLE ? "settled." : "approved."));
+            }
+            // While the sheet has proof kinds, such a claim needs a proof of each listed kind.
+            if (threshold != null && due != null && due.compareTo(threshold) > 0) {
+                for (String kind : SettingsController.proofKinds(c, sheet)) {
+                    int count = "photo".equals(kind) ? proofPhotos : proofs - proofPhotos;
+                    if (count == 0) {
+                        throw new ConflictResponse("A claim due above the proof threshold (" + money(threshold)
+                                + ") needs a " + kind + " proof before it can be "
+                                + (t == Transition.SETTLE ? "settled." : "approved."));
+                    }
+                }
             }
         }
         // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
@@ -824,6 +837,11 @@ public final class ClaimController {
         String sheet = ctx.pathParam("id").trim();
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
         String user = Audit.user(ctx);
+        ProofRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ProofRequest.class);
+        String kind = body == null || body.kind() == null ? "" : body.kind().trim();
+        if (!kind.isEmpty() && !SettingsController.PROOF_KINDS.contains(kind)) {
+            throw new BadRequestResponse("Choose the proof's kind: receipt or photo.");
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
@@ -849,16 +867,19 @@ public final class ClaimController {
                     throw new ConflictResponse("A settled, voided or deleted claim cannot take a proof.");
                 }
                 PeriodController.refuseIfClosed(c, sheet, dueBy);
-                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET proofs = proofs + 1 WHERE id = ?")) {
-                    ps.setLong(1, claimId);
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET proofs = proofs + 1, proof_photos = proof_photos + ? WHERE id = ?")) {
+                    ps.setInt(1, "photo".equals(kind) ? 1 : 0);
+                    ps.setLong(2, claimId);
                     ps.executeUpdate();
                 }
                 Claim out = claimById(c, claimId);
                 String person = nameOf(c, sheet, out.personId());
                 c.commit();
+                // The kind goes at the end of the line, and only when one was chosen.
+                String[] extra = kind.isEmpty() ? new String[] { "proofs=" + out.proofs() }
+                        : new String[] { "proofs=" + out.proofs(), "kind=" + kind };
                 audit("CLAIM_PROOF_ADDED", sheet, user, person,
-                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number,
-                        "proofs=" + out.proofs());
+                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number, extra);
                 ctx.json(out);
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -2234,7 +2255,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq, waived";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq, waived, proof_photos";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -2267,7 +2288,7 @@ public final class ClaimController {
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
                 tagList(rs.getString(22)), rs.getString(23), comments,
-                (Integer) rs.getObject(24), lines, rs.getLong(25), rs.getBoolean(26));
+                (Integer) rs.getObject(24), lines, rs.getLong(25), rs.getBoolean(26), rs.getInt(27));
     }
 
     /** The claim's place in the order claims are added (see {@link RateController#pctFor}). */
@@ -2620,11 +2641,33 @@ public final class ClaimController {
         }
     }
 
+    /** A proof's kind: receipt or photo; blank (or absent) is a receipt. */
+    public record ProofRequest(String kind) {
+    }
+
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
-            String voidReason, List<String> comments, Integer batch, List<String> lines, long added, boolean waived) {
+            String voidReason, List<String> comments, Integer batch, List<String> lines, long added, boolean waived,
+            int proofPhotos) {
+        /** How many of the claim's proofs are receipts: all those that are not photos. */
+        @com.fasterxml.jackson.annotation.JsonProperty("proofReceipts")
+        public int proofReceipts() {
+            return proofs - proofPhotos;
+        }
+
+        /** A claim with no photo proofs. */
+        public Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
+                String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+                String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
+                String voidReason, List<String> comments, Integer batch, List<String> lines, long added, boolean waived) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+                    dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
+                    voidReason, comments, batch, lines, added, waived, 0);
+        }
+
         /** A claim whose late charge is not waived. */
         public Claim(long id, long personId, String amount, String date, String note, String status,
                 String number, String due, String openedBy, boolean stated, String statedDue, String corrects,

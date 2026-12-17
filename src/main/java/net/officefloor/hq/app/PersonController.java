@@ -86,7 +86,12 @@ public final class PersonController {
             try {
                 LocalDate today = SheetController.today(c, sheet);
                 Integer baseBefore = baseTermsOf(c, sheet, personId);
-                if (termsFrom == null) {
+                if (termsFrom == null && java.util.Objects.equals(terms, termsOn(c, personId, today))) {
+                    // The terms the editor showed (those in force today), left as they were: any
+                    // dated terms are kept, not flattened into terms from the beginning of time.
+                    baseTerms = baseBefore;
+                    termsChanged = false;
+                } else if (termsFrom == null) {
                     baseTerms = terms;
                     termsChanged = !java.util.Objects.equals(terms, baseBefore);
                 } else {

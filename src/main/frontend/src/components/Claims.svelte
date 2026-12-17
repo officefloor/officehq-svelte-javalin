@@ -7,6 +7,7 @@
   import { periodOf } from '../periods.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, addClaimFromTemplate } from '../templates.svelte';
+  import { PROOF_KINDS, type ProofKind } from '../settings.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
 
@@ -191,12 +192,16 @@
     }
   }
 
+  // The kind chosen in each claim's row for its next proof ('' : a receipt, with no kind recorded).
+  let proofKinds = $state<Record<number, ProofKind | ''>>({});
+
   async function addProof(c: Claim): Promise<void> {
     if (acting === c.id) return;
     delete claimErrors[c.id];
     acting = c.id;
     try {
-      await addClaimProof(sheet, c.id);
+      await addClaimProof(sheet, c.id, proofKinds[c.id] ?? '');
+      delete proofKinds[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -391,7 +396,9 @@
       <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
       <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
       <span>late entry <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span></span>
-      <span>proofs <span data-testid="claim-proofs">{c.proofs ?? 0}</span></span>
+      <span>proofs <span data-testid="claim-proofs">{c.proofs ?? 0}</span>
+        (receipts <span data-testid="claim-proofs-receipt">{c.proofReceipts ?? c.proofs ?? 0}</span>,
+        photos <span data-testid="claim-proofs-photo">{c.proofPhotos ?? 0}</span>)</span>
       <span>waived <span data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</span></span>
       <span>reminded <span data-testid="claim-reminded">{c.reminded ?? ''}</span></span>
       <button type="button" data-testid="claim-edit" disabled={acting === c.id} onclick={() => openEditor(c)}>Edit</button>
@@ -424,6 +431,12 @@
       <button type="button" data-testid="claim-redate" disabled={acting === c.id} onclick={() => redate(c)}>Re-date</button>
       <label>Split off <input data-testid="claim-split-amount" inputmode="decimal" bind:value={splitAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-split" disabled={acting === c.id} onclick={() => split(c)}>Split</button>
+      <label>Proof kind
+        <select data-testid="claim-proof-kind" bind:value={proofKinds[c.id]} onchange={() => delete claimErrors[c.id]}>
+          <option value="">— (receipt)</option>
+          {#each PROOF_KINDS as k (k)}<option value={k}>{k}</option>{/each}
+        </select>
+      </label>
       <button type="button" data-testid="claim-proof" disabled={acting === c.id} onclick={() => addProof(c)}>Add proof</button>
       <button type="button" data-testid="claim-remind" disabled={acting === c.id} onclick={() => remind(c)}>Remind</button>
       <button type="button" data-testid="claim-waive" disabled={acting === c.id} onclick={() => waive(c)}>Waive late charge</button>

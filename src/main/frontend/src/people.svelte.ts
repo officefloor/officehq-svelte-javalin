@@ -5,6 +5,7 @@ import { noteTags, notePersonTags, normalTags } from './tags.svelte';
 import { loadPools } from './pools.svelte';
 import { loadCrews } from './crews.svelte';
 import { loadPeriods } from './periods.svelte';
+import type { ProofKind } from './settings.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
@@ -44,6 +45,10 @@ export type Claim = { id: number; personId: number;
   /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
    *  on its date cannot be settled or approved while it has none. */
   proofs: number;
+  /** How many of its proofs are receipts (a proof added with no kind chosen is a receipt). */
+  proofReceipts: number;
+  /** How many of its proofs are photos. */
+  proofPhotos: number;
   /** A claim split off another: the number of the claim it was split from; null otherwise. */
   splitFrom: string | null;
   /** Added while its period was soft-closed. */
@@ -532,8 +537,8 @@ export async function changeClaimStatus(sheet: string, claimId: number, action: 
 
 /** Raise a claim's proofs count by one; the server refuses a SETTLED or VOID claim and a claim in a
  *  closed period. */
-export async function addClaimProof(sheet: string, claimId: number): Promise<void> {
-  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/proof`, {});
+export async function addClaimProof(sheet: string, claimId: number, kind: ProofKind | '' = ''): Promise<void> {
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/proof`, kind ? { kind } : {});
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }
