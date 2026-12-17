@@ -1032,14 +1032,14 @@ public final class PersonController {
 
     /**
      * Each person's statement lines on the sheet, by person id: one per statement still standing,
-     * oldest first (by statement date, then the order in the person's history), "<date> <due-total>".
+     * in the order they stand in the person's history (the order taken), "<date> <due-total>".
      */
     private static Map<Long, List<String>> statementLinesBySheet(Connection c, String sheet) throws SQLException {
         Map<Long, List<String>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT s.person_id, s.statement_date, s.stated_total FROM person_statement s"
                         + " JOIN person p ON p.id = s.person_id"
-                        + " WHERE p.sheet_id = ? ORDER BY s.person_id, s.statement_date NULLS FIRST, s.seq")) {
+                        + " WHERE p.sheet_id = ? ORDER BY s.person_id, s.seq")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -2123,7 +2123,7 @@ public final class PersonController {
      * {@code snapshotLines}: one per SNAPSHOT written for the person, oldest first, as
      * "<the day being left> <due-total>".
      * {@code statementLines}: one per statement still standing (a cancelled one is gone), including
-     * those a merge or transfer brought over, oldest first by date, as "<statement date> <due-total>".
+     * those a merge or transfer brought over, in the order taken, as "<statement date> <due-total>".
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
