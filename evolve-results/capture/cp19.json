@@ -1,0 +1,64 @@
+{
+  "checkpoint": 19,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp19_quick-add",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A quick-add bar on the people list takes a name and an amount and creates a DRAFT claim with that\namount, dated the sheet's today, with an empty note, for the named person. If the name is not on\nthe sheet the person is created first with grade A. Every rule that applies to the person and\nclaim forms applies here, and a refusal shows an error on the bar. The whole quick-add is one\nchange: a refused claim leaves no new person behind and writes nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA quick-add bar on the people list takes a name and an amount and creates a DRAFT claim with that\namount, dated the sheet's today, with an empty note, for the named person. If the name is not on\nthe sheet the person is created first with grade A. Every rule that applies to the person and\nclaim forms applies here, and a refusal shows an error on the bar. The whole quick-add is one\nchange: a refused claim leaves no new person behind and writes nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f01afeb9a017e5bce328f455b439e6ddf2aa0a57",
+  "reset_sha": "",
+  "preagent_sha": "f4e27ab2c8db6e1cd569e3a70548be4bf2fb707d",
+  "prev_sha": "f4e27ab2c8db6e1cd569e3a70548be4bf2fb707d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7250519999999999,
+    "input_tokens": 26,
+    "output_tokens": 9537,
+    "cache_read_tokens": 542280,
+    "cache_creation_tokens": 53219,
+    "num_turns": 15,
+    "duration_ms": 168195,
+    "duration_api_ms": 89246,
+    "model": "claude-opus-5-5",
+    "session_id": "7604715d-576f-4b64-a3a9-c044a00f7f2f",
+    "stop_reason": "success",
+    "result_text": "The quick-add bar is in, and `bin/e2e` passes all 4 acceptance tests, including the audit lines they check.\n\n**How it works**\n- The bar sits on the people list: a name field, an amount field, a submit button, and an error message (`quick-name`, `quick-amount`, `quick-submit`, `quick-error`).\n- Submitting it creates a DRAFT claim with the typed amount, dated the sheet's today, with an empty note. The name is matched against people on the sheet ignoring case and surrounding spaces, so \" dot \" finds Dot. If no one has that name, the person is added first with grade A.\n- Everything happens in one database transaction. If the claim is refused (bad amount, or today falls in a closed period), the new person is rolled back too and nothing goes to the audit file.\n- When it succeeds, the audit file gets the same lines as doing it by hand: `PERSON_ADDED` and its `ROLLUP` lines if the person is new, then `CLAIM_ADDED` and its rollup lines.\n- The bar checks for a blank name and an invalid amount before sending anything; the server checks them again. The error clears when you type in the bar, submit again, or reload the sheet.\n\n**Changes**\n- New endpoint `POST /api/sheets/{id}/quick-add`, handled by a new `QuickAddController.java`, registered in `Application.java`.\n- So the quick-add follows exactly the same rules as the person and claim forms, I moved their shared pieces into small helpers that both the old endpoints and the new one call:\n  - `PersonController`: name validation, the insert, and its audit line, plus a new look-up by name.\n  - `ClaimController`: amount validation and the insert, including the closed-period check.\n  - `Rollup.now`: so the claim's rollup lines are measured from after the person was added.\n- The bar itself is in `People.svelte`.\n\nThe acceptance tests only cover a blank name and a negative amount as refusals. I didn't test the closed-period refusal, or that it leaves no new person behind; it uses the same check as the claim form.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7250519999999999,
+        "num_turns": 15,
+        "duration_ms": 168195,
+        "duration_api_ms": 89246,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp19.agent.jsonl",
+  "agent_diff_file": "cp19.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
