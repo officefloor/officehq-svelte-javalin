@@ -21,6 +21,7 @@
     statedTotal: string | null; // the last statement's due-total; null before the first
     statementDate: string | null; // the sheet's today when the last statement was taken
     retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
+    terms: number | null; // their own terms in days; null for none
     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
     // statement, count in no live total; their other claims still do
   };
@@ -43,6 +44,7 @@
   let formName = $state('');
   let formGrade = $state<Grade>('A');
   let formGradeFrom = $state(''); // the date the grade applies from (blank: the sheet's today)
+  let formTerms = $state(''); // the person's own terms in days (blank: none)
   let formError = $state('');
   let saving = $state(false);
   // The quick-add bar: a name and an amount make a draft claim, adding the person when new.
@@ -579,6 +581,7 @@
     formName = '';
     formGrade = 'A';
     formGradeFrom = '';
+    formTerms = '';
     formError = '';
   }
 
@@ -587,6 +590,7 @@
     formName = person.name;
     formGrade = gradeNow(person) ?? 'A';
     formGradeFrom = '';
+    formTerms = person.terms === null ? '' : String(person.terms);
     editingVersion = person.version;
     formError = '';
   }
@@ -601,6 +605,7 @@
       if (current && editingId === id) {
         formName = current.name;
         formGrade = gradeNow(current) ?? 'A';
+        formTerms = current.terms === null ? '' : String(current.terms);
         editingVersion = current.version;
       }
     } catch {
@@ -627,10 +632,17 @@
       formError = 'Type the grade from-date as yyyy-mm-dd.';
       return;
     }
+    const terms = formTerms.trim();
+    if (terms && !/^\d{1,5}$/.test(terms)) {
+      // refused: nothing is saved, and an open editor closes so the form is ready for the next person
+      resetForm();
+      formError = 'The terms must be a whole number of days, or blank for none; nothing was saved.';
+      return;
+    }
     const id = editingId;
     const body = id === null
-      ? { name, grade: formGrade, gradeFrom }
-      : { name, grade: formGrade, gradeFrom, version: editingVersion };
+      ? { name, grade: formGrade, gradeFrom, terms }
+      : { name, grade: formGrade, gradeFrom, terms, version: editingVersion };
     const path = base;
     saving = true;
     try {
@@ -685,6 +697,10 @@
     <label>
       Grade from
       <input data-testid="person-form-grade-from" placeholder="yyyy-mm-dd" bind:value={formGradeFrom} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Terms (days)
+      <input data-testid="person-form-terms" inputmode="numeric" bind:value={formTerms} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save'}
@@ -744,13 +760,14 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
+          <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
           <td data-testid="person-excess">{formatCents(excess(person.id))}</td>

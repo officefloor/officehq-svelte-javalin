@@ -408,8 +408,17 @@ public final class SettingsController {
         }
     }
 
-    /** The terms for a person's claim dated {@code date}: those of the grade in force on it in force on that date, else the sheet's terms in force on that date. */
+    /** The terms for a person's claim dated {@code date}: the person's own terms, else those of the grade in force on it in force on that date, else the sheet's terms in force on that date. */
     static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getObject(1) != null) {
+                    return rs.getInt(1);
+                }
+            }
+        }
         String grade;
         try (PreparedStatement ps = c.prepareStatement("SELECT " + PersonController.gradeOn("?", "?") + " FROM DUAL")) {
             ps.setLong(1, personId);

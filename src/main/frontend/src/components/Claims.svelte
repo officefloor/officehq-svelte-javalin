@@ -11,7 +11,7 @@
     statedDue: string | null; // the figure it was bound to; null when unbound or it had none; 'n/a' when bound to none (its rate had ended)
     corrects: string | null; // a correction (a negative amount): the number of the settled claim it corrects
     listOrder: number; // its place in the list: the highest is listed first (a moved claim takes a new one)
-    dueBy: string; // the date it is due by (yyyy-mm-dd), fixed when it was created from its grade's terms
+    dueBy: string; // the date it is due by (yyyy-mm-dd), fixed when it was created from its person's own terms, else their grade's, else the sheet's
     log: string[]; // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
     deferredUntil: string | null; // the date it is deferred until (yyyy-mm-dd); null when never deferred
     proofs: number; // its proofs count: one with a due above the proof threshold on its date needs one to be settled or approved

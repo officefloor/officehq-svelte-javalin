@@ -30,6 +30,9 @@ import java.util.Set;
  * from-date is the latest on or before it: a claim's rate is that of the grade in force on its
  * date; the list shows, and PERSON_EDITED carries, the one in force on the sheet's today. A name is required, stored without surrounding spaces, and unique on the sheet
  * compared without regard to case; adding or editing to a name already in use is refused (409).
+ *
+ * <p>A person may have terms of their own (a whole number of days; blank for none), undated: a claim
+ * of theirs is due that many days after its date, ahead of their grade's and the sheet's terms.
  */
 public final class PersonController {
 
@@ -53,8 +56,9 @@ public final class PersonController {
             String statedTotal, // the last statement's due-total; null before the first
             String statementDate, // the sheet's today when the last statement was taken
             String retiredFrom, // the date the person is retired from; null while not retired
-            List<Hold> holds) { // their holds, by from-date: OPEN claims dated within one, and not
-                                // bound by a statement, count in no live total
+            List<Hold> holds, // their holds, by from-date: OPEN claims dated within one, and not
+                              // bound by a statement, count in no live total
+            Integer terms) { // their own terms in days; null for none
 
         /** Whether the person has any hold. */
         public boolean held() {
@@ -68,12 +72,12 @@ public final class PersonController {
 
         Person withGrades(List<DatedGrade> list) {
             return new Person(id, name, grade, list, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds);
+                    retiredFrom, holds, terms);
         }
 
         Person withHolds(List<Hold> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, list);
+                    retiredFrom, list, terms);
         }
     }
 
@@ -221,14 +225,14 @@ public final class PersonController {
 
     private static final String COLUMNS =
             "id, name, " + gradeOn("person.id", "(SELECT s.today FROM sheet s WHERE s.id = person.sheet_id)")
-            + ", version, statement_count, stated_total, statement_date, retired_from FROM person";
+            + ", version, statement_count, stated_total, statement_date, retired_from, terms FROM person";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date date = rs.getDate(7);
         java.sql.Date retired = rs.getDate(8);
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), List.of(), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString(), List.of());
+                retired == null ? null : retired.toLocalDate().toString(), List.of(), (Integer) rs.getObject(9));
     }
 
     /** The person as the store holds them now; refused when there is no such person. */
@@ -268,14 +272,14 @@ public final class PersonController {
         ctx.json(people);
     }
 
-    /** POST /api/sheets/{id}/people {name, grade} — add a person. */
+    /** POST /api/sheets/{id}/people {name, grade, terms} — add a person (terms: blank for none). */
     public static void add(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
         Fields f = fields(ctx);
         Person person = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
-            Person added = insert(c, sheet, f.name(), f.grade());
+            Person added = insert(c, sheet, f.name(), f.grade(), f.terms());
             Audit.recordAndCommit(c, Rollup.withLines(addedLine(sheet, user, added), c, sheet, user, before));
             return added;
         });
@@ -287,13 +291,19 @@ public final class PersonController {
      * in use on the sheet. The caller records {@link #addedLine} and commits.
      */
     static Person insert(Connection c, String sheet, String name, String grade) throws SQLException {
+        return insert(c, sheet, name, grade, null);
+    }
+
+    /** {@link #insert(Connection, String, String, String)} with the person's own terms (null for none). */
+    static Person insert(Connection c, String sheet, String name, String grade, Integer terms) throws SQLException {
         requireNameFree(c, sheet, name, null);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, name);
             ps.setString(3, grade);
+            ps.setObject(4, terms, java.sql.Types.INTEGER);
             executeUnique(ps);
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -301,13 +311,15 @@ public final class PersonController {
                 id = keys.getLong(1);
             }
             recordGrade(c, id, null, grade); // the first grade applies from the beginning of time
-            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of());
+            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms);
         }
     }
 
     /** The PERSON_ADDED record of a person just added. */
     static String addedLine(String sheet, String user, Person p) {
-        return Audit.change("PERSON_ADDED", sheet, user, "name=" + p.name(), "grade=" + p.grade());
+        return p.terms() == null
+                ? Audit.change("PERSON_ADDED", sheet, user, "name=" + p.name(), "grade=" + p.grade())
+                : Audit.change("PERSON_ADDED", sheet, user, "name=" + p.name(), "grade=" + p.grade(), "terms=" + p.terms());
     }
 
     /** The person on the sheet with this name (compared without regard to case); null for none. */
@@ -323,7 +335,8 @@ public final class PersonController {
     }
 
     /**
-     * POST /api/sheets/{id}/people/{personId} {name, grade, gradeFrom, version} — edit a person. The
+     * POST /api/sheets/{id}/people/{personId} {name, grade, gradeFrom, terms, version} — edit a person
+     * (terms: blank for none). The
      * grade is recorded from {@code gradeFrom} (the sheet's today when blank), unless it is blank
      * and the grade is the one in force on the sheet's today. {@code version}
      * is the version the editor loaded; when someone else has saved the person since, the save is
@@ -353,13 +366,15 @@ public final class PersonController {
                 throw new HttpResponseException(412, STALE);
             }
             requireNameFree(c, sheet, f.name(), personId);
+            Integer termsBefore = find(c, sheet, personId).terms();
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE person SET name = ?, version = version + 1"
+                    "UPDATE person SET name = ?, terms = ?, version = version + 1"
                             + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, f.name());
-                ps.setLong(2, personId);
-                ps.setString(3, sheet);
-                ps.setInt(4, version);
+                ps.setObject(2, f.terms(), java.sql.Types.INTEGER);
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.setInt(5, version);
                 if (executeUnique(ps) == 0) {
                     throw new HttpResponseException(412, STALE);
                 }
@@ -370,8 +385,11 @@ public final class PersonController {
                 recordGrade(c, personId, f.gradeFrom() != null ? f.gradeFrom() : today, f.grade());
             }
             Person after = find(c, sheet, personId);
-            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_EDITED", sheet, user,
-                    "name=" + f.name(), "grade=" + after.grade()), c, sheet, user, before));
+            String edited = java.util.Objects.equals(termsBefore, f.terms())
+                    ? Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name(), "grade=" + after.grade())
+                    : Audit.change("PERSON_EDITED", sheet, user, "name=" + f.name(), "grade=" + after.grade(),
+                            "terms=" + (f.terms() == null ? "" : f.terms()));
+            Audit.recordAndCommit(c, Rollup.withLines(edited, c, sheet, user, before));
             return after;
         });
         ctx.json(saved);
@@ -514,8 +532,11 @@ public final class PersonController {
         }
     }
 
-    private record Fields(String name, String grade, LocalDate gradeFrom) { // gradeFrom: null when blank
+    private record Fields(String name, String grade, LocalDate gradeFrom, // gradeFrom: null when blank
+            Integer terms) { // terms: null when blank
     }
+
+    private static final java.util.regex.Pattern DAYS = java.util.regex.Pattern.compile("\\d{1,5}");
 
     private static Fields fields(Context ctx) {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
@@ -535,7 +556,16 @@ public final class PersonController {
                 throw new BadRequestResponse("gradeFrom must be a date (yyyy-mm-dd)");
             }
         }
-        return new Fields(name, grade, gradeFrom);
+        Object rawTerms = body.get("terms");
+        String termsText = rawTerms == null ? "" : rawTerms.toString().trim();
+        Integer terms = null;
+        if (!termsText.isEmpty()) {
+            if (!DAYS.matcher(termsText).matches()) {
+                throw new BadRequestResponse("the terms must be a whole number of days, or blank for none");
+            }
+            terms = Integer.parseInt(termsText);
+        }
+        return new Fields(name, grade, gradeFrom, terms);
     }
 
     /** A person's name as stored: without surrounding spaces; refused when empty or too long. */

@@ -47,7 +47,7 @@ import java.util.regex.Pattern;
  * up; one dated on or after it, half to even. That decides every rounding of its live figures (the
  * rate step and the late charge). A correction rounds by the date of the claim it corrects.
  *
- * <p>Due-by: fixed when a claim is created, its date plus the terms of its person's grade in force on
+ * <p>Due-by: fixed when a claim is created, its date plus its person's own terms, else the terms of their grade in force on
  * that date (the sheet's terms when the grade has none of its own); later changes to the terms or to
  * the claim's date leave it as it is.
  *
