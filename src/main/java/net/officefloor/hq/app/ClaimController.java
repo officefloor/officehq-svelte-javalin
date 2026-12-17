@@ -61,7 +61,9 @@ import java.util.regex.Pattern;
  * it keeps following the sheet's today. Settling freezes the figure with its charge.
  *
  * <p>Opening a claim records who opened it ({@code openedBy}); voiding clears it. Four eyes: the
- * user who opened a claim cannot settle it — that is refused (403) and writes nothing.
+ * user who opened a claim cannot settle it — that is refused (403) and writes nothing. Nor can the
+ * user who last edited it ({@code edited_by}, set by the claim form or the row's amount entry)
+ * settle or approve it.
  *
  * <p>Clerk limit: a user whose role on the sheet is clerk (the default) can settle a claim only
  * when the due it would freeze is at or below the sheet's clerk limit (none set: no limit; a due
@@ -441,7 +443,7 @@ public final class ClaimController {
             refuseIfRefUsed(c, sheet, f.ref(), claimId);
             // Saving the editor releases its lock.
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?"
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?, tags = ?, edited_by = ?"
                             + (releaseLock ? ", locked_by = NULL" : "") + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount());
                 ps.setDate(2, Date.valueOf(f.date()));
@@ -449,8 +451,9 @@ public final class ClaimController {
                 ps.setObject(4, f.corrects());
                 ps.setString(5, f.ref());
                 ps.setString(6, f.tags());
-                ps.setLong(7, claimId);
-                ps.setString(8, sheet);
+                ps.setString(7, user);
+                ps.setLong(8, claimId);
+                ps.setString(9, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
@@ -708,8 +711,9 @@ public final class ClaimController {
             String person;
             BigDecimal pct;
             LocalDate roundOn;
+            String editedBy;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by, c.stated_na "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by, c.stated_na, c.edited_by "
                             + "FROM claim c JOIN person p ON p.id = c.person_id "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
@@ -729,6 +733,7 @@ public final class ClaimController {
                     person = rs.getString(6);
                     pct = rs.getBigDecimal(9);
                     roundOn = rs.getDate(14).toLocalDate();
+                    editedBy = rs.getString(18);
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
@@ -761,6 +766,9 @@ public final class ClaimController {
             // Four eyes: whoever opened a claim cannot also settle or approve it.
             if (t == Transition.SETTLE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
+            }
+            if (t == Transition.SETTLE && user.equals(editedBy)) {
+                throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
             }
             boolean steward = SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user));
             if ((t == Transition.APPROVE || t == Transition.REJECT) && !steward) {
@@ -796,6 +804,9 @@ public final class ClaimController {
             }
             if (t == Transition.APPROVE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("the user who opened a claim cannot approve it");
+            }
+            if (t == Transition.APPROVE && user.equals(editedBy)) {
+                throw new ForbiddenResponse("the user who last edited a claim cannot approve it");
             }
             // Opening takes the sheet's next number; voiding and settling keep it (never reused).
             String number = t == Transition.OPEN ? nextNumber(c, sheet, LocalDate.parse(current.dueBy())) : current.number();

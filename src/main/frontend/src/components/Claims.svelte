@@ -399,7 +399,9 @@
     } catch (e) {
       if (path === base)
         actionErrors[claim.id] =
-          e instanceof HttpError && e.status === 403 && action === 'settle'
+          e instanceof HttpError && e.status === 403 && (action === 'settle' || action === 'approve') && e.detail.includes('last edited')
+            ? `You last edited this claim, so someone else must ${action} it.`
+            : e instanceof HttpError && e.status === 403 && action === 'settle'
             ? 'You opened this claim, so someone else must settle it.'
             : e instanceof HttpError && e.status === 403 && claim.openedBy === session.user && action === 'approve'
             ? 'You opened this claim, so another steward must approve it.'
