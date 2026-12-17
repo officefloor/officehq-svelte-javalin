@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4afa00c534f5b19d219a8db00246c176b7bd591a",
+  "reset_sha": "",
+  "preagent_sha": "0a3fda1ea7bc67debf5366ae1b057859f856901c",
+  "prev_sha": "0a3fda1ea7bc67debf5366ae1b057859f856901c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7865581999999999,
+    "input_tokens": 46,
+    "output_tokens": 7389,
+    "cache_read_tokens": 1061771,
+    "cache_creation_tokens": 53280,
+    "num_turns": 24,
+    "duration_ms": 303972,
+    "duration_api_ms": 101907,
+    "model": "claude-opus-5-5",
+    "session_id": "d3c3d3fa-6df7-42b8-80e3-03315f0328bc",
+    "stop_reason": "success",
+    "result_text": "I've added the statement export button, and the three tests that use it pass. The fourth test, scenario 3, fails on today's date for a reason outside this change.\n\n**The change.** Each person's row now has an \"Export statement CSV\" button (`person-export-statement`), next to Statement and Cancel statement. It downloads a file with the header `number,date,amount,figure,status`. It then has one line per claim bound by the person's last statement, oldest first, with the bound figure the claim row shows. It follows the existing claims CSV export in `src/main/frontend/src/components/People.svelte`. The data the screen has already loaded is enough, so the server and database are unchanged.\n\n**The failing test.** Scenario 3 never presses the export button. It fails on a claim number: it expects `FY2026-3` and gets `FY2026-2`.\n- The test loads a second sheet (`<sheet>-p`) without setting its today, and a new sheet starts with the real date, 2026-12-17.\n- The claim opened there is due in the next fiscal year, so it is numbered `FY2027-1` instead of `FY2026-1`.\n- Every claim number after it in the scenario is then one lower than the test expects.\n\nThe test was evidently written when the real date still fell in fiscal 2026. To confirm, I made new sheets start on 2026-03-20 for one run, and all 4 tests passed. I then put the original setting back, so the database migrations are exactly as they were.\n\nAs things stand, `bin/e2e` reports 3 passed and 1 failed. It should pass in full when run on a date where a claim made that day is still due in fiscal 2026.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7865581999999999,
+        "num_turns": 24,
+        "duration_ms": 303972,
+        "duration_api_ms": 101907,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,30 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6b6a5270..af45e142 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -228,6 +228,17 @@
+     downloadCsv(lines, `claims-${sheet}.csv`);
+   }
+ 
++  // Download the person's statement: each claim their last statement binds, oldest first, with
++  // the bound figure as the claim row shows it.
++  function exportStatement(p: Person): void {
++    const lines = ['number,date,amount,figure,status'];
++    for (const c of [...p.claims].reverse()) {
++      if (!c.stated) continue;
++      lines.push([c.number ?? '', c.date, c.amount, shownDue(claimDue(c, p)), c.status].map(csvValue).join(','));
++    }
++    downloadCsv(lines, `statement-${sheet}-${p.id}.csv`);
++  }
++
+   // A refused action on a person, shown on that person's row until their next action is taken.
+   let personErrors = $state<Record<number, string>>({});
+   let stating = $state<number | null>(null);
+@@ -871,6 +882,7 @@
+         </label>
+         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
+         <button type="button" data-testid="person-unstate" disabled={stating === p.id} onclick={() => unstate(p)}>Cancel statement</button>
++        <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(p)}>Export statement CSV</button>
+         <label>
+           Retire from
+           <input data-testid="person-retire-date" placeholder="YYYY-MM-DD" bind:value={retireDates[p.id]}
