@@ -126,21 +126,22 @@ public final class ClaimController {
             boolean lateEntry, // added while its period was soft-closed
             String reminded, // the last sheet-today a reminder was written; null when never reminded
             String ref, // its external reference; null when it has none
-            String tags) { // its tags, sorted and comma separated ("a,b"); null when it has none
+            String tags, // its tags, sorted and comma separated ("a,b"); null when it has none
+            String voidReason) { // the reason it was voided with, from the sheet's list; null when none
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-                boolean lateEntry, String reminded, String ref, String tags) {
+                boolean lateEntry, String reminded, String ref, String tags, String voidReason) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
-                    reminded, ref, tags);
+                    reminded, ref, tags, voidReason);
         }
     }
 
@@ -172,10 +173,11 @@ public final class ClaimController {
         Map<Long, String> reminded = new java.util.HashMap<>();
         Map<Long, String> refs = new java.util.HashMap<>();
         Map<Long, String> tags = new java.util.HashMap<>();
+        Map<Long, String> voidReasons = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags FROM claim WHERE sheet_id = ? "
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref, tags, void_reason FROM claim WHERE sheet_id = ? "
                         + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL OR late_entry "
-                        + "OR reminded_on IS NOT NULL OR ref IS NOT NULL OR tags IS NOT NULL)")) {
+                        + "OR reminded_on IS NOT NULL OR ref IS NOT NULL OR tags IS NOT NULL OR void_reason IS NOT NULL)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -201,6 +203,9 @@ public final class ClaimController {
                     if (rs.getString(9) != null) {
                         tags.put(rs.getLong(1), rs.getString(9));
                     }
+                    if (rs.getString(10) != null) {
+                        voidReasons.put(rs.getLong(1), rs.getString(10));
+                    }
                 }
             }
         }
@@ -219,7 +224,7 @@ public final class ClaimController {
         for (Claim claim : claims) {
             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
-                    late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id()), tags.get(claim.id())));
+                    late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id()), tags.get(claim.id()), voidReasons.get(claim.id())));
         }
         return loaded;
     }
@@ -590,6 +595,10 @@ public final class ClaimController {
                 throw new BadRequestResponse("reason is too long");
             }
         }
+        if (t == Transition.VOID) {
+            Object raw = ctx.body().isBlank() ? null : ctx.bodyAsClass(Map.class).get("reason");
+            reason = raw == null ? "" : raw.toString().strip();
+        }
         ctx.json(changeStatus(sheet, user, claimId, t, reason));
     }
 
@@ -750,6 +759,17 @@ public final class ClaimController {
             // Voiding a settled claim: only a steward, and only within 7 days of its settlement
             // (the date of its last SETTLED status log line) by the sheet's today.
             boolean voidsSettled = t == Transition.VOID && "SETTLED".equals(current.status());
+            // While the sheet has void reasons, a void needs one of them; with none, it takes none.
+            String voidReason = null;
+            if (t == Transition.VOID) {
+                List<String> reasons = VoidReasonController.reasons(c, sheet);
+                if (!reasons.isEmpty()) {
+                    if (reason == null || !reasons.contains(reason)) {
+                        throw new HttpResponseException(422, "a void needs a reason from the sheet's list");
+                    }
+                    voidReason = reason;
+                }
+            }
             if (voidsSettled && !steward) {
                 throw new ForbiddenResponse("only a steward can void a settled claim");
             }
@@ -834,6 +854,15 @@ public final class ClaimController {
             }
             if (t == Transition.REJECT) {
                 line += " reason=" + reason;
+            }
+            if (voidReason != null) {
+                line += " reason=" + voidReason;
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET void_reason = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setString(1, voidReason);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
             }
             log(c, sheet, claimId, to, user);
             Claim changed = withLog(c, sheet, new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), to, number,
@@ -1548,7 +1577,7 @@ public final class ClaimController {
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags);
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

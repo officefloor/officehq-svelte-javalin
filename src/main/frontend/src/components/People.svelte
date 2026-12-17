@@ -7,6 +7,7 @@
   import Settings from './Settings.svelte';
   import Delegations from './Delegations.svelte';
   import Holidays from './Holidays.svelte';
+  import VoidReasons from './VoidReasons.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { viewToday } from '../session.svelte';
@@ -31,6 +32,7 @@
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
+  let voidReasons = $state<string[]>([]); // the sheet's void reasons, in the order they were added
   let knownTags = $state<string[]>([]); // every tag ever used on the sheet, as the store held them when loaded
   let rateList = $state<Rate[]>([]);
   let periods = $state<Period[]>([]); // by from-date
@@ -342,6 +344,12 @@
       for (const t of tags) by.set(t, (by.get(t) ?? 0) + due);
     }
     return [...by.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  });
+  // Per reason on the sheet's list, the count of VOID claims voided with it.
+  const voidCounts = $derived.by(() => {
+    const by = new Map<string, number>(voidReasons.map((r) => [r, 0]));
+    for (const c of claims) if (c.status === 'VOID' && c.voidReason != null && by.has(c.voidReason)) by.set(c.voidReason, by.get(c.voidReason)! + 1);
+    return by;
   });
   const statusCounts = $derived.by(() => {
     const by = new Map<string, number>();
@@ -818,10 +826,11 @@
 <Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:graces bind:policyDate />
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
+<VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
-<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} />
+<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} {voidCounts} />
 
 <section data-testid="people">
   <h2>People</h2>
@@ -1008,7 +1017,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} {periods} {people} bind:selected={selectedClaims} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} {periods} {people} {voidReasons} bind:selected={selectedClaims} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

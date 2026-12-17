@@ -21,6 +21,7 @@
     reminded: string | null; // the last sheet-today a reminder was written (yyyy-mm-dd); null when never reminded
     ref: string | null; // its external reference, unique on the sheet regardless of case; null when none
     tags: string | null; // its tags, lower-cased, sorted and comma separated ("a,b"); null when none
+    voidReason: string | null; // the reason from the sheet's list it was voided with; null when none
   };
 
   /** A claim's tags, sorted; none when it has none. */
@@ -199,6 +200,7 @@
     policyDate,
     periods,
     people,
+    voidReasons,
     selected = $bindable(),
     onsaved,
   }: {
@@ -214,6 +216,7 @@
     policyDate: string; // the sheet's policy date in force (its today when none is set)
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its due-by
     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
+    voidReasons: string[]; // the sheet's void reasons: while there are any, a void needs one of them
     selected: Record<number, boolean>; // the claims ticked for a bulk action, by claim id
     onsaved: (claim: Claim) => void;
   } = $props();
@@ -231,6 +234,8 @@
   let actionErrors = $state<Record<number, string>>({});
   // The reason typed for rejecting a pending claim, by claim id.
   let rejectReasons = $state<Record<number, string>>({});
+  // The void reason chosen for each claim, by claim id.
+  let voidChoices = $state<Record<number, string>>({});
   // The date typed to defer each claim until, by claim id.
   let deferDates = $state<Record<number, string>>({});
   // The new date typed to re-date each claim to, by claim id.
@@ -374,12 +379,18 @@
       actionErrors[claim.id] = 'Type the reason for rejecting it.';
       return;
     }
+    const voidReason = voidChoices[claim.id] ?? '';
+    if (action === 'void' && voidReasons.length > 0 && !voidReasons.includes(voidReason)) {
+      actionErrors[claim.id] = 'Choose the reason for voiding it.';
+      return;
+    }
     changing.add(claim.id);
     const path = base;
     try {
-      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/${action}`, action === 'reject' ? { reason } : {});
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/${action}`, action === 'reject' ? { reason } : action === 'void' && voidReason ? { reason: voidReason } : {});
       if (path === base) {
         if (action === 'reject') delete rejectReasons[claim.id];
+        if (action === 'void') delete voidChoices[claim.id];
         onsaved(saved);
       }
     } catch (e) {
@@ -393,6 +404,8 @@
             ? 'Only a steward can re-settle a claim.'
             : e instanceof HttpError && e.status === 403 && action === 'void' && claim.status === 'SETTLED'
             ? 'Only a steward can void a settled claim.'
+            : e instanceof HttpError && e.status === 422 && action === 'void' && claim.status !== 'SETTLED'
+            ? 'Choose a reason from the sheet\'s list for voiding it.'
             : e instanceof HttpError && e.status === 422 && action === 'void'
             ? 'A settled claim can be voided only within 7 days of its settlement.'
             : e instanceof HttpError && e.status === 403 && action === 'void'
@@ -776,6 +789,13 @@
       <input data-testid="claim-reject-reason" aria-label="Reason for rejecting" placeholder="reason"
         bind:value={rejectReasons[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-reject" onclick={() => changeStatus(claim, 'reject')}>Reject</button>
+      {#if voidReasons.length > 0}
+        <select data-testid="claim-void-reason" aria-label="Reason for voiding" bind:value={voidChoices[claim.id]}
+          onchange={() => delete actionErrors[claim.id]}>
+          <option value="">Void reason…</option>
+          {#each voidReasons as r (r)}<option value={r}>{r}</option>{/each}
+        </select>
+      {/if}
       <button type="button" data-testid="claim-void" onclick={() => changeStatus(claim, 'void')}>Void</button>
       <button type="button" data-testid="claim-resettle" onclick={() => changeStatus(claim, 'resettle')}>Re-settle</button>
       <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="yyyy-mm-dd"

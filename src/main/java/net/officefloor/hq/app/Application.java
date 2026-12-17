@@ -81,6 +81,8 @@ public class Application {
             config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
             config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
             config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
+            config.routes.get("/api/sheets/{id}/void-reasons", VoidReasonController::list);
+            config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);

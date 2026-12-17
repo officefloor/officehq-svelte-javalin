@@ -15,12 +15,14 @@
     dueByPeriod,
     statusCounts,
     tagDues,
+    voidCounts,
   }: {
     gradeRows: { grade: Grade | undefined; due: number | null; active: boolean }[]; // each person not retired: grade today, due-total and whether active
     periods: Period[];
     dueByPeriod: Map<number, number>;
     statusCounts: Map<string, number>; // claims by status
     tagDues: [string, number][]; // every tag ever used on the sheet, sorted, with its due-total in cents
+    voidCounts: Map<string, number>; // per reason on the sheet's list, in its order, the count of VOID claims voided with it
   } = $props();
 
   const byGrade = $derived.by(() => {
@@ -69,6 +71,17 @@
         <tr>
           <td>{s}</td>
           <td data-testid="summary-status-{s}-count">{statusCounts.get(s) ?? 0}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Void reason</th><th>Voided</th></tr></thead>
+    <tbody>
+      {#each [...voidCounts] as [reason, count] (reason)}
+        <tr>
+          <td>{reason}</td>
+          <td data-testid="summary-void-{reason}-count">{count}</td>
         </tr>
       {/each}
     </tbody>
