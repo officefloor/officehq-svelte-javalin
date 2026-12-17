@@ -346,6 +346,14 @@ public final class SettingsController {
             }
             reviewSla = Integer.parseInt(rawSla);
         }
+        String rawPendingSla = body == null || body.pendingSla() == null ? null : body.pendingSla().trim();
+        Integer pendingSla = null;
+        if (rawPendingSla != null && !rawPendingSla.isEmpty()) {
+            if (!DAYS.matcher(rawPendingSla).matches()) {
+                throw new BadRequestResponse("Enter the pending SLA as a whole number of days, 0 or more, or leave it blank for none.");
+            }
+            pendingSla = Integer.parseInt(rawPendingSla);
+        }
         String rawKinds = body == null || body.proofKinds() == null ? null : body.proofKinds().trim();
         String proofKinds = null;
         if (rawKinds != null && !rawKinds.isEmpty()) {
@@ -604,6 +612,15 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=review-sla",
                         "value=" + (reviewSla == null ? "" : reviewSla.toString()));
+            }
+            if (rawPendingSla != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pending_sla = ? WHERE id = ?")) {
+                    ps.setObject(1, pendingSla, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=pending-sla",
+                        "value=" + (pendingSla == null ? "" : pendingSla.toString()));
             }
             if (rawKinds != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
@@ -1259,7 +1276,8 @@ public final class SettingsController {
                 Objects.toString(escalateAfter(c, sheet), ""), Objects.toString(reviewSla(c, sheet), ""),
                 proofKindsString(c, sheet), defaultGradeString(c, sheet),
                 Objects.toString(sheetInt(c, sheet, "score_mid"), ""), Objects.toString(sheetInt(c, sheet, "score_high"), ""),
-                scoreLog(c, sheet) ? "on" : "", Objects.toString(maxOpen(c, sheet), ""));
+                scoreLog(c, sheet) ? "on" : "", Objects.toString(maxOpen(c, sheet), ""),
+                Objects.toString(sheetInt(c, sheet, "pending_sla"), ""));
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
@@ -1298,7 +1316,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
             String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -1313,7 +1331,7 @@ public final class SettingsController {
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
             String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold,
             String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+            String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
     }
 
     /** A value recorded from a date; a blank value is "". */

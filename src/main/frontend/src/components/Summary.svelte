@@ -4,7 +4,7 @@
   import { periods, periodDue, periodClassicDue } from '../periods.svelte';
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
-  import { STATUSES, statusCount, reviewLateCount, sheetClassicDueCents } from '../totals';
+  import { STATUSES, statusCount, reviewLateCount, pendingLateCount, sheetClassicDueCents } from '../totals';
   import { tags, tagDueCents, claimMonths, monthDueCents } from '../tags.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { getJson } from '../api/http';
@@ -80,6 +80,7 @@
 
   // Per status: the count of the sheet's claims with that status.
   let reviewLateClaims = $derived(reviewLateCount(people.list, session.today));
+  let pendingLateClaims = $derived(pendingLateCount(people.list, session.today));
 
   let byStatus = $derived(
     STATUSES.map((s) => ({ status: s, count: statusCount(people.list, s) })),
@@ -135,7 +136,10 @@
         <tr><td>{s.status}</td><td data-testid="summary-status-{s.status}-count">{s.count}</td></tr>
       {/each}
     </tbody>
-    <tfoot><tr><td>Review late</td><td data-testid="summary-review-late-count">{reviewLateClaims}</td></tr></tfoot>
+    <tfoot>
+      <tr><td>Review late</td><td data-testid="summary-review-late-count">{reviewLateClaims}</td></tr>
+      <tr><td>Pending late</td><td data-testid="summary-pending-late-count">{pendingLateClaims}</td></tr>
+    </tfoot>
   </table>
   <table>
     <thead><tr><th>Tag</th><th>Due</th></tr></thead>

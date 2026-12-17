@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, addClaimProof, remindClaim, waiveClaim, assignClaimReview, commentClaim, addClaimLine, splitClaim, settlePartClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
-  import { claimDue, dueBy, overdue, reviewLate } from '../rates.svelte';
+  import { claimDue, dueBy, overdue, pendingLate, reviewLate } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { getJson } from '../api/http';
   import { periodOf } from '../periods.svelte';
@@ -468,6 +468,7 @@
       <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
       <span>overdue <span data-testid="claim-overdue">{fig(overdue(c, session.today) ? 'yes' : 'no')}</span></span>
       <span>review late <span data-testid="claim-review-late">{reviewLate(c, session.today) ? 'yes' : 'no'}</span></span>
+      <span>pending late <span data-testid="claim-pending-late">{pendingLate(c, session.today) ? 'yes' : 'no'}</span></span>
       <span>period <span data-testid="claim-period">{periodOf(dueBy(c))?.name ?? ''}</span></span>
       <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
       <span>held <span data-testid="claim-held">{c.held ? 'yes' : 'no'}</span></span>

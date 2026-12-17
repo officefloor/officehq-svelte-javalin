@@ -59,6 +59,8 @@
   let maxOpenChanged = $state(false);
   let reviewSla = $state(settings.reviewSla);
   let reviewSlaChanged = $state(false);
+  let pendingSla = $state(settings.pendingSla);
+  let pendingSlaChanged = $state(false);
   let proofKinds = $state(settings.proofKinds);
   let proofKindsChanged = $state(false);
   let defaultGrade = $state(settings.defaultGrade);
@@ -112,6 +114,7 @@
         scoreLog: scoreLogChanged ? scoreLog : undefined,
         maxOpen: maxOpenChanged ? maxOpen : undefined,
         reviewSla: reviewSlaChanged ? reviewSla : undefined,
+        pendingSla: pendingSlaChanged ? pendingSla : undefined,
         proofKinds: proofKindsChanged ? proofKinds : undefined,
         defaultGrade: defaultGradeChanged ? defaultGrade : undefined,
         fiscalStartMonth: fiscalStartMonthChanged ? fiscalStartMonth : undefined,
@@ -139,6 +142,7 @@
       scoreLogChanged = false;
       maxOpenChanged = false;
       reviewSlaChanged = false;
+      pendingSlaChanged = false;
       proofKindsChanged = false;
       defaultGradeChanged = false;
       fiscalStartMonthChanged = false;
@@ -305,6 +309,10 @@
       <input data-testid="setting-review-sla" inputmode="numeric" placeholder="blank: none" bind:value={reviewSla} oninput={() => { error = ''; reviewSlaChanged = true; }} onkeydown={() => { error = ''; reviewSlaChanged = true; }} />
     </label>
     <label>
+      Pending SLA (days)
+      <input data-testid="setting-pending-sla" inputmode="numeric" placeholder="blank: none" bind:value={pendingSla} oninput={() => { error = ''; pendingSlaChanged = true; }} onkeydown={() => { error = ''; pendingSlaChanged = true; }} />
+    </label>
+    <label>
       Proof kinds
       <input data-testid="setting-proof-kinds" placeholder="blank: none (e.g. receipt,photo)" bind:value={proofKinds} oninput={() => { error = ''; proofKindsChanged = true; }} onkeydown={() => { error = ''; proofKindsChanged = true; }} />
     </label>
@@ -403,6 +411,7 @@
   <p>Alert threshold: <span data-testid="setting-alert-threshold-current">{fig(settings.alertThreshold)}</span> (blank: off; a person whose due-total goes above it is alerted in the audit)</p>
 
   <p>Review SLA: <span data-testid="setting-review-sla-current">{fig(settings.reviewSla)}</span> (blank: none; a claim in review whose review day plus that many days is before today is review-late)</p>
+  <p>Pending SLA: <span data-testid="setting-pending-sla-current">{fig(settings.pendingSla)}</span> (blank: none; a pending claim whose pending day plus that many days is before today is pending-late)</p>
   <p>Proof kinds: <span data-testid="setting-proof-kinds-current">{settings.proofKinds}</span> (blank: none; a claim due above the proof threshold needs a proof of each kind listed to be settled or approved)</p>
   <p>Default grade: <span data-testid="setting-default-grade-current">{settings.defaultGrade}</span> (blank: A; the quick-add bar gives a new person it, and an import line with a blank grade takes it)</p>
   <p>Escalate after: <span data-testid="setting-escalate-after-current">{fig(settings.escalateAfter)}</span> (blank: off; reminding a claim whose previous reminder was at least that many days before today escalates it, once per claim)</p>

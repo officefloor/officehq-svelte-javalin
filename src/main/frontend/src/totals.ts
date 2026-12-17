@@ -1,7 +1,7 @@
 // The sheet-wide figures, computed one way for every place that shows them (the header, the
 // rollup and the summary), so each repetition always equals the figure it repeats.
 import type { ClaimStatus, Person } from './people.svelte';
-import { personDue, overdueCents, reviewLate } from './rates.svelte';
+import { personDue, overdueCents, pendingLate, reviewLate } from './rates.svelte';
 
 /** Every claim status, in the order the screen lists them. */
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
@@ -34,6 +34,11 @@ export function sheetOverdueCents(list: Person[], today: string | null): number 
 /** The count of the sheet's claims that are review-late on the day. */
 export function reviewLateCount(list: Person[], today: string | null): number {
   return list.reduce((n, p) => n + p.claims.filter((c) => reviewLate(c, today)).length, 0);
+}
+
+/** The count of the sheet's claims that are pending-late on the day. */
+export function pendingLateCount(list: Person[], today: string | null): number {
+  return list.reduce((n, p) => n + p.claims.filter((c) => pendingLate(c, today)).length, 0);
 }
 
 export function statusCount(list: Person[], status: ClaimStatus): number {

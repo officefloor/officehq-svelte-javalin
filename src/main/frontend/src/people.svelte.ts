@@ -91,10 +91,19 @@ const LOG_LINE = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=\S*$/;
 
 /** The sheet's today when the claim last went to REVIEW, by its log; null when it never did. */
 export function reviewDay(c: Claim): string | null {
+  return lastDayIn(c, 'REVIEW');
+}
+
+/** The sheet's today when the claim last went to PENDING, by its log; null when it never did. */
+export function pendingDay(c: Claim): string | null {
+  return lastDayIn(c, 'PENDING');
+}
+
+function lastDayIn(c: Claim, status: ClaimStatus): string | null {
   let day: string | null = null;
   for (const line of c.log) {
     const m = LOG_LINE.exec(line);
-    if (m && m[1] === 'REVIEW') day = m[2];
+    if (m && m[1] === status) day = m[2];
   }
   return day;
 }
