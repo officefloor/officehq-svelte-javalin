@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  // Every claim status, in the order the summary and the header list them.
+  export const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+</script>
+
 <script lang="ts">
   import { formatCents } from '../money';
   import { grades, type Grade } from './Rates.svelte';
@@ -15,8 +20,6 @@
     dueByPeriod: Map<number, number>;
     statusCounts: Map<string, number>; // claims by status
   } = $props();
-
-  const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
   const byGrade = $derived.by(() => {
     const by = new Map<Grade, { count: number; due: number }>(grades.map((g) => [g, { count: 0, due: 0 }]));

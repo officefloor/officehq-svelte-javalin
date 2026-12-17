@@ -1,0 +1,35 @@
+<script lang="ts">
+  import { formatCents } from '../money';
+  import { statuses } from './Summary.svelte';
+
+  // The header's counters: each repeats a figure shown elsewhere on the screen, taken from the
+  // same values, so they always agree.
+  let {
+    peopleCount,
+    statusCounts,
+    dueTotal,
+    overdueTotal,
+  }: {
+    peopleCount: number; // every person on the sheet, retired included
+    statusCounts: Map<string, number>; // claims by status, as the summary counts them
+    dueTotal: number; // the sheet's due-total, in cents
+    overdueTotal: number; // the sheet's overdue-total, in cents
+  } = $props();
+</script>
+
+<header data-testid="header">
+  <span>People: <strong data-testid="header-people-count">{peopleCount}</strong></span>
+  {#each statuses as s (s)}
+    <span>{s}: <strong data-testid="header-claims-{s}-count">{statusCounts.get(s) ?? 0}</strong></span>
+  {/each}
+  <span>Due: <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
+  <span>Overdue: <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
+</header>
+
+<style>
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+</style>

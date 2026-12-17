@@ -6,6 +6,7 @@
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
   import Summary from './Summary.svelte';
+  import Header from './Header.svelte';
   import { session } from '../session.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
@@ -516,6 +517,8 @@
     }
   }
 </script>
+
+<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} />
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
