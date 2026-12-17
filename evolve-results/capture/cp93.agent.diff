@@ -1,0 +1,182 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 294f5155..9590463e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -96,6 +96,11 @@
+   let settleResult = $state<{ settled: number; refused: number } | null>(null);
+   let settleError = $state('');
+   let bulkSettling = $state(false);
++  // The person to move the ticked claims to; the last bulk move's result, cleared while the next one runs.
++  let reassignTo = $state('');
++  let reassignResult = $state<{ reassigned: number; refused: number } | null>(null);
++  let reassignError = $state('');
++  let bulkReassigning = $state(false);
+   // The people ticked for a bulk grade, by person id; the grade and from-date (blank: the sheet's
+   // today) to give them; the last bulk grade's count, cleared while the next one runs.
+   let selectedPeople = $state<Record<number, boolean>>({});
+@@ -444,6 +449,34 @@
+     }
+   }
+ 
++  // Moves every ticked claim to the chosen person; the server moves them in list order, each by the
++  // rules of moving one claim, and refuses those it cannot move.
++  async function bulkReassign(): Promise<void> {
++    if (bulkReassigning) return;
++    reassignResult = null;
++    reassignError = '';
++    const personId = Number(reassignTo);
++    if (!personId) {
++      reassignError = 'Choose the person to move the claims to.';
++      return;
++    }
++    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
++    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-reassign`;
++    const sheetPath = base;
++    bulkReassigning = true;
++    try {
++      const result = await postJson<{ reassigned: number; refused: number; claims: Claim[] }>(path, { ids, personId });
++      if (sheetPath !== base) return;
++      for (const c of result.claims) claimSaved(c);
++      selectedClaims = {};
++      reassignResult = { reassigned: result.reassigned, refused: result.refused };
++    } catch {
++      if (sheetPath === base) reassignError = 'The claims could not be moved.';
++    } finally {
++      bulkReassigning = false;
++    }
++  }
++
+   // Gives every ticked person the chosen grade from the chosen date; the server grades them in list
+   // order, each as the person form would, and refuses the whole change if it cannot.
+   async function bulkGrade(): Promise<void> {
+@@ -704,6 +737,9 @@
+     bulkError = '';
+     settleResult = null;
+     settleError = '';
++    reassignTo = '';
++    reassignResult = null;
++    reassignError = '';
+     selectedPeople = {};
+     bulkGraded = null;
+     bulkGradeError = '';
+@@ -912,6 +948,17 @@
+         refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
+     {/if}
+     {#if settleError}<p data-testid="bulk-settle-error">{settleError}</p>{/if}
++    <select data-testid="bulk-reassign-to" aria-label="Move the selected claims to" bind:value={reassignTo}
++      onchange={() => (reassignError = '')}>
++      <option value="">Move to…</option>
++      {#each people as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
++    </select>
++    <button type="button" data-testid="bulk-reassign" onclick={bulkReassign} disabled={bulkReassigning}>Move selected claims</button>
++    {#if reassignResult}
++      <span>Moved <strong data-testid="bulk-reassigned">{reassignResult.reassigned}</strong>,
++        refused <strong data-testid="bulk-reassign-refused">{reassignResult.refused}</strong></span>
++    {/if}
++    {#if reassignError}<p data-testid="bulk-reassign-error">{reassignError}</p>{/if}
+   </div>
+ 
+   <div data-testid="bulk-people">
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 6df4130c..27ac08f1 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -73,6 +73,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
++            config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index eb6ceeca..38e152ad 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -652,6 +652,18 @@ public final class ClaimController {
+ 
+     /** Apply {@code t} to each chosen claim ({ids} in the body) in list order; any not on the sheet or refused counts as refused. */
+     private static BulkOutcome bulk(Context ctx, Transition t) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        return bulkEach(ctx, claimId -> changeStatus(sheet, user, claimId, t, null));
++    }
++
++    @FunctionalInterface
++    private interface ClaimChange {
++        Claim apply(long claimId) throws SQLException;
++    }
++
++    /** Apply {@code change} to each chosen claim ({ids} in the body) in list order; any not on the sheet or refused counts as refused. */
++    private static BulkOutcome bulkEach(Context ctx, ClaimChange change) throws SQLException {
+         String sheet = sheetId(ctx);
+         String user = SheetController.user(ctx);
+         Map<?, ?> body = ctx.bodyAsClass(Map.class);
+@@ -694,7 +706,7 @@ public final class ClaimController {
+         }
+         for (long claimId : ordered) {
+             try {
+-                changed.add(changeStatus(sheet, user, claimId, t, null));
++                changed.add(change.apply(claimId));
+             } catch (HttpResponseException e) {
+                 refused++;
+             }
+@@ -1178,7 +1190,40 @@ public final class ClaimController {
+         } catch (NumberFormatException e) {
+             throw new BadRequestResponse("personId must name a person on the sheet");
+         }
+-        Claim moved = Database.transaction(c -> {
++        ctx.json(move(sheet, user, claimId, toId, false));
++    }
++
++    record BulkReassignResult(int reassigned, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/bulk-reassign {ids, personId} — move the chosen claims to one person
++     * together, in list order (people in list order, newest claim first within a person), each by
++     * the rules of moving one claim ({@link #reassign}), in its own change with its own
++     * CLAIM_REASSIGNED and rollup lines. A chosen claim already the person's goes through as a
++     * move (it is listed as their newest). Each that cannot be moved is left as it is. Answers how
++     * many were moved and refused, and the claims as they now are.
++     */
++    public static void bulkReassign(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        long toId;
++        try {
++            toId = Long.parseLong(String.valueOf(body.get("personId")).trim());
++        } catch (NumberFormatException e) {
++            throw new BadRequestResponse("personId must name a person on the sheet");
++        }
++        BulkOutcome o = bulkEach(ctx, claimId -> move(sheet, user, claimId, toId, true));
++        ctx.json(new BulkReassignResult(o.changed().size(), o.refused(), o.changed()));
++    }
++
++    /**
++     * Move one claim to person {@code toId} in its own transaction; a refusal throws and writes
++     * nothing. {@code allowSame} lets a claim already the person's go through as a move.
++     */
++    private static Claim move(String sheet, String user, long claimId, long toId, boolean allowSame) throws SQLException {
++        return Database.transaction(c -> {
+             Rollup.Snapshot before = Rollup.before(c, sheet);
+             SettingsController.refuseUnlessAllowed(c, sheet, user, "reassign");
+             Claim current;
+@@ -1200,7 +1245,7 @@ public final class ClaimController {
+             if (!List.of("DRAFT", "OPEN", "PENDING").contains(current.status())) {
+                 throw new ConflictResponse("a " + current.status() + " claim cannot be moved");
+             }
+-            if (current.personId() == toId) {
++            if (current.personId() == toId && !allowSame) {
+                 throw new ConflictResponse("the claim is already this person's");
+             }
+             if (current.corrects() != null) {
+@@ -1236,7 +1281,6 @@ public final class ClaimController {
+             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+             return reassigned;
+         });
+-        ctx.json(moved);
+     }
+ 
+     /**
