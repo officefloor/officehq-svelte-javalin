@@ -1,0 +1,150 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 11156dea..3db17514 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -642,19 +642,17 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * POST /api/sheets/{id}/bulk-settle {ids} — settle the chosen claims together, in list order
+-     * (people in list order, newest claim first within a person), each by exactly the rules of
+-     * settling one claim, in its own change with its own audit lines. A claim that goes to PENDING
+-     * counts as settled; each that cannot be settled is left as it is. Answers how many were
+-     * settled and refused, and the claims as they now are.
++     * POST /api/sheets/{id}/bulk-settle {ids} — settle the chosen claims together, all or nothing,
++     * in list order (people in list order, newest claim first within a person), each by exactly the
++     * rules of settling one claim, with its own audit lines, then a BATCH_SETTLED line. A claim that
++     * goes to PENDING counts as settled; if any cannot be settled, none is and all count as refused.
++     * Answers how many were settled and refused, and the claims as they now are.
+      */
+     public static void bulkSettle(Context ctx) throws SQLException {
+         String sheet = sheetId(ctx);
+         String user = SheetController.user(ctx);
+-        // The batch is numbered by the first claim it settles, in that claim's own change: a bulk
+-        // settle that settles none is no batch.
+-        int[] batch = {0};
+-        BulkOutcome o = bulkEach(ctx, claimId -> changeStatus(sheet, user, claimId, Transition.SETTLE, null, batch));
++        // The batch is numbered by the first claim it settles: a bulk settle that settles none is no batch.
++        BulkOutcome o = bulkSettleAll(ctx, sheet, user);
+         int lastBatch;
+         try (Connection c = Database.dataSource().getConnection()) {
+             lastBatch = lastBatch(c, sheet);
+@@ -662,6 +660,50 @@ public final class ClaimController {
+         ctx.json(new BulkSettleResult(o.changed().size(), o.refused(), o.changed(), lastBatch));
+     }
+ 
++    /**
++     * Settle the chosen claims all or nothing, in one change: when any of them would be refused
++     * (going to PENDING is no refusal), none is settled, every one counts as refused and nothing is
++     * written. Otherwise each is settled in list order with its own lines, followed by one
++     * BATCH_SETTLED line with the batch's number, its count and the total of the figures frozen.
++     */
++    private static BulkOutcome bulkSettleAll(Context ctx, String sheet, String user) throws SQLException {
++        Chosen chosen = chosen(ctx, sheet);
++        int all = chosen.ids().size();
++        boolean viewer;
++        try (Connection c = Database.dataSource().getConnection()) {
++            viewer = SettingsController.isViewer(c, sheet, user) || SheetController.archived(c, sheet);
++        }
++        if (viewer || chosen.ordered().size() < all) {
++            return new BulkOutcome(all, List.of());
++        }
++        if (all == 0) {
++            return new BulkOutcome(0, List.of());
++        }
++        return Database.transaction(c -> {
++            int[] batch = {0};
++            List<Claim> changed = new ArrayList<>();
++            List<String> lines = new ArrayList<>();
++            BigDecimal total = BigDecimal.ZERO.setScale(2);
++            for (long claimId : chosen.ordered()) {
++                StatusChange change;
++                try {
++                    change = applyStatus(c, sheet, user, claimId, Transition.SETTLE, null, batch);
++                } catch (HttpResponseException e) {
++                    return new BulkOutcome(all, List.of()); // rolled back: nothing changes
++                }
++                changed.add(change.claim());
++                lines.addAll(change.lines());
++                if (change.settled() != null) {
++                    total = total.add(change.settled());
++                }
++            }
++            lines.add(Audit.change("BATCH_SETTLED", sheet, user, "batch=" + batch[0],
++                    "count=" + changed.size(), "total=" + total.setScale(2).toPlainString()));
++            Audit.recordAndCommit(c, lines);
++            return new BulkOutcome(0, changed);
++        });
++    }
++
+     /** The number of the sheet's last settle batch; 0 when there has been none. */
+     static int lastBatch(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT last_batch FROM sheet WHERE id = ?")) {
+@@ -697,9 +739,11 @@ public final class ClaimController {
+     }
+ 
+     /** Apply {@code change} to each chosen claim ({ids} in the body) in list order; any not on the sheet or refused counts as refused. */
+-    private static BulkOutcome bulkEach(Context ctx, ClaimChange change) throws SQLException {
+-        String sheet = sheetId(ctx);
+-        String user = SheetController.user(ctx);
++    private record Chosen(java.util.Set<Long> ids, List<Long> ordered) {
++    }
++
++    /** The chosen claims ({ids} in the body), and those of them on the sheet in list order. */
++    private static Chosen chosen(Context ctx, String sheet) throws SQLException {
+         Map<?, ?> body = ctx.bodyAsClass(Map.class);
+         if (!(body.get("ids") instanceof List<?> raw)) {
+             throw new BadRequestResponse("ids must be a list of claim ids");
+@@ -727,6 +771,15 @@ public final class ClaimController {
+                 }
+             }
+         }
++        return new Chosen(chosen, ordered);
++    }
++
++    private static BulkOutcome bulkEach(Context ctx, ClaimChange change) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Chosen picked = chosen(ctx, sheet);
++        java.util.Set<Long> chosen = picked.ids();
++        List<Long> ordered = picked.ordered();
+         int refused = chosen.size() - ordered.size();
+         List<Claim> changed = new ArrayList<>();
+         // A viewer's bulk action, or one on an archived sheet, goes through with nothing done:
+@@ -761,6 +814,24 @@ public final class ClaimController {
+     private static Claim changeStatus(String sheet, String user, long claimId, Transition t, String reason, int[] batch)
+             throws SQLException {
+         return Database.transaction(c -> {
++            StatusChange change = applyStatus(c, sheet, user, claimId, t, reason, batch);
++            Audit.recordAndCommit(c, change.lines());
++            return change.claim();
++        });
++    }
++
++    /** A claim's status change made but not yet committed: the claim as it now is, and its audit lines. */
++    private record StatusChange(Claim claim, List<String> lines, BigDecimal settled) {
++    }
++
++    /**
++     * Make one claim's status change on {@code c} without committing it; a refusal throws. The
++     * caller writes the lines and commits. {@code settled} is the frozen figure when it went to
++     * SETTLED (null otherwise, or when n/a).
++     */
++    private static StatusChange applyStatus(Connection c, String sheet, String user, long claimId, Transition t,
++            String reason, int[] batch) throws SQLException {
++        {
+             Rollup.Snapshot before = Rollup.before(c, sheet);
+             Claim current;
+             String person;
+@@ -974,9 +1045,8 @@ public final class ClaimController {
+                 lines.addAll(WatchController.notifyLines(c, sheet, user, current.personId(), person, number));
+             }
+             lines.addAll(Rollup.lines(c, sheet, user, before));
+-            Audit.recordAndCommit(c, lines);
+-            return changed;
+-        });
++            return new StatusChange(changed, lines, "SETTLED".equals(to) ? frozen : null);
++        }
+     }
+ 
+     /** How many days after its settlement a steward may still void a settled claim. */
