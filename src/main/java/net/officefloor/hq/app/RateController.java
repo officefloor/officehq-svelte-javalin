@@ -127,6 +127,7 @@ public final class RateController {
                     ps.executeUpdate();
                 }
             }
+            History.rate(c, sheet, grade, fromDate, pct, toDate);
             String shown = pct.toPlainString();
             String line = Audit.change("RATE_SET", sheet, user, "grade=" + grade, "rate=" + shown);
             if (from != null) {

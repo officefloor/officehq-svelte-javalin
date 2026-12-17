@@ -150,6 +150,7 @@ public final class ClaimController {
             ps.setString(6, Rollup.claimDue(c, sheet, claimId));
             ps.executeUpdate();
         }
+        History.claim(c, sheet, claimId);
     }
 
     /** The claims with their status logs (and the dates they are deferred until, and their proofs counts) loaded. */
@@ -337,10 +338,8 @@ public final class ClaimController {
             // Neither the date it has nor the date it would get may be inside a closed period.
             PeriodController.refuseIfClosed(c, sheet, was);
             PeriodController.refuseIfClosed(c, sheet, f.date());
-            // A retired person's claim may not be moved to a date after their retirement.
-            if (!f.date().equals(was)) {
-                PersonController.refuseIfRetired(c, sheet, personId, f.date());
-            }
+            // No claim of a retired person dated after their retirement may be edited (nor moved there).
+            PersonController.refuseIfRetired(c, sheet, personId, f.date());
             if (!"DRAFT".equals(status)) {
                 throw new ConflictResponse("only a DRAFT claim can be edited; void it and add a new one");
             }
@@ -359,6 +358,7 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
+            History.claim(c, sheet, claimId);
             Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
                     c, sheet, user, before));
             return withLog(c, sheet, f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy));
@@ -894,6 +894,7 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
+            History.claim(c, sheet, claimId);
             String line = withNumber(Audit.change("CLAIM_DEFERRED", sheet, user,
                     "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
                     + " until=" + until;
@@ -973,6 +974,7 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
+            History.claim(c, sheet, claimId);
             String line = withNumber(Audit.change("CLAIM_REASSIGNED", sheet, user,
                     "person=" + to, "amount=" + current.amount(), "date=" + current.date()), current.number())
                     + " from=" + from + " to=" + to;
@@ -1048,6 +1050,7 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
+            History.claim(c, sheet, claimId);
             String line = withNumber(Audit.change("CLAIM_REDATED", sheet, user,
                     "person=" + person, "amount=" + current.amount(), "date=" + date), number)
                     + " old=" + old + " new=" + date;
@@ -1150,6 +1153,7 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
+            History.claim(c, sheet, claimId);
             String number = nextNumber(c, sheet, date);
             LocalDate dueBy = date.plusDays(SettingsController.termsOn(c, sheet, current.personId(), date));
             long newId;

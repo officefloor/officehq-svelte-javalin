@@ -97,7 +97,7 @@ public final class SettingsController {
     }
 
     /** A dated setting's starting value: 1.00 for the floor, 0.00 for the late percent, 14 for the terms; none otherwise. */
-    private static String start(String key) {
+    static String start(String key) {
         return switch (key) {
             case "floor" -> "1.00";
             case "late-pct" -> "0.00";
@@ -256,6 +256,7 @@ public final class SettingsController {
                 ps.setString(4, stored);
                 ps.executeUpdate();
             }
+            History.setting(c, sheet, key, from, stored);
             String now = dated(c, sheet, key).on(today);
             current[0] = now == null ? "" : now;
             String entry = Audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + shown);
@@ -331,6 +332,9 @@ public final class SettingsController {
                 ps.setObject(1, value);
                 ps.setString(2, sheet);
                 ps.executeUpdate();
+            }
+            if (key.equals("policy-date")) {
+                History.setting(c, sheet, key, LocalDate.of(1, 1, 1), shown.isEmpty() ? null : shown);
             }
             // The policy date moves live dues, so the rollup lines follow the setting's own line.
             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("SETTING_CHANGED", sheet, user,

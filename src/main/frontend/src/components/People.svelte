@@ -62,6 +62,8 @@
   let personErrors = $state<Record<number, string>>({});
   // People with a statement still waiting for its answer; a second press meanwhile is ignored.
   const stating = new Set<number>();
+  // The as-of date typed beside each person's statement button (blank: the statement now), by person id.
+  let statementDates = $state<Record<number, string>>({});
   // The retire-from date typed on each person's row (blank: the sheet's today), by person id.
   let retireDates = $state<Record<number, string>>({});
   const retiring = new Set<number>();
@@ -453,8 +455,13 @@
     delete personErrors[person.id];
     delete patronErrors[person.id];
     try {
-      const result = await postJson<{ person: Person; claims: Claim[] }>(`${path}/${person.id}/${action}`, {});
+      const asof = action === 'statement' ? (statementDates[person.id] ?? '').trim() : '';
+      const result = await postJson<{ person: Person; claims: Claim[] }>(
+        `${path}/${person.id}/${action}`,
+        asof ? { asof } : {},
+      );
       if (path !== base) return;
+      if (action === 'statement') statementDates[person.id] = '';
       // The statement does not change the person's version, so an open editor stays valid.
       people = people.map((p) => (p.id === result.person.id ? result.person : p));
       const fresh = new Map(result.claims.map((c) => [c.id, c]));
@@ -828,6 +835,13 @@
           {/each}
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
+            <input
+              data-testid="person-statement-asof"
+              placeholder="yyyy-mm-dd"
+              aria-label="Statement as of"
+              bind:value={statementDates[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
             <button type="button" data-testid="person-unstate" onclick={() => cancelStatement(person)}>Cancel statement</button>
             <input

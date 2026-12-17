@@ -111,14 +111,14 @@ public final class Rollup {
         return all;
     }
 
-    private record Rate(LocalDate from, LocalDate to, BigDecimal pct) { // from: null applies from the start; to: null has no end
+    record Rate(LocalDate from, LocalDate to, BigDecimal pct) { // from: null applies from the start; to: null has no end
     }
 
     private static LocalDate key(Rate r) {
         return r.from() == null ? LocalDate.MIN : r.from();
     }
 
-    private static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+    static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
         Rate best = null;
         for (Rate r : rates) {
             if (r.from() != null && r.from().isAfter(date)) {

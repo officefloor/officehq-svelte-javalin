@@ -4,6 +4,7 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -34,6 +35,14 @@ import java.util.Map;
  * rate on the sheet's today and no counting claim has a figure (frozen, bound or live). The STATEMENT line is
  * {@code name=<name> due-total=<due-total> claims=<count of counting claims>}.
  *
+ * <p>A statement may be taken as of a date ({@code asof}) on or before the sheet's today (a later one is
+ * refused, 422; so is one before the person was added, 409). It binds the claims that counted at the end
+ * of that date to their figures as they stood then ({@link AsOf}: every change made while the sheet's
+ * today was on or before it counts, every later one does not), that date standing in for the sheet's
+ * today in every figure; the person's other claims are unbound. The person shows that date as the
+ * statement date and that day's due-total as the stated total, and the STATEMENT line ends with
+ * {@code asof=<date>}.
+ *
  * <p>Each statement is kept in the {@code statement} table, so a steward can cancel the last one
  * ({@link #cancel}) and the person then shows the one before it.
  */
@@ -50,6 +59,7 @@ public final class StatementController {
         }
         String user = SheetController.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        LocalDate asof = asOf(ctx);
         Map<String, Object> result = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
@@ -69,12 +79,37 @@ public final class StatementController {
                     name = rs.getString(1);
                 }
             }
+            if (asof != null && asof.isAfter(today)) {
+                throw new HttpResponseException(422, "a statement cannot be taken as of a date after the sheet's today");
+            }
+            if (asof != null && !AsOf.present(c, sheet, personId, asof)) {
+                throw new ConflictResponse("this person was not on the sheet on that date");
+            }
             record Bind(long id, boolean stated, BigDecimal figure, boolean na) { // na: bound to n/a, its rate had ended
             }
             List<Bind> binds = new ArrayList<>();
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             boolean kept = false; // a counting claim has a figure (frozen, bound or live)
             int counting = 0;
+            String dueTotal;
+            if (asof != null && asof.isBefore(today)) {
+                // As of an earlier date: the sheet as it stood at its end, that date standing in for today.
+                AsOf.Statement stated = AsOf.statement(c, sheet, personId, asof);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            AsOf.Bind b = stated.binds().get(rs.getLong(1));
+                            binds.add(b == null ? new Bind(rs.getLong(1), false, null, false)
+                                    : new Bind(rs.getLong(1), true, b.figure(), b.na()));
+                        }
+                    }
+                }
+                counting = stated.counting();
+                dueTotal = stated.dueTotal();
+            } else {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by, "
                             + PersonController.countsLive("c") + ", c.stated_na, EXISTS (SELECT 1 FROM rate r3 WHERE r3.sheet_id = c.sheet_id AND r3.grade = "
@@ -121,8 +156,10 @@ public final class StatementController {
                 }
             }
             grade = PersonController.find(c, sheet, personId).grade(); // the grade in force on today
-            String dueTotal = kept || hasRate(c, sheet, grade, today)
+            dueTotal = kept || hasRate(c, sheet, grade, today)
                     ? SettingsController.capped(total, SettingsController.cap(c, sheet)).toPlainString() : "n/a";
+            }
+            LocalDate stmtDate = asof != null ? asof : today;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ?, stated_na = ? WHERE id = ? AND sheet_id = ?")) {
                 for (Bind b : binds) {
@@ -135,11 +172,12 @@ public final class StatementController {
                 }
                 ps.executeBatch();
             }
+            History.claimsOf(c, sheet, personId);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ? "
                             + "WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, dueTotal);
-                ps.setDate(2, Date.valueOf(today));
+                ps.setDate(2, Date.valueOf(stmtDate));
                 ps.setLong(3, personId);
                 ps.setString(4, sheet);
                 ps.executeUpdate();
@@ -148,14 +186,17 @@ public final class StatementController {
                     "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
                             + "SELECT sheet_id, id, statement_count, ?, ? FROM person WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, dueTotal);
-                ps.setDate(2, Date.valueOf(today));
+                ps.setDate(2, Date.valueOf(stmtDate));
                 ps.setLong(3, personId);
                 ps.setString(4, sheet);
                 ps.executeUpdate();
             }
             Map<String, Object> view = view(c, sheet, personId);
-            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("STATEMENT", sheet, user,
-                    "name=" + name, "due-total=" + dueTotal, "claims=" + counting), c, sheet, user, before));
+            String line = Audit.change("STATEMENT", sheet, user, "name=" + name, "due-total=" + dueTotal, "claims=" + counting);
+            if (asof != null) {
+                line += " asof=" + asof;
+            }
+            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return view;
         });
         ctx.json(result);
@@ -223,6 +264,7 @@ public final class StatementController {
                 ps.setLong(2, personId);
                 ps.executeUpdate();
             }
+            History.claimsOf(c, sheet, personId);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ? "
                             + "WHERE id = ? AND sheet_id = ?")) {
@@ -245,6 +287,23 @@ public final class StatementController {
             return view;
         });
         ctx.json(result);
+    }
+
+    /** The as-of date in the request body ({@code asof}); null when blank or absent. Refused (400) when not a date. */
+    private static LocalDate asOf(Context ctx) {
+        if (ctx.body().isBlank()) {
+            return null;
+        }
+        Object raw = ctx.bodyAsClass(Map.class).get("asof");
+        String text = raw == null ? "" : raw.toString().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BadRequestResponse("the as-of date must be a date (yyyy-mm-dd), or blank for now");
+        }
     }
 
     /** The person and their claims (newest first), as a statement's answer carries them. */

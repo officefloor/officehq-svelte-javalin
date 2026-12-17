@@ -216,6 +216,14 @@ public final class PersonController {
     /** Record the person's grade from a date (null: from the start), replacing one from the same date. */
     private static void recordGrade(Connection c, long personId, LocalDate from, String grade) throws SQLException {
         java.sql.Date date = from == null ? null : java.sql.Date.valueOf(from);
+        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM person WHERE id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    History.grade(c, rs.getString(1), personId, date, grade);
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE person_grade SET grade = ? WHERE person_id = ? AND from_date IS NOT DISTINCT FROM ?")) {
             ps.setString(1, grade);
@@ -309,12 +317,13 @@ public final class PersonController {
     static Person insert(Connection c, String sheet, String name, String grade, Integer terms) throws SQLException {
         requireNameFree(c, sheet, name, null);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, grade, terms, added_on) VALUES (?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, name);
             ps.setString(3, grade);
             ps.setObject(4, terms, java.sql.Types.INTEGER);
+            ps.setDate(5, java.sql.Date.valueOf(SheetController.today(c, sheet)));
             executeUnique(ps);
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -436,6 +445,7 @@ public final class PersonController {
                 ps.setString(3, sheet);
                 ps.executeUpdate();
             }
+            History.retire(c, sheet, personId, from);
             Person after = find(c, sheet, personId);
             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_RETIRED", sheet, user,
                     "name=" + person.name(), "from=" + from), c, sheet, user, before));
@@ -465,10 +475,11 @@ public final class PersonController {
                 throw new HttpResponseException(422, "the to-date is before the from-date");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
+                    "INSERT INTO person_hold (person_id, from_date, to_date, made_on) VALUES (?, ?, ?, ?)")) {
                 ps.setLong(1, personId);
                 ps.setDate(2, java.sql.Date.valueOf(from));
                 ps.setDate(3, toDate == null ? null : java.sql.Date.valueOf(toDate));
+                ps.setDate(4, java.sql.Date.valueOf(SheetController.today(c, sheet)));
                 ps.executeUpdate();
             }
             Person after = find(c, sheet, personId);
