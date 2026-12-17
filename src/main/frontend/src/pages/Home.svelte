@@ -14,6 +14,7 @@
   import Pools from '../components/Pools.svelte';
   import Crews from '../components/Crews.svelte';
   import Summary from '../components/Summary.svelte';
+  import Duplicates from '../components/Duplicates.svelte';
   import Dashboard from '../components/Dashboard.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
@@ -221,6 +222,7 @@
       <ImportOpenings sheet={session.sheet} />
       <People sheet={session.sheet} />
       <Summary />
+      <Duplicates />
       <Dashboard />
       <TreeSearch sheet={session.sheet} />
       <AuditViewer sheet={session.sheet} />
