@@ -275,7 +275,7 @@ public final class ClaimController {
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
                     : current.stated() && current.statedDue() != null
                     ? new BigDecimal(current.statedDue())
-                    : due(new BigDecimal(current.amount()), pct);
+                    : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet));
             // Clerk limit: a clerk settles only a claim whose due is at or below it (no due is within any).
             if (t == Transition.SETTLE && frozen != null
                     && !SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
@@ -336,6 +336,12 @@ public final class ClaimController {
     /** The due on an amount at a percent, rounded half to even to cents; null without a rate. */
     static BigDecimal due(BigDecimal amount, BigDecimal pct) {
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    /** A claim's live due: its due at the percent, but at least the sheet's floor; null without a rate. */
+    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor) {
+        BigDecimal due = due(amount, pct);
+        return due == null || floor == null ? due : due.max(floor.setScale(2));
     }
 
     /** An amount with two decimals; null stays null. */

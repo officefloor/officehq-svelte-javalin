@@ -42,6 +42,7 @@ public final class StatementController {
         Map<String, Object> result = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
+            BigDecimal floor = SettingsController.floor(c, sheet);
             String name;
             String grade;
             try (PreparedStatement ps = c.prepareStatement(
@@ -83,7 +84,7 @@ public final class StatementController {
                         BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
                         BigDecimal figure = settled != null ? settled
                                 : bound != null ? bound
-                                : ClaimController.due(rs.getBigDecimal(3), rs.getBigDecimal(7));
+                                : ClaimController.liveDue(rs.getBigDecimal(3), rs.getBigDecimal(7), floor);
                         if (settled != null || bound != null) {
                             kept = true;
                         }

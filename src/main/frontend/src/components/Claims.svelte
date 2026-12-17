@@ -19,13 +19,14 @@
   /**
    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
    * last statement bound it to, otherwise its amount at the rate of the person's grade in force on
-   * the claim's date (`rates` are that grade's rates); null (n/a) when none is there.
+   * the claim's date (`rates` are that grade's rates), at least the sheet's floor (`floor`, in
+   * cents); null (n/a) when none is there.
    */
-  export function claimDueCents(claim: Claim, rates: Rate[]): number | null {
+  export function claimDueCents(claim: Claim, rates: Rate[], floor: number): number | null {
     if (claim.due !== null) return cents(claim.due);
     if (claim.stated && claim.statedDue !== null) return cents(claim.statedDue);
     const rate = rates.length === 0 ? undefined : rateOn(rates, rates[0].grade, claim.date);
-    return rate === undefined ? null : dueCents(cents(claim.amount), rate);
+    return rate === undefined ? null : Math.max(dueCents(cents(claim.amount), rate), floor);
   }
 
 </script>
@@ -42,6 +43,7 @@
     personId,
     claims,
     rates,
+    floor,
     periods,
     onsaved,
   }: {
@@ -49,6 +51,7 @@
     personId: number;
     claims: Claim[];
     rates: Rate[]; // the person's grade's rates, each with its from-date
+    floor: number; // the sheet's floor in cents: the least a live due may be
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
     onsaved: (claim: Claim) => void;
   } = $props();
@@ -67,7 +70,7 @@
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
   function dueOf(claim: Claim): string {
-    const due = claimDueCents(claim, rates);
+    const due = claimDueCents(claim, rates, floor);
     return due === null ? 'n/a' : formatCents(due);
   }
 

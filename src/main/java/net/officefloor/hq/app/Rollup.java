@@ -22,7 +22,7 @@ import java.util.Objects;
  * <li>A person's claimed is the sum of the amounts of their counting (OPEN or SETTLED) claims.</li>
  * <li>A person's due-total is the sum of their counting claims' figures (a settled claim's frozen
  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
- * the person's grade in force on the claim's date; none counts as 0.00). It is n/a when the grade
+ * the person's grade in force on the claim's date, at least the sheet's floor; none counts as 0.00). It is n/a when the grade
  * has no rate in force on the sheet's today and no counting claim keeps a frozen or bound figure.</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
  * <li>While a person is held, their OPEN claims count in none of these (nor in a period's
@@ -118,6 +118,7 @@ public final class Rollup {
      */
     static BigDecimal dueBetween(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         Map<String, List<Rate>> rates = rates(c, sheet);
+        BigDecimal floor = SettingsController.floor(c, sheet);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.grade, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due FROM claim c "
@@ -130,7 +131,7 @@ public final class Rollup {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     BigDecimal figure = figure(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getBigDecimal(4),
-                            rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates.getOrDefault(rs.getString(1), List.of()));
+                            rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates.getOrDefault(rs.getString(1), List.of()), floor);
                     if (figure != null) {
                         total = total.add(figure);
                     }
@@ -142,14 +143,14 @@ public final class Rollup {
 
     /** A counting claim's figure: its frozen due, else its bound figure, else its live due; null for none. */
     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound,
-            List<Rate> gradeRates) {
+            List<Rate> gradeRates, BigDecimal floor) {
         if (settled != null) {
             return settled;
         }
         if (bound != null) {
             return bound;
         }
-        return ClaimController.due(amount, rateOn(gradeRates, date));
+        return ClaimController.liveDue(amount, rateOn(gradeRates, date), floor);
     }
 
     private static Map<String, List<Rate>> rates(Connection c, String sheet) throws SQLException {
@@ -170,6 +171,7 @@ public final class Rollup {
     private static Snapshot snapshot(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         Map<String, List<Rate>> rates = rates(c, sheet);
+        BigDecimal floor = SettingsController.floor(c, sheet);
         final class Acc {
             String name;
             String grade;
@@ -206,7 +208,7 @@ public final class Rollup {
                     BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
                     a.claimed = a.claimed.add(amount);
                     BigDecimal figure = figure(amount, rs.getDate(3).toLocalDate(), settled, bound,
-                            rates.getOrDefault(a.grade, List.of()));
+                            rates.getOrDefault(a.grade, List.of()), floor);
                     if (settled != null || bound != null) {
                         a.kept = true;
                     }
