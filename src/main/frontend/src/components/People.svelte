@@ -62,6 +62,9 @@
   // The retire-from date typed on each person's row (blank: the sheet's today), by person id.
   let retireDates = $state<Record<number, string>>({});
   const retiring = new Set<number>();
+  // The people the signed-in user watches, by id (re-read on every load).
+  let watched = $state<Set<number>>(new Set());
+  const watchToggling = new Set<number>();
   const holding = new Set<number>();
   // The hold from- and to-dates typed on each person's row (blank from: the sheet's today; blank to: open-ended).
   let holdFrom = $state<Record<number, string>>({});
@@ -472,6 +475,26 @@
     }
   }
 
+  async function toggleWatch(person: Person): Promise<void> {
+    if (watchToggling.has(person.id)) return;
+    watchToggling.add(person.id);
+    const path = base;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    try {
+      const result = await postJson<{ personId: number; watched: boolean }>(`${path}/${person.id}/watch`, {});
+      if (path !== base) return;
+      const next = new Set(watched);
+      if (result.watched) next.add(person.id);
+      else next.delete(person.id);
+      watched = next;
+    } catch {
+      if (path === base) personErrors[person.id] = 'The watch could not be changed.';
+    } finally {
+      watchToggling.delete(person.id);
+    }
+  }
+
   async function addHold(person: Person): Promise<void> {
     if (holding.has(person.id)) return;
     holding.add(person.id);
@@ -500,9 +523,11 @@
     const ratesPath = `/api/sheets/${encodeURIComponent(sheetId)}/rates`;
     const periodsPath = `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
     const patronsPath = `/api/sheets/${encodeURIComponent(sheetId)}/patrons`;
+    const watchesPath = `/api/sheets/${encodeURIComponent(sheetId)}/watches`;
     void loaded;
     let current = true;
     people = [];
+    watched = new Set();
     claims = [];
     rateList = [];
     periods = [];
@@ -521,14 +546,15 @@
     settleResult = null;
     settleError = '';
     resetForm();
-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath)])
-      .then(([list, claimList, rateRows, periodRows, patronRows]) => {
+    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath)])
+      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds]) => {
         if (current) {
           people = list;
           claims = claimList;
           rateList = rateRows;
           periods = periodRows;
           patronLinks = patronRows;
+          watched = new Set(watchIds);
         }
       })
       .catch(() => {
@@ -708,7 +734,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -725,6 +751,7 @@
           <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
           <td data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+          <td data-testid="person-watched">{watched.has(person.id) ? 'yes' : 'no'}</td>
           <td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>
           <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((p) => p.name).join(', ')}</td>
           <td data-testid="person-backing">{formatCents(backing(person.id))}</td>
@@ -741,6 +768,7 @@
               bind:value={retireDates[person.id]}
               oninput={() => delete personErrors[person.id]}
             />
+            <button type="button" data-testid="person-watch" onclick={() => toggleWatch(person)}>{watched.has(person.id) ? 'Unwatch' : 'Watch'}</button>
             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
             <ul data-testid="person-holds">
               {#each person.holds as h, i (i)}

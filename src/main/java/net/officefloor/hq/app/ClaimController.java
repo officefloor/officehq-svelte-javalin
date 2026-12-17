@@ -594,7 +594,14 @@ public final class ClaimController {
             log(c, sheet, claimId, to, user);
             Claim changed = withLog(c, sheet, new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), to, number,
                     money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects(), current.listOrder(), current.dueBy()));
-            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+            List<String> lines = new ArrayList<>();
+            lines.add(line);
+            // Settled, approved or re-settled: each user watching the person is notified, in watch order.
+            if ("SETTLED".equals(to)) {
+                lines.addAll(WatchController.notifyLines(c, sheet, user, current.personId(), person, number));
+            }
+            lines.addAll(Rollup.lines(c, sheet, user, before));
+            Audit.recordAndCommit(c, lines);
             return changed;
         });
     }
