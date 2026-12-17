@@ -42,7 +42,7 @@ export type Claim = { id: number; personId: number;
   lines: string[];
   /** The date an OPEN claim was deferred until; null when never deferred. See `deferred`. */
   deferredUntil: string | null;
-  /** Held: an OPEN or PENDING held claim counts in no live total, as a held person's claims do,
+  /** Held: an OPEN or PENDING held claim counts in no live due total (it stays in claimed), as a held person's claims do,
    *  unless a statement binds it. */
   held: boolean;
   /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
@@ -110,6 +110,14 @@ function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
   return status === 'SETTLED'
     || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
       && (bound(c) || !live(c) || (!c.held && !retiredBy(p, session.today) && !p.holds.some((h) => covers(h, c.date)))));
+}
+
+/** Whether the claim counts toward claimed: as `counts`, except that a hold (the person's or the
+ *  claim's) does not take it out; retirement still does. */
+export function countsClaimed(c: Claim, p: Person): boolean {
+  return c.status === 'SETTLED'
+    || ((c.status === 'OPEN' || c.status === 'PENDING') && !deferred(c, session.today)
+      && (bound(c) || !retiredBy(p, session.today)));
 }
 
 /** Whether the sheet's today has reached the person's retirement date: from then on their OPEN and
@@ -495,9 +503,10 @@ export function money(total: number): string {
 }
 
 /** The sum of a person's counted (OPEN, PENDING and SETTLED) claims' amounts, in cents, leaving
- *  out corrections (claims that correct another). */
+ *  out corrections (claims that correct another). A hold (the person's or the claim's) does not take
+ *  a claim out of claimed: only its due leaves the totals while held. */
 export function claimedCents(p: Person): number {
-  return counted(p).filter((c) => !c.corrects).reduce((sum, c) => sum + cents(c.amount), 0);
+  return p.claims.filter((c) => countsClaimed(c, p)).filter((c) => !c.corrects).reduce((sum, c) => sum + cents(c.amount), 0);
 }
 
 export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string, corrects: string, ref: string, tags = ''): Promise<void> {

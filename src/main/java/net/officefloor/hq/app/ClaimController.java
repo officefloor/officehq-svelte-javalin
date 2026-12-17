@@ -2253,6 +2253,22 @@ public final class ClaimController {
         return status;
     }
 
+    /**
+     * Whether the claim counts toward claimed: as {@link #counts}, except that a hold (the person's
+     * or the claim's) does not take it out; only its due leaves the totals while held. Retirement
+     * still takes it out.
+     */
+    static boolean countsClaimed(Claim claim, List<PersonController.Hold> holds) {
+        String status = claim.status();
+        if ("SETTLED".equals(status)) {
+            return true;
+        }
+        if (!"OPEN".equals(status) && !"PENDING".equals(status) || claim.deferred()) {
+            return false;
+        }
+        return bound(claim) || holds.stream().noneMatch(h -> h == PersonController.RETIRED);
+    }
+
     private static boolean countsAs(Claim claim, String status, List<PersonController.Hold> holds) {
         if ("SETTLED".equals(status)) {
             return true;
