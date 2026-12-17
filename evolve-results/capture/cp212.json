@@ -1,0 +1,68 @@
+{
+  "checkpoint": 212,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp212_score-without-corrections",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    209
+  ],
+  "replaced_tests": [
+    "cp209_score.spec.ts::score"
+  ],
+  "request": {
+    "spec": "The score's settled figures now leave out corrections: only SETTLED claims that correct nothing\ncount toward it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe score's settled figures now leave out corrections: only SETTLED claims that correct nothing\ncount toward it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "90fb4b8302fd5633f8cafabf6e138b2b1c73a3d6",
+  "reset_sha": "",
+  "preagent_sha": "76d80a66552e2cbfa9489f6cf7a40cddbdd1b527",
+  "prev_sha": "76d80a66552e2cbfa9489f6cf7a40cddbdd1b527",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.27064440000000006,
+    "input_tokens": 16,
+    "output_tokens": 2394,
+    "cache_read_tokens": 196582,
+    "cache_creation_tokens": 22923,
+    "num_turns": 8,
+    "duration_ms": 751098,
+    "duration_api_ms": 29470,
+    "model": "claude-opus-5-5",
+    "session_id": "3aa11831-9889-4f32-9a87-40eab14345fa",
+    "stop_reason": "success",
+    "result_text": "Corrections no longer count toward a person's score: only SETTLED claims that correct nothing make up its settled figure. `bin/e2e` passes, 4 of 4 tests.\n\nI changed the score in the two places it is worked out, so the screen and the server agree:\n\n- **Screen:** in `src/main/frontend/src/rates.svelte.ts`, a new helper, `scoreSettledCents`, adds up the settled claims that correct nothing, and `personScore` now uses it.\n- **Server:** in `src/main/java/net/officefloor/hq/app/Rollup.java`, the score's settled sum now skips claims that correct another one. That is also where the `SCORE` audit lines get their value.\n\nThe person's settled-total (`settledCents`) still includes corrections, as before. Only the score leaves them out. In the test's first example, Ada's settled 3000.00 claim scores 3 and band HIGH, and her settled \u22121000.00 correction no longer lowers it.\n\nNo stored data or schema changes were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.27064440000000006,
+        "num_turns": 8,
+        "duration_ms": 751098,
+        "duration_api_ms": 29470,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp212.agent.jsonl",
+  "agent_diff_file": "cp212.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
