@@ -52,8 +52,8 @@ import java.util.regex.Pattern;
  * the claim's date leave it as it is.
  *
  * <p>Late charge: an OPEN claim past its due-by gains the sheet's
- * late percent of its figure (its bound figure, else its live due) for every full 30 days it is
- * overdue, rounded like a due and added on top ({@link Late}). A statement never binds the charge:
+ * late percent in force on each 30-day boundary (due-by plus 30, 60 ... days) of its figure (its bound figure,
+ * else its live due) for every full 30 days it is overdue, each rounded like a due, summed and added on top ({@link Late}). A statement never binds the charge:
  * it keeps following the sheet's today. Settling freezes the figure with its charge.
  *
  * <p>Opening a claim records who opened it ({@code openedBy}); voiding clears it. Four eyes: the
@@ -950,8 +950,8 @@ public final class ClaimController {
 
         /**
          * A counting claim's figure with its late charge on top: an OPEN claim whose due-by is before
-         * today gains the late percent in force on the claim's date ({@code date}) of its figure for every
-         * full 30 days it is overdue. Null stays null.
+         * today gains, for every full 30 days it is overdue, the late percent in force on that boundary date
+         * (the due-by plus 30, 60, 90 ... days) of its figure, each rounded like the claim, added up. Null stays null.
          */
         BigDecimal withCharge(String status, LocalDate date, LocalDate dueBy, BigDecimal figure, RoundingMode mode) {
             // A correction's figure (below zero) gains no late charge.
@@ -962,7 +962,15 @@ public final class ClaimController {
             if (periods <= 0) {
                 return figure;
             }
-            return figure.add(due(figure, pcts.moneyOn(date).multiply(BigDecimal.valueOf(periods)), mode));
+            // Each full 30 days overdue charges the percent in force on its boundary date, rounded on its own.
+            BigDecimal charge = BigDecimal.ZERO.setScale(2);
+            for (long n = 1; n <= periods; n++) {
+                BigDecimal pct = pcts.moneyOn(dueBy.plusDays(30 * n));
+                if (pct != null && pct.signum() != 0) {
+                    charge = charge.add(due(figure, pct, mode));
+                }
+            }
+            return figure.add(charge);
         }
     }
 

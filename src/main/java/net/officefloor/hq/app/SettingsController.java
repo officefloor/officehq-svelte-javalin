@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  * cannot be settled or approved while it has no proofs; blank for none) are dated ({@link Dated}): each save records its value from a from-date (blank: the sheet's today),
  * keeping those already recorded. A claim takes the floor, late percent and terms in force on its
  * date; the clerk limit and the cap are those in force on the sheet's today.
- * <p> The late percent ({@code late-pct}) is charged on an overdue claim's figure for
+ * <p> The late percent ({@code late-pct}) in force on each 30-day boundary (the due-by plus 30, 60 ... days) is charged on an overdue claim's figure for
  * every full 30 days it is overdue: a percent from 0.00 to 100.00 with up to two decimals (never
  * blank), 0.00 before any is recorded. The policy date ({@code policy-date}) decides how claims round (see
  * {@link ClaimController.Rounding}): a date (yyyy-mm-dd), or blank for the sheet's today. Period
@@ -496,7 +496,7 @@ public final class SettingsController {
         return dated(c, sheet, "proof-threshold");
     }
 
-    /** The sheet's late percents: a claim is charged the one in force on its date for every full 30 days overdue. */
+    /** The sheet's late percents: an overdue claim is charged, for every full 30 days, the one in force on that boundary date. */
     static Dated latePcts(Connection c, String sheet) throws SQLException {
         return dated(c, sheet, "late-pct");
     }

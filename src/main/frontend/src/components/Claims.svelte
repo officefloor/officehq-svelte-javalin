@@ -113,13 +113,24 @@
     return Math.round((utc(to) - utc(from)) / 86_400_000);
   }
 
-  /** The late charge in cents on an OPEN claim's figure: the late percent in force on its date for every full 30 days overdue. */
+  /** A date (yyyy-mm-dd) some days later. */
+  function addDays(date: string, days: number): string {
+    const [y, m, d] = date.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+  }
+
+  /** The late charge in cents on an OPEN claim's figure: for every full 30 days overdue, the late percent in force on that boundary date. */
   function lateCents(claim: Claim, figure: number, late: Late, halfUp: boolean): number {
     if (!isOpen(claim) || figure < 0) return 0; // a correction gains no late charge
     const periods = Math.floor(daysBetween(claim.dueBy, late.today) / 30);
     if (periods <= 0) return 0;
-    const pct = (cents(valueOn(late.pct, claim.date, START_LATE_PCT)) * periods).toString().padStart(3, '0');
-    return dueCents(figure, `${pct.slice(0, -2)}.${pct.slice(-2)}`, halfUp);
+    // Each full 30 days charges the percent in force on its boundary date (due-by + 30, 60 ... days), rounded on its own.
+    let charge = 0;
+    for (let n = 1; n <= periods; n++) {
+      const pct = valueOn(late.pct, addDays(claim.dueBy, 30 * n), START_LATE_PCT);
+      if (cents(pct) !== 0) charge += dueCents(figure, pct, halfUp);
+    }
+    return charge;
   }
 
   /**
