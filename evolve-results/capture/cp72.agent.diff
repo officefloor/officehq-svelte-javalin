@@ -1,0 +1,101 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8210bacc..476c9a45 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -89,7 +89,8 @@
+   let settleResult = $state<{ settled: number; refused: number } | null>(null);
+   let settleError = $state('');
+   let bulkSettling = $state(false);
+-  // Retired people are kept (their claims count in every total) but listed only when asked for.
++  // Retired people are kept (their settled and statement-bound claims count in every total; their other open
++  // ones too until their retirement date is reached) but listed only when asked for.
+   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
+ 
+   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
+@@ -100,12 +101,19 @@
+   function heldOn(c: Claim): boolean {
+     return (holdsOf.get(c.personId) ?? []).some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
+   }
++  const retiredFromOf = $derived(new Map(people.map((p) => [p.id, p.retiredFrom])));
++  // Whether the claim's person has reached their retirement date (the sheet's today on or after it).
++  function retiredReached(c: Claim): boolean {
++    const from = retiredFromOf.get(c.personId) ?? null;
++    return from !== null && from <= session.today;
++  }
+   // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim dated
+-  // within a hold of its person, unless a statement binds it; nor a deferred one.
++  // within a hold of its person, or of a person whose retirement date is reached, unless a statement
++  // binds it; nor a deferred one.
+   function live(c: Claim): boolean {
+     if (!counts(c) || deferred(c, session.today)) return false;
+     if (!isOpen(c) || (c.stated && c.status === 'OPEN')) return true;
+-    return !heldOn(c);
++    return !heldOn(c) && !retiredReached(c);
+   }
+ 
+   // Whether a claim counts in a period's live figures: by the status it had at the end of the period's
+@@ -117,7 +125,7 @@
+     if (status === 'SETTLED') return true;
+     if (status !== 'OPEN' && status !== 'PENDING') return false;
+     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
+-    return (c.stated && status === 'OPEN') || !isOpen(c) || !heldOn(c);
++    return (c.stated && status === 'OPEN') || !isOpen(c) || (!heldOn(c) && !retiredReached(c));
+   }
+ 
+   // Whether a person is active: an open (OPEN or PENDING) claim that counts in the live totals, dated
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 83699b4e..9f809815 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -89,14 +89,25 @@ public final class PersonController {
+                 + claim + ".claim_date AND (h.to_date IS NULL OR h.to_date >= " + claim + ".claim_date))";
+     }
+ 
++    /**
++     * SQL true when the claim {@code claim} (its alias) belongs to a person whose retirement date has
++     * been reached: the sheet's today is on or after it.
++     */
++    static String retiredReached(String claim) {
++        return "EXISTS (SELECT 1 FROM person rp JOIN sheet rs ON rs.id = rp.sheet_id WHERE rp.id = " + claim
++                + ".person_id AND rp.retired_from IS NOT NULL AND rp.retired_from <= rs.today)";
++    }
++
+     /**
+      * SQL true when the claim {@code claim} (its alias) counts in the live totals: SETTLED, or open
+-     * (OPEN or PENDING) and either bound by a statement or dated within none of its person's holds;
++     * (OPEN or PENDING) and either bound by a statement or dated within none of its person's holds
++     * and its person's retirement date not yet reached ({@link #retiredReached});
+      * and not deferred ({@link #deferred}).
+      */
+     static String countsLive(String claim) {
+         return "((" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("
+-                + claim + ".stated AND " + claim + ".status = 'OPEN') OR NOT " + heldOn(claim) + ")))"
++                + claim + ".stated AND " + claim + ".status = 'OPEN') OR (NOT " + heldOn(claim) + " AND NOT "
++                + retiredReached(claim) + "))))"
+                 + " AND NOT " + deferred(claim) + ")";
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d6d4609d..3323ba64 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -32,7 +32,8 @@ import java.util.Objects;
+  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
+  * <li>A person's open (OPEN or PENDING) claims dated within one of their holds (from its from-date to its
+  * to-date, if any) count in none of these (nor in a period's due-total), unless bound by a statement;
+- * their other claims still do.</li>
++ * their other claims still do. So too all of a person's open claims once their retirement date is
++ * reached (the sheet's today on or after it).</li>
+  * </ul>
+  *
+  * <p>A change takes a {@link #before} snapshot first (which locks the sheet, so changes to one sheet
+@@ -200,7 +201,8 @@ public final class Rollup {
+     private static String countedAtEnd(String claim) {
+         String at = statusAtEnd(claim);
+         return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND ((" + claim + ".stated AND "
+-                + at + " = 'OPEN') OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR NOT " + PersonController.heldOn(claim) + ")))"
++                + at + " = 'OPEN') OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR (NOT " + PersonController.heldOn(claim)
++                + " AND NOT " + PersonController.retiredReached(claim) + "))))"
+                 + " AND NOT " + PersonController.deferred(claim) + ")";
+     }
+ 
