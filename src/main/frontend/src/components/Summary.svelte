@@ -7,6 +7,7 @@
   import { STATUSES, statusCount, reviewLateCount, sheetClassicDueCents } from '../totals';
   import { tags, tagDueCents, claimMonths, monthDueCents } from '../tags.svelte';
   import { voidReasons } from '../voidReasons.svelte';
+  import { getJson } from '../api/http';
 
   // Per grade: the people on it today (retired people excluded) and their due-totals added up,
   // skipping those with no rate — as the list and the sheet's due-total do.
@@ -16,6 +17,40 @@
       return { grade: g, count: on.length, active: on.filter((p) => active(p, session.today)).length, due: on.reduce((sum, p) => sum + (personDue(p, session.today) ?? 0), 0) };
     }),
   );
+
+  // Comparison with another sheet: per grade of this sheet, its due-total here and there (0.00 for
+  // a grade the other sheet has no one on); no lines for a sheet that does not exist.
+  let compareInput = $state('');
+  let compareError = $state('');
+  let comparing = $state(false);
+  let compared = $state<{ from: string; sheet: string; gradeDue: Record<string, string> } | null>(null);
+  let compareLines = $derived(
+    compared === null || compared.from !== session.sheet ? [] : byGrade.map((g) => ({ grade: g.grade, mine: money(g.due), theirs: compared!.gradeDue[g.grade] ?? '0.00' })),
+  );
+
+  async function compare(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (comparing || session.sheet === null) return;
+    compareError = '';
+    compared = null;
+    const from = session.sheet;
+    const other = compareInput.trim();
+    if (other === '') {
+      compareError = 'Enter the id of the sheet to compare with.';
+      return;
+    }
+    comparing = true;
+    try {
+      const res = await getJson<{ exists: boolean; gradeDue: Record<string, string> }>(
+        `/api/sheets/${encodeURIComponent(from)}/compare?other=${encodeURIComponent(other)}`,
+      );
+      compared = res.exists ? { from, sheet: other, gradeDue: res.gradeDue } : null;
+    } catch (e) {
+      compareError = (e as Error).message;
+    } finally {
+      comparing = false;
+    }
+  }
 
   // Per period (by from-date): its due-total, as the period list shows it, and its change from the
   // period before it — none for the earliest.
@@ -66,6 +101,16 @@
       {/each}
     </tbody>
   </table>
+  <form onsubmit={compare}>
+    <label>Compare with sheet <input data-testid="compare-sheet" bind:value={compareInput} oninput={() => (compareError = '')} /></label>
+    <button type="submit" data-testid="compare" disabled={comparing}>Compare</button>
+    {#if compareError}<span class="error" data-testid="compare-error">{compareError}</span>{/if}
+  </form>
+  <ul data-testid="compare-lines">
+    {#each compareLines as l (l.grade)}
+      <li data-testid="compare-line">{l.grade} {fig(l.mine)} {fig(l.theirs)}</li>
+    {/each}
+  </ul>
   <table>
     <thead><tr><th>Period</th><th>Due</th><th>Change</th></tr></thead>
     <tbody>

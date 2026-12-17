@@ -179,6 +179,49 @@ public final class SheetController {
         return Map.of("members", members, "gradeDue", gradeDue, "statuses", statuses);
     }
 
+    /**
+     * GET /api/sheets/{id}/compare?other=X — the other sheet's figures to compare this sheet with:
+     * whether it exists and, per grade, the due-totals of the people on it on its own today
+     * (retired people left out; none counted as 0), as its summary shows them. As of a date, the
+     * other sheet is taken as it stood at the end of that date. Reads only.
+     */
+    public static void compare(Context ctx) throws SQLException {
+        String other = ctx.queryParam("other") == null ? "" : ctx.queryParam("other").trim();
+        if (other.isEmpty()) {
+            throw new BadRequestResponse("Enter the id of the sheet to compare with.");
+        }
+        LocalDate asOf = null;
+        if (Database.isAsOf()) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                asOf = today(c, sheetId(ctx));
+            }
+        }
+        LocalDate date = asOf;
+        ctx.json(Database.now(() -> {
+            boolean exists;
+            try (Connection p = Database.primary().getConnection();
+                    PreparedStatement ps = p.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+                ps.setString(1, other);
+                try (ResultSet rs = ps.executeQuery()) {
+                    exists = rs.next();
+                }
+            }
+            Map<String, String> gradeDue = new java.util.TreeMap<>();
+            if (exists) {
+                Rollup.Snapshot s = date == null ? Rollup.snapshot(other) : AsOf.snapshot(other, date);
+                Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+                for (Rollup.Figures f : s.people().values()) {
+                    if (!f.retired() && f.grade() != null) {
+                        java.math.BigDecimal d = "n/a".equals(f.due()) ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(f.due());
+                        grades.merge(f.grade(), d, java.math.BigDecimal::add);
+                    }
+                }
+                grades.forEach((g, d) -> gradeDue.put(g, ClaimController.money(d)));
+            }
+            return Map.of("exists", exists, "gradeDue", gradeDue);
+        }));
+    }
+
     /** The sheet's today: the date every date decision and default date on the sheet uses. */
     public static LocalDate today(Connection c, String sheetId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
