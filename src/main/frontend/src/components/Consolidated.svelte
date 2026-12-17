@@ -1,7 +1,8 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { people, money, cents, GRADES, gradeOn, retired, nameKey } from '../people.svelte';
-  import { personDue, overdueCents } from '../rates.svelte';
+  import { personDue, overdueCents, settledCents, openCents } from '../rates.svelte';
+  import { personCutCents, trimmedCutTotal } from '../pools.svelte';
   import { session } from '../session.svelte';
   import { STATUSES, statusCount, trimmedSum } from '../totals';
 
@@ -14,11 +15,17 @@
     ...own.map((p) => ({
       due: personDue(p, session.today),
       overdue: overdueCents(p, session.today),
+      settled: settledCents(p),
+      open: openCents(p),
+      cut: personCutCents(p.id),
       keys: [nameKey(p.name), ...p.aliases.map(nameKey)],
     })),
     ...session.descendants.members.map((m) => ({
       due: m.due === 'n/a' ? null : cents(m.due),
       overdue: cents(m.overdue),
+      settled: cents(m.settled ?? '0.00'),
+      open: cents(m.open ?? '0.00'),
+      cut: BigInt(cents(m.cut ?? '0.00')),
       keys: m.keys,
     })),
   ]);
@@ -41,6 +48,9 @@
   // Trimmed once over every person of the tree (n/a is no figure).
   let dueTotal = $derived(money(trimmedSum(members.map((m) => m.due).filter((d): d is number => d !== null))));
   let overdueTotal = $derived(money(trimmedSum(members.map((m) => m.overdue))));
+  let settledTotal = $derived(money(trimmedSum(members.map((m) => m.settled))));
+  let openTotal = $derived(money(trimmedSum(members.map((m) => m.open))));
+  let cutTotal = $derived(trimmedCutTotal(members.map((m) => m.cut)));
 
   // Per grade: the due-totals of the people on it on each sheet's today (retired people left out),
   // added up over the tree — as the summary shows them per sheet.
@@ -63,6 +73,9 @@
   <span>People <strong data-testid="consolidated-people-count">{peopleCount}</strong></span>
   <span>Due <strong data-testid="consolidated-due-total">{fig(dueTotal)}</strong></span>
   <span>Overdue <strong data-testid="consolidated-overdue-total">{fig(overdueTotal)}</strong></span>
+  <span>Settled <strong data-testid="consolidated-settled-total">{fig(settledTotal)}</strong></span>
+  <span>Open <strong data-testid="consolidated-open-total">{fig(openTotal)}</strong></span>
+  <span>Cut <strong data-testid="consolidated-cut-total">{fig(cutTotal)}</strong></span>
   <table>
     <thead><tr><th>Grade</th><th>Due</th></tr></thead>
     <tbody>

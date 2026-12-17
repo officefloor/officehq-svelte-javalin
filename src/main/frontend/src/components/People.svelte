@@ -6,7 +6,7 @@
   import { settings } from '../settings.svelte';
   import { crewmateIds } from '../crews.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
-  import { sheetDueCents, sheetOverdueCents } from '../totals';
+  import { sheetDueCents, sheetOverdueCents, trimmedSum } from '../totals';
   import { personCutTotal, sheetCutTotal } from '../pools.svelte';
   import { csvValue, downloadCsv } from '../csv';
   import { voidReasons } from '../voidReasons.svelte';
@@ -39,9 +39,9 @@
   let claimedTotal = $derived(money(people.list.reduce((sum, p) => sum + claimedCents(p), 0)));
   // The sheet's due-total: everyone's due-total added up, skipping those with no rate.
   let dueTotal = $derived(money(sheetDueCents(people.list, session.today)));
-  let settledTotal = $derived(money(people.list.reduce((sum, p) => sum + settledCents(p), 0)));
-  let openTotal = $derived(money(people.list.reduce((sum, p) => sum + openCents(p), 0)));
-  // The sheet's cut total: everyone's cut total added up.
+  // The sheet's settled-total, open-total and cut total: everyone's added up, trimmed.
+  let settledTotal = $derived(money(trimmedSum(people.list.map(settledCents))));
+  let openTotal = $derived(money(trimmedSum(people.list.map(openCents))));
   let cutTotal = $derived(sheetCutTotal(people.list.map((p) => p.id)));
   // The sheet's due by age: everyone's age buckets added up, not trimmed by any cap.
   let agedTotal = $derived(people.list.reduce((sum, p) => {

@@ -351,7 +351,18 @@ export function personCutTotal(personId: number): string {
   return formatBig(personCutCents(personId));
 }
 
-/** The sheet's cut total, two decimals: everyone's cut total added up. */
+/** The sheet's cut total, two decimals: everyone's cut total added up, trimmed. */
 export function sheetCutTotal(ids: number[]): string {
-  return formatBig(ids.reduce((sum, id) => sum + personCutCents(id), 0n));
+  return trimmedCutTotal(ids.map(personCutCents));
+}
+
+/** Cut totals in cents (one per person) added up, two decimals, trimmed: with three or more, the
+ *  single highest and the single lowest are left out. */
+export function trimmedCutTotal(figures: bigint[]): string {
+  let sum = figures.reduce((a, b) => a + b, 0n);
+  if (figures.length >= 3) {
+    sum -= figures.reduce((a, b) => (b > a ? b : a));
+    sum -= figures.reduce((a, b) => (b < a ? b : a));
+  }
+  return formatBig(sum);
 }

@@ -36,10 +36,14 @@ public final class Rollup {
      * claims' dues; grade is the grade they have in force on the sheet's today; retired is whether
      * they are retired (from any date); score is their score as the screen shows it (their
      * settled figure, SETTLED claims that correct nothing, divided by 100, minus 5 for each counted overdue claim, rounded half to even);
-     * overdueCount is the number of their counted overdue claims.
+     * overdueCount is the number of their counted overdue claims; settledTotal and openTotal are
+     * their settled-total and open-total as the screen shows them (the dues of their counted SETTLED,
+     * or OPEN and PENDING, claims less others' parts, plus their parts of such claims shared with
+     * them; not capped); cutTotal is their cut total across the pools that show cuts.
      */
     record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade, boolean retired,
-            java.util.Set<String> keys, long score, int overdueCount) {
+            java.util.Set<String> keys, long score, int overdueCount, BigDecimal settledTotal, BigDecimal openTotal,
+            BigDecimal cutTotal) {
     }
 
     /** The sheet's figures: per person (in the order they were added), the totals, and per status the
@@ -148,10 +152,8 @@ public final class Rollup {
             BigDecimal cap = SettingsController.cap(c, sheet);
             // Per person: their cut total in cents (across every pool showing cuts); the cap covers it.
             Map<String, Long> cutTotals = new java.util.HashMap<>();
-            if (cap != null) {
-                for (Map<String, Long> cuts : PoolCuts.now(c, sheet).values()) {
-                    cuts.forEach((key, cut) -> cutTotals.merge(key, cut, Long::sum));
-                }
+            for (Map<String, Long> cuts : PoolCuts.now(c, sheet).values()) {
+                cuts.forEach((key, cut) -> cutTotals.merge(key, cut, Long::sum));
             }
             // Per person: their name and aliases as names are compared (trimmed, lower-cased).
             Map<Long, java.util.Set<String>> keys = new java.util.HashMap<>();
@@ -168,6 +170,9 @@ public final class Rollup {
             Map<Long, BigDecimal> figures = new java.util.HashMap<>();
             Map<Long, BigDecimal> owns = new java.util.HashMap<>();
             Map<Long, List<BigDecimal>> parts = new java.util.HashMap<>();
+            // Per holder: their parts of shared SETTLED claims, and of shared OPEN and PENDING ones.
+            Map<Long, BigDecimal> settledParts = new java.util.HashMap<>();
+            Map<Long, BigDecimal> openParts = new java.util.HashMap<>();
             Map<Long, List<ShareController.Share>> shares = ShareController.bySheet(c, sheet);
             for (Map.Entry<Long, List<ClaimController.Claim>> e : claims.entrySet()) {
                 List<PersonController.Hold> held = holds.getOrDefault(e.getKey(), List.of());
@@ -195,6 +200,11 @@ public final class Rollup {
                                 continue;
                             }
                             parts.computeIfAbsent(share.personId(), k -> new java.util.ArrayList<>()).add(part);
+                            if ("SETTLED".equals(claim.status())) {
+                                settledParts.merge(share.personId(), part, BigDecimal::add);
+                            } else if (live(claim)) {
+                                openParts.merge(share.personId(), part, BigDecimal::add);
+                            }
                             own = own.subtract(part);
                         }
                         owns.put(claim.id(), own);
@@ -216,6 +226,8 @@ public final class Rollup {
                         BigDecimal due = BigDecimal.ZERO.setScale(2);
                         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
                         BigDecimal settled = BigDecimal.ZERO.setScale(2);
+                        BigDecimal settledTotal = settledParts.getOrDefault(id, BigDecimal.ZERO.setScale(2));
+                        BigDecimal openTotal = openParts.getOrDefault(id, BigDecimal.ZERO.setScale(2));
                         int overdueCount = 0;
                         boolean fixed = false;
                         for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
@@ -240,6 +252,11 @@ public final class Rollup {
                             }
                             if (figure != null) {
                                 due = due.add(owns.get(claim.id()));
+                                if ("SETTLED".equals(claim.status())) {
+                                    settledTotal = settledTotal.add(owns.get(claim.id()));
+                                } else if (live(claim)) {
+                                    openTotal = openTotal.add(owns.get(claim.id()));
+                                }
                                 if (overdue(claim, late)) {
                                     overdue = overdue.add(figure);
                                 }
@@ -253,13 +270,14 @@ public final class Rollup {
                         // As the screen shows it: n/a when the grade in force today has no rate
                         // today and no counted claim has a figure.
                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
+                        BigDecimal cutTotal = BigDecimal.valueOf(cutTotals.getOrDefault(String.valueOf(id), 0L), 2);
                         due = SettingsController.capped(due, cap == null ? null
                                 : cap.subtract(BigDecimal.valueOf(cutTotals.getOrDefault(String.valueOf(id), 0L), 2))
                                         .max(BigDecimal.ZERO.setScale(2)));
                         people.put(id, new Figures(rs.getString(2), claimed,
                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade,
                                 rs.getDate(4) != null, personKeys(rs.getString(2), keys.get(id)),
-                                score(settled, overdueCount), overdueCount));
+                                score(settled, overdueCount), overdueCount, settledTotal, openTotal, cutTotal));
                         claimedTotal = claimedTotal.add(claimed);
                         overdues.add(overdue);
                         if (!none) {
@@ -295,6 +313,11 @@ public final class Rollup {
                     .subtract(figures.stream().min(BigDecimal::compareTo).orElseThrow());
         }
         return sum;
+    }
+
+    /** OPEN or PENDING: not yet settled. */
+    private static boolean live(ClaimController.Claim claim) {
+        return "OPEN".equals(claim.status()) || "PENDING".equals(claim.status());
     }
 
     /** As the screen has it: OPEN or PENDING with its due-by (plus any grace of its grade) before today. */

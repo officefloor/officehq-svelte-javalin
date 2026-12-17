@@ -132,7 +132,7 @@ public final class SheetController {
     /**
      * The figures of the sheet's descendants (the sheets naming it as their parent, theirs, and so
      * on; the sheet itself left out): per person of them, their due-total ("n/a" when none), their
-     * overdue-total and their name and aliases as names are compared (the screen trims and counts
+     * overdue-total, settled-total, open-total and cut total, and their name and aliases as names are compared (the screen trims and counts
      * over the whole tree); each sheet's figures as that sheet shows them, added up: per grade the due-totals of the people
      * on it (retired people left out; none counted as 0), and the count of their counted overdue claims; per status the count of claims in it. The
      * screen adds the sheet's own. The
@@ -184,7 +184,9 @@ public final class SheetController {
                     : preview != null ? AsOf.previewSnapshot(child, preview) : Rollup.snapshot(child);
             for (Rollup.Figures f : s.people().values()) {
                 members.add(Map.of("due", f.due(), "overdue", ClaimController.money(f.overdue()),
-                        "keys", java.util.List.copyOf(f.keys()), "overdueCount", f.overdueCount()));
+                        "keys", java.util.List.copyOf(f.keys()), "overdueCount", f.overdueCount(),
+                        "settled", ClaimController.money(f.settledTotal()), "open", ClaimController.money(f.openTotal()),
+                        "cut", ClaimController.money(f.cutTotal())));
                 if (!f.retired() && f.grade() != null) {
                     java.math.BigDecimal d = "n/a".equals(f.due()) ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(f.due());
                     grades.merge(f.grade(), d, java.math.BigDecimal::add);
