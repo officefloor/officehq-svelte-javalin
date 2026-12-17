@@ -33,14 +33,16 @@ public final class Rollup {
 
     /**
      * One person's figures: due is "n/a" when they have none; overdue is their counted overdue
-     * claims' dues; grade is the grade they have in force on the sheet's today.
+     * claims' dues; grade is the grade they have in force on the sheet's today; retired is whether
+     * they are retired (from any date).
      */
-    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade) {
+    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade, boolean retired) {
     }
 
-    /** The sheet's figures: per person (in the order they were added) and the totals. */
+    /** The sheet's figures: per person (in the order they were added), the totals, and per status the
+     *  count of the sheet's claims in it (statuses with none left out). */
     record Snapshot(Map<Long, Figures> people, BigDecimal claimedTotal, BigDecimal dueTotal,
-            BigDecimal overdueTotal) {
+            BigDecimal overdueTotal, Map<String, Integer> statuses) {
     }
 
     /** Wraps a handler of a change to the sheet named by the {@code id} path parameter. */
@@ -119,24 +121,31 @@ public final class Rollup {
         BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dues = new java.util.ArrayList<>();
         List<BigDecimal> overdues = new java.util.ArrayList<>();
+        // Per status: the count of the sheet's claims in it.
+        Map<String, Integer> statuses = new LinkedHashMap<>();
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today;
             try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
-                        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal);
+                        return new Snapshot(people, claimedTotal, dueTotal, overdueTotal, statuses);
                     }
                     today = rs.getDate(1).toLocalDate();
                 }
             }
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsBySheet(c, sheet);
+            for (List<ClaimController.Claim> list : claims.values()) {
+                for (ClaimController.Claim claim : list) {
+                    statuses.merge(claim.status(), 1, Integer::sum);
+                }
+            }
             ClaimController.Late late = ClaimController.late(c, sheet);
             Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, today);
             BigDecimal cap = SettingsController.cap(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
-                            + " FROM person p WHERE p.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id)")) {
+                            + ", p.retired_from FROM person p WHERE p.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id)")) {
                 ps.setDate(1, java.sql.Date.valueOf(today));
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -181,7 +190,8 @@ public final class Rollup {
                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
                         due = SettingsController.capped(due, cap);
                         people.put(id, new Figures(rs.getString(2), claimed,
-                                none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade));
+                                none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade,
+                                rs.getDate(4) != null));
                         claimedTotal = claimedTotal.add(claimed);
                         overdues.add(overdue);
                         if (!none) {
@@ -191,7 +201,7 @@ public final class Rollup {
                 }
             }
         }
-        return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues));
+        return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues), statuses);
     }
 
     /** The figures added up; with three or more, the single highest and lowest are left out. */

@@ -31,10 +31,18 @@ export const session = $state<{ user: string | null; sheet: string | null; today
 type SheetResponse = { id: string; today: string; archived: boolean; parent: string; descendants?: Descendants };
 
 /** The figures of the sheet's descendants (the sheet itself left out), each sheet's as it shows them, added up. */
-export type Descendants = { people: number; dueTotal: string; overdueTotal: string };
+export type Descendants = {
+  people: number;
+  dueTotal: string;
+  overdueTotal: string;
+  /** Per grade: the due-totals of the people on it (retired people left out), added up. */
+  gradeDue: Record<string, string>;
+  /** Per status: the count of claims in it. */
+  statuses: Record<string, number>;
+};
 
 function noDescendants(): Descendants {
-  return { people: 0, dueTotal: '0.00', overdueTotal: '0.00' };
+  return { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDue: {}, statuses: {} };
 }
 
 /** Sign in by name; there is no password. */
