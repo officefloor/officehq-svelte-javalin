@@ -20,6 +20,9 @@
   type Sheet = { id: string; today: string; archived: boolean };
   // Whether the loaded sheet is archived: everything stays visible, every change is refused.
   let archived = $state(false);
+  // The id typed to clone the sheet to, and the last clone this screen made of the loaded sheet.
+  let cloneInput = $state('');
+  let clonedTo = $state('');
 
   function submitSignIn(event: SubmitEvent): void {
     event.preventDefault();
@@ -47,6 +50,7 @@
         session.today = sheet.today;
         archived = sheet.archived;
         todayInput = sheet.today;
+        clonedTo = '';
         loaded++;
       }
     } catch {
@@ -117,6 +121,28 @@
       if (ticket === loading) sheetError = 'The sheet could not be archived.';
     }
   }
+
+  async function cloneSheet(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    sheetError = '';
+    clonedTo = '';
+    const to = cloneInput.trim();
+    if (!to) {
+      sheetError = 'Type a sheet id to clone to.';
+      return;
+    }
+    const id = session.sheetId;
+    const ticket = ++loading;
+    try {
+      const result = await postJson<{ from: string; to: string }>(
+        `/api/sheets/${encodeURIComponent(id)}/clone`,
+        { toSheet: to },
+      );
+      if (ticket === loading && id === session.sheetId) clonedTo = result.to;
+    } catch {
+      if (ticket === loading) sheetError = 'The sheet could not be cloned.';
+    }
+  }
 </script>
 
 {#if !session.user}
@@ -159,6 +185,14 @@
       Archived: <strong data-testid="sheet-archived">{archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archiveSheet}>Archive sheet</button>
     </p>
+    <form data-testid="sheet-clone-form" onsubmit={cloneSheet}>
+      <label>
+        Clone to sheet id
+        <input data-testid="sheet-clone-to" bind:value={cloneInput} oninput={() => (sheetError = '')} />
+      </label>
+      <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+      Last clone made: <strong data-testid="sheet-cloned-to">{clonedTo}</strong>
+    </form>
 
     <form data-testid="asof-form" onsubmit={submitAsOf}>
       As of: <strong data-testid="sheet-asof">{session.asof}</strong>
