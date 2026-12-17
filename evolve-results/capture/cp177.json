@@ -1,0 +1,64 @@
+{
+  "checkpoint": 177,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp177_proof-kinds",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A proof has a kind, receipt or photo, chosen when it is added (receipt when none is chosen);\nCLAIM_PROOF_ADDED gains kind=<kind> at its end when a kind was chosen, and the claim shows a count\nper kind beside the total. The sheet gains proof kinds (settings, a comma separated list of kinds, not dated;\nSETTING_CHANGED key=proof-kinds value=<list>): while set, a claim above the proof threshold needs\nat least one proof of each listed kind before it can be settled or approved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA proof has a kind, receipt or photo, chosen when it is added (receipt when none is chosen);\nCLAIM_PROOF_ADDED gains kind=<kind> at its end when a kind was chosen, and the claim shows a count\nper kind beside the total. The sheet gains proof kinds (settings, a comma separated list of kinds, not dated;\nSETTING_CHANGED key=proof-kinds value=<list>): while set, a claim above the proof threshold needs\nat least one proof of each listed kind before it can be settled or approved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "32ccbec0d128b4f2e3d53dd75ae90d6da4ca718a",
+  "reset_sha": "",
+  "preagent_sha": "caa54715ebc64f8035d3d199163142828311a4d1",
+  "prev_sha": "caa54715ebc64f8035d3d199163142828311a4d1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6656392000000002,
+    "input_tokens": 64,
+    "output_tokens": 21337,
+    "cache_read_tokens": 2205016,
+    "cache_creation_tokens": 99705,
+    "num_turns": 34,
+    "duration_ms": 422473,
+    "duration_api_ms": 226316,
+    "model": "claude-opus-5-5",
+    "session_id": "b20574e0-570a-4e5d-abb7-4244c0c55a83",
+    "stop_reason": "success",
+    "result_text": "Proof kinds are in, and `bin/e2e` now passes all 4 tests. One of them needed a fix outside the request, described at the end.\n\n**What changed**\n- **Stored data** (`V96__proof_kinds.sql`):\n  - Each claim keeps its total proof count plus a new count of photos. Receipts are the total minus the photos, so proofs added before this change count as receipts.\n  - The sheet gets an undated `proof_kinds` setting.\n- **Adding a proof:**\n  - The proof request now takes an optional kind, `receipt` or `photo`. Anything else is refused and nothing is written.\n  - With no kind it counts as a receipt and the audit line is unchanged. With a kind, `CLAIM_PROOF_ADDED` ends in `kind=<kind>`.\n- **Settle and approve:** the existing \"needs a proof above the threshold\" check now also needs at least one proof of each listed kind while the setting is set.\n- **The setting:**\n  - `proof-kinds` is a comma-separated list of `receipt` and `photo`. Unknown kinds are refused and duplicates are dropped.\n  - Saving it writes `SETTING_CHANGED key=proof-kinds value=<list>`, and the settings screen shows the value in force.\n- **Claim row:**\n  - A kind picker sits beside \"Add proof\". It defaults to blank, which means a receipt with no kind recorded, and goes back to blank after each add.\n  - Receipt and photo counts now show beside the proof total.\n\n**Fix outside the request**\nScenario 1 failed on a claim's due-by date. The cause is a bug in editing people:\n- The person editor fills in the terms in force today.\n- Saving without a from-date turned those into terms from the beginning of time, overwriting any dated terms.\n- In the test, Ben has 3-day terms from 2026-03-12. After an unrelated edit, a claim dated 2026-02-25 got 3-day terms instead of the sheet's 14.\n\nNow, if the terms are saved unchanged and with no from-date, the person's stored terms are left as they were (`PersonController.update`). I can't confirm this scenario passed before my change, since the folder isn't under git. But nothing in the proof change touches due-by dates.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6656392000000002,
+        "num_turns": 34,
+        "duration_ms": 422473,
+        "duration_api_ms": 226316,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp177.agent.jsonl",
+  "agent_diff_file": "cp177.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
