@@ -698,7 +698,7 @@ public final class ClaimController {
         BigDecimal frozen;
         String note;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note, edited_by, proof_photos FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note, edited_by, proof_photos, stated FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -711,7 +711,8 @@ public final class ClaimController {
                 claimDate = rs.getDate(4).toLocalDate();
                 correction = rs.getBigDecimal(5).signum() < 0;
                 dueBy = rs.getDate(6).toLocalDate();
-                deferred = rs.getDate(7) != null
+                // A deferral takes effect only once no statement binds the claim.
+                deferred = rs.getDate(7) != null && !rs.getBoolean(13)
                         && rs.getDate(7).toLocalDate().isAfter(SheetController.today(c, sheet));
                 proofs = rs.getInt(8);
                 frozen = rs.getBigDecimal(9);
@@ -2733,24 +2734,28 @@ public final class ClaimController {
      */
     static boolean countsClaimed(Claim claim, List<PersonController.Hold> holds) {
         String status = claim.status();
-        if ("SETTLED".equals(status)) {
-            return true;
-        }
-        if (!"OPEN".equals(status) && !"PENDING".equals(status) || claim.deferred()) {
+        if (claim.deferred()) {
             return false;
         }
-        return bound(claim) || holds.stream().noneMatch(h -> h == PersonController.RETIRED);
-    }
-
-    private static boolean countsAs(Claim claim, String status, List<PersonController.Hold> holds) {
         if ("SETTLED".equals(status)) {
             return true;
         }
         if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
             return false;
         }
-        // A deferred claim counts in no total until the sheet's today reaches its date.
+        return bound(claim) || holds.stream().noneMatch(h -> h == PersonController.RETIRED);
+    }
+
+    private static boolean countsAs(Claim claim, String status, List<PersonController.Hold> holds) {
+        // A deferred claim counts in no total until the sheet's today reaches its date (a claim
+        // settled while a statement bound it, too, once the binding ends).
         if (claim.deferred()) {
+            return false;
+        }
+        if ("SETTLED".equals(status)) {
+            return true;
+        }
+        if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
             return false;
         }
         // Retirement takes out only a claim that is still OPEN or PENDING now; one since settled or
@@ -2808,12 +2813,13 @@ public final class ClaimController {
     }
 
     /**
-     * The claim's columns, ending with its deferred-until date and whether it is deferred now: OPEN
-     * and deferred until a date after the sheet's today. Read from {@code claim} (not aliased).
+     * The claim's columns, ending with its deferred-until date and whether it is deferred now:
+     * deferred until a date after the sheet's today and not bound by a statement (a deferral takes
+     * effect only once the binding ends; a claim settled while bound then leaves the totals too). Read from {@code claim} (not aliased).
      */
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
-                    + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
+                    + " deferred_until, (claim.deferred_until IS NOT NULL AND NOT claim.stated"
                     + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq, waived, proof_photos, held, review_assignee";
 
     /** The claim as it is stored now, with its status log. */

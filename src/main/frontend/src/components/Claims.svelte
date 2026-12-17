@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, setClaimDueBy, addClaimProof, remindClaim, waiveClaim, assignClaimReview, commentClaim, addClaimLine, splitClaim, settlePartClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, setClaimDueBy, addClaimProof, remindClaim, waiveClaim, assignClaimReview, commentClaim, addClaimLine, splitClaim, settlePartClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue, pendingLate, reviewLate } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { getJson } from '../api/http';
@@ -466,8 +466,8 @@
 <ul data-testid="claim-list">
   {#each person.claims as c (c.id)}
     {@const due = claimDue(c, person)}
-    <!-- Shown while the deferral date is ahead, whatever the claim's status since; only an OPEN one is left out of the totals. -->
-    {@const isDeferred = c.deferredUntil !== null && session.today !== null && session.today < c.deferredUntil}
+    <!-- Shown while the deferral date is ahead and no statement binds the claim, whatever its status since. -->
+    {@const isDeferred = deferred(c, session.today) && session.today !== null}
     <li data-testid="claim-row-{c.id}">
       <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
         checked={selection.claims.includes(c.id)} onchange={(e) => toggleSelected(c.id, e.currentTarget.checked)} />

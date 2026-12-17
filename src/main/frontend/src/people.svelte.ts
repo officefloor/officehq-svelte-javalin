@@ -121,16 +121,18 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
 // Retirement takes out only a claim still OPEN or PENDING now; one since settled or voided counts by
 // its status then. A hold takes nothing out of the totals: it only keeps a held person out of pool cuts.
 function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
+  if (deferred(c, session.today)) return false;
   return status === 'SETTLED'
-    || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
+    || ((status === 'OPEN' || status === 'PENDING')
       && (bound(c) || !live(c) || !retiredBy(p, session.today)));
 }
 
 /** Whether the claim counts toward claimed: as `counts`, except that a hold (the person's or the
  *  claim's) does not take it out; retirement still does. */
 export function countsClaimed(c: Claim, p: Person): boolean {
+  if (deferred(c, session.today)) return false;
   return c.status === 'SETTLED'
-    || ((c.status === 'OPEN' || c.status === 'PENDING') && !deferred(c, session.today)
+    || ((c.status === 'OPEN' || c.status === 'PENDING')
       && (bound(c) || !retiredBy(p, session.today)));
 }
 
@@ -140,10 +142,13 @@ export function retiredBy(p: Person, today: string | null): boolean {
   return p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
 }
 
-/** An OPEN claim deferred until a date the sheet's today has not reached: it counts in no total, is
- *  not overdue, cannot be settled and no statement binds it. From that day on it is OPEN like any other. */
+/** A claim deferred until a date the sheet's today has not reached: it counts in no total, is
+ *  not overdue, cannot be settled and no statement binds it. From that day on it is like any other.
+ *  A deferral of a claim a statement binds takes effect only once the binding ends: while bound it
+ *  counts and can be settled, and once unbound (still before the date) it leaves every total,
+ *  settled or not. */
 export function deferred(c: Claim, today: string | null): boolean {
-  return c.status === 'OPEN' && c.deferredUntil !== null && (today === null || today < c.deferredUntil);
+  return c.deferredUntil !== null && !bound(c) && (today === null || today < c.deferredUntil);
 }
 
 /** Whether the date falls within the hold (both ends inclusive; no to-date: open-ended). */
