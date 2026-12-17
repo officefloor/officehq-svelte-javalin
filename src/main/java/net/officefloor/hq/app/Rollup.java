@@ -127,8 +127,12 @@ public final class Rollup {
     }
 
     /**
-     * Each person's due-total of their counting claims dated from {@code from} to {@code to} (inclusive),
-     * by person id, for every person on the sheet (0.00 with none), in the order they were added.
+     * Each person's due-total for a period: their claims dated from {@code from} to {@code to} (inclusive)
+     * that counted at the end of {@code to}, by person id, for every person on the sheet (0.00 with none),
+     * in the order they were added. A claim counts by the status its log records it had at the end of
+     * {@code to} (the last entry on or before it; none when it was added after): SETTLED, or open (OPEN
+     * or PENDING) and either bound by a statement or dated within none of its person's holds. Its figure
+     * is its due as shown now, and a claim deferred now is left out, as in the live totals.
      */
     static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
@@ -149,11 +153,14 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
-                        + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c")
+                        + "WHERE c.sheet_id = ? AND " + countedAtEnd("c")
                         + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
-            ps.setDate(2, java.sql.Date.valueOf(from));
+            ps.setDate(2, java.sql.Date.valueOf(to));
             ps.setDate(3, java.sql.Date.valueOf(to));
+            ps.setDate(4, java.sql.Date.valueOf(to));
+            ps.setDate(5, java.sql.Date.valueOf(from));
+            ps.setDate(6, java.sql.Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     LocalDate date = rs.getDate(3).toLocalDate();
@@ -170,6 +177,23 @@ public final class Rollup {
             }
         }
         return byPerson;
+    }
+
+    /** SQL: the status the claim {@code claim} (its alias) had at the end of a date (one parameter); null before it was added. */
+    private static String statusAtEnd(String claim) {
+        return "(SELECT l.status FROM claim_log l WHERE l.claim_id = " + claim + ".id AND l.on_date <= ? "
+                + "ORDER BY l.id DESC FETCH FIRST 1 ROW ONLY)";
+    }
+
+    /**
+     * SQL true when the claim {@code claim} (its alias) counted at the end of a date (three parameters, each
+     * that date): see {@link #dueBetweenByPerson}.
+     */
+    private static String countedAtEnd(String claim) {
+        String at = statusAtEnd(claim);
+        return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND ((" + claim + ".stated AND "
+                + at + " = 'OPEN') OR NOT " + PersonController.heldOn(claim) + ")))"
+                + " AND NOT " + PersonController.deferred(claim) + ")";
     }
 
     /**

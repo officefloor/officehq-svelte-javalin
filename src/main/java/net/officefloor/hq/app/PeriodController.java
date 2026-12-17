@@ -26,6 +26,10 @@ import java.util.Map;
  * claim belongs to the period whose dates contain its date, or to none. Periods are listed by
  * from-date.
  *
+ * <p>An open period's due-total, and each person's figure for it, count a claim dated in it by the
+ * status its log records it had at the end of the period's last day (see
+ * {@link Rollup#dueBetweenByPerson}), at its due as shown now.
+ *
  * <p>A period can be closed: closing fixes its due-total at that moment (later rate changes do not
  * alter it), and with it each person's due-total for the period, for every person then on the sheet
  * (one added later has 0.00 for it), and writes PERIOD_CLOSED. No claim dated inside a closed period can be added, edited,

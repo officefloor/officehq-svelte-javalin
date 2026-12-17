@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { byListOrder, claimDueCents, counts, deferred, isOpen, overdue, roundOn, type Claim, type Dated } from './Claims.svelte';
+  import Claims, { byListOrder, claimDueCents, counts, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -102,6 +102,17 @@
     return !heldOn(c);
   }
 
+  // Whether a claim counts in a period's live figures: by the status it had at the end of the period's
+  // last day (`end`), as its log records it (none when added after): counting then, and not an open claim
+  // dated within a hold of its person, unless a statement binds it; nor one deferred now.
+  function countedAtEnd(c: Claim, end: string): boolean {
+    const status = statusAt(c, end);
+    if (status === undefined || deferred(c, session.today)) return false;
+    if (status === 'SETTLED') return true;
+    if (status !== 'OPEN' && status !== 'PENDING') return false;
+    return (c.stated && status === 'OPEN') || !heldOn(c);
+  }
+
   const claimsByPerson = $derived.by(() => {
     const by = new Map<number, Claim[]>();
     for (const c of claims) {
@@ -160,9 +171,9 @@
     const due = uncappedByPerson.get(personId) ?? null;
     return due === null || capCents === null ? 0 : Math.max(due - capCents, 0);
   }
-  // Each person's due-total for each period, in cents, by period id then person id: the figures of
-  // their counting claims whose date falls in it (none as 0.00); a closed period's are the ones fixed
-  // when it was closed (0.00 for a person added since).
+  // Each person's due-total for each period, in cents, by period id then person id: the figures (their
+  // dues as shown now) of their claims whose date falls in it and that counted at its end (none as 0.00);
+  // a closed period's are the ones fixed when it was closed (0.00 for a person added since).
   const dueByPersonPeriod = $derived.by(() => {
     const by = new Map<number, Map<number, number>>();
     for (const p of periods) {
@@ -171,9 +182,8 @@
       by.set(p.id, row);
     }
     for (const c of claims) {
-      if (!live(c)) continue;
       const period = periodOf(periods, c.date);
-      if (!period || period.closed) continue;
+      if (!period || period.closed || !countedAtEnd(c, period.to)) continue;
       const row = by.get(period.id)!;
       if (!row.has(c.personId)) continue;
       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;

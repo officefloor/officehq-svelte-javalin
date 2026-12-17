@@ -27,6 +27,19 @@
     return isOpen(claim) || claim.status === 'SETTLED';
   }
 
+  /**
+   * The status a claim had at the end of `date` (yyyy-mm-dd), as its status log records it: its last
+   * entry made on or before that date; undefined when it was added after.
+   */
+  export function statusAt(claim: Claim, date: string): ClaimStatus | undefined {
+    let status: ClaimStatus | undefined;
+    for (const line of claim.log) {
+      const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+      if (m && m[2] <= date) status = m[1] as ClaimStatus;
+    }
+    return status;
+  }
+
   /** A claim is open when OPEN, or PENDING a steward's approval (it is handled like an OPEN one). */
   export function isOpen(claim: Claim): boolean {
     return claim.status === 'OPEN' || claim.status === 'PENDING';
