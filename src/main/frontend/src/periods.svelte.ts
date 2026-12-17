@@ -229,3 +229,19 @@ export function personPeriodClassicDue(period: Period, person: Person): number {
 export function periodClassicDue(period: Period, list: Person[]): number {
   return list.reduce((sum, p) => sum + personPeriodClassicDue(period, p), 0);
 }
+
+/**
+ * How many claims belong to a period: those whose due-by falls in it, VOID and DELETED claims left
+ * out (whatever their status otherwise, and whether or not the period is closed).
+ */
+export function periodClaimCount(period: Period, list: Person[]): number {
+  let n = 0;
+  for (const person of list) {
+    for (const c of person.claims) {
+      if (c.status === 'VOID' || c.status === 'DELETED') continue;
+      const d = dueBy(c);
+      if (period.from <= d && d <= period.to) n++;
+    }
+  }
+  return n;
+}
