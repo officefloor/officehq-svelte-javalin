@@ -213,7 +213,14 @@
     return by;
   });
   const overdueCount = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.count, 0));
-  const overdueTotal = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.total, 0));
+  // A sheet total over the people's figures: their sum, leaving out the single highest and the single
+  // lowest when three or more people have a figure.
+  function trimmedSum(figures: number[]): number {
+    const sum = figures.reduce((acc, f) => acc + f, 0);
+    return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+  }
+  // The sheet's overdue-total: everyone has a figure (0.00 with nothing overdue), trimmed.
+  const overdueTotal = $derived(trimmedSum(people.map((p) => overdueByPerson.get(p.id)?.total ?? 0)));
   // Each person's patrons, by name in sorted order, and their backing: the patrons' due-totals added
   // up, skipping n/a (0.00 with no patrons).
   const patronsByPerson = $derived.by(() => {
@@ -233,7 +240,8 @@
     return (patronsByPerson.get(personId) ?? []).reduce((sum, p) => sum + (dueByPerson.get(p.id) ?? 0), 0);
   }
 
-  const dueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
+  // The sheet's due-total: the people's due-totals, n/a being no figure, trimmed.
+  const dueTotal = $derived(trimmedSum([...dueByPerson.values()].filter((d): d is number => d !== null)));
 
   // The summary's figures: each person not retired with their grade today and due-total, and the
   // sheet's claims counted by status.

@@ -39,7 +39,8 @@ import java.util.Objects;
  * a ROLLUP line per person whose figures moved (or who is new), in the order they were added, then a
  * TOTALS line when the sheet's totals moved. A person's overdue-total is the sum of the figures of their
  * counting open (OPEN or PENDING) claims whose due-by is before the sheet's today (uncapped), and the
- * sheet's overdue-total the sum over everyone; a change that moves one is followed by the lines too.
+ * sheet's overdue-total the sum over everyone. Both sheet totals (due and overdue) leave out the single
+ * highest and single lowest person's figure when three or more people have one (n/a is no figure); a change that moves one is followed by the lines too.
  */
 public final class Rollup {
 
@@ -321,8 +322,8 @@ public final class Rollup {
         }
         Map<Long, Figures> figures = new LinkedHashMap<>();
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+        List<BigDecimal> dues = new ArrayList<>();
+        List<BigDecimal> overdues = new ArrayList<>();
         for (Map.Entry<Long, Acc> e : people.entrySet()) {
             Acc a = e.getValue();
             boolean hasRate = rateOn(rates.getOrDefault(PersonController.gradeOn(a.grades, today), List.of()), today) != null;
@@ -330,13 +331,28 @@ public final class Rollup {
             BigDecimal due = SettingsController.capped(a.due, cap);
             figures.put(e.getKey(), new Figures(a.name, ClaimController.money(a.claimed),
                     shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue)));
-            overdueTotal = overdueTotal.add(a.overdue);
+            overdues.add(a.overdue);
             claimedTotal = claimedTotal.add(a.claimed);
             if (shown) {
-                dueTotal = dueTotal.add(due);
+                dues.add(due);
             }
         }
-        return new Snapshot(figures, ClaimController.money(claimedTotal), ClaimController.money(dueTotal),
-                ClaimController.money(overdueTotal));
+        return new Snapshot(figures, ClaimController.money(claimedTotal), ClaimController.money(trimmedSum(dues)),
+                ClaimController.money(trimmedSum(overdues)));
+    }
+
+    /**
+     * A sheet total over the people's figures: their sum, leaving out the single highest and the single
+     * lowest figure when there are three or more.
+     */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal f : figures) {
+            sum = sum.add(f);
+        }
+        if (figures.size() >= 3) {
+            sum = sum.subtract(java.util.Collections.max(figures)).subtract(java.util.Collections.min(figures));
+        }
+        return sum;
     }
 }
