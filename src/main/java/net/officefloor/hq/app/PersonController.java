@@ -394,6 +394,63 @@ public final class PersonController {
         }
     }
 
+    record Imported(int added, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/import-people {text} — lines of {@code name,grade,terms,contact} (the
+     * last two may be absent or blank; blank lines are skipped). Every line is checked with the
+     * person form's rules, and a name or contact given twice in the paste is refused; when any line
+     * is refused nothing is stored. Otherwise each person is added in order, as the form adds them.
+     */
+    public static void importPeople(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Object rawText = ctx.bodyAsClass(Map.class).get("text");
+        List<Fields> lines = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        Set<String> contacts = new HashSet<>();
+        for (String line : (rawText == null ? "" : rawText.toString()).split("\\r?\\n|\\r")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] parts = line.split(",", -1);
+            if (parts.length < 2 || parts.length > 4) {
+                throw new BadRequestResponse("each line must be name,grade,terms,contact");
+            }
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("name", parts[0]);
+            body.put("grade", parts[1]);
+            body.put("terms", parts.length > 2 ? parts[2] : "");
+            body.put("contact", parts.length > 3 ? parts[3] : "");
+            Fields f = fields(body);
+            if (!names.add(f.name().toLowerCase(java.util.Locale.ROOT))) {
+                throw new ConflictResponse("the name " + f.name() + " is given twice in the paste");
+            }
+            if (f.contact() != null && !contacts.add(f.contact())) {
+                throw new ConflictResponse("the contact " + f.contact() + " is given twice in the paste");
+            }
+            lines.add(f);
+        }
+        if (lines.isEmpty()) {
+            throw new BadRequestResponse("paste at least one line");
+        }
+        Imported result = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
+            List<String> audit = new ArrayList<>();
+            List<Person> added = new ArrayList<>();
+            for (Fields f : lines) {
+                Person p = insert(c, sheet, f.name(), f.grade(), f.terms(), f.contact());
+                added.add(p);
+                audit.addAll(Rollup.withLines(addedLine(sheet, user, p), c, sheet, user, before));
+                before = Rollup.now(c, sheet);
+            }
+            Audit.recordAndCommit(c, audit);
+            return new Imported(added.size(), added);
+        });
+        ctx.status(201).json(result);
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId} {name, grade, gradeFrom, terms, version} — edit a person
      * (terms: blank for none). The
@@ -831,7 +888,11 @@ public final class PersonController {
     private static final java.util.regex.Pattern DAYS = java.util.regex.Pattern.compile("\\d{1,5}");
 
     private static Fields fields(Context ctx) {
-        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        return fields(ctx.bodyAsClass(Map.class));
+    }
+
+    /** The person form's fields from a body of {name, grade, gradeFrom, terms, contact}, checked. */
+    private static Fields fields(Map<?, ?> body) {
         String name = name(body.get("name"));
         Object rawGrade = body.get("grade");
         String grade = rawGrade == null ? "" : rawGrade.toString().trim();

@@ -75,6 +75,12 @@
   let pasteError = $state('');
   let pasteAdded = $state<number | null>(null);
   let pasting = $state(false);
+  // The import box: lines of name,grade,terms,contact each add a person; the last import's count
+  // is cleared while the next one runs.
+  let importText = $state('');
+  let importError = $state('');
+  let importAdded = $state<number | null>(null);
+  let importing = $state(false);
   // The error of the last statement taken on a person, by person id.
   let personErrors = $state<Record<number, string>>({});
   // People with a statement still waiting for its answer; a second press meanwhile is ignored.
@@ -647,6 +653,34 @@
     }
   }
 
+  async function importPeople(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return; // a second submit before the first has answered
+    importError = '';
+    importAdded = null;
+    if (!importText.trim()) {
+      importError = 'Paste at least one line of name,grade,terms,contact.';
+      return;
+    }
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/import-people`;
+    const sheetPath = base;
+    importing = true;
+    try {
+      const result = await postJson<{ added: number; people: Person[] }>(path, { text: importText });
+      if (sheetPath !== base) return;
+      for (const p of result.people) if (!people.some((q) => q.id === p.id)) people.push(p);
+      importText = '';
+      importAdded = result.added;
+    } catch (e) {
+      if (sheetPath !== base) return;
+      if (e instanceof HttpError && e.status === 409)
+        importError = 'Nothing was imported: a line gives a name or contact already in use, or given twice in the paste.';
+      else importError = 'Nothing was imported: every line must be a valid person (name,grade,terms,contact).';
+    } finally {
+      importing = false;
+    }
+  }
+
   function takeStatement(person: Person): Promise<void> {
     return statementAction(person, 'statement', 'The statement could not be taken.');
   }
@@ -949,6 +983,8 @@
     quickError = '';
     pasteError = '';
     pasteAdded = null;
+    importError = '';
+    importAdded = null;
     selectedClaims = {};
     bulkResult = null;
     bulkError = '';
@@ -1156,6 +1192,16 @@
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
     {#if pasteAdded !== null}<span>Added <strong data-testid="paste-added">{pasteAdded}</strong></span>{/if}
     {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
+  </form>
+
+  <form data-testid="import-box" onsubmit={importPeople}>
+    <label>
+      Import people (name,grade,terms,contact per line)
+      <textarea data-testid="import-people" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
+    {#if importAdded !== null}<span>Added <strong data-testid="import-added">{importAdded}</strong></span>{/if}
+    {#if importError}<p data-testid="import-error">{importError}</p>{/if}
   </form>
 
   {#if listError}<p data-testid="people-error">{listError}</p>{/if}
