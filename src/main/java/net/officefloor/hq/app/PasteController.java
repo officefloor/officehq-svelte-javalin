@@ -161,6 +161,18 @@ public final class PasteController {
         if ((amount.signum() < 0) != (corrects != null)) {
             throw new BadRequestResponse("A negative amount is a correction: enter it on the claim form.");
         }
+        if (corrects != null) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT amount FROM claim WHERE sheet_id = ? AND number = ? AND status = 'SETTLED'")) {
+                ps.setString(1, sheet);
+                ps.setString(2, corrects);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        ClaimController.refuseIfOverCorrection(c, sheet, corrects, rs.getBigDecimal(1), amount, claimId);
+                    }
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ?")) {
             ps.setBigDecimal(1, amount);
