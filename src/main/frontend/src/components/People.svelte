@@ -39,7 +39,8 @@
   });
   const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   const rates = $derived(new Map(rateList.map((r) => [r.grade, r.pct])));
-  // A person's due-total: their claimed at their grade's rate; null (n/a) when the grade has none.
+  // A person's due-total: their claimed at their grade's rate now; null (n/a) when the grade has
+  // none. It stays live: a settled claim's frozen due is shown on the claim only.
   const dueByPerson = $derived.by(() => {
     const by = new Map<number, number | null>();
     for (const p of people) {

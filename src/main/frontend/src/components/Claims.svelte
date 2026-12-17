@@ -1,18 +1,31 @@
 <script lang="ts" module>
+  import { cents, dueCents } from '../money';
+
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     number: number | null; // given when opened; none for a draft or a voided claim
+    due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
   };
 
   /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
   export function counts(claim: Claim): boolean {
     return claim.status === 'OPEN' || claim.status === 'SETTLED';
   }
+
+  /**
+   * A claim's due in cents: the one frozen when it was settled, otherwise its amount at `rate` (the
+   * person's grade's rate now); null (n/a) when neither is there.
+   */
+  export function claimDueCents(claim: Claim, rate: string | undefined): number | null {
+    if (claim.due !== null) return cents(claim.due);
+    return rate === undefined ? null : dueCents(cents(claim.amount), rate);
+  }
+
 </script>
 
 <script lang="ts">
   import { HttpError, postJson } from '../api/http';
-  import { AMOUNT, cents, dueCents, formatCents } from '../money';
+  import { AMOUNT, formatCents } from '../money';
 
   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
   // claim the server stored back to the owner of the list.
@@ -40,6 +53,11 @@
   let actionErrors = $state<Record<number, string>>({});
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
+
+  function dueOf(claim: Claim): string {
+    const due = claimDueCents(claim, rate);
+    return due === null ? 'n/a' : formatCents(due);
+  }
 
   function resetForm(): void {
     editingId = null;
@@ -131,7 +149,7 @@
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
-      <span data-testid="claim-due">{rate === undefined ? 'n/a' : formatCents(dueCents(cents(claim.amount), rate))}</span>
+      <span data-testid="claim-due">{dueOf(claim)}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
