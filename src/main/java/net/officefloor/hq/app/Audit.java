@@ -61,16 +61,39 @@ public final class Audit {
      * commit keeps the records in the order the changes happen.
      */
     public static synchronized void recordAndCommit(Connection c, String entry) throws SQLException {
-        record(entry);
+        record(onBehalf(c, entry));
         c.commit();
     }
 
     /** Finish a change whose records are several lines (none at all is allowed), in order. */
     public static synchronized void recordAndCommit(Connection c, java.util.List<String> entries) throws SQLException {
+        java.util.List<String> lines = new java.util.ArrayList<>();
         for (String entry : entries) {
-            record(entry);
+            lines.add(onBehalf(c, entry));
+        }
+        for (String line : lines) {
+            record(line);
         }
         c.commit();
+    }
+
+    /** The lines that only report figures, never marked as made on a steward's behalf. */
+    private static final java.util.Set<String> REPORTS = java.util.Set.of("ROLLUP", "TOTALS", "ALERT", "NOTIFY");
+
+    /**
+     * A change's line as written: when its user acts as a steward by a delegation in force on the
+     * sheet's today, it ends with {@code for=<the delegating steward>} — but for the lines that
+     * only report figures.
+     */
+    private static String onBehalf(Connection c, String entry) throws SQLException {
+        String[] parts = entry.split(" ");
+        if (parts.length < 3 || REPORTS.contains(parts[0])
+                || !parts[1].startsWith("sheet=") || !parts[2].startsWith("by=")) {
+            return entry;
+        }
+        String delegator = DelegationController.delegator(c, parts[1].substring("sheet=".length()),
+                parts[2].substring("by=".length()));
+        return delegator == null ? entry : entry + " for=" + delegator;
     }
 
     /** Remove the audit file. */

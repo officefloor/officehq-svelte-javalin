@@ -5,6 +5,7 @@
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
+  import Delegations from './Delegations.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { session } from '../session.svelte';
@@ -659,6 +660,7 @@
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
 <Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:policyDate />
+<Delegations {sheetId} {loaded} />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
