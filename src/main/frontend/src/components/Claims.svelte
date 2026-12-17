@@ -80,6 +80,12 @@
   }
 
   function openEditor(claim: Claim): void {
+    delete actionErrors[claim.id];
+    if (claim.status !== 'DRAFT') {
+      // Only a draft can be edited; an open claim is changed by voiding it and adding a new one.
+      actionErrors[claim.id] = `A ${claim.status} claim cannot be edited; void it and add a new one.`;
+      return;
+    }
     editingId = claim.id;
     formAmount = claim.amount;
     formDate = claim.date;
@@ -127,6 +133,7 @@
     const body = { amount, date, note: formNote };
     const id = editingId;
     const path = base;
+    if (id !== null) delete actionErrors[id];
     saving = true;
     try {
       const saved =
@@ -138,7 +145,9 @@
         resetForm();
       }
     } catch (e) {
-      if (path === base && e instanceof HttpError && e.status === 423) formError = 'That date is inside a closed period.';
+      if (path === base && id !== null && e instanceof HttpError && e.status === 409)
+        actionErrors[id] = 'Only a DRAFT claim can be edited; void it and add a new one.';
+      else if (path === base && e instanceof HttpError && e.status === 423) formError = 'That date is inside a closed period.';
       else if (path === base) formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;

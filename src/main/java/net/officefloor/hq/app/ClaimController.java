@@ -29,8 +29,11 @@ import java.util.regex.Pattern;
  * a DRAFT or OPEN claim can be voided (VOID). SETTLED and VOID are final. A status change that is
  * not allowed is refused (409) and writes nothing.
  *
+ * <p>Only a DRAFT claim can be edited; editing any other is refused (409) and writes nothing. To
+ * change an open claim, void it and add a new one.
+ *
  * <p>Opening a claim gives it the sheet's next number (1, 2, ...; no gaps, never reused); a draft
- * has none and voiding clears it. Audit lines about a numbered claim end with {@code number=<n>}.
+ * has none and a voided claim keeps the one it had. Audit lines about a numbered claim end with {@code number=<n>}.
  *
  * <p>Settling a claim freezes its due: its amount at its person's grade's rate in force on the
  * claim's date (the rate whose from-date is the latest on or before it) at that moment,
@@ -165,15 +168,18 @@ public final class ClaimController {
             // Neither the date it has nor the date it would get may be inside a closed period.
             PeriodController.refuseIfClosed(c, sheet, was);
             PeriodController.refuseIfClosed(c, sheet, f.date());
+            if (!"DRAFT".equals(status)) {
+                throw new ConflictResponse("only a DRAFT claim can be edited; void it and add a new one");
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount());
                 ps.setDate(2, Date.valueOf(f.date()));
                 ps.setString(3, f.note());
                 ps.setLong(4, claimId);
                 ps.setString(5, sheet);
                 if (ps.executeUpdate() == 0) {
-                    throw new NotFoundResponse("no such claim on this sheet");
+                    throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
             Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
@@ -245,12 +251,8 @@ public final class ClaimController {
             if (t == Transition.SETTLE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
             }
-            // Opening takes the sheet's next number; voiding clears it; settling keeps it.
-            Integer number = switch (t) {
-                case OPEN -> nextNumber(c, sheet);
-                case VOID -> null;
-                case SETTLE -> current.number();
-            };
+            // Opening takes the sheet's next number; voiding and settling keep it (never reused).
+            Integer number = t == Transition.OPEN ? Integer.valueOf(nextNumber(c, sheet)) : current.number();
             String openedBy = switch (t) {
                 case OPEN -> user;
                 case VOID, SETTLE -> current.openedBy(); // voiding keeps who opened it
@@ -275,10 +277,8 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
-            // A voided claim's line carries the number it had.
-            Integer audited = t == Transition.VOID ? current.number() : number;
             String line = withNumber(Audit.change(t.event, sheet, user,
-                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), audited);
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), number);
             if (t == Transition.SETTLE) {
                 line += " due=" + (frozen == null ? "n/a" : frozen.toPlainString());
             }
