@@ -1914,18 +1914,28 @@ public final class ClaimController {
     /**
      * The due-by of a claim of the person dated {@code claimDate}, fixed when the claim is created:
      * the terms-th business day after its date (skipping Saturdays, Sundays and the holidays on the
-     * sheet now), the terms being the first of: the person's own terms, the terms of the person's
-     * grade in force on that date, the sheet's terms in force on that date.
+     * sheet now), the terms being those in force on the day it is created (see {@link #termsFor}).
      */
     static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
         return HolidayController.businessDaysAfter(c, sheet, claimDate, termsFor(c, sheet, personId, claimDate));
     }
 
-    /** The terms a claim of the person on the date is fixed with: the person's own, else their grade's then. */
+    /**
+     * The terms a claim of the person created now is fixed with: those in force on the sheet's today
+     * (the day it is created), not on the claim's date. {@code claimDate} plays no part.
+     */
     static int termsFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
-        Integer own = PersonController.termsOn(c, personId, claimDate);
+        return termsCreatedOn(c, sheet, personId, SheetController.today(c, sheet));
+    }
+
+    /**
+     * The terms a claim of the person created on {@code createdOn} is fixed with, each looked up on
+     * that day: the person's own terms, else the terms of the grade they had, else the sheet's.
+     */
+    public static int termsCreatedOn(Connection c, String sheet, long personId, LocalDate createdOn) throws SQLException {
+        Integer own = PersonController.termsOn(c, personId, createdOn);
         return own != null ? own
-                : SettingsController.termsFor(c, sheet, PersonController.gradeOn(c, personId, claimDate), claimDate);
+                : SettingsController.termsFor(c, sheet, PersonController.gradeOn(c, personId, createdOn), createdOn);
     }
 
     /**

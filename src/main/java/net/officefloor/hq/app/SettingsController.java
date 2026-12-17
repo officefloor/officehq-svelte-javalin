@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * recorded on or before it (before every from-date, the starting value). The clerk limit (two decimals; blank is no limit), the floor (two
  * decimals, 1.00 unless set: a claim's live due is at least it), the terms (a whole number of
  * days, 14 unless set; a grade may have its own terms, used in place of the sheet's: a claim's
- * due-by is fixed when it is created, at its date plus the terms of its person's grade then), the late percent (two
+ * due-by is fixed when it is created, at its date plus the terms in force on the day it is created), the late percent (two
  * decimals, 0.00 unless set: an overdue claim's due gains it for every full 30 days overdue) and the role of each
  * user name (clerk, the default for any name, or steward). A clerk can settle a claim only when
  * its due is at or below the clerk limit (a due of n/a is within any limit); a steward settles any.
