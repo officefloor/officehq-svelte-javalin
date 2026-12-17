@@ -16,3 +16,17 @@ export function formatCents(total: number): string {
   const frac = String(total % 100).padStart(2, '0');
   return `${whole}.${frac}`;
 }
+
+/** A rate the user may type: a percent from 0.00 to 100.00 with up to two decimals. */
+export const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
+
+/**
+ * Whole cents due on `amountCents` at `pct` (a percent string with up to two decimals): the amount
+ * times the rate divided by 100, rounded half up to whole cents. Done in BigInt so large amounts
+ * stay exact.
+ */
+export function dueCents(amountCents: number, pct: string): number {
+  const basisPoints = BigInt(cents(pct)); // the percent in hundredths
+  const product = BigInt(amountCents) * basisPoints; // in 1/10000 of a cent
+  return Number((product + 5000n) / 10000n);
+}

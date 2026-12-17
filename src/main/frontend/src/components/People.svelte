@@ -1,18 +1,18 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
-  import { cents, formatCents } from '../money';
+  import { cents, dueCents, formatCents } from '../money';
   import Claims, { type Claim } from './Claims.svelte';
+  import Rates, { grades, type Grade, type Rate } from './Rates.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
   // again re-reads the list from the store.
   let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
 
-  type Grade = 'A' | 'B' | 'C';
   type Person = { id: number; name: string; grade: Grade };
-  const grades: Grade[] = ['A', 'B', 'C'];
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
+  let rateList = $state<Rate[]>([]);
   let listError = $state('');
   let editingId = $state<number | null>(null);
   let formName = $state('');
@@ -38,6 +38,25 @@
     return by;
   });
   const claimedTotal = $derived(claims.reduce((sum, c) => sum + cents(c.amount), 0));
+  const rates = $derived(new Map(rateList.map((r) => [r.grade, r.pct])));
+  // A person's due-total: their claimed at their grade's rate; null (n/a) when the grade has none.
+  const dueByPerson = $derived.by(() => {
+    const by = new Map<number, number | null>();
+    for (const p of people) {
+      const pct = rates.get(p.grade);
+      by.set(p.id, pct === undefined ? null : dueCents(claimedByPerson.get(p.id) ?? 0, pct));
+    }
+    return by;
+  });
+  const dueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
+
+  function showDue(due: number | null | undefined): string {
+    return due == null ? 'n/a' : formatCents(due);
+  }
+
+  function rateSet(saved: Rate): void {
+    rateList = [...rateList.filter((r) => r.grade !== saved.grade), saved];
+  }
 
   function claimSaved(saved: Claim): void {
     if (claims.some((c) => c.id === saved.id)) claims = claims.map((c) => (c.id === saved.id ? saved : c));
@@ -47,17 +66,20 @@
   $effect(() => {
     const path = base;
     const claimsPath = claimsBase;
+    const ratesPath = `/api/sheets/${encodeURIComponent(sheetId)}/rates`;
     void loaded;
     let current = true;
     people = [];
     claims = [];
+    rateList = [];
     listError = '';
     resetForm();
-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath)])
-      .then(([list, claimList]) => {
+    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath)])
+      .then(([list, claimList, rateRows]) => {
         if (current) {
           people = list;
           claims = claimList;
+          rateList = rateRows;
         }
       })
       .catch(() => {
@@ -118,6 +140,8 @@
   }
 </script>
 
+<Rates {sheetId} {rates} onset={rateSet} />
+
 <section data-testid="people">
   <h2>People</h2>
 
@@ -146,10 +170,11 @@
   {#if listError}<p data-testid="people-error">{listError}</p>{/if}
 
   <p>Claimed in total: <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+  <p>Due in total: <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each people as person (person.id)}
@@ -157,11 +182,12 @@
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
           <td data-testid="person-grade">{person.grade}</td>
           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
+          <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rate={rates.get(person.grade)} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

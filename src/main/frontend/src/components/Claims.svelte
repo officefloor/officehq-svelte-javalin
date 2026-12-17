@@ -4,7 +4,7 @@
 
 <script lang="ts">
   import { postJson } from '../api/http';
-  import { AMOUNT } from '../money';
+  import { AMOUNT, cents, dueCents, formatCents } from '../money';
 
   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
   // claim the server stored back to the owner of the list.
@@ -12,8 +12,15 @@
     sheetId,
     personId,
     claims,
+    rate,
     onsaved,
-  }: { sheetId: string; personId: number; claims: Claim[]; onsaved: (claim: Claim) => void } = $props();
+  }: {
+    sheetId: string;
+    personId: number;
+    claims: Claim[];
+    rate: string | undefined; // the person's grade's rate; undefined when it has none
+    onsaved: (claim: Claim) => void;
+  } = $props();
 
   let editingId = $state<number | null>(null);
   let formAmount = $state('');
@@ -99,6 +106,7 @@
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
+      <span data-testid="claim-due">{rate === undefined ? 'n/a' : formatCents(dueCents(cents(claim.amount), rate))}</span>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
       {:else}
