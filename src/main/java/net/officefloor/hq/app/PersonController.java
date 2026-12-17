@@ -394,14 +394,18 @@ public final class PersonController {
         }
     }
 
-    record Imported(int added, List<Person> people) {
+    record Imported(int added, int updated, List<Person> people) {
     }
 
     /**
      * POST /api/sheets/{id}/import-people {text} — lines of {@code name,grade,terms,contact} (the
      * last two may be absent or blank; blank lines are skipped). Every line is checked with the
      * person form's rules, and a name or contact given twice in the paste is refused; when any line
-     * is refused nothing is stored. Otherwise each person is added in order, as the form adds them.
+     * is refused nothing is stored. Otherwise each line is taken in order: a line whose name matches
+     * a person on the sheet (by name or alias) updates that person as saving their form would —
+     * the grade recorded from the sheet's today, the terms and contact set when the line gives
+     * them, the name kept — with its PERSON_EDITED line; any other line adds a person, as the form
+     * adds them. Answers how many were added and how many updated, and those people.
      */
     public static void importPeople(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
@@ -438,17 +442,68 @@ public final class PersonController {
         Imported result = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
             List<String> audit = new ArrayList<>();
-            List<Person> added = new ArrayList<>();
+            List<Person> touched = new ArrayList<>();
+            int added = 0;
+            int updated = 0;
             for (Fields f : lines) {
-                Person p = insert(c, sheet, f.name(), f.grade(), f.terms(), f.contact());
-                added.add(p);
-                audit.addAll(Rollup.withLines(addedLine(sheet, user, p), c, sheet, user, before));
+                Person existing = findByName(c, sheet, f.name());
+                String line;
+                if (existing == null) {
+                    Person p = insert(c, sheet, f.name(), f.grade(), f.terms(), f.contact());
+                    touched.add(p);
+                    line = addedLine(sheet, user, p);
+                    added++;
+                } else {
+                    Person p = importUpdate(c, sheet, user, existing, f);
+                    touched.removeIf(q -> q.id() == p.id());
+                    touched.add(p);
+                    line = editedLine(sheet, user, existing, p);
+                    updated++;
+                }
+                audit.addAll(Rollup.withLines(line, c, sheet, user, before));
                 before = Rollup.now(c, sheet);
             }
             Audit.recordAndCommit(c, audit);
-            return new Imported(added.size(), added);
+            return new Imported(added, updated, touched);
         });
         ctx.status(201).json(result);
+    }
+
+    /**
+     * Update a person from an import line, as saving their form with the line's grade (from-date
+     * blank) would: their name is kept, their terms and contact are set only when the line gives
+     * them. Refused (409) when the contact is another person's on the sheet.
+     */
+    private static Person importUpdate(Connection c, String sheet, String user, Person stored, Fields f)
+            throws SQLException {
+        Integer terms = f.terms() != null ? f.terms() : stored.terms();
+        String contact = f.contact() != null ? f.contact() : stored.contact();
+        requireContactFree(c, sheet, contact, stored.id());
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET terms = ?, contact = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+            ps.setObject(1, terms, java.sql.Types.INTEGER);
+            ps.setString(2, contact);
+            ps.setLong(3, stored.id());
+            ps.setString(4, sheet);
+            ps.executeUpdate();
+        }
+        LocalDate today = SheetController.today(c, sheet);
+        if (!f.grade().equals(gradeOn(grades(c, stored.id()), today))) {
+            recordGrade(c, stored.id(), today, f.grade());
+        }
+        return find(c, sheet, stored.id());
+    }
+
+    /** The PERSON_EDITED record of a person saved: terms and contact only when they changed. */
+    private static String editedLine(String sheet, String user, Person before, Person after) {
+        List<String> fields = new ArrayList<>(List.of("name=" + after.name(), "grade=" + after.grade()));
+        if (!java.util.Objects.equals(before.terms(), after.terms())) {
+            fields.add("terms=" + (after.terms() == null ? "" : after.terms()));
+        }
+        if (!java.util.Objects.equals(before.contact(), after.contact())) {
+            fields.add("contact=" + (after.contact() == null ? "" : after.contact()));
+        }
+        return Audit.change("PERSON_EDITED", sheet, user, fields.toArray(String[]::new));
     }
 
     /**

@@ -80,6 +80,7 @@
   let importText = $state('');
   let importError = $state('');
   let importAdded = $state<number | null>(null);
+  let importUpdated = $state<number | null>(null);
   let importing = $state(false);
   // The error of the last statement taken on a person, by person id.
   let personErrors = $state<Record<number, string>>({});
@@ -658,6 +659,7 @@
     if (importing) return; // a second submit before the first has answered
     importError = '';
     importAdded = null;
+    importUpdated = null;
     if (!importText.trim()) {
       importError = 'Paste at least one line of name,grade,terms,contact.';
       return;
@@ -666,11 +668,16 @@
     const sheetPath = base;
     importing = true;
     try {
-      const result = await postJson<{ added: number; people: Person[] }>(path, { text: importText });
+      const result = await postJson<{ added: number; updated: number; people: Person[] }>(path, { text: importText });
       if (sheetPath !== base) return;
-      for (const p of result.people) if (!people.some((q) => q.id === p.id)) people.push(p);
+      for (const p of result.people) {
+        const i = people.findIndex((q) => q.id === p.id);
+        if (i >= 0) people[i] = p;
+        else people.push(p);
+      }
       importText = '';
       importAdded = result.added;
+      importUpdated = result.updated;
     } catch (e) {
       if (sheetPath !== base) return;
       if (e instanceof HttpError && e.status === 409)
@@ -985,6 +992,7 @@
     pasteAdded = null;
     importError = '';
     importAdded = null;
+    importUpdated = null;
     selectedClaims = {};
     bulkResult = null;
     bulkError = '';
@@ -1201,6 +1209,7 @@
     </label>
     <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
     {#if importAdded !== null}<span>Added <strong data-testid="import-added">{importAdded}</strong></span>{/if}
+    {#if importUpdated !== null}<span>Updated <strong data-testid="import-updated">{importUpdated}</strong></span>{/if}
     {#if importError}<p data-testid="import-error">{importError}</p>{/if}
   </form>
 

@@ -5,7 +5,6 @@ import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.HttpResponseException;
-import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -21,8 +20,8 @@ import java.util.Map;
 
 /**
  * Transferring a person to another sheet, named by id. A steward only (403); a retired person, or
- * this sheet's own id, is refused (422); another sheet that was never loaded (404) or is archived
- * (423) too. A name, alias or contact of theirs already on the other sheet (as a name or an alias,
+ * this sheet's own id, is refused (422); another sheet that is archived (423) too — one whose id
+ * was never used starts empty, as loading it would. A name, alias or contact of theirs already on the other sheet (as a name or an alias,
  * compared without regard to case; a contact exactly) refuses it (409).
  *
  * <p>The person arrives on the other sheet with every grade they were given (and its from-date),
@@ -72,9 +71,9 @@ public final class TransferController {
             Rollup.Snapshot beforeThere;
             if (sheet.compareTo(to) < 0) {
                 beforeHere = Rollup.before(c, sheet);
-                beforeThere = before(c, to);
+                beforeThere = before(c, to, user);
             } else {
-                beforeThere = before(c, to);
+                beforeThere = before(c, to, user);
                 beforeHere = Rollup.before(c, sheet);
             }
             if (archived(c, to)) {
@@ -107,12 +106,18 @@ public final class TransferController {
         ctx.json(Map.of("transferred", personId, "to", to, "personId", newId));
     }
 
-    private static Rollup.Snapshot before(Connection c, String to) throws SQLException {
-        try {
-            return Rollup.before(c, to);
-        } catch (NotFoundResponse e) {
-            throw new NotFoundResponse("no sheet has that id");
+    /** The other sheet's snapshot, starting it empty (as loading it would) when its id was never used. */
+    private static Rollup.Snapshot before(Connection c, String to, String user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO sheet (id, created_by, today) KEY (id) "
+                        + "SELECT ?, ?, ? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
+            ps.setString(1, to);
+            ps.setString(2, user);
+            ps.setDate(3, java.sql.Date.valueOf(LocalDate.now()));
+            ps.setString(4, to);
+            ps.executeUpdate();
         }
+        return Rollup.before(c, to);
     }
 
     private static boolean archived(Connection c, String sheet) throws SQLException {
