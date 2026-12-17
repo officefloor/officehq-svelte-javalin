@@ -1,0 +1,64 @@
+{
+  "checkpoint": 147,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp147_snapshot-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their snapshot lines: one per SNAPSHOT written for them, oldest first, as\n<the day being left> <due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their snapshot lines: one per SNAPSHOT written for them, oldest first, as\n<the day being left> <due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e2bbb045be252e5ccc8295d45b1273515047f454",
+  "reset_sha": "",
+  "preagent_sha": "84716de5985c4c068eb65f9c6671b89801a73814",
+  "prev_sha": "84716de5985c4c068eb65f9c6671b89801a73814",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6312645999999998,
+    "input_tokens": 46,
+    "output_tokens": 8333,
+    "cache_read_tokens": 784943,
+    "cache_creation_tokens": 38429,
+    "num_turns": 24,
+    "duration_ms": 288417,
+    "duration_api_ms": 97001,
+    "model": "claude-opus-5-5",
+    "session_id": "f6fc259a-2785-4efa-9c4b-1f7fb83b29e4",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows their snapshot lines, oldest first, written as `<the day being left> <due-total>` (for example `2026-03-10 1.00`, or `2026-03-12 n/a`). All 4 tests in `bin/e2e` pass.\n\n**How it works:**\n- **Stored data:** a new table `person_snapshot_line` (migration `V81__person_snapshot_line.sql`) holds one row per person per SNAPSHOT. I called the date column `left_day`, because `day` is a reserved word in H2 and the migration failed with it.\n- **Server:** when the sheet's today moves to a new date, `SheetController.setToday` saves a line for each person, using the same figures that go into the SNAPSHOT audit records. Setting today to the date it already is writes nothing, the same as for the audit records. The people endpoint now returns each person's lines as `snapshotLines`.\n- **Front end:** `People.svelte` shows each line in its own `person-snapshot-line` element, next to the due-total.\n\n**Choices the request didn't cover:**\n- **Merge and transfer:** a person's lines are dropped when they are merged into someone else or transferred to another sheet, because the lines belong to the sheet they were written on. The table also deletes them automatically if the person is deleted.\n- **Clone:** cloning a sheet doesn't copy the lines.\n- **Viewing as of a date:** the line for leaving a day is written just after that day's stored copy of the sheet is taken. So viewing the sheet as of 2026-03-10 shows the lines for earlier days, but not the line for leaving 2026-03-10 itself.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6312645999999998,
+        "num_turns": 24,
+        "duration_ms": 288417,
+        "duration_api_ms": 97001,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp147.agent.jsonl",
+  "agent_diff_file": "cp147.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
