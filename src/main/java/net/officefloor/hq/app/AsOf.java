@@ -121,6 +121,15 @@ final class AsOf {
         return list;
     }
 
+    /** Each grade's grace days (by grade) as they stood. */
+    static Map<String, SettingsController.Dated> graces(Connection c, String sheet, LocalDate date) throws SQLException {
+        Map<String, SettingsController.Dated> graces = new TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            graces.put(g, dated(c, sheet, "grace-" + g, date));
+        }
+        return graces;
+    }
+
     /** A dated setting's values as they stood. */
     static SettingsController.Dated dated(Connection c, String sheet, String key, LocalDate date) throws SQLException {
         TreeMap<LocalDate, String> values = new TreeMap<>();
@@ -188,7 +197,7 @@ final class AsOf {
         Map<String, List<Rollup.Rate>> rates = rates(c, sheet, date);
         List<PersonController.DatedGrade> grades = grades(c, personId, date);
         SettingsController.Dated floor = dated(c, sheet, "floor", date);
-        ClaimController.Late late = new ClaimController.Late(dated(c, sheet, "late-pct", date), date);
+        ClaimController.Late late = new ClaimController.Late(dated(c, sheet, "late-pct", date), date, graces(c, sheet, date));
         LocalDate policy = policyDate(c, sheet, date);
         ClaimController.Rounding rounding = new ClaimController.Rounding(policy != null ? policy : date);
         BigDecimal cap = dated(c, sheet, "cap", date).moneyOn(date);
@@ -232,7 +241,7 @@ final class AsOf {
                 kept = true;
             }
             BigDecimal charged = settled != null ? settled
-                    : late.live(status, k.date(), k.dueBy(), k.amount(), figure, floor.moneyOn(k.date()), mode);
+                    : late.live(status, PersonController.gradeOn(grades, k.date()), k.date(), k.dueBy(), k.amount(), figure, floor.moneyOn(k.date()), mode);
             if (charged != null) {
                 total = total.add(charged);
             }

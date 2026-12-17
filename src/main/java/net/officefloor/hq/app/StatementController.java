@@ -113,7 +113,7 @@ public final class StatementController {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by, "
                             + PersonController.countsLive("c") + ", c.stated_na, EXISTS (SELECT 1 FROM rate r3 WHERE r3.sheet_id = c.sheet_id AND r3.grade = "
-                            + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r3.from_key <= c.claim_date) FROM claim c "
+                            + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r3.from_key <= c.claim_date), " + PersonController.gradeOn("c.person_id", "c.claim_date") + " FROM claim c "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
                             + "AND r2.from_key <= c.claim_date) AND (r.to_date IS NULL OR r.to_date >= c.claim_date) "
@@ -145,7 +145,7 @@ public final class StatementController {
                             kept = true;
                         }
                         BigDecimal charged = settled != null ? settled
-                                : late.live(status, rs.getDate(8).toLocalDate(), rs.getDate(10).toLocalDate(), rs.getBigDecimal(3), figure,
+                                : late.live(status, rs.getString(14), rs.getDate(8).toLocalDate(), rs.getDate(10).toLocalDate(), rs.getBigDecimal(3), figure,
                                         floor.moneyOn(rs.getDate(8).toLocalDate()), mode);
                         if (charged != null) {
                             total = total.add(charged);

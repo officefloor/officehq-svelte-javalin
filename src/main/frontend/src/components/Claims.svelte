@@ -68,7 +68,18 @@
    * date applies) and its today; and its policy date (the sheet's today when none is set), which
    * decides how a claim rounds.
    */
-  export type Late = { pct: Dated; today: string; policyDate: string };
+  export type Late = { pct: Dated; today: string; policyDate: string; grace: Record<string, Dated> };
+
+  /**
+   * The date a claim is overdue after: its due-by plus the grace days of its person's grade in force
+   * on the claim's date (`grades`, their dated grades) in force on that date (`late.grace`, each
+   * grade's dated grace days; blank for none). The due-by shown on the claim is unchanged.
+   */
+  export function graceDueBy(claim: Claim, grades: DatedGrade[], late: Late): string {
+    const grade = gradeOn(grades, claim.date);
+    const days = grade === undefined ? '' : valueOn(late.grace[grade] ?? [], claim.date, '');
+    return days === '' ? claim.dueBy : addDays(claim.dueBy, Number(days));
+  }
 
   /**
    * The date a claim rounds by: for a correction, the date of the claim it corrects (found by number
@@ -108,7 +119,7 @@
     // A correction has neither floor nor late charge.
     if (cents(claim.amount) < 0) return figure;
     // The floor is applied last: the greater of the floor and the figure with its late charge.
-    return Math.max(figure + lateCents(claim, figure, late, halfUp), cents(valueOn(floor, claim.date, START_FLOOR)));
+    return Math.max(figure + lateCents(claim, graceDueBy(claim, grades, late), figure, late, halfUp), cents(valueOn(floor, claim.date, START_FLOOR)));
   }
 
   /** The days from one date (yyyy-mm-dd) to another. */
@@ -127,14 +138,15 @@
   }
 
   /** The late charge in cents on an OPEN claim's figure: for every full 30 days overdue, the late percent in force on that boundary date. */
-  function lateCents(claim: Claim, figure: number, late: Late, halfUp: boolean): number {
+  function lateCents(claim: Claim, dueBy: string, figure: number, late: Late, halfUp: boolean): number {
     if (!isOpen(claim) || figure < 0) return 0; // a correction gains no late charge
-    const periods = Math.floor(daysBetween(claim.dueBy, late.today) / 30);
+    // The 30-day boundaries are counted from the due-by plus the grace (see graceDueBy).
+    const periods = Math.floor(daysBetween(dueBy, late.today) / 30);
     if (periods <= 0) return 0;
     // Each full 30 days charges the percent in force on its boundary date (due-by + 30, 60 ... days), rounded on its own.
     let charge = 0;
     for (let n = 1; n <= periods; n++) {
-      const pct = valueOn(late.pct, addDays(claim.dueBy, 30 * n), START_LATE_PCT);
+      const pct = valueOn(late.pct, addDays(dueBy, 30 * n), START_LATE_PCT);
       if (cents(pct) !== 0) charge += dueCents(figure, pct, halfUp);
     }
     return charge;
@@ -148,9 +160,9 @@
     return claim.status === 'OPEN' && claim.deferredUntil !== null && claim.deferredUntil > today;
   }
 
-  /** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by is before the sheet's today. */
-  export function overdue(claim: Claim, today: string): boolean {
-    return isOpen(claim) && !deferred(claim, today) && claim.dueBy < today;
+  /** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by plus its grace (see graceDueBy) is before the sheet's today. */
+  export function overdue(claim: Claim, grades: DatedGrade[], late: Late): boolean {
+    return isOpen(claim) && !deferred(claim, late.today) && graceDueBy(claim, grades, late) < late.today;
   }
 </script>
 
@@ -172,6 +184,7 @@
     floor,
     today,
     latePct,
+    grace,
     policyDate,
     periods,
     people,
@@ -186,6 +199,7 @@
     floor: Dated; // the sheet's floors: the one in force on a claim's date is the least its live due may be
     today: string; // the sheet's today
     latePct: Dated; // the sheet's late percents: the one in force on a claim's date is charged on it, overdue, for every full 30 days
+    grace: Record<string, Dated>; // each grade's dated grace days: a claim is overdue only past its due-by plus these
     policyDate: string; // the sheet's policy date in force (its today when none is set)
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its due-by
     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
@@ -218,8 +232,10 @@
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
+  const lateOf: Late = $derived({ pct: latePct, today, policyDate, grace });
+
   function dueOf(claim: Claim): string {
-    const due = claimDueCents(claim, rates, grades, floor, { pct: latePct, today, policyDate }, roundOn(claim, claims));
+    const due = claimDueCents(claim, rates, grades, floor, lateOf, roundOn(claim, claims));
     return due === null ? 'n/a' : formatCents(due);
   }
 
@@ -655,7 +671,7 @@
       <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>
       <span data-testid="claim-due-by">{claim.dueBy}</span>
-      <span data-testid="claim-overdue">{overdue(claim, today) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-overdue">{overdue(claim, grades, lateOf) ? 'yes' : 'no'}</span>
       <span data-testid="claim-corrects">{claim.corrects ?? ''}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>

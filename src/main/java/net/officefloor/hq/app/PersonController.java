@@ -163,6 +163,17 @@ public final class PersonController {
                 + " AND g.from_key <= " + date + " ORDER BY g.from_key DESC FETCH FIRST 1 ROW ONLY)";
     }
 
+    /** The grade in force on {@code date} for the person, read from the store; null when there is none. */
+    static String gradeOn(Connection c, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + gradeOn("?", "?") + " FROM DUAL")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, java.sql.Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
     /** The grade in force on {@code date} among a person's recorded grades; null when there are none. */
     static String gradeOn(List<DatedGrade> grades, LocalDate date) {
         DatedGrade best = null;

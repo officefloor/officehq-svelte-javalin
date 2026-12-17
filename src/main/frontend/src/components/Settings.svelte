@@ -18,8 +18,9 @@
     cap = $bindable(''),
     floors = $bindable([]),
     latePcts = $bindable([]),
+    graces = $bindable({}),
     policyDate = $bindable(''),
-  }: { sheetId: string; loaded: number; cap?: string; floors?: Dated; latePcts?: Dated; policyDate?: string } = $props();
+  }: { sheetId: string; loaded: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string } = $props();
 
   // The values in force on the sheet's today.
   let floor = $state(START_FLOOR);
@@ -30,7 +31,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -44,7 +45,7 @@
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   // The dated settings, each with a from-date input of its own.
-  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct'];
+  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`)];
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromInput = $state<Record<string, string>>({});
 
@@ -72,6 +73,11 @@
   let gradeTerms = $state<Record<string, string>>({});
   let gradeTermsInput = $state<Record<string, string>>({});
   let gradeTermsTouched: Record<string, boolean> = {};
+  // Each grade's grace days in force on the sheet's today ('' for none), and their inputs: a claim is
+  // overdue only once its due-by plus the grace in force on its date is before the sheet's today.
+  let gradeGrace = $state<Record<string, string>>({});
+  let gradeGraceInput = $state<Record<string, string>>({});
+  let gradeGraceTouched: Record<string, boolean> = {};
   let lateInput = $state('');
   let lateTouched = false;
   let policyInput = $state('');
@@ -123,6 +129,10 @@
     gradeTerms = {};
     gradeTermsInput = {};
     gradeTermsTouched = {};
+    gradeGrace = {};
+    gradeGraceInput = {};
+    gradeGraceTouched = {};
+    graces = {};
     lateInput = '';
     lateTouched = false;
     policyInput = '';
@@ -161,6 +171,9 @@
           floor = s.floor;
           floors = s.dated['floor'] ?? [];
           latePcts = s.dated['late-pct'] ?? [];
+          graces = Object.fromEntries(GRADES.map((g) => [g, s.dated[`grace-${g}`] ?? []]));
+          gradeGrace = Object.fromEntries(GRADES.map((g) => [g, s.gradeGrace?.[g] ?? '']));
+          for (const g of GRADES) if (!gradeGraceTouched[g]) gradeGraceInput[g] = gradeGrace[g];
           terms = s.terms;
           latePct = s.latePct;
           policyDate = s.policyDate;
@@ -228,6 +241,13 @@
         return;
       }
     }
+    for (const g of GRADES) {
+      const v = (gradeGraceInput[g] ?? '').trim();
+      if (v !== '' && !DAYS.test(v)) {
+        settingsError = `Type grade ${g}'s grace as a whole number of days, or leave it blank for none.`;
+        return;
+      }
+    }
     const lateValue = lateInput.trim();
     if ((!PERCENT.test(lateValue) || Number(lateValue) > 100) && (lateTouched || lateValue !== '')) {
       settingsError = 'Type the late percent as a number from 0.00 to 100.00 with up to two decimals.';
@@ -279,6 +299,10 @@
       const v = (gradeTermsInput[g] ?? '').trim();
       if (gradeTermsTouched[g] || dated(`terms-${g}`) || v !== (gradeTerms[g] ?? '')) changes.push({ key: `terms-${g}`, value: v });
     }
+    for (const g of GRADES) {
+      const v = (gradeGraceInput[g] ?? '').trim();
+      if (gradeGraceTouched[g] || dated(`grace-${g}`) || v !== (gradeGrace[g] ?? '')) changes.push({ key: `grace-${g}`, value: v });
+    }
     if (lateValue !== '' && (lateTouched || dated('late-pct') || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
@@ -322,6 +346,11 @@
           gradeTerms[g] = saved.value;
           gradeTermsInput[g] = saved.value;
           gradeTermsTouched[g] = false;
+        } else if (saved.key.startsWith('grace-') && saved.key !== 'grace-days') {
+          const g = saved.key.slice('grace-'.length);
+          gradeGrace[g] = saved.value;
+          gradeGraceInput[g] = saved.value;
+          gradeGraceTouched[g] = false;
         } else if (saved.key === 'policy-date') {
           policyDate = saved.value;
           policyInput = saved.value;
@@ -575,6 +604,28 @@
     </label>
     <span>Now: <strong data-testid="setting-late-pct-current">{latePct}</strong></span>
     {@render fromField('late-pct')}
+    {#each GRADES as g (g)}
+      <label>
+        Grace for grade {g} (days)
+        <input
+          data-testid="setting-grace-{g}"
+          inputmode="numeric"
+          placeholder="blank: none"
+          bind:value={gradeGraceInput[g]}
+          onbeforeinput={() => {
+            // also when clearing a field that is already blank, which changes no value
+            settingsError = '';
+            gradeGraceTouched[g] = true;
+          }}
+          oninput={() => {
+            settingsError = '';
+            gradeGraceTouched[g] = true;
+          }}
+        />
+      </label>
+      <span>Now: <strong data-testid="setting-grace-{g}-current">{gradeGrace[g] ?? ''}</strong>{(gradeGrace[g] ?? '') === '' ? 'none' : ''}</span>
+      {@render fromField(`grace-${g}`)}
+    {/each}
     <label>
       Policy date
       <input

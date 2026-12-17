@@ -27,7 +27,11 @@ import java.util.regex.Pattern;
  * number of business days after a claim's date by which it is due (Saturdays, Sundays and the sheet's holidays skipped): a whole number (never blank), 14
  * before any is recorded. A grade may have terms of its own ({@code terms-A}, {@code terms-B}, {@code terms-C}):
  * a whole number of days, or blank for the sheet's terms. A claim's due-by is fixed when it is
- * created from the terms of its person's grade on its date ({@link #termsOn}).
+ * created from the terms of its person's grade on its date ({@link #termsOn}). A grade may have grace days
+ * ({@code grace-A}, {@code grace-B}, {@code grace-C}, dated like the floor): a whole number of days, or blank for none.
+ * A claim whose person's grade on its date has a grace in force on that date is overdue only once its due-by plus
+ * the grace is before the sheet's today, and its late charge's 30-day boundaries count from there
+ * ({@link ClaimController.Late#graced}); its due-by is unchanged.
  * <p>The clerk limit, the cap, the floor, the terms (the sheet's and each grade's) and the late percent
  * and the proof threshold ({@code proof-threshold}: a claim whose due is above the one in force on its date
  * cannot be settled or approved while it has no proofs; blank for none) and the note threshold ({@code note-threshold}:
@@ -58,6 +62,7 @@ public final class SettingsController {
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
+    private static final Pattern GRADE_GRACE = Pattern.compile("grace-[ABC]");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     /** The actions of the permission matrix ({@code perm-<action>}), and those the standing rule keeps to stewards. */
     static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
@@ -73,12 +78,12 @@ public final class SettingsController {
     record Entry(String from, String value) {
     }
 
-    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
+    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
             Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate) { // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
-    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold");
+    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C");
 
     /**
      * A dated setting's recorded values, by from-date (a value is null for blank), and its starting
@@ -143,6 +148,11 @@ public final class SettingsController {
                     gradeTerms.put(g, Integer.parseInt(v));
                 }
             }
+            Map<String, String> gradeGrace = new TreeMap<>();
+            for (String g : List.of("A", "B", "C")) {
+                String v = dated(c, sheet, "grace-" + g).on(today);
+                gradeGrace.put(g, v == null ? "" : v);
+            }
             String latePct = ClaimController.money(latePcts(c, sheet).moneyOn(today));
             LocalDate policy = policyDate(c, sheet);
             String policyDate = policy == null ? "" : policy.toString();
@@ -176,7 +186,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString()));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString()));
         }
     }
 
@@ -235,6 +245,15 @@ public final class SettingsController {
                 stored = Integer.toString(Integer.parseInt(text));
             } else {
                 throw new BadRequestResponse("a grade's terms must be a whole number of days, or blank for the sheet's terms");
+            }
+            shown = stored == null ? "" : stored;
+        } else if (GRADE_GRACE.matcher(key).matches()) {
+            if (text.isEmpty()) {
+                stored = null;
+            } else if (DAYS.matcher(text).matches()) {
+                stored = Integer.toString(Integer.parseInt(text));
+            } else {
+                throw new BadRequestResponse("a grade's grace must be a whole number of days, or blank for none");
             }
             shown = stored == null ? "" : stored;
         } else if (key.equals("late-pct")) {
@@ -428,14 +447,7 @@ public final class SettingsController {
                 }
             }
         }
-        String grade;
-        try (PreparedStatement ps = c.prepareStatement("SELECT " + PersonController.gradeOn("?", "?") + " FROM DUAL")) {
-            ps.setLong(1, personId);
-            ps.setDate(2, java.sql.Date.valueOf(date));
-            try (ResultSet rs = ps.executeQuery()) {
-                grade = rs.next() ? rs.getString(1) : null;
-            }
-        }
+        String grade = PersonController.gradeOn(c, personId, date);
         String own = grade == null ? null : dated(c, sheet, "terms-" + grade.trim()).on(date);
         return Integer.parseInt(own != null ? own : dated(c, sheet, "terms").on(date));
     }
@@ -519,6 +531,15 @@ public final class SettingsController {
     /** The sheet's note thresholds: a claim whose due is above the one in force on its date cannot be opened with an empty note; none when blank. */
     static Dated noteThresholds(Connection c, String sheet) throws SQLException {
         return dated(c, sheet, "note-threshold");
+    }
+
+    /** Each grade's grace days (grace-A, grace-B, grace-C), by grade: a claim takes the one of its person's grade on its date in force on that date; none when blank. */
+    static Map<String, Dated> graces(Connection c, String sheet) throws SQLException {
+        Map<String, Dated> graces = new TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            graces.put(g, dated(c, sheet, "grace-" + g));
+        }
+        return graces;
     }
 
     /** The sheet's late percents: an overdue claim is charged, for every full 30 days, the one in force on that boundary date. */

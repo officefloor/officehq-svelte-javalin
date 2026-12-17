@@ -655,7 +655,7 @@ public final class ClaimController {
                 BigDecimal threshold = SettingsController.noteThresholds(c, sheet).moneyOn(date);
                 if (threshold != null && !boundNa(current)) {
                     RoundingMode noteMode = Rounding.of(c, sheet).mode(roundOn);
-                    BigDecimal liveDue = Late.of(c, sheet).live(current.status(), date, LocalDate.parse(current.dueBy()),
+                    BigDecimal liveDue = Late.of(c, sheet).live(current.status(), PersonController.gradeOn(c, current.personId(), date), date, LocalDate.parse(current.dueBy()),
                             new BigDecimal(current.amount()),
                             boundFigure(current) != null ? boundFigure(current) : due(new BigDecimal(current.amount()), pct, noteMode),
                             SettingsController.floors(c, sheet).moneyOn(date), noteMode);
@@ -708,13 +708,13 @@ public final class ClaimController {
             // Re-settling freezes the figure the claim would have today as an open claim bound by
             // no statement: today's rates, grades, floor and late charge.
             BigDecimal frozen = t == Transition.RESETTLE
-                    ? Late.of(c, sheet).live("OPEN", LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
+                    ? Late.of(c, sheet).live("OPEN", PersonController.gradeOn(c, current.personId(), LocalDate.parse(current.date())), LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
                             new BigDecimal(current.amount()), due(new BigDecimal(current.amount()), pct, mode),
                             SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode)
                     : !freezes
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
                     : boundNa(current) ? null // bound to n/a: nothing to freeze, nor a late charge to add to
-                    : Late.of(c, sheet).live(current.status(), LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
+                    : Late.of(c, sheet).live(current.status(), PersonController.gradeOn(c, current.personId(), LocalDate.parse(current.date())), LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
                             new BigDecimal(current.amount()),
                             boundFigure(current) != null
                                     ? boundFigure(current)
@@ -1372,11 +1372,30 @@ public final class ClaimController {
         }
     }
 
-    /** What the sheet charges on an overdue claim: its late percents (by from-date) and its today. */
-    record Late(SettingsController.Dated pcts, LocalDate today) {
+    /**
+     * What the sheet charges on an overdue claim: its late percents (by from-date), its today, and each
+     * grade's grace days (by grade, each by from-date).
+     */
+    record Late(SettingsController.Dated pcts, LocalDate today, Map<String, SettingsController.Dated> graces) {
 
         static Late of(Connection c, String sheet) throws SQLException {
-            return new Late(SettingsController.latePcts(c, sheet), SheetController.today(c, sheet));
+            return new Late(SettingsController.latePcts(c, sheet), SheetController.today(c, sheet), SettingsController.graces(c, sheet));
+        }
+
+        /**
+         * The date a claim is overdue after: its due-by plus the grace days of its person's grade on its
+         * date ({@code grade}, null for none) in force on that date; the due-by itself when there is none.
+         * The 30-day boundaries of the late charge are counted from it too.
+         */
+        LocalDate graced(String grade, LocalDate date, LocalDate dueBy) {
+            SettingsController.Dated grace = grade == null ? null : graces.get(grade.trim());
+            String days = grace == null ? null : grace.on(date);
+            return days == null ? dueBy : dueBy.plusDays(Integer.parseInt(days));
+        }
+
+        /** Whether an open claim (OPEN or PENDING) is past its due-by plus its grace on the sheet's today. */
+        boolean overdue(String status, String grade, LocalDate date, LocalDate dueBy) {
+            return isOpen(status) && graced(grade, date, dueBy).isBefore(today);
         }
 
         /**
@@ -1409,11 +1428,11 @@ public final class ClaimController {
          * late charge on top, but at least the floor (the sheet's in force on its date), applied last.
          * A correction (a negative amount) has neither floor nor charge. Null stays null.
          */
-        BigDecimal live(String status, LocalDate date, LocalDate dueBy, BigDecimal amount, BigDecimal figure, BigDecimal floor, RoundingMode mode) {
+        BigDecimal live(String status, String grade, LocalDate date, LocalDate dueBy, BigDecimal amount, BigDecimal figure, BigDecimal floor, RoundingMode mode) {
             if (figure == null || amount.signum() < 0) {
                 return figure;
             }
-            BigDecimal charged = withCharge(status, date, dueBy, figure, mode);
+            BigDecimal charged = withCharge(status, date, graced(grade, date, dueBy), figure, mode);
             return floor == null ? charged : charged.max(floor.setScale(2));
         }
     }

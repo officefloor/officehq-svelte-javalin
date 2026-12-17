@@ -175,7 +175,7 @@ public final class Rollup {
                     String grade = PersonController.gradeOn(grades.getOrDefault(rs.getLong(1), List.of()), date);
                     BigDecimal figure = figure(rs.getBigDecimal(2), date, rs.getBigDecimal(4),
                             rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rs.getBoolean(5) && rs.getBoolean(10),
-                            rates.getOrDefault(grade, List.of()), floor,
+                            grade, rates.getOrDefault(grade, List.of()), floor,
                             rs.getString(7), rs.getDate(9).toLocalDate(), late,
                             rounding.mode(rs.getDate(8).toLocalDate()));
                     if (figure != null && byPerson.containsKey(rs.getLong(1))) {
@@ -225,7 +225,7 @@ public final class Rollup {
                         PersonController.grades(c, sheet).getOrDefault(rs.getLong(1), List.of()), date);
                 BigDecimal figure = figure(rs.getBigDecimal(2), date, rs.getBigDecimal(4),
                         rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rs.getBoolean(5) && rs.getBoolean(10),
-                        rates(c, sheet).getOrDefault(grade, List.of()),
+                        grade, rates(c, sheet).getOrDefault(grade, List.of()),
                         SettingsController.floors(c, sheet), rs.getString(7), rs.getDate(9).toLocalDate(),
                         ClaimController.Late.of(c, sheet),
                         ClaimController.Rounding.of(c, sheet).mode(rs.getDate(8).toLocalDate()));
@@ -239,7 +239,7 @@ public final class Rollup {
      * charge of an overdue OPEN claim on top and then at least the floor; null for none (also when a statement bound it to n/a).
      */
     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound, boolean boundNa,
-            List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode) {
+            String grade, List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode) {
         if (settled != null) {
             return settled;
         }
@@ -248,7 +248,7 @@ public final class Rollup {
             return null; // bound to n/a (its rate had ended): no figure, nor a late charge to add to
         }
         BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.due(amount, rateOn(gradeRates, date), mode);
-        return late.live(status, date, dueBy, amount, base, floor.moneyOn(date), mode);
+        return late.live(status, grade, date, dueBy, amount, base, floor.moneyOn(date), mode);
     }
 
     private static Map<String, List<Rate>> rates(Connection c, String sheet) throws SQLException {
@@ -314,14 +314,15 @@ public final class Rollup {
                     LocalDate date = rs.getDate(3).toLocalDate();
                     String status = rs.getString(7);
                     LocalDate dueBy = rs.getDate(9).toLocalDate();
+                    String grade = PersonController.gradeOn(a.grades, date);
                     BigDecimal figure = figure(amount, date, settled, bound, rs.getBoolean(5) && rs.getBoolean(10),
-                            rates.getOrDefault(PersonController.gradeOn(a.grades, date), List.of()), floor, status, dueBy, late,
+                            grade, rates.getOrDefault(grade, List.of()), floor, status, dueBy, late,
                             rounding.mode(rs.getDate(8).toLocalDate()));
                     if (figure != null) {
                         a.kept = true;
                         a.due = a.due.add(figure);
-                        // Overdue: open (OPEN or PENDING) and its due-by before the sheet's today, as the screen shows.
-                        if (("OPEN".equals(status) || "PENDING".equals(status)) && dueBy.isBefore(today)) {
+                        // Overdue: open (OPEN or PENDING) and its due-by plus its grade's grace before the sheet's today, as the screen shows.
+                        if (late.overdue(status, grade, date, dueBy)) {
                             a.overdue = a.overdue.add(figure);
                         }
                     }
