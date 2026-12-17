@@ -1,0 +1,358 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 18cb1ce8..0179bc80 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -813,7 +813,8 @@
+       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
+       <span data-testid="claim-status">{claim.status}</span>
+       <span data-testid="claim-batch">{claim.batch ?? ''}</span>
+-      <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span>
++      <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
++      <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
+       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
+       <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
+       <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 42b1f81b..adb35edb 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -88,6 +88,11 @@
+   let patronChoice = $state<Record<number, string>>({});
+   let patronErrors = $state<Record<number, string>>({});
+   const patronAdding = new Set<number>();
++  // Each person's aliases (other names they go by), and the alias typed on each person's row, by person id.
++  type Alias = { personId: number; alias: string };
++  let aliasList = $state<Alias[]>([]);
++  let aliasInput = $state<Record<number, string>>({});
++  const aliasAdding = new Set<number>();
+   // The claims ticked for a bulk action, by claim id.
+   let selectedClaims = $state<Record<number, boolean>>({});
+   // The last bulk open's result; cleared while the next one runs.
+@@ -306,6 +311,21 @@
+   // Each person's patrons, by name in sorted order, and their backing: the patrons' settled figures
+   // over their SETTLED claims dated within the 90 days up to and including the sheet's today, each at
+   // its frozen figure (0.00 with none).
++  // Each person's aliases, sorted as names are compared (without regard to case).
++  const aliasesByPerson = $derived.by(() => {
++    const by = new Map<number, string[]>();
++    for (const a of aliasList) {
++      const list = by.get(a.personId);
++      if (list) list.push(a.alias);
++      else by.set(a.personId, [a.alias]);
++    }
++    for (const list of by.values()) list.sort((x, y) => {
++      const a = x.toLowerCase(), b = y.toLowerCase();
++      return a < b ? -1 : a > b ? 1 : 0;
++    });
++    return by;
++  });
++
+   const patronsByPerson = $derived.by(() => {
+     const byId = new Map(people.map((p) => [p.id, p]));
+     const by = new Map<number, Person[]>();
+@@ -658,6 +678,31 @@
+     }
+   }
+ 
++  async function addAlias(person: Person): Promise<void> {
++    if (aliasAdding.has(person.id)) return;
++    delete personErrors[person.id];
++    delete patronErrors[person.id];
++    const alias = (aliasInput[person.id] ?? '').trim();
++    if (!alias) {
++      personErrors[person.id] = 'Type an alias.';
++      return;
++    }
++    aliasAdding.add(person.id);
++    const path = base;
++    try {
++      const added = await postJson<Alias>(`${path}/${person.id}/aliases`, { alias });
++      if (path !== base) return;
++      aliasList = [...aliasList, added];
++      delete aliasInput[person.id];
++    } catch (e) {
++      if (path !== base) return;
++      if (e instanceof HttpError && e.status === 409) personErrors[person.id] = 'That name is already in use on this sheet.';
++      else personErrors[person.id] = 'The alias could not be added.';
++    } finally {
++      aliasAdding.delete(person.id);
++    }
++  }
++
+   async function retire(person: Person): Promise<void> {
+     if (retiring.has(person.id)) return;
+     const from = (retireDates[person.id] ?? '').trim();
+@@ -729,6 +774,7 @@
+     const ratesPath = `/api/sheets/${encodeURIComponent(sheetId)}/rates`;
+     const periodsPath = `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
+     const patronsPath = `/api/sheets/${encodeURIComponent(sheetId)}/patrons`;
++    const aliasesPath = `/api/sheets/${encodeURIComponent(sheetId)}/aliases`;
+     const watchesPath = `/api/sheets/${encodeURIComponent(sheetId)}/watches`;
+     const tagsPath = `/api/sheets/${encodeURIComponent(sheetId)}/tags`;
+     const batchPath = `/api/sheets/${encodeURIComponent(sheetId)}/settle-batch`;
+@@ -741,6 +787,8 @@
+     rateList = [];
+     periods = [];
+     patronLinks = [];
++    aliasList = [];
++    aliasInput = {};
+     listError = '';
+     personErrors = {};
+     patronChoice = {};
+@@ -762,14 +810,15 @@
+     bulkGraded = null;
+     bulkGradeError = '';
+     resetForm();
+-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath)])
+-      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch]) => {
++    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath), getJson<Alias[]>(aliasesPath)])
++      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch, aliasRows]) => {
+         if (current) {
+           people = list;
+           claims = claimList;
+           rateList = rateRows;
+           periods = periodRows;
+           patronLinks = patronRows;
++          aliasList = aliasRows;
+           watched = new Set(watchIds);
+           knownTags = tagList;
+           lastBatch = batch.lastBatch;
+@@ -1006,7 +1055,7 @@
+ 
+   <table data-testid="people-list">
+     <thead>
+-      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
++      <tr><th></th><th>Name</th><th>Aliases</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+       {#each shownPeople as person (person.id)}
+@@ -1014,6 +1063,7 @@
+           <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+             bind:checked={selectedPeople[person.id]} onchange={() => (bulkGradeError = '')} /></td>
+           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
++          <td data-testid="person-aliases">{(aliasesByPerson.get(person.id) ?? []).join(', ')}</td>
+           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
+           <td data-testid="person-terms">{person.terms ?? ''}</td>
+           <td data-testid="person-contact">{person.contact ?? ''}</td>
+@@ -1080,6 +1130,14 @@
+               oninput={() => delete personErrors[person.id]}
+             />
+             <button type="button" data-testid="person-hold-toggle" onclick={() => addHold(person)}>Hold</button>
++            <input
++              data-testid="person-alias-input"
++              placeholder="Alias"
++              aria-label="Alias"
++              bind:value={aliasInput[person.id]}
++              oninput={() => delete personErrors[person.id]}
++            />
++            <button type="button" data-testid="person-alias-add" onclick={() => addAlias(person)}>Add alias</button>
+             <select
+               data-testid="person-patron-select"
+               aria-label="Patron"
+diff --git a/src/main/java/net/officefloor/hq/app/AliasController.java b/src/main/java/net/officefloor/hq/app/AliasController.java
+new file mode 100644
+index 00000000..2e568d51
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AliasController.java
+@@ -0,0 +1,92 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * A person's aliases: other names they go by, added one at a time. An alias is stored without
++ * surrounding spaces and is required (400). Aliases share the names' uniqueness: an alias equal, as
++ * names are compared (without regard to case), to any name or alias on the sheet is refused (409).
++ * The quick-add bar and the paste box find a person by an alias as well as by the name.
++ */
++public final class AliasController {
++
++    private static final String IN_USE = "that name is already in use on this sheet";
++
++    private AliasController() {
++    }
++
++    record Alias(long personId, String alias) {
++    }
++
++    /** GET /api/sheets/{id}/aliases — every alias on the sheet, by person, each person's sorted as names are compared. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        List<Alias> aliases = new ArrayList<>();
++        try (Connection c = Database.read(ctx, sheet);
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY person_id, alias_key, id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    aliases.add(new Alias(rs.getLong(1), rs.getString(2)));
++                }
++            }
++        }
++        ctx.json(aliases);
++    }
++
++    /** POST /api/sheets/{id}/people/{personId}/aliases {alias} — add an alias of the person. */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        Object raw = ctx.bodyAsClass(Map.class).get("alias");
++        String alias = raw == null ? "" : raw.toString().strip();
++        if (alias.isEmpty()) {
++            throw new BadRequestResponse("alias is required");
++        }
++        if (alias.length() > 200) {
++            throw new BadRequestResponse("alias is too long");
++        }
++        Alias added = Database.transaction(c -> {
++            PersonController.Person person = PersonController.find(c, sheet, personId);
++            PersonController.requireNameFree(c, sheet, alias, null);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, personId);
++                ps.setString(3, alias);
++                try {
++                    ps.executeUpdate();
++                } catch (SQLException e) {
++                    if ("23505".equals(e.getSQLState())) {
++                        throw new ConflictResponse(IN_USE);
++                    }
++                    throw e;
++                }
++            }
++            Audit.recordAndCommit(c, Audit.change("PERSON_ALIAS_ADDED", sheet, user,
++                    "name=" + person.name(), "alias=" + alias));
++            return new Alias(personId, alias);
++        });
++        ctx.status(201).json(added);
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f326a605..bd0bc42b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -56,6 +56,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", StatementController::cancel);
+             config.routes.get("/api/sheets/{id}/patrons", PatronController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PatronController::add);
++            config.routes.get("/api/sheets/{id}/aliases", AliasController::list);
++            config.routes.post("/api/sheets/{id}/people/{personId}/aliases", AliasController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
+             config.routes.post("/api/sheets/{id}/paste-claims", PasteController::paste);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index b962003c..d1deebe0 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -29,7 +29,8 @@ import java.util.Set;
+  * with the from-date blank, records nothing. The grade in force on a date is the one whose
+  * from-date is the latest on or before it: a claim's rate is that of the grade in force on its
+  * date; the list shows, and PERSON_EDITED carries, the one in force on the sheet's today. A name is required, stored without surrounding spaces, and unique on the sheet
+- * compared without regard to case; adding or editing to a name already in use is refused (409).
++ * compared without regard to case; adding or editing to a name already in use, as a name or as an
++ * alias ({@link AliasController}), is refused (409).
+  *
+  * <p>A person may have terms of their own (a whole number of days; blank for none), undated: a claim
+  * of theirs is due that many business days after its date, ahead of their grade's and the sheet's terms.
+@@ -366,12 +367,18 @@ public final class PersonController {
+         return Audit.change("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
+     }
+ 
+-    /** The person on the sheet with this name (compared without regard to case); null for none. */
++    /**
++     * The person on the sheet with this name or alias (compared without regard to case); null for
++     * none.
++     */
+     static Person findByName(Connection c, String sheet, String name) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT " + COLUMNS + " WHERE sheet_id = ? AND name_key = LOWER(?)")) {
++                "SELECT " + COLUMNS + " WHERE sheet_id = ? AND (name_key = LOWER(?) OR id IN"
++                        + " (SELECT a.person_id FROM person_alias a WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)))")) {
+             ps.setString(1, sheet);
+             ps.setString(2, name);
++            ps.setString(3, sheet);
++            ps.setString(4, name);
+             try (ResultSet rs = ps.executeQuery()) {
+                 return rs.next() ? person(rs).withGrades(grades(c, rs.getLong(1))) : null;
+             }
+@@ -650,13 +657,20 @@ public final class PersonController {
+ 
+     private static final String NAME_IN_USE = "that name is already in use on this sheet";
+ 
+-    /** Refuse a name another person on the sheet (other than {@code self}) already has. */
+-    private static void requireNameFree(Connection c, String sheet, String name, Long self) throws SQLException {
++    /**
++     * Refuse a name another person on the sheet (other than {@code self}) already has, or that is
++     * anyone's alias on the sheet (their own included).
++     */
++    static void requireNameFree(Connection c, String sheet, String name, Long self) throws SQLException {
++        lockNames(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
++                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?"
++                        + " UNION ALL SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+             ps.setString(1, sheet);
+             ps.setString(2, name);
+             ps.setLong(3, self == null ? -1 : self);
++            ps.setString(4, sheet);
++            ps.setString(5, name);
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (rs.next()) {
+                     throw new ConflictResponse(NAME_IN_USE);
+@@ -665,6 +679,17 @@ public final class PersonController {
+         }
+     }
+ 
++    /**
++     * Lock the sheet's row for the rest of the transaction, so that names and aliases (kept in two
++     * tables) are checked and written one change at a time.
++     */
++    static void lockNames(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
++            ps.setString(1, sheet);
++            ps.executeQuery().close();
++        }
++    }
++
+     private static final String CONTACT_IN_USE = "that contact is already in use on this sheet";
+ 
+     /** Refuse a contact another person on the sheet (other than {@code self}) already has; null is none. */
+diff --git a/src/main/resources/db/migration/V62__person_alias.sql b/src/main/resources/db/migration/V62__person_alias.sql
+new file mode 100644
+index 00000000..68d6606f
+--- /dev/null
++++ b/src/main/resources/db/migration/V62__person_alias.sql
+@@ -0,0 +1,13 @@
++-- A person's aliases: other names they go by, stored without surrounding spaces. An alias shares the
++-- names' uniqueness on the sheet (compared without regard to case, as names are): no alias equals
++-- another alias (enforced on alias_key) nor any person's name (checked by the app, both ways).
++CREATE TABLE person_alias (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    person_id BIGINT       NOT NULL REFERENCES person (id),
++    alias     VARCHAR(200) NOT NULL,
++    alias_key VARCHAR(200) GENERATED ALWAYS AS (LOWER(alias)),
++    CONSTRAINT person_alias_unique UNIQUE (sheet_id, alias_key)
++);
++CREATE INDEX person_alias_person ON person_alias (person_id);
++CREATE TRIGGER person_alias_undo AFTER INSERT, UPDATE, DELETE ON person_alias FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
