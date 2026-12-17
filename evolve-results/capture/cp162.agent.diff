@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index d22c5318..7fcbdc2f 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -3,6 +3,7 @@
+   import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, addClaimLine, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+   import { claimDue, dueBy, overdue } from '../rates.svelte';
+   import { session } from '../session.svelte';
++  import { getJson } from '../api/http';
+   import { periodOf } from '../periods.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
+   import { templates, addClaimFromTemplate } from '../templates.svelte';
+@@ -28,6 +29,19 @@
+   let rejectReasons = $state<Record<number, string>>({});
+   // The void reason chosen for each claim, from the sheet's list.
+   let voidChoices = $state<Record<number, string>>({});
++  // Each claim's timeline as last shown: its audit lines, newest first, as the file holds them.
++  let timelines = $state<Record<number, string[]>>({});
++
++  async function showTimeline(c: Claim): Promise<void> {
++    delete timelines[c.id];
++    delete claimErrors[c.id];
++    try {
++      const res = await getJson<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/timeline`);
++      timelines[c.id] = res.lines;
++    } catch (e) {
++      claimErrors[c.id] = (e as Error).message;
++    }
++  }
+ 
+   async function act(c: Claim, action: ClaimAction): Promise<void> {
+     if (acting === c.id) return; // the last action on this claim has not answered yet
+@@ -420,6 +434,12 @@
+       <ol data-testid="claim-comments" aria-label="Comments">
+         {#each c.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
+       </ol>
++      <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
++      {#if timelines[c.id]}
++        <ol aria-label="Timeline">
++          {#each timelines[c.id] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
++        </ol>
++      {/if}
+     </li>
+   {/each}
+ </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3dc43799..6d44f9b7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -48,6 +48,7 @@ public class Application {
+             config.routes.after("/api/sheets/{id}/*", DelegationController.AFTER);
+             // Reads the audit file as it stands: not a record of its own, and not shown as of a date.
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::timeline);
+             config.routes.get("/api/sheets/{id}/delegations", AsOf.view(DelegationController::get));
+             config.routes.post("/api/sheets/{id}/delegations", change(DelegationController::create));
+             config.routes.post("/api/sheets/{id}/load", AsOf.view(SheetController::load));
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 8be8064a..fba3d099 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -40,6 +40,60 @@ public final class AuditController {
+         ctx.json(Map.of("lines", out));
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about one claim, newest
++     * first, each as the file holds it: those carrying its number ({@code number=}), or, for a
++     * claim with no number, those naming its person, amount and date together (and no number).
++     */
++    public static void timeline(Context ctx) throws java.sql.SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long claimId;
++        try {
++            claimId = Long.parseLong(ctx.pathParam("claimId").trim());
++        } catch (NumberFormatException e) {
++            throw new io.javalin.http.NotFoundResponse("no such claim");
++        }
++        String number;
++        String person;
++        String amount;
++        String date;
++        try (java.sql.Connection c = Database.dataSource().getConnection();
++             java.sql.PreparedStatement ps = c.prepareStatement(
++                     "SELECT c.number, p.name, c.amount, c.claim_date FROM claim c JOIN person p ON p.id = c.person_id"
++                             + " WHERE c.sheet_id = ? AND c.id = ?")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, claimId);
++            try (java.sql.ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new io.javalin.http.NotFoundResponse("no such claim");
++                }
++                number = rs.getString(1);
++                person = rs.getString(2);
++                amount = rs.getBigDecimal(3).setScale(2).toPlainString();
++                date = rs.getDate(4).toLocalDate().toString();
++            }
++        }
++        List<String> out = new ArrayList<>();
++        for (String line : Audit.lines()) {
++            Map<String, List<String>> fields = fields(line);
++            if (!fields.getOrDefault("sheet", List.of()).contains(sheet)) {
++                continue;
++            }
++            List<String> numbers = fields.getOrDefault("number", List.of());
++            boolean about = number != null && !number.isEmpty()
++                    ? numbers.contains(number)
++                    : numbers.isEmpty()
++                            && fields.getOrDefault("person", List.of()).stream().anyMatch(v -> norm(v).equals(norm(person)))
++                            && fields.getOrDefault("amount", List.of()).contains(amount)
++                            && fields.getOrDefault("date", List.of()).contains(date);
++            if (about) {
++                out.add(line);
++            }
++        }
++        Collections.reverse(out);
++        ctx.json(Map.of("lines", out));
++    }
++
+     /** Every sheet below this one (its children, their children ...), by id; never the sheet itself. */
+     private static List<String> descendants(String sheet) throws java.sql.SQLException {
+         java.util.Set<String> found = new java.util.TreeSet<>();

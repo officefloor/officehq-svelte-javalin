@@ -1,0 +1,64 @@
+{
+  "checkpoint": 162,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp162_claim-timeline",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach claim can show its timeline: a button on the claim lists the audit lines about it, newest\nfirst, each as the file holds it: the lines carrying its number (number=<its number>), and for a\nclaim with no number the lines naming its person, amount and date together.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aa5e8c51372a77b94fbf6822ba2a6b4b98140604",
+  "reset_sha": "",
+  "preagent_sha": "c028e48da7898e8c0d7cdc8203528f7adf427e3d",
+  "prev_sha": "c028e48da7898e8c0d7cdc8203528f7adf427e3d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5861714000000001,
+    "input_tokens": 6,
+    "output_tokens": 736,
+    "cache_read_tokens": 100201,
+    "cache_creation_tokens": 1474,
+    "num_turns": 2,
+    "duration_ms": 9504,
+    "duration_api_ms": 78685,
+    "model": "claude-opus-5-5",
+    "session_id": "4d6cfaef-ecad-46ac-8292-a1de952e10dd",
+    "stop_reason": "success",
+    "result_text": "Each claim now has a **Timeline** button that lists the audit lines about that claim, newest first, exactly as the audit file holds them. `bin/e2e` passes all 4 acceptance tests.\n\n**How it decides which lines belong to a claim:**\n- **Claim with a number:** every line on its sheet whose `number=` field is that number.\n- **Claim with no number:** lines on its sheet that name its person, amount and date together. Lines that carry any `number=` are left out, because they belong to a claim that has been numbered. Without that rule the test fails: after claim 0 was opened as `FY2026-1`, claim 1 (same person, amount and date, still unnumbered) would also have shown claim 0's `CLAIM_OPENED` line.\n\nThe claim's current person, amount and date come from the store when the button is pressed. So if a claim is edited or moved to another person, older lines that named the earlier values stop appearing in its timeline. That follows the request as written. Unlike the main audit viewer, the timeline only covers the claim's own sheet, not sheets the person was transferred from.\n\n**What changed:**\n- **Server:** a new read-only endpoint, `GET /api/sheets/{id}/claims/{claimId}/timeline`, added to `AuditController` and registered in `Application` next to the existing audit route. It reuses the audit viewer's existing field parsing and writes no audit line of its own.\n- **Front end:** in `Claims.svelte`, the `claim-timeline` button fetches the lines and shows them as `claim-timeline-line` items. Pressing it again clears the old list before the new one appears. A failed load shows in the row's existing `claim-error` element.\n\nNo stored data or schema changes were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5861714000000001,
+        "num_turns": 2,
+        "duration_ms": 9504,
+        "duration_api_ms": 78685,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp162.agent.jsonl",
+  "agent_diff_file": "cp162.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
