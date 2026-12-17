@@ -18,7 +18,9 @@ import java.util.regex.Pattern;
  * A sheet's settings and roles. The clerk limit ({@code clerk-limit}) is the highest due a clerk
  * may settle: a number with up to two decimals, travelling as a string with two decimals; blank
  * (null) means no limit. The floor ({@code floor}) is the least a claim's live due may be: a number
- * with up to two decimals (never blank), 1.00 on a new sheet. A role is assigned to a user name: {@code clerk} (the default for any
+ * with up to two decimals (never blank), 1.00 on a new sheet. The terms ({@code terms}) are the
+ * number of days after a claim's date by which it is due: a whole number of days (never blank), 14
+ * on a new sheet. A role is assigned to a user name: {@code clerk} (the default for any
  * name) or {@code steward}. Stewards settle any claim.
  */
 public final class SettingsController {
@@ -27,6 +29,7 @@ public final class SettingsController {
     static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+    private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
 
     private SettingsController() {
     }
@@ -34,7 +37,7 @@ public final class SettingsController {
     record Role(String user, String role) {
     }
 
-    record Settings(String clerkLimit, String floor, List<Role> roles) { // clerkLimit: null when there is no limit
+    record Settings(String clerkLimit, String floor, int terms, List<Role> roles) { // clerkLimit: null when there is no limit
     }
 
     /** GET /api/sheets/{id}/settings — the clerk limit and the roles assigned on the sheet. */
@@ -44,6 +47,7 @@ public final class SettingsController {
         try (Connection c = Database.dataSource().getConnection()) {
             String limit = ClaimController.money(clerkLimit(c, sheet));
             String floor = ClaimController.money(floor(c, sheet));
+            int terms = terms(c, sheet);
             List<Role> roles = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -54,11 +58,11 @@ public final class SettingsController {
                     }
                 }
             }
-            ctx.json(new Settings(limit, floor, roles));
+            ctx.json(new Settings(limit, floor, terms, roles));
         }
     }
 
-    /** POST /api/sheets/{id}/settings {key, value} — change a setting (clerk-limit or floor). */
+    /** POST /api/sheets/{id}/settings {key, value} — change a setting (clerk-limit, floor or terms). */
     public static void set(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
@@ -68,10 +72,42 @@ public final class SettingsController {
         String column = switch (key) {
             case "clerk-limit" -> "clerk_limit";
             case "floor" -> "due_floor";
+            case "terms" -> "terms";
             default -> throw new BadRequestResponse("no such setting");
         };
         Object rawValue = body.get("value");
         String text = rawValue == null ? "" : rawValue.toString().trim();
+        Object value;
+        String shown;
+        if (key.equals("terms")) {
+            if (!DAYS.matcher(text).matches()) {
+                throw new BadRequestResponse("the terms must be a whole number of days");
+            }
+            int days = Integer.parseInt(text);
+            value = days;
+            shown = Integer.toString(days);
+        } else {
+            BigDecimal money = money(key, text);
+            value = money;
+            shown = money == null ? "" : ClaimController.money(money);
+        }
+        Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
+                ps.setObject(1, value);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            // The floor moves every live due, so the rollup lines follow the setting's own line.
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("SETTING_CHANGED", sheet, user,
+                    "key=" + key, "value=" + shown), c, sheet, user, before));
+            return null;
+        });
+        ctx.json(Map.of("key", key, "value", shown));
+    }
+
+    /** A money setting's value as typed: null for a blank clerk limit. */
+    private static BigDecimal money(String key, String text) {
         BigDecimal value;
         if (text.isEmpty() && key.equals("clerk-limit")) {
             value = null;
@@ -82,20 +118,7 @@ public final class SettingsController {
         } else {
             throw new BadRequestResponse("the clerk limit must be a number with up to two decimals, or blank");
         }
-        String shown = value == null ? "" : ClaimController.money(value);
-        Database.transaction(c -> {
-            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist; locks it
-            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
-                ps.setBigDecimal(1, value);
-                ps.setString(2, sheet);
-                ps.executeUpdate();
-            }
-            // The floor moves every live due, so the rollup lines follow the setting's own line.
-            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("SETTING_CHANGED", sheet, user,
-                    "key=" + key, "value=" + shown), c, sheet, user, before));
-            return null;
-        });
-        ctx.json(Map.of("key", key, "value", shown));
+        return value;
     }
 
     /** POST /api/sheets/{id}/roles {user, role} — assign a role to a user name. */
@@ -150,6 +173,19 @@ public final class SettingsController {
                     throw new NotFoundResponse("load the sheet first");
                 }
                 return rs.getBigDecimal(1);
+            }
+        }
+    }
+
+    /** The sheet's terms: the days after a claim's date by which it is due. */
+    static int terms(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                return rs.getInt(1);
             }
         }
     }

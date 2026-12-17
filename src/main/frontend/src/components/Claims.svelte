@@ -29,6 +29,16 @@
     return rate === undefined ? null : Math.max(dueCents(cents(claim.amount), rate), floor);
   }
 
+  /** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms, in days. */
+  export function dueBy(claim: Claim, terms: number): string {
+    const [y, m, d] = claim.date.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
+  }
+
+  /** A claim is overdue when it is OPEN and its due-by is before the sheet's today. */
+  export function overdue(claim: Claim, terms: number, today: string): boolean {
+    return claim.status === 'OPEN' && dueBy(claim, terms) < today;
+  }
 </script>
 
 <script lang="ts">
@@ -44,6 +54,8 @@
     claims,
     rates,
     floor,
+    terms,
+    today,
     periods,
     onsaved,
   }: {
@@ -52,6 +64,8 @@
     claims: Claim[];
     rates: Rate[]; // the person's grade's rates, each with its from-date
     floor: number; // the sheet's floor in cents: the least a live due may be
+    terms: number; // the sheet's terms: days after a claim's date by which it is due
+    today: string; // the sheet's today
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
     onsaved: (claim: Claim) => void;
   } = $props();
@@ -188,6 +202,8 @@
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-period">{periodOf(periods, claim.date)?.name ?? ''}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>
+      <span data-testid="claim-due-by">{dueBy(claim, terms)}</span>
+      <span data-testid="claim-overdue">{overdue(claim, terms, today) ? 'yes' : 'no'}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>

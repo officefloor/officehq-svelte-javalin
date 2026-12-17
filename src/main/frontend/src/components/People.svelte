@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
+  import Claims, { claimDueCents, counts, overdue, type Claim } from './Claims.svelte';
   import Rates, { grades, rateOn, sameKey, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -26,6 +26,7 @@
   let periods = $state<Period[]>([]); // by from-date
   let floor = $state('1.00'); // the sheet's floor, read and saved by the settings
   const floorCents = $derived(cents(floor));
+  let terms = $state(14); // the sheet's terms in days, read and saved by the settings
   let listError = $state('');
   let editingId = $state<number | null>(null);
   let editingVersion = 0; // the version of the person the editor loaded
@@ -109,6 +110,21 @@
     }
     return by;
   });
+  // Each person's overdue claims that count in the live totals: how many, and the sum of their dues.
+  const overdueByPerson = $derived.by(() => {
+    const by = new Map<number, { count: number; total: number }>();
+    const gradeOf = new Map(people.map((p) => [p.id, p.grade]));
+    for (const c of claims) {
+      if (!live(c) || !overdue(c, terms, session.today)) continue;
+      const grade = gradeOf.get(c.personId);
+      const due = claimDueCents(c, rateList.filter((r) => r.grade === grade), floorCents) ?? 0;
+      const acc = by.get(c.personId) ?? { count: 0, total: 0 };
+      by.set(c.personId, { count: acc.count + 1, total: acc.total + due });
+    }
+    return by;
+  });
+  const overdueCount = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.count, 0));
+  const overdueTotal = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.total, 0));
   const dueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
 
   function showDue(due: number | null | undefined): string {
@@ -329,7 +345,7 @@
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:floor />
+<Settings {sheetId} {loaded} bind:floor bind:terms />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} />
 
@@ -375,10 +391,12 @@
 
   <p>Claimed in total: <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
   <p>Due in total: <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
+  <p>Overdue: <strong data-testid="rollup-overdue-count">{overdueCount}</strong> claims,
+    <strong data-testid="rollup-overdue-total">{formatCents(overdueTotal)}</strong> due</p>
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -387,6 +405,8 @@
           <td data-testid="person-grade">{person.grade}</td>
           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
+          <td data-testid="person-overdue-count">{overdueByPerson.get(person.id)?.count ?? 0}</td>
+          <td data-testid="person-overdue-total">{formatCents(overdueByPerson.get(person.id)?.total ?? 0)}</td>
           <td data-testid="person-statement-count">{person.statementCount}</td>
           <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
           <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
@@ -410,7 +430,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} floor={floorCents} {periods} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} floor={floorCents} {terms} today={session.today} {periods} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}
