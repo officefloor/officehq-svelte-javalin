@@ -12,6 +12,7 @@
   import Pools from './Pools.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
+  import Consolidated from './Consolidated.svelte';
   import { viewToday } from '../session.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
@@ -1031,6 +1032,7 @@
 </script>
 
 <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} />
+<Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
 
 <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
 
