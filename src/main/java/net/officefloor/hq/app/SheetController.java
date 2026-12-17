@@ -70,7 +70,10 @@ public final class SheetController {
             // A change of today first snapshots each person's due-total on the day being left, in list order.
             java.util.List<String> lines = new java.util.ArrayList<>();
             if (changed) {
-                for (Rollup.Figures f : before.people().values()) {
+                LocalDate leaving = today(c, id);
+                for (Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
+                    Rollup.Figures f = e.getValue();
+                    PersonController.snapshot(c, id, e.getKey(), leaving, f.dueTotal());
                     // Made on the day being left: on a steward's behalf by the delegation in force then.
                     lines.add(Audit.onBehalfNow(c, Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.dueTotal())));
                 }

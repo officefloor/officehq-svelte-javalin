@@ -236,6 +236,7 @@ public final class MergeController {
                 "DELETE FROM period_person_total WHERE person_id = ?",
                 "DELETE FROM statement WHERE person_id = ?",
                 "DELETE FROM person_hold WHERE person_id = ?",
+                "DELETE FROM person_snapshot WHERE person_id = ?",
                 "DELETE FROM person_watch WHERE person_id = ?",
                 "DELETE FROM person_grade WHERE person_id = ?",
                 "DELETE FROM person_grade_history WHERE person_id = ?",

@@ -36,6 +36,7 @@
     clashing: boolean; // their name or an alias is in use on another sheet of the sheet's tree
     origin: string | null; // the sheet they were transferred from; null for anyone else
     retirements: Retirement[]; // past retirements, oldest first: from the retired-from date to the day unretired
+    snapshots: Snapshot[]; // a line per SNAPSHOT written for them, oldest first
     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
     // statement, count in no live total; their other claims still do
   };
@@ -43,6 +44,8 @@
   type Hold = { from: string; to: string | null };
   // A past retirement: from its retired-from date to the day the person was unretired.
   type Retirement = { from: string; to: string };
+  // A snapshot: the day being left when the sheet's today changed, and their due-total then ('n/a' when none).
+  type Snapshot = { day: string; dueTotal: string };
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
@@ -1640,6 +1643,11 @@
             <ul data-testid="person-retirements">
               {#each person.retirements as r, i (i)}
                 <li data-testid="person-retirement-line">{r.from} to {r.to}</li>
+              {/each}
+            </ul>
+            <ul data-testid="person-snapshots">
+              {#each person.snapshots ?? [] as snap, i (i)}
+                <li data-testid="person-snapshot-line">{snap.day} {snap.dueTotal}</li>
               {/each}
             </ul>
             <ul data-testid="person-holds">
