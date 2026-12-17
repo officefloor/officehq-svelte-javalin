@@ -1,0 +1,26 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 31218ce7..6b6a5270 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -41,6 +41,11 @@
+   let openTotal = $derived(money(people.list.reduce((sum, p) => sum + openCents(p), 0)));
+   // The sheet's cut total: everyone's cut total added up.
+   let cutTotal = $derived(sheetCutTotal(people.list.map((p) => p.id)));
++  // The sheet's due by age: everyone's age buckets added up, not trimmed by any cap.
++  let agedTotal = $derived(people.list.reduce((sum, p) => {
++    const a = agedCents(p, session.today);
++    return { upTo30: sum.upTo30 + a.upTo30, upTo60: sum.upTo60 + a.upTo60, over60: sum.over60 + a.over60 };
++  }, { upTo30: 0, upTo60: 0, over60: 0 }));
+ 
+   // The sheet's overdue count and overdue-total: everyone's counted overdue claims.
+   let overdueCount = $derived(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0));
+@@ -917,6 +922,9 @@
+   <p>Settled total <strong data-testid="rollup-settled-total">{fig(settledTotal)}</strong></p>
+   <p>Open total <strong data-testid="rollup-open-total">{fig(openTotal)}</strong></p>
+   <p>Cut total <strong data-testid="rollup-cut-total">{fig(cutTotal)}</strong></p>
++  <p>Aged 0-30 <strong data-testid="rollup-aged-0-30">{fig(money(agedTotal.upTo30))}</strong>,
++    31-60 <strong data-testid="rollup-aged-31-60">{fig(money(agedTotal.upTo60))}</strong>,
++    61+ <strong data-testid="rollup-aged-61">{fig(money(agedTotal.over60))}</strong></p>
+   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>
+     totalling <strong data-testid="rollup-overdue-total">{fig(overdueTotal)}</strong></p>
+ </section>
