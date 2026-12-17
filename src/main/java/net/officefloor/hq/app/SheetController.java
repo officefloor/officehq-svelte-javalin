@@ -59,6 +59,13 @@ public final class SheetController {
         // No line of its own; the auto closes' lines, then the rollup lines when figures move with the date.
         Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, id);
+            // A change of today releases every claim lock on the sheet (the open editors close).
+            if (!today.equals(today(c, id))) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
+                    ps.setString(1, id);
+                    ps.executeUpdate();
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(today));
                 ps.setString(2, id);
