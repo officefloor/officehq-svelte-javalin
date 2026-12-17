@@ -1,0 +1,170 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 5c40908a..27a2e3c9 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,13 +1,26 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
+-    clerkLimitOn, capOn, policyVersion, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, ownClerkLimitOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
++    clerkLimitOn, capOn, policyVersion, loadPolicyLines, type PolicyLine, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, ownClerkLimitOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
+   import { BASE_GRADES as GRADES, type Grade } from '../people.svelte';
+   import { session } from '../session.svelte';
+   import { loadInheritedRates } from '../rates.svelte';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
++  // The policy versions, shown when asked for (re-read from the store each time).
++  let policyLines = $state<PolicyLine[] | null>(null);
++  let policyError = $state('');
++  async function showPolicy() {
++    policyLines = null;
++    policyError = '';
++    try {
++      policyLines = await loadPolicyLines(sheet);
++    } catch (e) {
++      policyError = e instanceof Error ? e.message : String(e);
++    }
++  }
++
+   // The fields start at the values in force on the sheet's today when the sheet is loaded (the
+   // form is made afresh for each sheet loaded). Only the fields typed into since the last save are
+   // sent; a key pressed counts as typing, so clearing an already blank field still saves it. Each
+@@ -426,6 +439,15 @@
+   <p>Rounding mode in force: <span data-testid="setting-rounding-current">{fig(roundingOn(session.today))}</span> (blank: none; a claim dated with one in force rounds by it, else by the policy date)</p>
+ 
+   <p>Policy version: <span data-testid="policy-version">{policyVersion()}</span> (every change to the rounding mode, floor, cap, terms, late percent or clerk limit is a new version)</p>
++  <p><button type="button" data-testid="policy-show" onclick={showPolicy}>Show policy versions</button></p>
++  {#if policyError}<p class="error" data-testid="policy-error">{policyError}</p>{/if}
++  {#if policyLines}
++    <ul>
++      {#each policyLines as l (l.version)}
++        <li data-testid="policy-line">{l.version} {l.from || 'start'} {l.key}={l.value} {l.claims}</li>
++      {/each}
++    </ul>
++  {/if}
+ 
+   <p>Cap in force: <span data-testid="setting-cap-current">{fig(capOn(session.today))}</span> (blank: none; a person's due-total is at most the cap in force on the date of their latest claim that counts)</p>
+ 
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index b40ce2a1..1fdb0cf9 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -260,6 +260,21 @@ export function reviewThresholdOn(date: string | null): string {
+ }
+ 
+ /** Re-read the sheet's settings from the store. */
++/** One policy version as listed: its number, from-date ('' when none), the key and value its change
++ *  set, and how many of the sheet's claims have it as their policy version. */
++export interface PolicyLine {
++  version: number;
++  from: string;
++  key: string;
++  value: string;
++  claims: number;
++}
++
++/** The sheet's policy versions, oldest first, as the store holds them now. */
++export function loadPolicyLines(sheet: string): Promise<PolicyLine[]> {
++  return getJson<PolicyLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/policy`);
++}
++
+ export async function loadSettings(sheet: string): Promise<void> {
+   apply(await getJson<Settings>(`${base(sheet)}/settings`));
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 5eaf0acc..004da08e 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -168,6 +168,7 @@ public class Application {
+             // Not Rollup.tracked: it takes the lock and records each rate's figures itself.
+             config.routes.post("/api/sheets/{id}/rates/import", change(RateController::importRates));
+             config.routes.get("/api/sheets/{id}/settings", AsOf.view(SettingsController::get));
++            config.routes.get("/api/sheets/{id}/policy", AsOf.view(SettingsController::policy));
+             config.routes.post("/api/sheets/{id}/settings", change(Rollup.tracked(SettingsController::save)));
+             config.routes.post("/api/sheets/{id}/roles", change(Rollup.tracked(SettingsController::setRole)));
+             config.routes.get("/api/sheets/{id}/periods", AsOf.view(PeriodController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 9b1fcc22..9866082a 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -852,7 +852,7 @@ public final class SettingsController {
+             ps.executeUpdate();
+         }
+         if (POLICY_KEYS.contains(key)) {
+-            recordPolicyVersion(c, sheet, key, from);
++            recordPolicyVersion(c, sheet, key, from, value);
+         }
+         if (given != null) {
+             Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=" + key, "value=" + (value == null ? "" : value),
+@@ -863,19 +863,51 @@ public final class SettingsController {
+     }
+ 
+     /** Records a change to a policy setting as the sheet's next policy version, from the from-date. */
+-    private static void recordPolicyVersion(Connection c, String sheet, String key, java.time.LocalDate from)
+-            throws SQLException {
++    private static void recordPolicyVersion(Connection c, String sheet, String key, java.time.LocalDate from,
++            String value) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date)"
+-                        + " SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
++                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting_value)"
++                        + " SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+             ps.setString(1, sheet);
+             ps.setString(2, key);
+             ps.setObject(3, from == null ? null : java.sql.Date.valueOf(from), java.sql.Types.DATE);
+-            ps.setString(4, sheet);
++            ps.setString(4, value);
++            ps.setString(5, sheet);
+             ps.executeUpdate();
+         }
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/policy — the sheet's policy versions, oldest first: each with its number,
++     * from-date ("" when it has none), the key and value its change set, and how many of the sheet's
++     * claims (a deleted one counts nowhere) have it as their policy version.
++     */
++    public static void policy(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        List<PolicyLine> out = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT pv.version, pv.from_date, pv.setting_key, pv.setting_value,"
++                                + " (SELECT COUNT(*) FROM claim cl WHERE cl.sheet_id = pv.sheet_id AND cl.status <> 'DELETED'"
++                                + "   AND (SELECT COUNT(*) FROM policy_version p2 WHERE p2.sheet_id = pv.sheet_id"
++                                + "        AND (p2.from_date IS NULL OR p2.from_date <= cl.claim_date)) = pv.version)"
++                                + " FROM policy_version pv WHERE pv.sheet_id = ? ORDER BY pv.version")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    java.sql.Date d = rs.getDate(2);
++                    out.add(new PolicyLine(rs.getInt(1), d == null ? "" : d.toLocalDate().toString(), rs.getString(3),
++                            Objects.requireNonNullElse(rs.getString(4), ""), rs.getInt(5)));
++                }
++            }
++        }
++        ctx.json(out);
++    }
++
++    /** One policy version as listed: its number, from-date ("" when none), key, value and claim count. */
++    public record PolicyLine(int version, String from, String key, String value, int claims) {
++    }
++
+     /** The from-date of each of the sheet's policy versions, in version order ("" when it has none). */
+     static List<String> policyVersions(Connection c, String sheet) throws SQLException {
+         List<String> out = new ArrayList<>();
+diff --git a/src/main/resources/db/migration/V124__policy_version_value.sql b/src/main/resources/db/migration/V124__policy_version_value.sql
+new file mode 100644
+index 00000000..4b30bd73
+--- /dev/null
++++ b/src/main/resources/db/migration/V124__policy_version_value.sql
+@@ -0,0 +1,8 @@
++-- Each policy version keeps the value its change set (NULL: blank), so the versions can be listed
++-- as <version> <from-date> <key>=<value>. The versions already made take the value recorded for
++-- their key from their from-date.
++ALTER TABLE policy_version ADD COLUMN setting_value VARCHAR(40);
++UPDATE policy_version pv SET setting_value = (
++    SELECT sd.setting_value FROM setting_dated sd
++    WHERE sd.sheet_id = pv.sheet_id AND sd.setting_key = pv.setting_key
++      AND sd.from_date = COALESCE(pv.from_date, DATE '0001-01-01'));
