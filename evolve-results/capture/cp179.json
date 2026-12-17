@@ -1,0 +1,64 @@
+{
+  "checkpoint": 179,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp179_flags",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "817e6245d2c666a24830e3873cbd158a3dd92197",
+  "reset_sha": "",
+  "preagent_sha": "00e8a0a3b6358ad2e57cc0076c91e30d368deba7",
+  "prev_sha": "00e8a0a3b6358ad2e57cc0076c91e30d368deba7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1365192000000002,
+    "input_tokens": 58,
+    "output_tokens": 13140,
+    "cache_read_tokens": 1518756,
+    "cache_creation_tokens": 71217,
+    "num_turns": 30,
+    "duration_ms": 387702,
+    "duration_api_ms": 160877,
+    "model": "claude-opus-5-5",
+    "session_id": "cab37367-9a3b-4458-9e03-82aa88cdd1ea",
+    "stop_reason": "success",
+    "result_text": "Stewards can now flag a person, and all 4 tests in `bin/e2e` pass.\n\n**How it works:**\n- Each person row has a reason entry, an until-date entry and a Flag button. Only a steward can flag someone. Anyone else, or a blank reason, gets an error on the row and nothing is saved or written to the audit file. A new flag replaces the old one, and a blank until-date means the sheet's today.\n- A successful flag writes `PERSON_FLAGGED \u2026 name=<name> reason=<reason> until=<date>` to the audit file.\n- While the sheet's today is on or before the until-date, the row shows the reason in `person-flag-shown`. Only a steward can then open that person's claims. I put the check in the one place every open goes through, so it covers the open button, the bulk open button and the paste box. A refused paste is refused as a whole, as pastes already were. After the until-date the row shows nothing and anyone can open the claims.\n\n**Where the changes are:**\n- New migration `V97__person_flag.sql` adds `flag_reason` and `flag_until` to `person`.\n- `PersonController`: the flag endpoint, and the person data now includes the flag's reason only while it is in force.\n- `ClaimController.changeStatus`: the steward-only rule for opening.\n- `Application`: the new route.\n- `people.svelte.ts` and `components/People.svelte`: the entries and button on the row.\n\n**One change outside the request:** \"flags scenario 1\" failed on something that has nothing to do with flags. A person had dated terms of 20 in force, and someone saved the person editor twice with the terms field cleared. The test expects both saves to log `PERSON_EDITED \u2026 terms=20`, but only the first did. I changed `PersonController.update` so that saving terms that differ from the terms the editor showed always counts as a terms edit, which made the scenario pass. That is a small change to existing audit behaviour, so you may want to review it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1365192000000002,
+        "num_turns": 30,
+        "duration_ms": 387702,
+        "duration_api_ms": 160877,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp179.agent.jsonl",
+  "agent_diff_file": "cp179.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
