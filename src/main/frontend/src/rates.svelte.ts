@@ -1,7 +1,7 @@
 // The active sheet's rates for each grade (a percent with two decimals, each with an optional
 // from-date and to-date), and the dues they give.
 import { getJson, postJson } from './api/http';
-import { GRADES, people, reviewDay, bound, cents, counted, deferred, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
+import { GRADES, people, reviewDay, bound, cents, counted, deferred, divHalfEven, gradeOn, live, type Claim, type Grade, type Person } from './people.svelte';
 import { settings, graceOn, capOn, roundingOn, floorOn, latePctOn, sheetTermsOn } from './settings.svelte';
 import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
@@ -391,4 +391,10 @@ export function previewRate(grade: string, pct: string): { count: number; diffCe
     }
   }
   return { count, diffCents };
+}
+
+/** A person's score: their settled-total divided by 100, minus 5 for each of their counted overdue
+ *  claims, rounded half to even to a whole number. Worked in cents (10000 cents is 1 point). */
+export function personScore(p: Person, today: string | null): number {
+  return divHalfEven(settledCents(p) - 50000 * overdueClaims(p, today).length, 10000) + 0;
 }

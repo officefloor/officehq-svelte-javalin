@@ -241,6 +241,10 @@ export function shownName(p: Person): string {
 
 export const people = $state<{ list: Person[] }>({ list: [] });
 
+/** The ids of the people quick-added from this screen since the people were last read from the
+ *  store: a restricted user still sees the person they just added until the sheet is re-read. */
+export const quickAdded = $state<{ ids: number[] }>({ ids: [] });
+
 /** Whether the list shows retired people: belongs to the screen, off when it is first opened and
  *  left as it is by loading a sheet. */
 export const view = $state<{ showRetired: boolean; sortBy: SortKey; hiddenColumns: Column[] }>({ showRetired: false, sortBy: 'added', hiddenColumns: [] });
@@ -308,6 +312,7 @@ export function toggleSelected(claimId: number, on: boolean): void {
 /** Re-read the sheet's people from the store; a ticked claim no longer on the sheet is unticked. */
 export async function loadPeople(sheet: string): Promise<void> {
   people.list = await getJson<Person[]>(base(sheet));
+  quickAdded.ids = [];
   const ids = new Set(people.list.flatMap((p) => p.claims.map((c) => c.id)));
   selection.claims = selection.claims.filter((id) => ids.has(id));
   const personIds = new Set(people.list.map((p) => p.id));
@@ -456,7 +461,7 @@ export function patronsOf(p: Person): Person[] {
 }
 
 /** n / d rounded half to even (d more than 0). */
-function divHalfEven(n: number, d: number): number {
+export function divHalfEven(n: number, d: number): number {
   const sign = n < 0 ? -1 : 1;
   const a = Math.abs(n);
   const q = Math.floor(a / d);
@@ -795,6 +800,7 @@ export async function quickAdd(sheet: string, name: string, amount: string): Pro
   } else {
     people.list.push(saved);
   }
+  if (!quickAdded.ids.includes(saved.id)) quickAdded.ids.push(saved.id);
 }
 
 /** Paste: lines of name,amount,date,note each add an OPEN claim for the named person (or update and
