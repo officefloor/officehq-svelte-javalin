@@ -181,6 +181,31 @@
     return due == null ? 'n/a' : formatCents(due);
   }
 
+  // A CSV value: wrapped in double quotes, with any quote inside doubled, when it holds a comma,
+  // a quote or a line break.
+  function csvValue(value: string): string {
+    return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  }
+
+  // Downloads every person, retired included, in list order with their grade today, retired-from
+  // date and due-total as shown.
+  function exportPeople(): void {
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of people) {
+      const fields = [p.name, gradeNow(p) ?? '', p.retiredFrom ?? '', showDue(dueByPerson.get(p.id))];
+      lines.push(fields.map(csvValue).join(','));
+    }
+    const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `people-${sheetId}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   function rateSet(saved: Rate): void {
     rateList = [...rateList.filter((r) => !sameKey(r, saved)), saved];
   }
@@ -500,6 +525,8 @@
   <p>Due in total: <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdueCount}</strong> claims,
     <strong data-testid="rollup-overdue-total">{formatCents(overdueTotal)}</strong> due</p>
+
+  <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
   <table data-testid="people-list">
     <thead>
