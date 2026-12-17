@@ -49,6 +49,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+            config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", RateController::set);
             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);

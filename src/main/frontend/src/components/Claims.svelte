@@ -107,6 +107,7 @@
     latePct,
     policyDate,
     periods,
+    selected = $bindable(),
     onsaved,
   }: {
     sheetId: string;
@@ -120,6 +121,7 @@
     latePct: string; // the sheet's late percent: charged on an overdue claim for every full 30 days
     policyDate: string; // the sheet's policy date in force (its today when none is set)
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
+    selected: Record<number, boolean>; // the claims ticked for a bulk action, by claim id
     onsaved: (claim: Claim) => void;
   } = $props();
 
@@ -272,6 +274,7 @@
 <ul data-testid="claims-list">
   {#each claims as claim (claim.id)}
     <li data-testid="claim-row-{claim.id}">
+      <input type="checkbox" data-testid="claim-select" aria-label="Select claim" bind:checked={selected[claim.id]} />
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>

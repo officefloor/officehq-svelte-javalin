@@ -60,6 +60,12 @@
   let patronChoice = $state<Record<number, string>>({});
   let patronErrors = $state<Record<number, string>>({});
   const patronAdding = new Set<number>();
+  // The claims ticked for a bulk action, by claim id.
+  let selectedClaims = $state<Record<number, boolean>>({});
+  // The last bulk open's result; cleared while the next one runs.
+  let bulkResult = $state<{ opened: number; refused: number } | null>(null);
+  let bulkError = $state('');
+  let bulkOpening = $state(false);
   // Retired people are kept (their claims count in every total) but listed only when asked for.
   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
@@ -219,6 +225,28 @@
     else claims = [saved, ...claims];
   }
 
+  // Opens every ticked claim; the server numbers them in list order and refuses those it cannot open.
+  async function bulkOpen(): Promise<void> {
+    if (bulkOpening) return;
+    bulkResult = null;
+    bulkError = '';
+    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-open`;
+    const sheetPath = base;
+    bulkOpening = true;
+    try {
+      const result = await postJson<{ opened: number; refused: number; claims: Claim[] }>(path, { ids });
+      if (sheetPath !== base) return;
+      for (const c of result.claims) claimSaved(c);
+      selectedClaims = {};
+      bulkResult = { opened: result.opened, refused: result.refused };
+    } catch {
+      if (sheetPath === base) bulkError = 'The claims could not be opened.';
+    } finally {
+      bulkOpening = false;
+    }
+  }
+
   async function quickAdd(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (quickSaving) return; // a second submit before the first has answered
@@ -369,6 +397,9 @@
     patronErrors = {};
     retireDates = {};
     quickError = '';
+    selectedClaims = {};
+    bulkResult = null;
+    bulkError = '';
     resetForm();
     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath)])
       .then(([list, claimList, rateRows, periodRows, patronRows]) => {
@@ -528,6 +559,15 @@
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
+  <div data-testid="bulk-claims">
+    <button type="button" data-testid="bulk-open" onclick={bulkOpen} disabled={bulkOpening}>Open selected claims</button>
+    {#if bulkResult}
+      <span>Opened <strong data-testid="bulk-opened">{bulkResult.opened}</strong>,
+        refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
+    {/if}
+    {#if bulkError}<p data-testid="bulk-open-error">{bulkError}</p>{/if}
+  </div>
+
   <table data-testid="people-list">
     <thead>
       <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
@@ -579,7 +619,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} policyDate={late.policyDate} {periods} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} policyDate={late.policyDate} {periods} bind:selected={selectedClaims} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

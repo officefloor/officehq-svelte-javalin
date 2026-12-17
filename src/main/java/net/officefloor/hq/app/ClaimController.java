@@ -250,7 +250,63 @@ public final class ClaimController {
         } catch (IllegalArgumentException e) {
             throw new NotFoundResponse("no such claim action");
         }
-        Claim claim = Database.transaction(c -> {
+        ctx.json(changeStatus(sheet, user, claimId, t));
+    }
+
+    record BulkResult(int opened, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-open {ids} — open the chosen claims together. Each that can be
+     * opened is opened, numbered in list order (people in list order, newest claim first within a
+     * person), each in its own change with its own audit lines; each that cannot is left as it is.
+     * Answers how many were opened and refused, and the claims as they now are.
+     */
+    public static void bulkOpen(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        if (!(body.get("ids") instanceof List<?> raw)) {
+            throw new BadRequestResponse("ids must be a list of claim ids");
+        }
+        java.util.Set<Long> chosen = new java.util.HashSet<>();
+        for (Object o : raw) {
+            try {
+                chosen.add(Long.valueOf(String.valueOf(o).trim()));
+            } catch (NumberFormatException e) {
+                throw new BadRequestResponse("ids must be a list of claim ids");
+            }
+        }
+        // The chosen claims of this sheet in list order; any not on it is refused.
+        List<Long> ordered = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id "
+                             + "WHERE c.sheet_id = ? ORDER BY p.id, c.id DESC")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (chosen.contains(rs.getLong(1))) {
+                        ordered.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        int refused = chosen.size() - ordered.size();
+        List<Claim> opened = new ArrayList<>();
+        for (long claimId : ordered) {
+            try {
+                opened.add(changeStatus(sheet, user, claimId, Transition.OPEN));
+            } catch (HttpResponseException e) {
+                refused++;
+            }
+        }
+        ctx.json(new BulkResult(opened.size(), refused, opened));
+    }
+
+    /** Change one claim's status in its own transaction; a refusal throws and writes nothing. */
+    private static Claim changeStatus(String sheet, String user, long claimId, Transition t) throws SQLException {
+        return Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Claim current;
             String person;
@@ -334,7 +390,6 @@ public final class ClaimController {
             return new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), t.to, number,
                     money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects());
         });
-        ctx.json(claim);
     }
 
     /**
