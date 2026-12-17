@@ -254,12 +254,13 @@
   function roundingOf(c: Claim): string {
     return roundOn(c, claimsByPerson.get(c.personId) ?? []);
   }
+  // Claimed leaves out corrections (claims that correct another); due still counts them.
   const claimedByPerson = $derived.by(() => {
     const by = new Map<number, number>();
-    for (const c of claims) if (live(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of claims) if (live(c) && c.corrects === null) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
-  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (live(c) ? cents(c.amount) : 0), 0));
+  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (live(c) && c.corrects === null ? cents(c.amount) : 0), 0));
   // The rate in force on the sheet's today for each grade.
   const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, viewToday())])));
   // A person's grade in force on the sheet's today.

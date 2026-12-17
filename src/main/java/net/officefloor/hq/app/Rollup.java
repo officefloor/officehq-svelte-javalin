@@ -19,7 +19,8 @@ import java.util.Objects;
  * due-total, figured exactly as the screen shows them.
  *
  * <ul>
- * <li>A person's claimed is the sum of the amounts of their counting (OPEN, PENDING or SETTLED) claims;
+ * <li>A person's claimed is the sum of the amounts of their counting (OPEN, PENDING or SETTLED) claims,
+ * leaving out corrections (claims that correct another);
  * a PENDING claim counts as open everywhere, but is never bound by a statement.</li>
  * <li>A person's due-total is the sum of their counting claims' figures (a settled claim's frozen
  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
@@ -381,7 +382,7 @@ public final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects FROM claim c "
                         + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c"))) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -393,7 +394,9 @@ public final class Rollup {
                     BigDecimal amount = rs.getBigDecimal(2);
                     BigDecimal settled = rs.getBigDecimal(4);
                     BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
-                    a.claimed = a.claimed.add(amount);
+                    if (rs.getString(11) == null) { // a correction is left out of claimed
+                        a.claimed = a.claimed.add(amount);
+                    }
                     LocalDate date = rs.getDate(3).toLocalDate();
                     String status = rs.getString(7);
                     LocalDate dueBy = rs.getDate(9).toLocalDate();
