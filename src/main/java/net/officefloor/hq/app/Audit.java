@@ -6,6 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 /**
  * Audit sink: appends one record per line to a KNOWN FILE (the AUDIT_FILE environment variable,
@@ -37,6 +39,30 @@ public final class Audit {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * The record for a change to a sheet: the event, then {@code sheet=<id>} and
+     * {@code by=<user>}, then each field as given (already {@code key=value}), separated by
+     * single spaces.
+     */
+    public static String change(String event, String sheet, String user, String... fields) {
+        StringBuilder line = new StringBuilder(event).append(" sheet=").append(sheet).append(" by=").append(user);
+        for (String field : fields) {
+            line.append(' ').append(field);
+        }
+        return line.toString();
+    }
+
+    /**
+     * Finish a change: append its record, then commit the connection's transaction. Done as the
+     * last step of a change, after every rule has passed, so a refused change writes no record;
+     * if the record cannot be written nothing is committed. Holding the audit lock across the
+     * commit keeps the records in the order the changes happen.
+     */
+    public static synchronized void recordAndCommit(Connection c, String entry) throws SQLException {
+        record(entry);
+        c.commit();
     }
 
     /** Remove the audit file. */

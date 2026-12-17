@@ -54,11 +54,12 @@ public final class ClaimController {
     /** POST /api/sheets/{id}/people/{personId}/claims {amount, date, note} — add a claim. */
     public static void add(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
-        try (Connection c = Database.dataSource().getConnection()) {
+        Claim claim = Database.transaction(c -> {
             Fields f = fields(ctx, SheetController.today(c, sheet));
-            requirePerson(c, sheet, personId);
+            String person = personName(c, sheet, personId);
+            long id;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -70,22 +71,27 @@ public final class ClaimController {
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(f.toClaim(keys.getLong(1), personId));
+                    id = keys.getLong(1);
                 }
             }
-        }
+            Audit.recordAndCommit(c, f.audit("CLAIM_ADDED", sheet, user, person));
+            return f.toClaim(id, personId);
+        });
+        ctx.status(201).json(claim);
     }
 
     /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edit a claim. */
     public static void update(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
-        try (Connection c = Database.dataSource().getConnection()) {
+        Claim claim = Database.transaction(c -> {
             Fields f = fields(ctx, SheetController.today(c, sheet));
             long personId;
+            String person;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT c.person_id, p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -93,6 +99,7 @@ public final class ClaimController {
                         throw new NotFoundResponse("no such claim on this sheet");
                     }
                     personId = rs.getLong(1);
+                    person = rs.getString(2);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -106,18 +113,22 @@ public final class ClaimController {
                     throw new NotFoundResponse("no such claim on this sheet");
                 }
             }
-            ctx.json(f.toClaim(claimId, personId));
-        }
+            Audit.recordAndCommit(c, f.audit("CLAIM_EDITED", sheet, user, person));
+            return f.toClaim(claimId, personId);
+        });
+        ctx.json(claim);
     }
 
-    private static void requirePerson(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+    /** The name of a person on the sheet; refused when there is no such person. */
+    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such person on this sheet");
                 }
+                return rs.getString(1);
             }
         }
     }
@@ -125,6 +136,12 @@ public final class ClaimController {
     private record Fields(BigDecimal amount, LocalDate date, String note) {
         Claim toClaim(long id, long personId) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note);
+        }
+
+        /** The audit record of this claim's change: who it is for, its amount and its date. */
+        String audit(String event, String sheet, String user, String person) {
+            return Audit.change(event, sheet, user,
+                    "person=" + person, "amount=" + amount.toPlainString(), "date=" + date);
         }
     }
 
