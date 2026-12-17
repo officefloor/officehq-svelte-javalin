@@ -25,7 +25,7 @@
   } = $props();
 
   // `member` is the chosen option: a person's id, or `pool:<pool id>`.
-  type MemberForm = { member: string; share: string; error: string; saving: boolean };
+  type MemberForm = { member: string; share: string; from: string; to: string; error: string; saving: boolean };
 
   let forms = $state<Record<number, MemberForm>>({});
   let nameInput = $state('');
@@ -37,18 +37,19 @@
 
   // A share in hundredths of a percent: whole cents of the percent string.
   const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   function totalOf(pool: Pool): number {
-    return totalWith(pool, retired);
+    return totalWith(pool, retired, viewToday());
   }
 
   // A person with a hold in force on the screen's day cuts nothing; the others share out their cut.
   const held = $derived(heldPeople(people, viewToday()));
-  const allCuts = $derived(poolCuts(pools, retired, pot, held));
+  const allCuts = $derived(poolCuts(pools, retired, pot, held, viewToday()));
 
   // Each pool's member form, made when the pool is first shown.
   function withForms(list: Pool[]): Pool[] {
-    for (const p of list) forms[p.id] ??= { member: '', share: '', error: '', saving: false };
+    for (const p of list) forms[p.id] ??= { member: '', share: '', from: '', to: '', error: '', saving: false };
     return list;
   }
 
@@ -121,6 +122,16 @@
       form.error = 'Type a share more than 0.00 and at most 100.00, with up to two decimals.';
       return;
     }
+    const from = form.from.trim();
+    const to = form.to.trim();
+    if ((from && !DATE.test(from)) || (to && !DATE.test(to))) {
+      form.error = 'Type the dates as yyyy-mm-dd, or leave them empty.';
+      return;
+    }
+    if (from && to && to < from) {
+      form.error = 'The to-date is before the from-date.';
+      return;
+    }
     if (!isPool && pool.members.some((m) => m.personId === chosenId)) {
       form.error = 'That person is already in the pool.';
       return;
@@ -128,12 +139,14 @@
     const path = base;
     form.saving = true;
     try {
-      const body = isPool ? { memberPoolId: chosenId, share } : { personId: chosenId, share };
+      const body = isPool ? { memberPoolId: chosenId, share, from, to } : { personId: chosenId, share, from, to };
       const added = await postJson<PoolMember>(`${path}/${pool.id}/members`, body);
       if (path === base) {
         pools = pools.map((p) => (p.id === pool.id ? { ...p, members: [...p.members, added] } : p));
         form.member = '';
         form.share = '';
+        form.from = '';
+        form.to = '';
       }
     } catch (e) {
       if (path === base) {
@@ -142,9 +155,11 @@
             ? isPool
               ? 'That pool cannot be added: a pool is a member of at most one pool, cannot contain itself, and a chain of pools is at most three deep.'
               : 'That person is already in the pool.'
-            : e instanceof HttpError && e.status === 400
-              ? 'Type a share more than 0.00 and at most 100.00, with up to two decimals.'
-              : 'The member could not be added.';
+            : e instanceof HttpError && e.status === 422
+              ? 'The to-date is before the from-date.'
+              : e instanceof HttpError && e.status === 400
+                ? 'Type a share or a date as asked: a share more than 0.00 and at most 100.00 with up to two decimals, dates as yyyy-mm-dd.'
+                : 'The member could not be added.';
       }
     } finally {
       form.saving = false;
@@ -177,6 +192,7 @@
             <li data-testid="pool-member-{pool.name}-{key}">
               <span data-testid="pool-member-name">{m.poolId !== null ? `pool:${m.name}` : m.name}</span>
               <span data-testid="pool-share">{m.share}</span>
+              {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? 'open'}</span>{/if}
               <span data-testid="pool-cut">{cuts.has(key) ? formatCents(cuts.get(key) ?? 0) : ''}</span>
               {#if m.personId !== null && retired.has(m.personId)}<span data-testid="pool-member-retired">(retired)</span>{/if}
             </li>
@@ -201,6 +217,20 @@
             Share %
             <input data-testid="pool-member-share" inputmode="decimal" bind:value={form.share} oninput={() => (form.error = '')} />
           </label>
+          <input
+            data-testid="pool-member-from"
+            placeholder="from yyyy-mm-dd (empty: open)"
+            aria-label="Member from"
+            bind:value={form.from}
+            oninput={() => (form.error = '')}
+          />
+          <input
+            data-testid="pool-member-to"
+            placeholder="to yyyy-mm-dd (empty: open)"
+            aria-label="Member to"
+            bind:value={form.to}
+            oninput={() => (form.error = '')}
+          />
           <button type="submit" data-testid="pool-member-add" disabled={form.saving}>Add member</button>
           {#if form.error}<p data-testid="pool-error">{form.error}</p>{/if}
         </form>

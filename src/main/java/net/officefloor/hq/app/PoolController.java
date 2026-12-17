@@ -3,12 +3,15 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -27,7 +30,9 @@ import java.util.regex.Pattern;
  * chain of pools is at most three deep (each refused with 409). The pool's total share, whether it is
  * balanced and each member's cut are worked out by the screen: a pool that is a member of none shares
  * out the sheet's pot ({@link SettingsController#pot}); a pool that is a member of another shares out its
- * cut in the pool above.
+ * cut in the pool above. A membership may carry a from-date and a to-date (inclusive; either optional, a
+ * to-date before the from-date refused with 422; audited at the end as from=<date> and to=<date> when
+ * given): a member whose dates do not include the screen's day is left out of the pool entirely.
  */
 public final class PoolController {
 
@@ -40,7 +45,7 @@ public final class PoolController {
     }
 
     /** A member: a person ({@code personId}) or a pool ({@code poolId}), the other null. */
-    record Member(Long personId, Long poolId, String name, String share) {
+    record Member(Long personId, Long poolId, String name, String share, String from, String to) {
     }
 
     record Pool(long id, String name, List<Member> members) {
@@ -121,6 +126,11 @@ public final class PoolController {
         if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
             throw new BadRequestResponse("a share is more than 0.00 and at most 100.00");
         }
+        LocalDate from = optionalDate(body.get("from"), "from");
+        LocalDate to = optionalDate(body.get("to"), "to");
+        if (from != null && to != null && to.isBefore(from)) {
+            throw new HttpResponseException(422, "the to-date is before the from-date");
+        }
         Long person = personId;
         Long child = memberPoolId;
         Member added = Database.transaction(c -> {
@@ -134,12 +144,14 @@ public final class PoolController {
                 name = PersonController.find(c, sheet, person).name();
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share) VALUES (?, ?, ?, ?, ?)")) {
+                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, from_date, to_date) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, poolId);
                 ps.setObject(3, person);
                 ps.setObject(4, child);
                 ps.setBigDecimal(5, share);
+                ps.setDate(6, from == null ? null : java.sql.Date.valueOf(from));
+                ps.setDate(7, to == null ? null : java.sql.Date.valueOf(to));
                 try {
                     ps.executeUpdate();
                 } catch (SQLException e) {
@@ -150,9 +162,16 @@ public final class PoolController {
                     throw e;
                 }
             }
-            Audit.recordAndCommit(c, Audit.change("POOL_MEMBER_ADDED", sheet, user,
-                    "pool=" + pool, "name=" + name, "share=" + share.toPlainString()));
-            return new Member(person, child, name, share.toPlainString());
+            List<String> fields = new ArrayList<>(List.of("pool=" + pool, "name=" + name, "share=" + share.toPlainString()));
+            if (from != null) {
+                fields.add("from=" + from);
+            }
+            if (to != null) {
+                fields.add("to=" + to);
+            }
+            Audit.recordAndCommit(c, Audit.change("POOL_MEMBER_ADDED", sheet, user, fields.toArray(new String[0])));
+            return new Member(person, child, name, share.toPlainString(), from == null ? null : from.toString(),
+                    to == null ? null : to.toString());
         });
         ctx.status(201).json(added);
     }
@@ -226,7 +245,7 @@ public final class PoolController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share FROM pool_member m "
+                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share, m.from_date, m.to_date FROM pool_member m "
                         + "LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id "
                         + "WHERE m.sheet_id = ? ORDER BY m.id")) {
             ps.setString(1, sheet);
@@ -235,7 +254,9 @@ public final class PoolController {
                     List<Member> list = members.get(rs.getLong(1));
                     if (list != null) {
                         list.add(new Member(rs.getObject(2, Long.class), rs.getObject(3, Long.class), rs.getString(4),
-                                rs.getBigDecimal(5).setScale(2).toPlainString()));
+                                rs.getBigDecimal(5).setScale(2).toPlainString(),
+                                rs.getDate(6) == null ? null : rs.getDate(6).toLocalDate().toString(),
+                                rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate().toString()));
                     }
                 }
             }
@@ -245,6 +266,19 @@ public final class PoolController {
             out.add(new Pool(e.getKey(), e.getValue(), members.get(e.getKey())));
         }
         return out;
+    }
+
+    /** A date from a request body; null when blank. Refused (400) when not a date. */
+    private static LocalDate optionalDate(Object raw, String field) {
+        String text = text(raw);
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse(field + " must be a date (yyyy-mm-dd)");
+        }
     }
 
     private static String text(Object raw) {

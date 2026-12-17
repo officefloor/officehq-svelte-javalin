@@ -95,8 +95,10 @@
     previewError = '';
   });
 
+  // A changed candidate makes the shown preview stale: it is cleared with any error.
   function previewChanged(): void {
     previewError = '';
+    previewResult = null;
   }
 
   async function preview(event: SubmitEvent): Promise<void> {

@@ -268,7 +268,7 @@
   const cutByPerson = $derived(
     personCutTotals(
       pools,
-      poolCuts(pools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot, heldPeople(people, viewToday())),
+      poolCuts(pools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot, heldPeople(people, viewToday()), viewToday()),
     ),
   );
   const cutTotal = $derived([...cutByPerson.values()].reduce((sum, c) => sum + c, 0));

@@ -1,8 +1,16 @@
 import { cents, dueCents } from './money';
 
 // A pool: a name and its members, each a person (personId) or another pool (poolId) with a share
-// percent; the other id is null.
-export type PoolMember = { personId: number | null; poolId: number | null; name: string; share: string };
+// percent; the other id is null. A membership may carry a from-date and a to-date (inclusive; null:
+// open on that side).
+export type PoolMember = {
+  personId: number | null;
+  poolId: number | null;
+  name: string;
+  share: string;
+  from?: string | null;
+  to?: string | null;
+};
 export type Pool = { id: number; name: string; members: PoolMember[] };
 
 // A member's key among its pool's members: the person's id, or `pool-<pool name>`.
@@ -15,8 +23,20 @@ export function shareOf(m: PoolMember, retired: Set<number>): number {
   return m.personId !== null && retired.has(m.personId) ? 0 : cents(m.share);
 }
 
-export function totalOf(pool: Pool, retired: Set<number>): number {
-  return pool.members.reduce((sum, m) => sum + shareOf(m, retired), 0);
+// Whether a membership's dates include `day` ('' for any day: no dates are checked).
+export function inForce(m: PoolMember, day: string): boolean {
+  return day === '' || ((!m.from || m.from <= day) && (!m.to || day <= m.to));
+}
+
+// The pool with only the members whose dates include `day`: a member out of its dates is left out
+// entirely (no share toward the total, no cut).
+function current(pool: Pool, day: string): Pool {
+  return { ...pool, members: pool.members.filter((m) => inForce(m, day)) };
+}
+
+// The pool's total share on `day`: the members in force then, a retired one counting 0.
+export function totalOf(pool: Pool, retired: Set<number>, day = ''): number {
+  return current(pool, day).members.reduce((sum, m) => sum + shareOf(m, retired), 0);
 }
 
 // Each member's cut of `potCents` in whole cents, by member key; none (an empty map) when the pool
@@ -55,7 +75,8 @@ function proportion(amountCents: number, part: number, whole: number): number {
   return Number(up ? q + 1n : q);
 }
 
-// Every pool's cuts, by pool id; `held` is the people with a hold in force on the screen's day. A pool that is a member of none shares out the sheet's pot ('' for
+// Every pool's cuts, by pool id; `held` is the people with a hold in force on the screen's day, and
+// `day` that day: a member whose dates do not include it is left out (no cut). A pool that is a member of none shares out the sheet's pot ('' for
 // none); a pool that is a member of another shares out its cut there (none when the pool above has
 // no cuts).
 export function poolCuts(
@@ -63,15 +84,17 @@ export function poolCuts(
   retired: Set<number>,
   pot: string,
   held: Set<number> = new Set(),
+  day = '',
 ): Map<number, Map<string, number>> {
   const out = new Map<number, Map<string, number>>();
   const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.poolId !== null).map((m) => m.poolId)));
   const share = (pool: Pool, potCents: number | null, seen: Set<number>): void => {
     if (seen.has(pool.id)) return; // never loops, even on a bad store
     seen.add(pool.id);
-    const cuts = cutsOf(pool, potCents, retired, held);
+    const inDates = current(pool, day);
+    const cuts = cutsOf(inDates, potCents, retired, held);
     out.set(pool.id, cuts);
-    for (const m of pool.members) {
+    for (const m of inDates.members) {
       const child = m.poolId !== null ? pools.find((p) => p.id === m.poolId) : undefined;
       if (child) share(child, cuts.get(keyOf(m)) ?? null, seen);
     }
