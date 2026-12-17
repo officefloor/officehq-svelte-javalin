@@ -54,6 +54,7 @@ public final class SheetController {
             LocalDate leaving = today(c, id);
             // Each person's due-total as it stood on the day being left.
             Rollup.Snapshot figures = date.equals(leaving) ? null : Rollup.snapshot(id);
+            boolean scoreLog = figures != null && SettingsController.scoreLog(c, id);
             if (!date.equals(leaving)) {
                 Snapshot.take(id, leaving);
             }
@@ -88,6 +89,11 @@ public final class SheetController {
                 c.setAutoCommit(true);
             }
             String user = Audit.user(ctx);
+            if (scoreLog) {
+                for (Rollup.Figures f : figures.people().values()) {
+                    Audit.change("SCORE", id, user, "name=" + f.name(), "score=" + f.score());
+                }
+            }
             if (figures != null) {
                 for (Rollup.Figures f : figures.people().values()) {
                     Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.due());

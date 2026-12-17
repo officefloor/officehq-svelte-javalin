@@ -53,6 +53,8 @@
   let scoreMidChanged = $state(false);
   let scoreHigh = $state(settings.scoreHigh);
   let scoreHighChanged = $state(false);
+  let scoreLog = $state(settings.scoreLog);
+  let scoreLogChanged = $state(false);
   let reviewSla = $state(settings.reviewSla);
   let reviewSlaChanged = $state(false);
   let proofKinds = $state(settings.proofKinds);
@@ -105,6 +107,7 @@
         escalateAfter: escalateAfterChanged ? escalateAfter : undefined,
         scoreMid: scoreMidChanged ? scoreMid : undefined,
         scoreHigh: scoreHighChanged ? scoreHigh : undefined,
+        scoreLog: scoreLogChanged ? scoreLog : undefined,
         reviewSla: reviewSlaChanged ? reviewSla : undefined,
         proofKinds: proofKindsChanged ? proofKinds : undefined,
         defaultGrade: defaultGradeChanged ? defaultGrade : undefined,
@@ -130,6 +133,7 @@
       escalateAfterChanged = false;
       scoreMidChanged = false;
       scoreHighChanged = false;
+      scoreLogChanged = false;
       reviewSlaChanged = false;
       proofKindsChanged = false;
       defaultGradeChanged = false;
@@ -285,6 +289,10 @@
       <input data-testid="setting-score-high" inputmode="numeric" placeholder="blank: none" bind:value={scoreHigh} oninput={() => { error = ''; scoreHighChanged = true; }} onkeydown={() => { error = ''; scoreHighChanged = true; }} />
     </label>
     <label>
+      Score log
+      <input data-testid="setting-score-log" placeholder="on, or blank: off" bind:value={scoreLog} oninput={() => { error = ''; scoreLogChanged = true; }} onkeydown={() => { error = ''; scoreLogChanged = true; }} />
+    </label>
+    <label>
       Review SLA (days)
       <input data-testid="setting-review-sla" inputmode="numeric" placeholder="blank: none" bind:value={reviewSla} oninput={() => { error = ''; reviewSlaChanged = true; }} onkeydown={() => { error = ''; reviewSlaChanged = true; }} />
     </label>
@@ -391,6 +399,7 @@
   <p>Default grade: <span data-testid="setting-default-grade-current">{settings.defaultGrade}</span> (blank: A; the quick-add bar gives a new person it, and an import line with a blank grade takes it)</p>
   <p>Escalate after: <span data-testid="setting-escalate-after-current">{fig(settings.escalateAfter)}</span> (blank: off; reminding a claim whose previous reminder was at least that many days before today escalates it, once per claim)</p>
   <p>Score thresholds: mid <span data-testid="setting-score-mid-current">{fig(settings.scoreMid)}</span>, high <span data-testid="setting-score-high-current">{fig(settings.scoreHigh)}</span> (blank: none; while both are set each person shows a band: HIGH at or above the high one, MID at or above the mid one, else LOW)</p>
+  <p>Score log: <span data-testid="setting-score-log-current">{settings.scoreLog}</span> (on: changing the sheet's today writes each person's score on the day being left to the audit; blank: off)</p>
 
   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
 

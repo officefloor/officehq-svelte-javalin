@@ -67,6 +67,9 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
    *  shows a band: HIGH at or above the high one, MID at or above the mid one, else LOW. */
   scoreMid: string;
   scoreHigh: string;
+  /** The score log switch (not dated): 'on', or '' for off. While it is on, changing the sheet's
+   *  today writes one SCORE line per person with their score on the day being left. */
+  scoreLog: string;
   /** The review SLA (whole days, not dated); '' when blank (none). A REVIEW claim whose review day
    *  plus that many days is before the sheet's today is late. */
   reviewSla: string;
@@ -93,7 +96,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', scoreMid: '', scoreHigh: '', reviewSla: '', proofKinds: '', defaultGrade: '' });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', proofKinds: '', defaultGrade: '' });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -125,6 +128,7 @@ function apply(s: Settings): void {
   settings.escalateAfter = s.escalateAfter ?? '';
   settings.scoreMid = s.scoreMid ?? '';
   settings.scoreHigh = s.scoreHigh ?? '';
+  settings.scoreLog = s.scoreLog ?? '';
   settings.reviewSla = s.reviewSla ?? '';
   settings.proofKinds = s.proofKinds ?? '';
   settings.defaultGrade = s.defaultGrade ?? '';
@@ -238,14 +242,14 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', scoreMid: '', scoreHigh: '', reviewSla: '', proofKinds: '', defaultGrade: '' });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', reviewSla: '', proofKinds: '', defaultGrade: '' });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; scoreMid?: string; scoreHigh?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; parent?: string; fiscalStartMonth?: string },
+export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; parent?: string; fiscalStartMonth?: string },
   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
-  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; scoreMid?: string; scoreHigh?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; parent?: string; fiscalStartMonth?: string; from?: Partial<Record<DatedKey, string>> } = {};
+  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; gradeClerkLimit?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; parent?: string; fiscalStartMonth?: string; from?: Partial<Record<DatedKey, string>> } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -375,6 +379,11 @@ export async function saveSettings(sheet: string, changed: { gradeGrace?: Partia
     const v = changed.scoreMid.trim();
     if (v && !WHOLE.test(v)) throw new Error('Enter the mid score threshold as a whole number, or leave it blank for none.');
     body.scoreMid = v;
+  }
+  if (changed.scoreLog !== undefined) {
+    const v = changed.scoreLog.trim();
+    if (v && v !== 'on') throw new Error('Enter the score log as on, or leave it blank for off.');
+    body.scoreLog = v;
   }
   if (changed.scoreHigh !== undefined) {
     const v = changed.scoreHigh.trim();

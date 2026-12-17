@@ -318,6 +318,10 @@ public final class SettingsController {
             }
             scoreMid = Integer.parseInt(rawScoreMid);
         }
+        String rawScoreLog = body == null || body.scoreLog() == null ? null : body.scoreLog().trim();
+        if (rawScoreLog != null && !rawScoreLog.isEmpty() && !rawScoreLog.equals("on")) {
+            throw new BadRequestResponse("Enter the score log as on, or leave it blank for off.");
+        }
         String rawScoreHigh = body == null || body.scoreHigh() == null ? null : body.scoreHigh().trim();
         Integer scoreHigh = null;
         if (rawScoreHigh != null && !rawScoreHigh.isEmpty()) {
@@ -544,6 +548,14 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=escalate-after",
                         "value=" + (escalateAfter == null ? "" : escalateAfter.toString()));
+            }
+            if (rawScoreLog != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+                    ps.setBoolean(1, rawScoreLog.equals("on"));
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=score-log", "value=" + rawScoreLog);
             }
             if (rawScoreMid != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_mid = ? WHERE id = ?")) {
@@ -1067,6 +1079,16 @@ public final class SettingsController {
         }
     }
 
+    /** Whether the sheet's score log is on. */
+    static boolean scoreLog(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
     /** A whole-number column of the sheet (a score threshold); null when blank. */
     private static Integer sheetInt(Connection c, String sheet, String column) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
@@ -1206,7 +1228,8 @@ public final class SettingsController {
                 potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet), alertThresholdString(c, sheet),
                 Objects.toString(escalateAfter(c, sheet), ""), Objects.toString(reviewSla(c, sheet), ""),
                 proofKindsString(c, sheet), defaultGradeString(c, sheet),
-                Objects.toString(sheetInt(c, sheet, "score_mid"), ""), Objects.toString(sheetInt(c, sheet, "score_high"), ""));
+                Objects.toString(sheetInt(c, sheet, "score_mid"), ""), Objects.toString(sheetInt(c, sheet, "score_high"), ""),
+                scoreLog(c, sheet) ? "on" : "");
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
@@ -1245,7 +1268,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
             String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
+            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh, String scoreLog) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -1260,7 +1283,7 @@ public final class SettingsController {
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
             String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold,
             String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            String scoreMid, String scoreHigh) {
+            String scoreMid, String scoreHigh, String scoreLog) {
     }
 
     /** A value recorded from a date; a blank value is "". */
