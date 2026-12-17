@@ -1,0 +1,92 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+index e97f1df1..94f95ff5 100644
+--- a/src/main/frontend/src/components/Dashboard.svelte
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -15,10 +15,20 @@
+     if (delegations.list.some((d) => d.user === user && activeOn(d, session.today))) return true;
+     return settings.roles.some((r) => r.user === user && r.role === 'steward');
+   });
+-  let pending = $derived(steward ? String(statusCount(people.list, 'PENDING')) : '');
+-  let review = $derived(steward ? String(statusCount(people.list, 'REVIEW')) : '');
++
++  // The counts are over the sheet and all its descendants, each sheet on its own today. As of a
++  // date, the server's descendant figures include this sheet's own (as it stood then).
++  let own = $derived(session.asOf === null ? people.list : []);
++  let tree = $derived(session.descendants);
++  let pending = $derived(steward ? String(statusCount(own, 'PENDING') + (tree.statuses['PENDING'] ?? 0)) : '');
++  let review = $derived(steward ? String(statusCount(own, 'REVIEW') + (tree.statuses['REVIEW'] ?? 0)) : '');
+   let overdue = $derived(
+-    steward ? String(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0)) : '',
++    steward
++      ? String(
++          own.reduce((n, p) => n + overdueClaims(p, session.today).length, 0) +
++            tree.members.reduce((n, m) => n + (m.overdueCount ?? 0), 0),
++        )
++      : '',
+   );
+ </script>
+ 
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 6e84cb07..207b0379 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -31,8 +31,8 @@ export const session = $state<{ user: string | null; sheet: string | null; today
+ type SheetResponse = { id: string; today: string; archived: boolean; parent: string; descendants?: Descendants };
+ 
+ /** One person of a descendant sheet: their due-total ('n/a' when none), overdue-total and their
+- *  name and aliases as names are compared. */
+-export type Member = { due: string; overdue: string; keys: string[] };
++ *  name and aliases as names are compared, and the count of their counted overdue claims. */
++export type Member = { due: string; overdue: string; keys: string[]; overdueCount: number };
+ 
+ /** The figures of the sheet's descendants (the sheet itself left out). */
+ export type Descendants = {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 79eb3750..7939db8a 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -35,10 +35,11 @@ public final class Rollup {
+      * One person's figures: due is "n/a" when they have none; overdue is their counted overdue
+      * claims' dues; grade is the grade they have in force on the sheet's today; retired is whether
+      * they are retired (from any date); score is their score as the screen shows it (their
+-     * settled figure, SETTLED claims that correct nothing, divided by 100, minus 5 for each counted overdue claim, rounded half to even).
++     * settled figure, SETTLED claims that correct nothing, divided by 100, minus 5 for each counted overdue claim, rounded half to even);
++     * overdueCount is the number of their counted overdue claims.
+      */
+     record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade, boolean retired,
+-            java.util.Set<String> keys, long score) {
++            java.util.Set<String> keys, long score, int overdueCount) {
+     }
+ 
+     /** The sheet's figures: per person (in the order they were added), the totals, and per status the
+@@ -246,7 +247,7 @@ public final class Rollup {
+                         people.put(id, new Figures(rs.getString(2), claimed,
+                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade,
+                                 rs.getDate(4) != null, personKeys(rs.getString(2), keys.get(id)),
+-                                score(settled, overdueCount)));
++                                score(settled, overdueCount), overdueCount));
+                         claimedTotal = claimedTotal.add(claimed);
+                         overdues.add(overdue);
+                         if (!none) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index d581d3f0..4ec99bbf 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -123,7 +123,7 @@ public final class SheetController {
+      * on; the sheet itself left out): per person of them, their due-total ("n/a" when none), their
+      * overdue-total and their name and aliases as names are compared (the screen trims and counts
+      * over the whole tree); each sheet's figures as that sheet shows them, added up: per grade the due-totals of the people
+-     * on it (retired people left out; none counted as 0); per status the count of claims in it. The
++     * on it (retired people left out; none counted as 0), and the count of their counted overdue claims; per status the count of claims in it. The
+      * screen adds the sheet's own. The
+      * family is the tree as it is now; as of a date ({@code asOf}), every sheet of it is taken as it
+      * stood at the end of that date, with the date as its today, and the figures include the
+@@ -166,7 +166,7 @@ public final class SheetController {
+             Rollup.Snapshot s = asOf == null ? Rollup.snapshot(child) : AsOf.snapshot(child, asOf);
+             for (Rollup.Figures f : s.people().values()) {
+                 members.add(Map.of("due", f.due(), "overdue", ClaimController.money(f.overdue()),
+-                        "keys", java.util.List.copyOf(f.keys())));
++                        "keys", java.util.List.copyOf(f.keys()), "overdueCount", f.overdueCount()));
+                 if (!f.retired() && f.grade() != null) {
+                     java.math.BigDecimal d = "n/a".equals(f.due()) ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(f.due());
+                     grades.merge(f.grade(), d, java.math.BigDecimal::add);
