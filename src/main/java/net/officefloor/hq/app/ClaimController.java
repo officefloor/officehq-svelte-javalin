@@ -124,21 +124,22 @@ public final class ClaimController {
             String splitFrom, // the number of the claim it was split off; null for any other claim
             String lockedBy, // the user whose open editor locks it; null when unlocked
             boolean lateEntry, // added while its period was soft-closed
-            String reminded) { // the last sheet-today a reminder was written; null when never reminded
+            String reminded, // the last sheet-today a reminder was written; null when never reminded
+            String ref) { // its external reference; null when it has none
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-                boolean lateEntry, String reminded) {
+                boolean lateEntry, String reminded, String ref) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
-                    reminded);
+                    reminded, ref);
         }
     }
 
@@ -168,10 +169,11 @@ public final class ClaimController {
         Map<Long, String> lockedBy = new java.util.HashMap<>();
         java.util.Set<Long> late = new java.util.HashSet<>();
         Map<Long, String> reminded = new java.util.HashMap<>();
+        Map<Long, String> refs = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ? "
+                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on, ref FROM claim WHERE sheet_id = ? "
                         + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL OR late_entry "
-                        + "OR reminded_on IS NOT NULL)")) {
+                        + "OR reminded_on IS NOT NULL OR ref IS NOT NULL)")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -191,6 +193,9 @@ public final class ClaimController {
                     if (rs.getDate(7) != null) {
                         reminded.put(rs.getLong(1), rs.getDate(7).toLocalDate().toString());
                     }
+                    if (rs.getString(8) != null) {
+                        refs.put(rs.getLong(1), rs.getString(8));
+                    }
                 }
             }
         }
@@ -209,7 +214,7 @@ public final class ClaimController {
         for (Claim claim : claims) {
             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
-                    late.contains(claim.id()), reminded.get(claim.id())));
+                    late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id())));
         }
         return loaded;
     }
@@ -259,6 +264,7 @@ public final class ClaimController {
             Fields f = fields(ctx, SettingsController.entryDefault(c, sheet));
             String person = personName(c, sheet, personId);
             refuseUnlessCorrects(c, sheet, personId, f);
+            refuseIfRefUsed(c, sheet, f.ref(), null);
             Claim added = insert(c, sheet, user, personId, f);
             Audit.recordAndCommit(c, Rollup.withLines(addedLines(f, added, sheet, user, person), c, sheet, user, before));
             return added;
@@ -280,7 +286,7 @@ public final class ClaimController {
         boolean lateEntry = PeriodController.inSoftClosed(c, sheet, dueBy);
         PersonController.refuseIfRetired(c, sheet, personId, f.date());
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -290,6 +296,7 @@ public final class ClaimController {
             ps.setObject(6, f.corrects());
             ps.setDate(7, Date.valueOf(dueBy));
             ps.setBoolean(8, lateEntry);
+            ps.setString(9, f.ref());
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
@@ -303,7 +310,8 @@ public final class ClaimController {
     /** The lines a claim's adding writes: CLAIM_ADDED, then LATE_ENTRY naming it when it is a late entry. */
     static List<String> addedLines(Fields f, Claim added, String sheet, String user, String person) {
         List<String> lines = new ArrayList<>();
-        lines.add(f.audit("CLAIM_ADDED", sheet, user, person));
+        lines.add(f.ref() == null ? f.audit("CLAIM_ADDED", sheet, user, person)
+                : f.audit("CLAIM_ADDED", sheet, user, person) + " ref=" + f.ref());
         if (added.lateEntry()) {
             lines.add(f.audit("LATE_ENTRY", sheet, user, person));
         }
@@ -325,7 +333,7 @@ public final class ClaimController {
         ctx.json(edit(ctx, (c, sheet, claimId) -> {
             Map<String, Object> stored = new java.util.HashMap<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT claim_date, note, corrects FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT claim_date, note, corrects, ref FROM claim WHERE id = ? AND sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -335,6 +343,7 @@ public final class ClaimController {
                     stored.put("date", rs.getDate(1).toLocalDate().toString());
                     stored.put("note", rs.getString(2));
                     stored.put("corrects", rs.getString(3));
+                    stored.put("ref", rs.getString(4));
                 }
             }
             stored.put("amount", body.get("amount"));
@@ -397,16 +406,18 @@ public final class ClaimController {
             }
             refuseIfLockedByOther(c, sheet, claimId, user);
             refuseUnlessCorrects(c, sheet, personId, f);
+            refuseIfRefUsed(c, sheet, f.ref(), claimId);
             // Saving the editor releases its lock.
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?"
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ref = ?"
                             + (releaseLock ? ", locked_by = NULL" : "") + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount());
                 ps.setDate(2, Date.valueOf(f.date()));
                 ps.setString(3, f.note());
                 ps.setObject(4, f.corrects());
-                ps.setLong(5, claimId);
-                ps.setString(6, sheet);
+                ps.setString(5, f.ref());
+                ps.setLong(6, claimId);
+                ps.setString(7, sheet);
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
@@ -1502,9 +1513,15 @@ public final class ClaimController {
         }
     }
 
-    record Fields(BigDecimal amount, LocalDate date, String note, String corrects) { // corrects: null when none named
+    record Fields(BigDecimal amount, LocalDate date, String note, String corrects, // corrects: null when none named
+            String ref) { // ref: the external reference, trimmed; null when none was given
         Fields(BigDecimal amount, LocalDate date, String note) {
-            this(amount, date, note, null);
+            this(amount, date, note, null, null);
+        }
+
+        /** These fields with the external reference {@code ref} (blank: none). */
+        Fields withRef(String ref) {
+            return new Fields(amount, date, note, corrects, ClaimController.ref(ref));
         }
 
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
@@ -1580,7 +1597,40 @@ public final class ClaimController {
         if (note.length() > 2000) {
             throw new BadRequestResponse("note is too long");
         }
-        return new Fields(amount, date, note, corrects);
+        return new Fields(amount, date, note, corrects, ref(body.get("ref")));
+    }
+
+    /** An external reference with its surrounding spaces removed; null when blank. */
+    static String ref(Object raw) {
+        String ref = raw == null ? "" : raw.toString().strip();
+        if (ref.isEmpty()) {
+            return null;
+        }
+        if (ref.length() > 220) {
+            throw new BadRequestResponse("reference is too long");
+        }
+        return ref;
+    }
+
+    /**
+     * Refuse (409) an external reference already used by a claim on the sheet (other than {@code except}),
+     * comparing without regard to case. No reference is never refused.
+     */
+    static void refuseIfRefUsed(Connection c, String sheet, String ref, Long except) throws SQLException {
+        if (ref == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM claim WHERE sheet_id = ? AND LOWER(ref) = LOWER(?) AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, ref);
+            ps.setLong(3, except == null ? -1 : except);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("reference " + ref + " is already used on this sheet");
+                }
+            }
+        }
     }
 
     /** A claim's amount: a number of 0.00 or more with up to two decimals; refused otherwise. */

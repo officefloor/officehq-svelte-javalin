@@ -7,6 +7,7 @@ export class HttpError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly detail = '', // the response's body: the server's reason for the refusal
   ) {
     super(message);
   }
@@ -19,7 +20,7 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   if (session.asof) headers.set('X-As-Of', session.asof);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
-    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
+    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, await res.text().catch(() => ''));
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

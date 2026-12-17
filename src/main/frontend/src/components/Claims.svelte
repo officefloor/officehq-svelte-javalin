@@ -19,6 +19,7 @@
     lockedBy: string | null; // the user whose open editor locks it for everyone else; null when unlocked
     lateEntry: boolean; // added while its period was soft-closed
     reminded: string | null; // the last sheet-today a reminder was written (yyyy-mm-dd); null when never reminded
+    ref: string | null; // its external reference, unique on the sheet regardless of case; null when none
   };
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
@@ -212,6 +213,7 @@
   let formDate = $state('');
   let formNote = $state('');
   let formCorrects = $state('');
+  let formRef = $state('');
   let formError = $state('');
   let saving = $state(false);
   // The error of the last status action taken on a claim, by claim id.
@@ -274,6 +276,7 @@
     formDate = claim.date;
     formNote = claim.note;
     formCorrects = claim.corrects === null ? '' : String(claim.corrects);
+    formRef = claim.ref ?? '';
     formError = '';
   }
 
@@ -299,6 +302,7 @@
     formDate = '';
     formNote = '';
     formCorrects = '';
+    formRef = '';
     formError = '';
   }
 
@@ -660,7 +664,12 @@
       formError = 'Type a date as yyyy-mm-dd.';
       return;
     }
-    const body = { amount, date, note: formNote, corrects };
+    const ref = formRef.trim();
+    if (ref.length > 220) {
+      formError = 'The reference is too long.';
+      return;
+    }
+    const body = { amount, date, note: formNote, corrects, ref };
     const id = editingId;
     const path = base;
     if (id !== null) delete actionErrors[id];
@@ -675,7 +684,9 @@
         resetForm();
       }
     } catch (e) {
-      if (path === base && id !== null && e instanceof HttpError && e.status === 409)
+      if (path === base && e instanceof HttpError && e.status === 409 && e.detail.includes('reference'))
+        formError = 'That reference is already used on this sheet.';
+      else if (path === base && id !== null && e instanceof HttpError && e.status === 409)
         actionErrors[id] = claims.find((c) => c.id === id)?.status === 'DRAFT'
           ? 'Another user is editing this claim.'
           : 'Only a DRAFT claim can be edited; void it and add a new one.';
@@ -706,6 +717,10 @@
     Corrects
     <input data-testid="claim-form-corrects" placeholder="claim no." bind:value={formCorrects} oninput={() => (formError = '')} />
   </label>
+  <label>
+    Reference
+    <input data-testid="claim-form-ref" bind:value={formRef} oninput={() => (formError = '')} />
+  </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -719,6 +734,7 @@
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
+      <span data-testid="claim-ref">{claim.ref ?? ''}</span>
       <span data-testid="claim-period">{periodOf(periods, claim.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>

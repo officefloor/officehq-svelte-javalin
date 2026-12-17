@@ -507,6 +507,8 @@
       if (sheetPath !== base) return;
       if (e instanceof HttpError && e.status === 404) pasteError = 'A line names someone who is not on this sheet.';
       else if (e instanceof HttpError && e.status === 423) pasteError = 'A line is dated inside a closed period.';
+      else if (e instanceof HttpError && e.status === 409 && e.detail.includes('reference'))
+        pasteError = 'A line gives a reference already used on this sheet or in the paste.';
       else pasteError = 'The claims could not be added: every line must be a valid claim.';
     } finally {
       pasting = false;

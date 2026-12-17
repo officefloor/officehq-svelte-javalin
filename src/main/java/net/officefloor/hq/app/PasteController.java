@@ -18,6 +18,10 @@ import java.util.Map;
  * refused) and the whole paste is one change: when any line is refused (404 for an unknown name)
  * nothing is stored and nothing is written to the audit file. Otherwise each claim is written as
  * CLAIM_ADDED, with its rollup lines, in order.
+ *
+ * <p>A note (its surrounding spaces removed) ending in {@code " #<reference>"} gives the claim that
+ * external reference, which is not part of its note. A reference already used on the sheet, or by an
+ * earlier line of the paste, comparing without regard to case, refuses the whole paste (409).
  */
 public final class PasteController {
 
@@ -40,6 +44,7 @@ public final class PasteController {
             LocalDate defaultDate = SettingsController.entryDefault(c, sheet);
             List<PersonController.Person> people = new ArrayList<>();
             List<ClaimController.Fields> fields = new ArrayList<>();
+            java.util.Set<String> refs = new java.util.HashSet<>();
             for (String[] line : lines) {
                 PersonController.Person person = PersonController.findByName(c, sheet, PersonController.name(line[0]));
                 if (person == null) {
@@ -48,9 +53,21 @@ public final class PasteController {
                 Map<String, Object> body = new HashMap<>();
                 body.put("amount", line[1]);
                 body.put("date", line[2]);
-                body.put("note", line[3]);
+                String note = line[3].strip();
+                String ref = null;
+                int hash = note.lastIndexOf(" #");
+                if (hash >= 0 && !note.substring(hash + 2).isBlank()) {
+                    ref = note.substring(hash + 2);
+                    note = note.substring(0, hash);
+                }
+                body.put("note", note);
+                body.put("ref", ref);
                 ClaimController.Fields f = ClaimController.fields(body, defaultDate);
                 ClaimController.refuseUnlessCorrects(c, sheet, person.id(), f);
+                ClaimController.refuseIfRefUsed(c, sheet, f.ref(), null);
+                if (f.ref() != null && !refs.add(f.ref().toLowerCase(java.util.Locale.ROOT))) {
+                    throw new io.javalin.http.ConflictResponse("reference " + f.ref() + " is given twice in the paste");
+                }
                 people.add(person);
                 fields.add(f);
             }
