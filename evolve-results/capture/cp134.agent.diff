@@ -1,0 +1,118 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4233e6ba..8855f6cc 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -20,7 +20,8 @@
+   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
+   // again re-reads the list from the store.
+   // `showRetired` belongs to the screen: retired people get a row only while it is on.
+-  let { sheetId, loaded, showRetired }: { sheetId: string; loaded: number; showRetired: boolean } = $props();
++  // `onloaded` is told the sheet id once its people are on screen (or could not be loaded).
++  let { sheetId, loaded, showRetired, onloaded }: { sheetId: string; loaded: number; showRetired: boolean; onloaded?: (sheetId: string) => void } = $props();
+ 
+   type Person = { id: number; name: string; version: number;
+     grades: DatedGrade[]; // every grade recorded, each with its from-date (the first from the start)
+@@ -174,6 +175,10 @@
+   // Retired people are kept (their settled and statement-bound claims count in every total; their other open
+   // ones too until their retirement date is reached) but listed only when asked for.
+   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
++  // How this screen orders the rows (this user's screen only; never saved). It changes only what is
++  // shown: positions, rollups and every action keep going by list order (`shownPeople`).
++  type SortKey = 'added' | 'name' | 'grade' | 'due-total';
++  let sortKey = $state<SortKey>('added');
+ 
+   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
+   const claimsBase = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
+@@ -459,6 +464,22 @@
+ 
+   // The summary's figures: each person not retired with their grade today and due-total, and the
+   // sheet's claims counted by status.
++  // The rows as shown: list order, or sorted by the chosen key (names as names are compared, without
++  // regard to case; a missing grade and an n/a due-total last); equal keys keep list order.
++  const sortedPeople = $derived.by(() => {
++    if (sortKey === 'added') return shownPeople;
++    const keyed = shownPeople.map((p, i) => {
++      const key: string | number | null =
++        sortKey === 'name' ? p.name.toLowerCase() : sortKey === 'grade' ? (gradeNow(p) ?? null) : (dueByPerson.get(p.id) ?? null);
++      return { p, i, key };
++    });
++    keyed.sort((x, y) => {
++      if (x.key === null || y.key === null) return x.key === y.key ? x.i - y.i : x.key === null ? 1 : -1;
++      return x.key < y.key ? -1 : x.key > y.key ? 1 : x.i - y.i;
++    });
++    return keyed.map((k) => k.p);
++  });
++
+   const summaryGrades = $derived(
+     people.filter((p) => p.retiredFrom === null).map((p) => ({ grade: gradeNow(p), due: dueByPerson.get(p.id) ?? null, active: activePeople.has(p.id) })),
+   );
+@@ -1212,10 +1233,14 @@
+           watched = new Set(watchIds);
+           knownTags = tagList;
+           lastBatch = batch.lastBatch;
++          onloaded?.(sheetId);
+         }
+       })
+       .catch(() => {
+-        if (current) listError = 'The people could not be loaded.';
++        if (current) {
++          listError = 'The people could not be loaded.';
++          onloaded?.(sheetId);
++        }
+       });
+     return () => {
+       current = false;
+@@ -1477,12 +1502,21 @@
+     {#if bulkRetireError}<p data-testid="person-error">{bulkRetireError}</p>{/if}
+   </div>
+ 
++  <label>Sort by
++    <select data-testid="sort-by" bind:value={sortKey}>
++      <option value="added">added</option>
++      <option value="name">name</option>
++      <option value="grade">grade</option>
++      <option value="due-total">due-total</option>
++    </select>
++  </label>
++
+   <table data-testid="people-list">
+     <thead>
+       <tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Tags</th><th>From sheet</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Cut</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+-      {#each shownPeople as person (person.id)}
++      {#each sortedPeople as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+           <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+             bind:checked={selectedPeople[person.id]} onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 7f0f74b6..c8de7319 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -6,6 +6,8 @@
+ 
+   let nameInput = $state('');
+   let signinError = $state('');
++  // The sheet id shown as loaded: set once the people of the sheet are on screen.
++  let shownSheetId = $state('');
+   let sheetInput = $state('');
+   let sheetError = $state('');
+   let loading = $state(0);
+@@ -167,7 +169,7 @@
+   </form>
+ 
+   {#if session.sheetId}
+-    <p>Sheet: <strong data-testid="sheet-current-id">{session.sheetId}</strong></p>
++    <p>Sheet: <strong data-testid="sheet-current-id">{shownSheetId}</strong></p>
+     <form data-testid="sheet-today-form" onsubmit={submitToday}>
+       Today: <strong data-testid="sheet-today">{session.today}</strong>
+       <label>
+@@ -215,7 +217,7 @@
+       Show retired
+     </label>
+ 
+-    <People sheetId={session.sheetId} {loaded} {showRetired} />
++    <People sheetId={session.sheetId} {loaded} {showRetired} onloaded={(id) => (shownSheetId = id)} />
+ 
+     <AuditViewer sheetId={session.sheetId} {loaded} />
+   {:else}
