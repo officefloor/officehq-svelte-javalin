@@ -28,6 +28,7 @@
     retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
     terms: number | null; // their own terms in days; null for none
     contact: string | null; // their contact, trimmed and lower-cased; null for none
+    clashing: boolean; // their name or an alias is in use on another sheet of the sheet's tree
     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
     // statement, count in no live total; their other claims still do
   };
@@ -1209,7 +1210,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th></th><th>Name</th><th>Aliases</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th></th><th>Name</th><th>Aliases</th><th>Clashing</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -1218,6 +1219,7 @@
             bind:checked={selectedPeople[person.id]} onchange={() => (bulkGradeError = '')} /></td>
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
           <td data-testid="person-aliases">{(aliasesByPerson.get(person.id) ?? []).join(', ')}</td>
+          <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-contact">{person.contact ?? ''}</td>

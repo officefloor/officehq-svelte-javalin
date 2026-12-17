@@ -14,6 +14,8 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,7 +62,8 @@ public final class PersonController {
             List<Hold> holds, // their holds, by from-date: OPEN claims dated within one, and not
                               // bound by a statement, count in no live total
             Integer terms, // their own terms in days; null for none
-            String contact) { // their contact, trimmed and lower-cased; null for none
+            String contact, // their contact, trimmed and lower-cased; null for none
+            boolean clashing) { // their name or an alias is in use on another sheet of the tree
 
         /** Whether the person has any hold. */
         public boolean held() {
@@ -74,12 +77,17 @@ public final class PersonController {
 
         Person withGrades(List<DatedGrade> list) {
             return new Person(id, name, grade, list, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact);
+                    retiredFrom, holds, terms, contact, clashing);
         }
 
         Person withHolds(List<Hold> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, list, terms, contact);
+                    retiredFrom, list, terms, contact, clashing);
+        }
+
+        Person withClashing(boolean value) {
+            return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
+                    retiredFrom, holds, terms, contact, value);
         }
     }
 
@@ -265,7 +273,7 @@ public final class PersonController {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), List.of(), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), List.of(), (Integer) rs.getObject(9),
-                rs.getString(10));
+                rs.getString(10), false);
     }
 
     /** The person as the store holds them now; refused when there is no such person. */
@@ -299,8 +307,9 @@ public final class PersonController {
             }
             Map<Long, List<DatedGrade>> grades = grades(c, sheet);
             Map<Long, List<Hold>> holds = holds(c, sheet);
+            Set<Long> clashing = clashing(c, sheet);
             people.replaceAll(p -> p.withGrades(grades.getOrDefault(p.id(), List.of()))
-                    .withHolds(holds.getOrDefault(p.id(), List.of())));
+                    .withHolds(holds.getOrDefault(p.id(), List.of())).withClashing(clashing.contains(p.id())));
         }
         ctx.json(people);
     }
@@ -351,7 +360,7 @@ public final class PersonController {
                 id = keys.getLong(1);
             }
             recordGrade(c, id, null, grade); // the first grade applies from the beginning of time
-            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms, contact);
+            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms, contact, false);
         }
     }
 
@@ -417,6 +426,7 @@ public final class PersonController {
                 throw new HttpResponseException(412, STALE);
             }
             requireNameFree(c, sheet, f.name(), personId);
+            requireAliasesFree(c, sheet, personId);
             requireContactFree(c, sheet, f.contact(), personId);
             Person stored = find(c, sheet, personId);
             Integer termsBefore = stored.terms();
@@ -677,6 +687,96 @@ public final class PersonController {
                 }
             }
         }
+        if (usedInTree(c, sheet, name)) {
+            throw new ConflictResponse(NAME_IN_TREE);
+        }
+    }
+
+    private static final String NAME_IN_TREE = "that name is already in use on a sheet of this sheet's tree";
+
+    /**
+     * The other sheets of the sheet's tree: its ancestors and its descendants (their descendants
+     * included), among the sheets that exist; never the sheet itself.
+     */
+    static List<String> tree(Connection c, String sheet) throws SQLException {
+        Set<String> out = new LinkedHashSet<>();
+        for (String a : Rates.ancestors(c, sheet, Integer.MAX_VALUE)) {
+            if (SheetController.exists(c, a)) {
+                out.add(a);
+            }
+        }
+        out.addAll(ConsolidatedController.descendants(c, sheet));
+        out.remove(sheet);
+        return new ArrayList<>(out);
+    }
+
+    /** Whether the name is a name or an alias on another sheet of the sheet's tree (case aside). */
+    static boolean usedInTree(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?)"
+                        + " UNION ALL SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
+            for (String other : tree(c, sheet)) {
+                ps.setString(1, other);
+                ps.setString(2, name);
+                ps.setString(3, other);
+                ps.setString(4, name);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Refuse an edit of a person while one of their aliases is in use on another sheet of the tree. */
+    static void requireAliasesFree(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alias FROM person_alias WHERE person_id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (usedInTree(c, sheet, rs.getString(1))) {
+                        throw new ConflictResponse("the alias " + rs.getString(1)
+                                + " is already in use on a sheet of this sheet's tree");
+                    }
+                }
+            }
+        }
+    }
+
+    /** The people on the sheet whose name or an alias is in use on another sheet of its tree. */
+    static Set<Long> clashing(Connection c, String sheet) throws SQLException {
+        Set<String> used = new HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name_key FROM person WHERE sheet_id = ? UNION ALL SELECT alias_key FROM person_alias WHERE sheet_id = ?")) {
+            for (String other : tree(c, sheet)) {
+                ps.setString(1, other);
+                ps.setString(2, other);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        used.add(rs.getString(1));
+                    }
+                }
+            }
+        }
+        Set<Long> out = new HashSet<>();
+        if (used.isEmpty()) {
+            return out;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name_key FROM person WHERE sheet_id = ? UNION ALL SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (used.contains(rs.getString(2))) {
+                        out.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     /**
