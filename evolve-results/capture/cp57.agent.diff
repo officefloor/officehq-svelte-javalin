@@ -1,0 +1,275 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 9c14881e..8aff4131 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -15,6 +15,7 @@
+     log: string[]; // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
+     deferredUntil: string | null; // the date it is deferred until (yyyy-mm-dd); null when never deferred
+     proofs: number; // its proofs count: one with a due above the proof threshold on its date needs one to be settled or approved
++    splitFrom: string | null; // the number of the claim it was split off; null for any other claim
+   };
+ 
+   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
+@@ -198,6 +199,8 @@
+   let rejectReasons = $state<Record<number, string>>({});
+   // The date typed to defer each claim until, by claim id.
+   let deferDates = $state<Record<number, string>>({});
++  // The amount typed to split off each claim, by claim id.
++  let splitAmounts = $state<Record<number, string>>({});
+   // The person chosen to move each claim to, by claim id.
+   let reassignTo = $state<Record<number, string>>({});
+   const others = $derived(people.filter((p) => p.id !== personId));
+@@ -335,6 +338,43 @@
+     }
+   }
+ 
++  // Split an amount off an OPEN claim: the server answers the claim as it now is and the new one.
++  async function split(claim: Claim): Promise<void> {
++    if (changing.has(claim.id)) return;
++    delete actionErrors[claim.id];
++    const amount = (splitAmounts[claim.id] ?? '').trim();
++    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
++      actionErrors[claim.id] = 'Type the amount to split off, with up to two decimals.';
++      return;
++    }
++    changing.add(claim.id);
++    const path = base;
++    try {
++      const saved = await postJson<{ original: Claim; created: Claim }>(`${path}/claims/${claim.id}/split`, { amount });
++      if (path === base) {
++        delete splitAmounts[claim.id];
++        onsaved(saved.original);
++        onsaved(saved.created);
++      }
++    } catch (e) {
++      if (path === base)
++        actionErrors[claim.id] =
++          e instanceof HttpError && e.status === 403
++            ? 'Your role may not open a claim, so you cannot split one.'
++            : e instanceof HttpError && e.status === 409
++            ? deferred(claim, today)
++              ? 'A deferred claim cannot be split.'
++              : `A ${claim.status} claim cannot be split.`
++            : e instanceof HttpError && e.status === 423
++            ? "The claim's period is closed."
++            : e instanceof HttpError && (e.status === 422 || e.status === 400)
++            ? "The amount split off must be more than 0.00 and less than the claim's."
++            : 'The claim could not be split.';
++    } finally {
++      changing.delete(claim.id);
++    }
++  }
++
+   // A steward moves the claim to the chosen person; the server refuses anyone else, and a SETTLED or VOID claim.
+   async function reassign(claim: Claim): Promise<void> {
+     if (changing.has(claim.id)) return;
+@@ -467,6 +507,7 @@
+       <span data-testid="claim-status">{claim.status}</span>
+       <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span>
+       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
++      <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
+       <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
+       <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
+       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
+@@ -486,6 +527,9 @@
+         {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+       </select>
+       <button type="button" data-testid="claim-reassign" onclick={() => reassign(claim)}>Move</button>
++      <input data-testid="claim-split-amount" aria-label="Amount to split off" inputmode="decimal" placeholder="amount"
++        bind:value={splitAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
++      <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>
+       {#if editingId === claim.id}
+         <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
+       {:else}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 360574d5..9252446f 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -55,6 +55,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 228c89e4..a2283dcd 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -111,19 +111,20 @@ public final class ClaimController {
+             String dueBy, // the date it is due by, fixed when it was created
+             List<String> log, // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
+             String deferredUntil, // the date it is deferred until (it counts from that day on); null when never deferred
+-            int proofs) { // how many proofs it has
++            int proofs, // how many proofs it has
++            String splitFrom) { // the number of the claim it was split off; null for any other claim
+ 
+         /** A claim whose log is not loaded yet ({@link #withLog}). */
+         Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
+                 String dueBy) {
+             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                    listOrder, dueBy, List.of(), null, 0);
++                    listOrder, dueBy, List.of(), null, 0, null);
+         }
+ 
+-        Claim withLog(List<String> log, String deferredUntil, int proofs) {
++        Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom) {
+             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+-                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs);
++                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom);
+         }
+     }
+ 
+@@ -148,8 +149,10 @@ public final class ClaimController {
+     static List<Claim> withLogs(Connection c, String sheet, List<Claim> claims) throws SQLException {
+         Map<Long, String> deferred = new java.util.HashMap<>();
+         Map<Long, Integer> proofs = new java.util.HashMap<>();
++        Map<Long, String> splitFrom = new java.util.HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, deferred_until, proofs FROM claim WHERE sheet_id = ? AND (deferred_until IS NOT NULL OR proofs <> 0)")) {
++                "SELECT id, deferred_until, proofs, split_from FROM claim WHERE sheet_id = ? "
++                        + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL)")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -157,6 +160,9 @@ public final class ClaimController {
+                         deferred.put(rs.getLong(1), rs.getDate(2).toLocalDate().toString());
+                     }
+                     proofs.put(rs.getLong(1), rs.getInt(3));
++                    if (rs.getString(4) != null) {
++                        splitFrom.put(rs.getLong(1), rs.getString(4));
++                    }
+                 }
+             }
+         }
+@@ -174,7 +180,7 @@ public final class ClaimController {
+         List<Claim> loaded = new ArrayList<>();
+         for (Claim claim : claims) {
+             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
+-                    proofs.getOrDefault(claim.id(), 0)));
++                    proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id())));
+         }
+         return loaded;
+     }
+@@ -806,6 +812,110 @@ public final class ClaimController {
+         ctx.json(moved);
+     }
+ 
++    record SplitResult(Claim original, Claim created) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/split {amount} — split an amount (more than 0.00 and
++     * less than the claim's) off an OPEN claim. The claim keeps the rest of its amount and loses any
++     * figure a statement bound it to; a new OPEN claim with the split-off amount, the same date and
++     * note, the next number, opened by the user, its due-by fixed now from the terms in force on the
++     * date and its split-from the original's number, is listed as its person's newest. Refused when
++     * the amount is not a number with up to two decimals (400) or not within those bounds (422), the
++     * claim is not OPEN or is deferred (409), the user's role may not open a claim (403), or the
++     * claim is dated inside a closed period (423). Writes CLAIM_SPLIT naming the original with its
++     * remaining amount and ending {@code into=<new number>}, then CLAIM_OPENED for the new claim,
++     * then the rollup lines.
++     */
++    public static void split(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        Object raw = ctx.body().isBlank() ? null : ctx.bodyAsClass(Map.class).get("amount");
++        BigDecimal part = amount(raw);
++        SplitResult result = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            Claim current;
++            String person;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
++                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new NotFoundResponse("no such claim on this sheet");
++                    }
++                    current = claim(rs);
++                    person = rs.getString(16);
++                }
++            }
++            LocalDate date = LocalDate.parse(current.date());
++            PeriodController.refuseIfClosed(c, sheet, date);
++            if (!"OPEN".equals(current.status())) {
++                throw new ConflictResponse("a " + current.status() + " claim cannot be split");
++            }
++            if (isDeferred(c, sheet, claimId)) {
++                throw new ConflictResponse("a deferred claim cannot be split");
++            }
++            // The new claim is the user's to open.
++            SettingsController.refuseUnlessAllowed(c, sheet, user, "open");
++            BigDecimal whole = new BigDecimal(current.amount());
++            if (part.signum() <= 0 || part.compareTo(whole) >= 0) {
++                throw new HttpResponseException(422, "the amount split off must be more than 0.00 and less than the claim's");
++            }
++            BigDecimal rest = whole.subtract(part).setScale(2);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE "
++                            + "WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
++                ps.setBigDecimal(1, rest);
++                ps.setLong(2, claimId);
++                ps.setString(3, sheet);
++                if (ps.executeUpdate() == 0) {
++                    throw new ConflictResponse("the claim's status changed meanwhile");
++                }
++            }
++            String number = nextNumber(c, sheet, date);
++            LocalDate dueBy = date.plusDays(SettingsController.termsOn(c, sheet, current.personId(), date));
++            long newId;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, opened_by, split_from) "
++                            + "VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?)",
++                    Statement.RETURN_GENERATED_KEYS)) {
++                ps.setString(1, sheet);
++                ps.setLong(2, current.personId());
++                ps.setBigDecimal(3, part);
++                ps.setDate(4, Date.valueOf(date));
++                ps.setString(5, current.note());
++                ps.setDate(6, Date.valueOf(dueBy));
++                ps.setString(7, number);
++                ps.setString(8, user);
++                ps.setString(9, current.number());
++                ps.executeUpdate();
++                try (ResultSet keys = ps.getGeneratedKeys()) {
++                    keys.next();
++                    newId = keys.getLong(1);
++                }
++            }
++            log(c, sheet, newId, "OPEN", user);
++            Claim original = withLog(c, sheet, new Claim(claimId, current.personId(), rest.toPlainString(), current.date(),
++                    current.note(), current.status(), current.number(), current.due(), current.openedBy(), false, null,
++                    current.corrects(), current.listOrder(), current.dueBy()));
++            Claim created = withLog(c, sheet, new Claim(newId, current.personId(), part.toPlainString(), current.date(),
++                    current.note(), "OPEN", number, null, user, false, null, null, listOrder(c, newId), dueBy.toString()));
++            List<String> lines = new ArrayList<>();
++            lines.add(withNumber(Audit.change("CLAIM_SPLIT", sheet, user,
++                    "person=" + person, "amount=" + rest.toPlainString(), "date=" + current.date()), current.number())
++                    + " into=" + number);
++            lines.add(withNumber(Audit.change("CLAIM_OPENED", sheet, user,
++                    "person=" + person, "amount=" + part.toPlainString(), "date=" + current.date()), number));
++            lines.addAll(Rollup.lines(c, sheet, user, before));
++            Audit.recordAndCommit(c, lines);
++            return new SplitResult(original, created);
++        });
++        ctx.json(result);
++    }
++
+     /** A claim's place in the list. */
+     private static long listOrder(Connection c, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT list_order FROM claim WHERE id = ?")) {
+diff --git a/src/main/resources/db/migration/V41__claim_split_from.sql b/src/main/resources/db/migration/V41__claim_split_from.sql
+new file mode 100644
+index 00000000..fbd8979a
+--- /dev/null
++++ b/src/main/resources/db/migration/V41__claim_split_from.sql
+@@ -0,0 +1,3 @@
++-- An OPEN claim can be split: the new claim it gives records the number of the claim it was split
++-- from. Null for every other claim (the original included).
++ALTER TABLE claim ADD COLUMN split_from VARCHAR(220);
