@@ -10,6 +10,7 @@
   import VoidReasons from './VoidReasons.svelte';
   import Templates, { type Template } from './Templates.svelte';
   import Pools from './Pools.svelte';
+  import Plans, { type Plan } from './Plans.svelte';
   import { heldPeople, personCutTotals, poolCuts, type Pool } from '../pools';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
@@ -124,6 +125,21 @@
   let aliasList = $state<Alias[]>([]);
   let aliasInput = $state<Record<number, string>>({});
   const aliasAdding = new Set<number>();
+  // Every plan on the sheet, in the order they were added; the last generate's count, cleared while
+  // the next one runs.
+  let plans = $state<Plan[]>([]);
+  let planGenerated = $state<number | null>(null);
+  let planGenerateError = $state('');
+  let planGenerating = $state(false);
+  const plansByPerson = $derived.by(() => {
+    const out = new Map<number, Plan[]>();
+    for (const p of plans) {
+      const list = out.get(p.personId);
+      if (list) list.push(p);
+      else out.set(p.personId, [p]);
+    }
+    return out;
+  });
   // The claims ticked for a bulk action, by claim id.
   let selectedClaims = $state<Record<number, boolean>>({});
   // The last bulk open's result; cleared while the next one runs.
@@ -532,6 +548,34 @@
 
   function rateSet(saved: Rate): void {
     ownRates = [...ownRates.filter((r) => !sameKey(r, saved)), saved];
+  }
+
+  function planAdded(added: Plan): void {
+    plans = [...plans.filter((p) => p.id !== added.id), added];
+  }
+
+  // Make the plans' due claims, then re-read the claims and the plans.
+  async function generatePlans(): Promise<void> {
+    if (planGenerating) return;
+    planGenerateError = '';
+    planGenerated = null;
+    const sheetPath = `/api/sheets/${encodeURIComponent(sheetId)}`;
+    const path = base;
+    planGenerating = true;
+    try {
+      const result = await postJson<{ made: number }>(`${sheetPath}/plans/generate`, {});
+      if (path !== base) return;
+      const [claimList, planRows] = await Promise.all([getJson<Claim[]>(`${sheetPath}/claims`), getJson<Plan[]>(`${sheetPath}/plans`)]);
+      if (path !== base) return;
+      claims = claimList;
+      plans = planRows;
+      planGenerated = result.made;
+    } catch {
+      if (path !== base) return;
+      planGenerateError = 'The plans could not be generated.';
+    } finally {
+      planGenerating = false;
+    }
   }
 
   function periodSaved(added: Period): void {
@@ -1013,6 +1057,7 @@
       claims = claimList;
       patronLinks = patronRows;
       aliasList = aliasRows;
+      plans = await getJson<Plan[]>(`${sheetPath}/plans`).catch(() => plans);
       delete mergeInto[person.id];
       delete selectedPeople[person.id];
     } catch (e) {
@@ -1057,6 +1102,7 @@
       claims = claimList;
       patronLinks = patronRows;
       aliasList = aliasRows;
+      plans = await getJson<Plan[]>(`${sheetPath}/plans`).catch(() => plans);
       delete transferTo[person.id];
       delete selectedPeople[person.id];
     } catch (e) {
@@ -1100,6 +1146,7 @@
     const watchesPath = `/api/sheets/${encodeURIComponent(sheetId)}/watches`;
     const tagsPath = `/api/sheets/${encodeURIComponent(sheetId)}/tags`;
     const batchPath = `/api/sheets/${encodeURIComponent(sheetId)}/settle-batch`;
+    const plansPath = `/api/sheets/${encodeURIComponent(sheetId)}/plans`;
     void loaded;
     let current = true;
     people = [];
@@ -1110,6 +1157,9 @@
     periods = [];
     patronLinks = [];
     aliasList = [];
+    plans = [];
+    planGenerated = null;
+    planGenerateError = '';
     aliasInput = {};
     listError = '';
     personErrors = {};
@@ -1140,8 +1190,8 @@
     bulkRetired = null;
     bulkRetireError = '';
     resetForm();
-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath), getJson<Alias[]>(aliasesPath)])
-      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch, aliasRows]) => {
+    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath), getJson<Alias[]>(aliasesPath), getJson<Plan[]>(plansPath)])
+      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch, aliasRows, planRows]) => {
         if (current) {
           people = list;
           claims = claimList;
@@ -1149,6 +1199,7 @@
           periods = periodRows;
           patronLinks = patronRows;
           aliasList = aliasRows;
+          plans = planRows;
           watched = new Set(watchIds);
           knownTags = tagList;
           lastBatch = batch.lastBatch;
@@ -1387,6 +1438,12 @@
     {#if reassignError}<p data-testid="bulk-reassign-error">{reassignError}</p>{/if}
   </div>
 
+  <div data-testid="plan-generate-box">
+    <button type="button" data-testid="plan-generate" onclick={generatePlans} disabled={planGenerating}>Generate plan claims</button>
+    {#if planGenerated !== null}<span>Made <strong data-testid="plan-generated-count">{planGenerated}</strong></span>{/if}
+    {#if planGenerateError}<p data-testid="plan-generate-error">{planGenerateError}</p>{/if}
+  </div>
+
   <div data-testid="bulk-people">
     <select data-testid="bulk-grade" aria-label="Grade for the selected people" bind:value={bulkGradeValue}
       onchange={() => (bulkGradeError = '')}>
@@ -1532,6 +1589,7 @@
               oninput={() => delete personErrors[person.id]}
             />
             <button type="button" data-testid="person-transfer" onclick={() => transfer(person)}>Transfer</button>
+            <Plans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []} onadded={planAdded} />
             {#if patronErrors[person.id]}<p data-testid="person-patron-error">{patronErrors[person.id]}</p>{/if}
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>

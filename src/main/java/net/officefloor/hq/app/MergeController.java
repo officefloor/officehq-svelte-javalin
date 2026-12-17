@@ -59,6 +59,7 @@ public final class MergeController {
             movePatrons(c, sheet, fromId, intoId);
             movePools(c, sheet, fromId, intoId);
             movePeriodTotals(c, fromId, intoId);
+            PlanController.move(c, fromId, intoId);
             drop(c, fromId);
             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_MERGED", sheet, user,
                     "from=" + from.name(), "into=" + into.name()), c, sheet, user, before));

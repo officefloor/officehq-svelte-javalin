@@ -378,6 +378,7 @@ public final class TransferController {
 
     /** Everything else of the person on this sheet is dropped, and then the person. */
     private static void drop(Connection c, long personId) throws SQLException {
+        PlanController.drop(c, personId);
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?")) {
             ps.setLong(1, personId);
             ps.setLong(2, personId);

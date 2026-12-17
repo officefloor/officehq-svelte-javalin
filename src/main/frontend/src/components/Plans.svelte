@@ -1,0 +1,78 @@
+<script lang="ts" module>
+  // A person's plan: an amount every N days from a start date to an end date; `generated` is how
+  // many claims it has made so far.
+  export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+</script>
+
+<script lang="ts">
+  import { postJson, HttpError } from '../api/http';
+  import { AMOUNT } from '../money';
+
+  // One person's plans and the form that adds one; `onadded` hands a new plan to the sheet's list.
+  let { sheetId, personId, plans, onadded }: { sheetId: string; personId: number; plans: Plan[]; onadded: (p: Plan) => void } = $props();
+
+  let amount = $state('');
+  let start = $state('');
+  let every = $state('');
+  let end = $state('');
+  let error = $state('');
+  let saving = false;
+
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (saving) return;
+    error = '';
+    const f = { amount: amount.trim(), start: start.trim(), every: every.trim(), end: end.trim() };
+    if (!AMOUNT.test(f.amount)) {
+      error = 'The amount must be a number of 0.00 or more with up to two decimals.';
+      return;
+    }
+    if (!DATE.test(f.start) || !DATE.test(f.end)) {
+      error = 'The start and end must be dates (yyyy-mm-dd).';
+      return;
+    }
+    if (!/^\d+$/.test(f.every) || Number(f.every) < 1) {
+      error = 'Every must be a whole number of days, at least 1.';
+      return;
+    }
+    if (f.end < f.start) {
+      error = 'The end date is before the start date.';
+      return;
+    }
+    saving = true;
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/people/${personId}/plans`;
+    try {
+      const added = await postJson<Plan>(path, f);
+      onadded(added);
+      amount = start = every = end = '';
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 422) error = 'The end date is before the start date.';
+      else if (e instanceof HttpError && e.status === 400) error = 'The plan is not valid: check the amount, dates and interval.';
+      else error = 'The plan could not be added.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<div data-testid="plans">
+  <ul>
+    {#each plans as p (p.id)}
+      <li data-testid="plan-row-{p.id}">
+        <span data-testid="plan-amount-shown">{p.amount}</span> every <span data-testid="plan-every">{p.every}</span> days,
+        <span data-testid="plan-start">{p.start}</span> to <span data-testid="plan-end">{p.end}</span>;
+        made <span data-testid="plan-generated">{p.generated}</span>
+      </li>
+    {/each}
+  </ul>
+  <form data-testid="plan-form" onsubmit={submit} oninput={() => (error = '')}>
+    <input data-testid="plan-form-amount" aria-label="Plan amount" placeholder="Amount" inputmode="decimal" bind:value={amount} />
+    <input data-testid="plan-form-start" aria-label="Plan start" placeholder="Start yyyy-mm-dd" bind:value={start} />
+    <input data-testid="plan-form-every" aria-label="Plan every N days" placeholder="Every N days" inputmode="numeric" bind:value={every} />
+    <input data-testid="plan-form-end" aria-label="Plan end" placeholder="End yyyy-mm-dd" bind:value={end} />
+    <button type="submit" data-testid="plan-form-submit">Add plan</button>
+    {#if error}<p data-testid="plan-error">{error}</p>{/if}
+  </form>
+</div>
