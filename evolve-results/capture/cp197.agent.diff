@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/components/Activity.svelte b/src/main/frontend/src/components/Activity.svelte
+new file mode 100644
+index 00000000..02154599
+--- /dev/null
++++ b/src/main/frontend/src/components/Activity.svelte
+@@ -0,0 +1,36 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  let { sheet }: { sheet: string } = $props();
++
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let showing = $state(false);
++
++  // Reads the sheet's audit file as it stands now: how many records of each event each user wrote.
++  async function show(): Promise<void> {
++    if (showing) return; // a second press before the first has answered
++    error = '';
++    lines = [];
++    showing = true;
++    try {
++      const res = await getJson<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet)}/activity`);
++      lines = res.lines;
++    } catch (e) {
++      error = (e as Error).message;
++    } finally {
++      showing = false;
++    }
++  }
++</script>
++
++<section>
++  <h2>Activity</h2>
++  <button type="button" data-testid="activity-show" disabled={showing} onclick={show}>Show</button>
++  {#if error}<p role="alert" data-testid="activity-error">{error}</p>{/if}
++  <ul>
++    {#each lines as line, i (i)}
++      <li data-testid="activity-line">{line}</li>
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index bff8dac4..bf3daab0 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -17,6 +17,7 @@
+   import Dashboard from '../components/Dashboard.svelte';
+   import Consolidated from '../components/Consolidated.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import Activity from '../components/Activity.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+ 
+   let name = $state('');
+@@ -223,6 +224,7 @@
+       <Dashboard />
+       <TreeSearch sheet={session.sheet} />
+       <AuditViewer sheet={session.sheet} />
++      <Activity sheet={session.sheet} />
+     {/key}
+   {/if}
+ {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3538584a..ac83789b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -49,6 +49,7 @@ public class Application {
+             // Reads the audit file as it stands: not a record of its own, and not shown as of a date.
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::timeline);
++            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
+             config.routes.get("/api/sheets/{id}/delegations", AsOf.view(DelegationController::get));
+             config.routes.post("/api/sheets/{id}/delegations", change(DelegationController::create));
+             config.routes.post("/api/sheets/{id}/load", AsOf.view(SheetController::load));
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index fba3d099..f7f81fe7 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -94,6 +94,30 @@ public final class AuditController {
+         ctx.json(Map.of("lines", out));
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/activity — how many records of each event each user wrote to the
++     * sheet's audit file: one line {@code <user> <EVENT> <count>}, sorted by user then event.
++     */
++    public static void activity(Context ctx) {
++        String sheet = ctx.pathParam("id").trim();
++        java.util.SortedMap<String, java.util.SortedMap<String, Integer>> counts = new java.util.TreeMap<>();
++        for (String line : Audit.lines()) {
++            Map<String, List<String>> fields = fields(line);
++            if (!fields.getOrDefault("sheet", List.of()).contains(sheet)) {
++                continue;
++            }
++            List<String> by = fields.getOrDefault("by", List.of());
++            if (by.isEmpty()) {
++                continue;
++            }
++            String event = line.split(" ", 2)[0];
++            counts.computeIfAbsent(by.get(0), u -> new java.util.TreeMap<>()).merge(event, 1, Integer::sum);
++        }
++        List<String> out = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
++        ctx.json(Map.of("lines", out));
++    }
++
+     /** Every sheet below this one (its children, their children ...), by id; never the sheet itself. */
+     private static List<String> descendants(String sheet) throws java.sql.SQLException {
+         java.util.Set<String> found = new java.util.TreeSet<>();
