@@ -1,0 +1,64 @@
+{
+  "checkpoint": 163,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp163_statement-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "884827e0c90b14f31233fb18304afa4fe9e6e562",
+  "reset_sha": "",
+  "preagent_sha": "8636b0acf586386fc57f6d8dbed2f434832fb73d",
+  "prev_sha": "8636b0acf586386fc57f6d8dbed2f434832fb73d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5001954,
+    "input_tokens": 28,
+    "output_tokens": 5290,
+    "cache_read_tokens": 460377,
+    "cache_creation_tokens": 37776,
+    "num_turns": 14,
+    "duration_ms": 277096,
+    "duration_api_ms": 60424,
+    "model": "claude-opus-5-5",
+    "session_id": "08087cb7-0ee6-488f-a70e-e0e4ef281e97",
+    "stop_reason": "success",
+    "result_text": "Each person's row now lists their statements, one per line as `<statement date> <due-total>`, oldest first. `bin/e2e` passes all 4 tests in the spec.\n\n- **What shows:** a line for every statement still standing. Cancelling one takes its line away.\n- **Merges and transfers:** the statements a merge brings over appear among the person's own, ordered by date. Two statements on the same date stay in the order they were taken; after a merge, the merged person's come first. A transfer keeps the person's statements with them.\n- **Storage:** no new table or migration was needed. The app already keeps every statement in `person_statement`, and cancelling or merging already updates it.\n\n**Changes:**\n- **Server** (`PersonController.java`): a new `statementLinesBySheet` reads the lines from `person_statement`, and the person data sent to the front end now carries them as `statementLines`.\n- **Front end**: `people.svelte.ts` has the new field, and `People.svelte` shows the lines next to the snapshot lines, each with `data-testid=\"person-statement-line-line\"`.\n\nA due-total is shown as stored, with no locale formatting, the same as the snapshot lines. The existing \"last stated\" total does use that formatting, so the two could look different for a user with a non-default locale. The spec doesn't test that case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5001954,
+        "num_turns": 14,
+        "duration_ms": 277096,
+        "duration_api_ms": 60424,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp163.agent.jsonl",
+  "agent_diff_file": "cp163.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
