@@ -152,6 +152,8 @@ public class Application {
             // Not Rollup.tracked: an opening balance moves no rollup figure.
             config.routes.post("/api/sheets/{id}/openings/import", change(OpeningController::importOpenings));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", change(Rollup.tracked(PeriodController::reopen)));
+            config.routes.post("/api/sheets/{id}/periods/{periodId}/lock", change(PeriodController::lock));
+            config.routes.post("/api/sheets/{id}/periods/{periodId}/unlock", change(PeriodController::unlock));
         }).start(port);
     }
 

@@ -36,14 +36,14 @@ public final class PeriodController {
         List<Period> out = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, name, from_date, to_date, closed, closed_total, soft, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
+                    "SELECT id, name, from_date, to_date, closed, closed_total, soft, claim_cap, locked FROM period WHERE sheet_id = ? ORDER BY from_date, id")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         out.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                                 rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
                                 ClaimController.money(rs.getBigDecimal(6)), new LinkedHashMap<>(), new LinkedHashMap<>(), rs.getBoolean(7),
-                                (Integer) rs.getObject(8), new LinkedHashMap<>()));
+                                (Integer) rs.getObject(8), new LinkedHashMap<>(), rs.getBoolean(9)));
                     }
                 }
             }
@@ -154,7 +154,7 @@ public final class PeriodController {
                     Audit.change("PERIOD_ADDED", sheet, Audit.user(ctx), "period=" + name, "from=" + from, "to=" + to,
                             "cap=" + cap);
                 }
-                ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, cap, Map.of()));
+                ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, cap, Map.of(), false));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -257,7 +257,7 @@ public final class PeriodController {
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
-                            made.add(new Period(keys.getLong(1), name, start.toString(), end.toString(), false, null, Map.of(), Map.of(), false, null, Map.of()));
+                            made.add(new Period(keys.getLong(1), name, start.toString(), end.toString(), false, null, Map.of(), Map.of(), false, null, Map.of(), false));
                         }
                     }
                 }
@@ -437,7 +437,7 @@ public final class PeriodController {
             }
             ps.executeBatch();
         }
-        return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), personTotals, personCarried, soft, capOf(c, periodId), openingsOf(c, periodId));
+        return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), personTotals, personCarried, soft, capOf(c, periodId), openingsOf(c, periodId), lockedOf(c, periodId));
     }
 
     /**
@@ -487,7 +487,7 @@ public final class PeriodController {
                 LocalDate from;
                 LocalDate to;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, from_date, to_date, closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT name, from_date, to_date, closed, locked FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, periodId);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -503,6 +503,9 @@ public final class PeriodController {
                         if (!rs.getBoolean(4)) {
                             throw new ConflictResponse("The period " + name + " is not closed.");
                         }
+                        if (rs.getBoolean(5)) {
+                            throw new ConflictResponse("The period " + name + " is locked; unlock it before reopening.");
+                        }
                     }
                 }
                 try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
@@ -516,12 +519,80 @@ public final class PeriodController {
                 }
                 c.commit();
                 Audit.change("PERIOD_REOPENED", sheet, user, "period=" + name);
-                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, capOf(c, periodId), openingsOf(c, periodId)));
+                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, capOf(c, periodId), openingsOf(c, periodId), false));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
             } finally {
                 c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/lock — locks the period, so it cannot be reopened.
+     * Only a steward may lock (403 otherwise); locking a locked period is refused (409).
+     */
+    public static void lock(Context ctx) throws SQLException {
+        setLocked(ctx, true);
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/unlock — unlocks a locked period. Only a steward may
+     * unlock (403 otherwise); unlocking a period that is not locked is refused (409).
+     */
+    public static void unlock(Context ctx) throws SQLException {
+        setLocked(ctx, false);
+    }
+
+    private static void setLocked(Context ctx, boolean lock) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
+        String user = Audit.user(ctx);
+        String name;
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, locked FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, periodId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such period");
+                        }
+                        name = rs.getString(1);
+                        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                            throw new ForbiddenResponse("Only a steward may " + (lock ? "lock" : "unlock") + " a period.");
+                        }
+                        if (rs.getBoolean(2) == lock) {
+                            throw new ConflictResponse("The period " + name + (lock ? " is already locked." : " is not locked."));
+                        }
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement("UPDATE period SET locked = ? WHERE id = ?")) {
+                    ps.setBoolean(1, lock);
+                    ps.setLong(2, periodId);
+                    ps.executeUpdate();
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+        Audit.change(lock ? "PERIOD_LOCKED" : "PERIOD_UNLOCKED", sheet, user, "period=" + name);
+        list(ctx);
+    }
+
+    /** Whether the period is locked. */
+    static boolean lockedOf(Connection c, long periodId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT locked FROM period WHERE id = ?")) {
+            ps.setLong(1, periodId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
             }
         }
     }
@@ -639,7 +710,7 @@ public final class PeriodController {
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
             Map<String, String> personTotals, Map<String, String> personCarried, boolean soft, Integer cap,
-            Map<String, String> personOpenings) {
+            Map<String, String> personOpenings, boolean locked) {
     }
 
     /** Each person's opening balance for the period (the sum of their pasted lines), by person id. */

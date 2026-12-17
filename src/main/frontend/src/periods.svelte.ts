@@ -16,7 +16,9 @@ export type Period = { id: number; name: string; from: string; to: string;
   /** The most OPEN or PENDING claims a person may have in it, or null for none. */
   cap: number | null;
   /** Each person's opening balance for it (part of their carried figure), by person id. */
-  personOpenings: Record<string, string> };
+  personOpenings: Record<string, string>;
+  /** Locked by a steward: it cannot be reopened until unlocked. */
+  locked: boolean };
 
 /** Every period of the sheet, by from-date. */
 export const periods = $state<{ list: Period[] }>({ list: [] });
@@ -99,6 +101,16 @@ export async function softClosePeriod(sheet: string, period: Period): Promise<vo
 export async function reopenPeriod(sheet: string, period: Period): Promise<void> {
   const opened = await postJson<Period>(`${base(sheet)}/${period.id}/reopen`, {});
   periods.list = periods.list.map((p) => (p.id === opened.id ? opened : p));
+}
+
+/** Lock a period so it cannot be reopened; only a steward may, and the server refuses a period already locked. */
+export async function lockPeriod(sheet: string, period: Period): Promise<void> {
+  periods.list = ordered(await postJson<Period[]>(`${base(sheet)}/${period.id}/lock`, {}));
+}
+
+/** Unlock a locked period; only a steward may, and the server refuses a period that is not locked. */
+export async function unlockPeriod(sheet: string, period: Period): Promise<void> {
+  periods.list = ordered(await postJson<Period[]>(`${base(sheet)}/${period.id}/unlock`, {}));
 }
 
 /**

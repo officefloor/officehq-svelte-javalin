@@ -2,7 +2,7 @@
   import { fig } from '../locale.svelte';
   import { money, people } from '../people.svelte';
   import { fiscalYearOf } from '../settings.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
+  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, unlockPeriod, periodDue, periods, type Period } from '../periods.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -26,6 +26,14 @@
 
   async function reopen(p: Period): Promise<void> {
     await act(p, reopenPeriod);
+  }
+
+  async function lock(p: Period): Promise<void> {
+    await act(p, lockPeriod);
+  }
+
+  async function unlock(p: Period): Promise<void> {
+    await act(p, unlockPeriod);
   }
 
   async function act(p: Period, action: (sheet: string, p: Period) => Promise<void>): Promise<void> {
@@ -144,6 +152,9 @@
         <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>Close</button>
         <button type="button" data-testid="period-soft-close" disabled={closing[p.id]} onclick={() => softClose(p)}>Soft close</button>
         <button type="button" data-testid="period-reopen" disabled={closing[p.id]} onclick={() => reopen(p)}>Reopen</button>
+        <span>locked <span data-testid="period-locked">{p.locked ? 'yes' : 'no'}</span></span>
+        <button type="button" data-testid="period-lock" disabled={closing[p.id]} onclick={() => lock(p)}>Lock</button>
+        <button type="button" data-testid="period-unlock" disabled={closing[p.id]} onclick={() => unlock(p)}>Unlock</button>
         {#if periodErrors[p.id]}<p role="alert" data-testid="period-error">{periodErrors[p.id]}</p>{/if}
       </li>
     {/each}
