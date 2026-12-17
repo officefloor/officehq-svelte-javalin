@@ -308,7 +308,10 @@ public final class PlanController {
 
     /**
      * POST /api/sheets/{id}/plans/{planId}/amount — changes the plan's amount from the sheet's today,
-     * by the claim form's rules; claims the plan has already made keep theirs.
+     * by the claim form's rules. The claims the plan has made that are still DRAFT take the new
+     * amount, each as the claim form would edit it (writing CLAIM_EDITED, on the sheet the claim is
+     * on); a draft the claim form would refuse to edit keeps its amount. Claims in any other status
+     * keep theirs.
      */
     public static void changeAmount(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
@@ -322,6 +325,7 @@ public final class PlanController {
                     new ClaimController.ClaimRequest(raw, "", "", null)).amount();
             LocalDate today = SheetController.today(c, sheet);
             String user = Audit.user(ctx);
+            List<ClaimController.Edited> edited;
             c.setAutoCommit(false);
             try {
                 try (PreparedStatement ps = c.prepareStatement(
@@ -340,6 +344,7 @@ public final class PlanController {
                     ps.setString(5, user);
                     ps.executeUpdate();
                 }
+                edited = ClaimController.editDraftAmounts(c, user, planClaims(c, planId), amount);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -349,8 +354,26 @@ public final class PlanController {
             }
             Audit.change("PLAN_CHANGED", sheet, user, "name=" + personName(c, sheet, plan.personId()),
                     "start=" + plan.start(), "amount=" + ClaimController.money(amount));
+            for (ClaimController.Edited e : edited) {
+                ClaimController.audit("CLAIM_EDITED", e.sheet(), user, e.person(), e.claim(), e.number());
+            }
             ctx.json(plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow());
         }
+    }
+
+    /** The ids of the claims the plan has made, oldest first. */
+    private static List<Long> planClaims(Connection c, long planId) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY claim_date, id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
     }
 
     private static List<Change> changes(Connection c, long planId) throws SQLException {

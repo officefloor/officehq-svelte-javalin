@@ -222,6 +222,70 @@ public final class ClaimController {
         }
     }
 
+    /** A claim edited on {@code sheet} for {@code person}: what {@link #audit} records as CLAIM_EDITED. */
+    record Edited(String sheet, String person, Valid claim, String number) {
+    }
+
+    /**
+     * Gives each of the claims that is still a DRAFT the amount, as the claim form would edit it
+     * (keeping its date, note, correction, reference and tags): a draft the form would refuse
+     * (locked by another user's editor, in a closed period, of a retired person, with lines adding
+     * up to another amount, or otherwise invalid) is left as it is. Answers the edits made, in the
+     * order of {@code claimIds}, for the caller to audit once they are committed.
+     */
+    static List<Edited> editDraftAmounts(Connection c, String user, List<Long> claimIds, BigDecimal amount)
+            throws SQLException {
+        List<Edited> out = new ArrayList<>();
+        for (long claimId : claimIds) {
+            String sheet;
+            long personId;
+            String person;
+            String number;
+            Valid v;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT c.sheet_id, c.status, c.person_id, c.locked_by, c.due_by, c.claim_date, c.note, c.corrects, c.ref, c.tags, c.number, p.name"
+                            + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
+                ps.setLong(1, claimId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next() || !"DRAFT".equals(rs.getString(2))) {
+                        continue;
+                    }
+                    sheet = rs.getString(1);
+                    personId = rs.getLong(3);
+                    number = rs.getString(11);
+                    person = rs.getString(12);
+                    try {
+                        refuseIfLockedByOther(rs.getString(4), user);
+                        v = valid(c, sheet, new ClaimRequest(money(amount), rs.getDate(6).toLocalDate().toString(),
+                                rs.getString(7), rs.getString(8), rs.getString(9), rs.getString(10)));
+                        PeriodController.refuseIfClosed(c, sheet, rs.getDate(5).toLocalDate());
+                        PersonController.refuseIfRetired(c, sheet, personId, v.date());
+                        refuseIfBadCorrection(c, sheet, personId, v, claimId);
+                    } catch (io.javalin.http.HttpResponseException e) {
+                        continue; // the claim form would refuse this edit
+                    }
+                }
+            }
+            BigDecimal lined = linesTotal(c, claimId);
+            if (lined != null && lined.compareTo(v.amount()) != 0) {
+                continue;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND status = 'DRAFT'"
+                            + " AND (locked_by IS NULL OR locked_by = ?)")) {
+                ps.setBigDecimal(1, v.amount());
+                ps.setString(2, user);
+                ps.setLong(3, claimId);
+                ps.setString(4, user);
+                if (ps.executeUpdate() == 0) {
+                    continue;
+                }
+            }
+            out.add(new Edited(sheet, person, v, number));
+        }
+        return out;
+    }
+
     /**
      * POST /api/sheets/{id}/claims/{claimId}/edit — opens the claim's editor for the user, locking
      * the claim for everyone else until the editor is saved or cancelled, or the sheet's today

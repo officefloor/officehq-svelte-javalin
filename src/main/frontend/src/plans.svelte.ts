@@ -59,9 +59,10 @@ export async function setPlanPaused(sheet: string, planId: number, on: boolean):
   if (i >= 0) plans.list[i] = updated;
 }
 
-/** Change a plan's amount from the sheet's today; the server refuses a bad amount. */
+/** Change a plan's amount from the sheet's today (its DRAFT claims take it too); the server refuses a bad amount. */
 export async function setPlanAmount(sheet: string, planId: number, amount: string): Promise<void> {
   const updated = await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount: amount.trim() });
   const i = plans.list.findIndex((p) => p.id === planId);
   if (i >= 0) plans.list[i] = updated;
+  await loadPeople(sheet);
 }
