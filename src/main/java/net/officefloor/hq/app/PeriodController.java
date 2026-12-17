@@ -43,7 +43,7 @@ public final class PeriodController {
                         out.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                                 rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
                                 ClaimController.money(rs.getBigDecimal(6)), new LinkedHashMap<>(), new LinkedHashMap<>(), rs.getBoolean(7),
-                                (Integer) rs.getObject(8)));
+                                (Integer) rs.getObject(8), new LinkedHashMap<>()));
                     }
                 }
             }
@@ -64,6 +64,9 @@ public final class PeriodController {
                         }
                     }
                 }
+            }
+            for (Period period : out) {
+                period.personOpenings().putAll(openingsOf(c, period.id()));
             }
         }
         ctx.json(out);
@@ -151,7 +154,7 @@ public final class PeriodController {
                     Audit.change("PERIOD_ADDED", sheet, Audit.user(ctx), "period=" + name, "from=" + from, "to=" + to,
                             "cap=" + cap);
                 }
-                ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, cap));
+                ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, cap, Map.of()));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -254,7 +257,7 @@ public final class PeriodController {
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
-                            made.add(new Period(keys.getLong(1), name, start.toString(), end.toString(), false, null, Map.of(), Map.of(), false, null));
+                            made.add(new Period(keys.getLong(1), name, start.toString(), end.toString(), false, null, Map.of(), Map.of(), false, null, Map.of()));
                         }
                     }
                 }
@@ -404,6 +407,13 @@ public final class PeriodController {
                 }
             }
         }
+        // Each person's opening balance for it is part of their carried figure.
+        for (Map.Entry<String, String> o : openingsOf(c, periodId).entrySet()) {
+            Long person = Long.valueOf(o.getKey());
+            if (carriedBy.containsKey(person)) {
+                carriedBy.merge(person, new BigDecimal(o.getValue()), BigDecimal::add);
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ?")) {
             ps.setBoolean(1, soft);
@@ -427,7 +437,7 @@ public final class PeriodController {
             }
             ps.executeBatch();
         }
-        return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), personTotals, personCarried, soft, capOf(c, periodId));
+        return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), personTotals, personCarried, soft, capOf(c, periodId), openingsOf(c, periodId));
     }
 
     /**
@@ -506,7 +516,7 @@ public final class PeriodController {
                 }
                 c.commit();
                 Audit.change("PERIOD_REOPENED", sheet, user, "period=" + name);
-                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, capOf(c, periodId)));
+                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, capOf(c, periodId), openingsOf(c, periodId)));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -628,6 +638,22 @@ public final class PeriodController {
      * on OPEN or PENDING claims per person, or null for none.
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-            Map<String, String> personTotals, Map<String, String> personCarried, boolean soft, Integer cap) {
+            Map<String, String> personTotals, Map<String, String> personCarried, boolean soft, Integer cap,
+            Map<String, String> personOpenings) {
+    }
+
+    /** Each person's opening balance for the period (the sum of their pasted lines), by person id. */
+    static Map<String, String> openingsOf(Connection c, long periodId) throws SQLException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, SUM(amount) FROM period_opening WHERE period_id = ? GROUP BY person_id ORDER BY person_id")) {
+            ps.setLong(1, periodId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(String.valueOf(rs.getLong(1)), ClaimController.money(rs.getBigDecimal(2)));
+                }
+            }
+        }
+        return out;
     }
 }

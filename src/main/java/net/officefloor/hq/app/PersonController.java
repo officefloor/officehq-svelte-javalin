@@ -1628,6 +1628,12 @@ public final class PersonController {
             ps.setLong(2, personId);
             ps.executeUpdate();
         }
+        // Opening balances follow the claims.
+        try (PreparedStatement ps = c.prepareStatement("UPDATE period_opening SET person_id = ? WHERE person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
         mergeStatements(c, personId, intoId);
         // Dropped with the person.
         for (String table : List.of("person_statement", "person_hold", "person_retirement", "person_watch", "person_grade", "person_terms",

@@ -172,11 +172,17 @@ public final class CloneController {
                 "PATRON_ID", r -> people.get(asLong(r.get("PATRON_ID")))), Set.of());
 
         // Periods, every one open.
-        copyRows(c, "period", "sheet_id = ?", source, "ORDER BY id", Map.of(
+        Map<Long, Long> periods = copyRows(c, "period", "sheet_id = ?", source, "ORDER BY id", Map.of(
                 "SHEET_ID", r -> target,
                 "CLOSED", r -> false,
                 "CLOSED_TOTAL", r -> null,
                 "SOFT", r -> false), Set.of());
+        // Opening balances, of the people copied.
+        copyRows(c, "period_opening", "sheet_id = ?",
+                source, "ORDER BY id", Map.of(
+                "SHEET_ID", r -> target,
+                "PERIOD_ID", r -> periods.get(asLong(r.get("PERIOD_ID"))),
+                "PERSON_ID", r -> people.get(asLong(r.get("PERSON_ID")))), Set.of());
 
         // Pools, then their members (people or other pools).
         Map<Long, Long> pools = copyRows(c, "pool", "sheet_id = ?", source, "ORDER BY id", onTarget, Set.of());

@@ -141,6 +141,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/periods/generate-fy", change(Rollup.tracked(PeriodController::generateFiscalYear)));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", change(Rollup.tracked(PeriodController::close)));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", change(Rollup.tracked(PeriodController::softClose)));
+            // Not Rollup.tracked: an opening balance moves no rollup figure.
+            config.routes.post("/api/sheets/{id}/openings/import", change(OpeningController::importOpenings));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", change(Rollup.tracked(PeriodController::reopen)));
         }).start(port);
     }

@@ -4,6 +4,7 @@
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
   import Periods from '../components/Periods.svelte';
+  import ImportOpenings from '../components/ImportOpenings.svelte';
   import Settings from '../components/Settings.svelte';
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
@@ -213,6 +214,7 @@
       <Pools sheet={session.sheet} />
       <Crews sheet={session.sheet} />
       <Periods sheet={session.sheet} />
+      <ImportOpenings sheet={session.sheet} />
       <People sheet={session.sheet} />
       <Summary />
       <TreeSearch sheet={session.sheet} />

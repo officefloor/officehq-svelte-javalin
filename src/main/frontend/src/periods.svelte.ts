@@ -14,7 +14,9 @@ export type Period = { id: number; name: string; from: string; to: string;
   /** When closed: each person's carried figure for it, fixed at closing, by person id. */
   personCarried: Record<string, string>;
   /** The most OPEN or PENDING claims a person may have in it, or null for none. */
-  cap: number | null };
+  cap: number | null;
+  /** Each person's opening balance for it (part of their carried figure), by person id. */
+  personOpenings: Record<string, string> };
 
 /** Every period of the sheet, by from-date. */
 export const periods = $state<{ list: Period[] }>({ list: [] });
@@ -99,6 +101,17 @@ export async function reopenPeriod(sheet: string, period: Period): Promise<void>
   periods.list = periods.list.map((p) => (p.id === opened.id ? opened : p));
 }
 
+/**
+ * Paste opening balances, lines of name,period,amount; the server checks every line first and
+ * refuses the whole paste on any error. Returns how many lines went through.
+ */
+export async function importOpenings(sheet: string, text: string): Promise<number> {
+  if (!text.trim()) throw new Error('Paste at least one line of name,period,amount.');
+  const { added } = await postJson<{ added: number }>(`/api/sheets/${encodeURIComponent(sheet)}/openings/import`, { text });
+  await loadPeriods(sheet);
+  return added;
+}
+
 /** The period whose dates contain the date (for a claim, pass its due-by), or undefined with none. */
 export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
@@ -124,7 +137,8 @@ export function personPeriodDue(period: Period, person: Person): number {
 /**
  * A person's carried figure for a period, in cents: the due, as shown now, of their claims that count
  * which belong to a period ending before this one starts and were still OPEN or PENDING at the end
- * of this period's last day by their status logs; when the period is closed (or soft-closed), the
+ * of this period's last day by their status logs, plus their opening balance for it; when the
+ * period is closed (or soft-closed), the
  * figure fixed at closing (0 for a person added after it closed).
  */
 export function personPeriodCarried(period: Period, person: Person): number {
@@ -132,7 +146,8 @@ export function personPeriodCarried(period: Period, person: Person): number {
     const fixed = period.personCarried?.[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
   }
-  let sum = 0;
+  const opening = period.personOpenings?.[String(person.id)];
+  let sum = opening === undefined ? 0 : cents(opening);
   for (const c of person.claims) {
     const home = periodOf(dueBy(c));
     if (!home || home.to >= period.from) continue;
