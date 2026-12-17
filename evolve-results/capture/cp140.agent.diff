@@ -1,0 +1,38 @@
+diff --git a/src/main/frontend/src/pools.ts b/src/main/frontend/src/pools.ts
+index 79d8dcb8..a4be7269 100644
+--- a/src/main/frontend/src/pools.ts
++++ b/src/main/frontend/src/pools.ts
+@@ -45,8 +45,9 @@ export function totalOf(pool: Pool, retired: Set<number>, day = ''): number {
+ // cuts (each cuts 0.00, though their share counts toward the total); the members left with a cut share out
+ // the whole pot in proportion to their shares: a member's cut is the pot times their share divided by
+ // the shares of the members with a cut, added up, rounded half to even. The remainder (the pot minus
+-// the cuts added up) goes to the member with a cut with the largest share, the earliest added on a
+-// tie, so the cuts total the pot. When no member is left with a cut, each cuts 0.00.
++// the cuts added up) goes to the member with the smallest non-zero cut, the latest added on a tie (a
++// member with no cut gets none); when no member's cut is non-zero it goes to the last member with a
++// share left in the cuts, so the cuts total the pot. When no member is left with a cut, each cuts 0.00.
+ function cutsOf(pool: Pool, potCents: number | null, retired: Set<number>, held: Set<number>): Map<string, number> {
+   const cuts = new Map<string, number>();
+   if (potCents === null || totalOf(pool, retired) !== 10000) return cuts;
+@@ -56,15 +57,18 @@ function cutsOf(pool: Pool, potCents: number | null, retired: Set<number>, held:
+     m.personId !== null && (held.has(m.personId) || retired.has(m.personId)) ? 0 : shareOf(m, retired);
+   const shares = pool.members.reduce((sum, m) => sum + cutShare(m), 0);
+   let sum = 0;
+-  let largest: PoolMember | null = null;
++  let smallest: PoolMember | null = null;
++  let lastWithShare: PoolMember | null = null;
+   for (const m of pool.members) {
+     const share = cutShare(m);
+     const cut = share === 0 ? 0 : proportion(potCents, share, shares);
+     cuts.set(keyOf(m), cut);
+     sum += cut;
+-    if (share > 0 && (largest === null || share > cutShare(largest))) largest = m;
++    if (share > 0) lastWithShare = m;
++    if (cut !== 0 && (smallest === null || Math.abs(cut) <= Math.abs(cuts.get(keyOf(smallest)) ?? 0))) smallest = m;
+   }
+-  if (largest !== null) cuts.set(keyOf(largest), (cuts.get(keyOf(largest)) ?? 0) + potCents - sum);
++  const taker = smallest ?? lastWithShare;
++  if (taker !== null) cuts.set(keyOf(taker), (cuts.get(keyOf(taker)) ?? 0) + potCents - sum);
+   return cuts;
+ }
+ 
