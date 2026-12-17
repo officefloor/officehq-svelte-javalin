@@ -25,6 +25,8 @@ import java.util.Objects;
  * the person's grade in force on the claim's date; none counts as 0.00). It is n/a when the grade
  * has no rate in force on the sheet's today and no counting claim keeps a frozen or bound figure.</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
+ * <li>While a person is held, their OPEN claims count in none of these (nor in a period's
+ * due-total); their SETTLED claims still do.</li>
  * </ul>
  *
  * <p>A change takes a {@link #before} snapshot first (which locks the sheet, so changes to one sheet
@@ -120,7 +122,8 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT p.grade, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due FROM claim c "
                         + "JOIN person p ON p.id = c.person_id "
-                        + "WHERE c.sheet_id = ? AND c.status IN ('OPEN', 'SETTLED') AND c.claim_date >= ? AND c.claim_date <= ?")) {
+                        + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status = 'OPEN' AND NOT p.held))"
+                        + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, java.sql.Date.valueOf(from));
             ps.setDate(3, java.sql.Date.valueOf(to));
@@ -188,8 +191,9 @@ public final class Rollup {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, amount, claim_date, settled_due, stated, stated_due FROM claim "
-                        + "WHERE sheet_id = ? AND status IN ('OPEN', 'SETTLED')")) {
+                "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due FROM claim c "
+                        + "JOIN person p ON p.id = c.person_id "
+                        + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status = 'OPEN' AND NOT p.held))")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

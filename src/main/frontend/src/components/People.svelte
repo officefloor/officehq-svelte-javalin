@@ -16,6 +16,7 @@
     statedTotal: string | null; // the last statement's due-total; null before the first
     statementDate: string | null; // the sheet's today when the last statement was taken
     retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
+    held: boolean; // on hold: their OPEN claims count in no live total; SETTLED ones still do
   };
 
   let people = $state<Person[]>([]);
@@ -41,11 +42,18 @@
   // The retire-from date typed on each person's row (blank: the sheet's today), by person id.
   let retireDates = $state<Record<number, string>>({});
   const retiring = new Set<number>();
+  const holding = new Set<number>();
   // Retired people are kept (their claims count in every total) but listed only when asked for.
   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
   const claimsBase = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
+
+  const heldIds = $derived(new Set(people.filter((p) => p.held).map((p) => p.id)));
+  // Whether a claim counts in the live totals: counting, and not an OPEN claim of a held person.
+  function live(c: Claim): boolean {
+    return counts(c) && !(c.status === 'OPEN' && heldIds.has(c.personId));
+  }
 
   const claimsByPerson = $derived.by(() => {
     const by = new Map<number, Claim[]>();
@@ -58,10 +66,10 @@
   });
   const claimedByPerson = $derived.by(() => {
     const by = new Map<number, number>();
-    for (const c of claims) if (counts(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of claims) if (live(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
-  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
+  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (live(c) ? cents(c.amount) : 0), 0));
   // The rate in force on the sheet's today for each grade.
   const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, session.today)])));
   // A person's due-total: the sum of their counting claims' already-rounded figures (a settled claim's
@@ -74,7 +82,7 @@
       let sum = 0;
       let frozen = false;
       for (const c of claimsByPerson.get(p.id) ?? []) {
-        if (!counts(c)) continue;
+        if (!live(c)) continue;
         if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;
         sum += claimDueCents(c, gradeRates) ?? 0;
       }
@@ -89,7 +97,7 @@
     for (const p of periods) if (p.closed && p.closedTotal !== null) by.set(p.id, cents(p.closedTotal));
     const gradeOf = new Map(people.map((p) => [p.id, p.grade]));
     for (const c of claims) {
-      if (!counts(c)) continue;
+      if (!live(c)) continue;
       const period = periodOf(periods, c.date);
       if (!period || period.closed) continue;
       const grade = gradeOf.get(c.personId);
@@ -192,6 +200,22 @@
       if (path === base) personErrors[person.id] = 'The person could not be retired.';
     } finally {
       retiring.delete(person.id);
+    }
+  }
+
+  async function toggleHold(person: Person): Promise<void> {
+    if (holding.has(person.id)) return;
+    holding.add(person.id);
+    const path = base;
+    delete personErrors[person.id];
+    try {
+      const saved = await postJson<Person>(`${path}/${person.id}/hold`, {});
+      if (path !== base) return;
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+    } catch {
+      if (path === base) personErrors[person.id] = person.held ? 'The hold could not be released.' : 'The person could not be held.';
+    } finally {
+      holding.delete(person.id);
     }
   }
 
@@ -349,7 +373,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -363,6 +387,7 @@
           <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
           <td data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
+          <td data-testid="person-hold">{person.held ? 'yes' : 'no'}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
@@ -374,6 +399,9 @@
               oninput={() => delete personErrors[person.id]}
             />
             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
+            <button type="button" data-testid="person-hold-toggle" onclick={() => toggleHold(person)}>
+              {person.held ? 'Release' : 'Hold'}
+            </button>
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>

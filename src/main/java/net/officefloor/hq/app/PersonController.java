@@ -33,7 +33,8 @@ public final class PersonController {
             int statementCount, // how many statements have been taken
             String statedTotal, // the last statement's due-total; null before the first
             String statementDate, // the sheet's today when the last statement was taken
-            String retiredFrom) { // the date the person is retired from; null while not retired
+            String retiredFrom, // the date the person is retired from; null while not retired
+            boolean held) { // on hold: their OPEN claims count in no live total
 
         /** Set, the person counts as retired at once, whatever the date. */
         public boolean retired() {
@@ -42,14 +43,14 @@ public final class PersonController {
     }
 
     private static final String COLUMNS =
-            "id, name, grade, version, statement_count, stated_total, statement_date, retired_from FROM person";
+            "id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held FROM person";
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date date = rs.getDate(7);
         java.sql.Date retired = rs.getDate(8);
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), date == null ? null : date.toLocalDate().toString(),
-                retired == null ? null : retired.toLocalDate().toString());
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean(9));
     }
 
     /** The person as the store holds them now; refused when there is no such person. */
@@ -114,7 +115,7 @@ public final class PersonController {
             executeUnique(ps);
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                return new Person(keys.getLong(1), name, grade, 1, 0, null, null, null);
+                return new Person(keys.getLong(1), name, grade, 1, 0, null, null, null, false);
             }
         }
     }
@@ -221,6 +222,33 @@ public final class PersonController {
             return after;
         });
         ctx.json(retired);
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/hold — put the person on hold, or take them off it when
+     * held. It does not change the person's version: an open editor stays valid.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Person saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Person person = find(c, sheet, personId);
+            boolean held = !person.held();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBoolean(1, held);
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Person after = find(c, sheet, personId);
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change(held ? "PERSON_HELD" : "PERSON_RELEASED",
+                    sheet, user, "name=" + person.name()), c, sheet, user, before));
+            return after;
+        });
+        ctx.json(saved);
     }
 
     /** Refuse (422) a claim for the person dated after the date they are retired from. */
