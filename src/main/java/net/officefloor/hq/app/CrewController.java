@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The sheet's crews. A crew has a unique, non-blank name and a lead, a person of the sheet; its
+ * The sheet's crews. A crew has a unique, non-blank name and a lead, a person of the sheet (none once the lead is transferred away); its
  * members are other people of the sheet, each at most once, never the lead. A crew's due-total is
  * the lead's and the members' due-totals added up (worked out where the due-totals are shown).
  * A crew is also a pool under its name, its lead and members at equal shares (worked out where the
@@ -144,13 +144,13 @@ public final class CrewController {
     static List<Crew> list(Connection c, String sheet) throws SQLException {
         Map<Long, Crew> crews = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT k.id, k.name, k.lead_id, p.name FROM crew k JOIN person p ON p.id = k.lead_id"
+                "SELECT k.id, k.name, k.lead_id, p.name FROM crew k LEFT JOIN person p ON p.id = k.lead_id"
                         + " WHERE k.sheet_id = ? ORDER BY k.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    crews.put(rs.getLong(1), new Crew(rs.getLong(1), rs.getString(2), rs.getLong(3),
-                            rs.getString(4), new ArrayList<>()));
+                    crews.put(rs.getLong(1), new Crew(rs.getLong(1), rs.getString(2), rs.getObject(3, Long.class),
+                            rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>()));
                 }
             }
         }
@@ -176,7 +176,7 @@ public final class CrewController {
     public record MemberRequest(Long personId) {
     }
 
-    public record Crew(long id, String name, long leadId, String lead, List<Member> members) {
+    public record Crew(long id, String name, Long leadId, String lead, List<Member> members) {
     }
 
     public record Member(long personId, String name) {

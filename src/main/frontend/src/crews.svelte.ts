@@ -8,7 +8,7 @@ import { personDue } from './rates.svelte';
 import { pools } from './pools.svelte';
 
 export type CrewMember = { personId: number; name: string };
-export type Crew = { id: number; name: string; leadId: number; lead: string; members: CrewMember[] };
+export type Crew = { id: number; name: string; leadId: number | null; lead: string; members: CrewMember[] };
 
 export const crews = $state<{ list: Crew[] }>({ list: [] });
 
@@ -43,7 +43,8 @@ export async function addCrewMember(sheet: string, crew: Crew, personId: number 
 }
 
 /** The person's name as the sheet shows it now, or the given one when they are not listed. */
-export function personName(id: number, fallback: string): string {
+export function personName(id: number | null, fallback: string): string {
+  if (id === null) return fallback;
   return people.list.find((p) => p.id === id)?.name ?? fallback;
 }
 

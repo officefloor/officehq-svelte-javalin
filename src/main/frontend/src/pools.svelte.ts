@@ -48,7 +48,9 @@ export const pools = $state<{ list: Pool[] }>({ list: [] });
  *  order) at equal shares, 100.00 split as patrons' shares are: each rounded half to even to two
  *  decimals, the remainder on the lead. */
 export function crewPool(crew: Crew): Pool {
-  const ids = [{ personId: crew.leadId, name: crew.lead }, ...crew.members];
+  // A crew with no lead (it left the sheet) is its members alone, the remainder on the first.
+  const ids = [...(crew.leadId === null ? [] : [{ personId: crew.leadId, name: crew.lead }]), ...crew.members];
+  if (ids.length === 0) return { id: -crew.id, crewId: crew.id, name: crew.name, members: [] };
   const each = Number(divHalfEven(10000n, BigInt(ids.length)));
   const shares = ids.map(() => each);
   shares[0] += 10000 - each * ids.length;

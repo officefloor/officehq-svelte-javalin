@@ -155,13 +155,9 @@ public final class TransferController {
                     ps.setLong(2, personId);
                     ps.executeUpdate();
                 }
-                // A crew they lead goes, with its members; their memberships go with the others below.
-                try (PreparedStatement ps = c.prepareStatement(
-                        "DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE lead_id = ?)")) {
-                    ps.setLong(1, personId);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement("DELETE FROM crew WHERE lead_id = ?")) {
+                // A crew they lead stays, with its members, and no lead; their memberships go with
+                // the others below.
+                try (PreparedStatement ps = c.prepareStatement("UPDATE crew SET lead_id = NULL WHERE lead_id = ?")) {
                     ps.setLong(1, personId);
                     ps.executeUpdate();
                 }

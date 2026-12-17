@@ -13,6 +13,11 @@
   let error = $state('');
   let saving = $state(false);
 
+  /** The months (YYYY-MM) of the sheet's today's calendar year; none without a today. */
+  const months = $derived(
+    session.today ? Array.from({ length: 12 }, (_, i) => `${session.today!.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`) : []
+  );
+
   let previewGrade = $state<string>('A');
   let previewPct = $state('');
   let previewError = $state('');
@@ -141,4 +146,26 @@
       </li>
     {/each}
   </ul>
+
+  {#if months.length > 0}
+    <table data-testid="rate-calendar">
+      <caption>Rate calendar {months[0].slice(0, 4)} (rate in force on the first of each month)</caption>
+      <thead>
+        <tr>
+          <th>Grade</th>
+          {#each months as m (m)}<th>{m.slice(5)}</th>{/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each GRADES as g (g)}
+          <tr>
+            <th>{g}</th>
+            {#each months as m (m)}
+              <td data-testid="rate-month-{g}-{m}">{fig(rateOn(g, `${m}-01`) ?? 'n/a')}</td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </section>
