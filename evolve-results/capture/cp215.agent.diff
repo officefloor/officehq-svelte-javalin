@@ -1,0 +1,136 @@
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 8116bc54..b48eb46f 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -7,6 +7,7 @@
+   import { STATUSES, statusCount, reviewLateCount, sheetClassicDueCents } from '../totals';
+   import { tags, tagDueCents, claimMonths, monthDueCents } from '../tags.svelte';
+   import { voidReasons } from '../voidReasons.svelte';
++  import { getJson } from '../api/http';
+ 
+   // Per grade: the people on it today (retired people excluded) and their due-totals added up,
+   // skipping those with no rate — as the list and the sheet's due-total do.
+@@ -17,6 +18,40 @@
+     }),
+   );
+ 
++  // Comparison with another sheet: per grade of this sheet, its due-total here and there (0.00 for
++  // a grade the other sheet has no one on); no lines for a sheet that does not exist.
++  let compareInput = $state('');
++  let compareError = $state('');
++  let comparing = $state(false);
++  let compared = $state<{ from: string; sheet: string; gradeDue: Record<string, string> } | null>(null);
++  let compareLines = $derived(
++    compared === null || compared.from !== session.sheet ? [] : byGrade.map((g) => ({ grade: g.grade, mine: money(g.due), theirs: compared!.gradeDue[g.grade] ?? '0.00' })),
++  );
++
++  async function compare(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (comparing || session.sheet === null) return;
++    compareError = '';
++    compared = null;
++    const from = session.sheet;
++    const other = compareInput.trim();
++    if (other === '') {
++      compareError = 'Enter the id of the sheet to compare with.';
++      return;
++    }
++    comparing = true;
++    try {
++      const res = await getJson<{ exists: boolean; gradeDue: Record<string, string> }>(
++        `/api/sheets/${encodeURIComponent(from)}/compare?other=${encodeURIComponent(other)}`,
++      );
++      compared = res.exists ? { from, sheet: other, gradeDue: res.gradeDue } : null;
++    } catch (e) {
++      compareError = (e as Error).message;
++    } finally {
++      comparing = false;
++    }
++  }
++
+   // Per period (by from-date): its due-total, as the period list shows it, and its change from the
+   // period before it — none for the earliest.
+   let byPeriod = $derived.by(() => {
+@@ -66,6 +101,16 @@
+       {/each}
+     </tbody>
+   </table>
++  <form onsubmit={compare}>
++    <label>Compare with sheet <input data-testid="compare-sheet" bind:value={compareInput} oninput={() => (compareError = '')} /></label>
++    <button type="submit" data-testid="compare" disabled={comparing}>Compare</button>
++    {#if compareError}<span class="error" data-testid="compare-error">{compareError}</span>{/if}
++  </form>
++  <ul data-testid="compare-lines">
++    {#each compareLines as l (l.grade)}
++      <li data-testid="compare-line">{l.grade} {fig(l.mine)} {fig(l.theirs)}</li>
++    {/each}
++  </ul>
+   <table>
+     <thead><tr><th>Period</th><th>Due</th><th>Change</th></tr></thead>
+     <tbody>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b0138f55..079c273e 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -58,6 +58,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/clone", change(CloneController::cloneSheet));
+             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
+             config.routes.get("/api/sheets/{id}/search", AsOf.view(SearchController::search));
++            config.routes.get("/api/sheets/{id}/compare", AsOf.view(SheetController::compare));
+             config.routes.get("/api/sheets/{id}/holidays", AsOf.view(HolidayController::get));
+             config.routes.get("/api/sheets/{id}/tags", AsOf.view(ClaimController::tags));
+             config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 614120b2..d581d3f0 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -179,6 +179,49 @@ public final class SheetController {
+         return Map.of("members", members, "gradeDue", gradeDue, "statuses", statuses);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/compare?other=X — the other sheet's figures to compare this sheet with:
++     * whether it exists and, per grade, the due-totals of the people on it on its own today
++     * (retired people left out; none counted as 0), as its summary shows them. As of a date, the
++     * other sheet is taken as it stood at the end of that date. Reads only.
++     */
++    public static void compare(Context ctx) throws SQLException {
++        String other = ctx.queryParam("other") == null ? "" : ctx.queryParam("other").trim();
++        if (other.isEmpty()) {
++            throw new BadRequestResponse("Enter the id of the sheet to compare with.");
++        }
++        LocalDate asOf = null;
++        if (Database.isAsOf()) {
++            try (Connection c = Database.dataSource().getConnection()) {
++                asOf = today(c, sheetId(ctx));
++            }
++        }
++        LocalDate date = asOf;
++        ctx.json(Database.now(() -> {
++            boolean exists;
++            try (Connection p = Database.primary().getConnection();
++                    PreparedStatement ps = p.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
++                ps.setString(1, other);
++                try (ResultSet rs = ps.executeQuery()) {
++                    exists = rs.next();
++                }
++            }
++            Map<String, String> gradeDue = new java.util.TreeMap<>();
++            if (exists) {
++                Rollup.Snapshot s = date == null ? Rollup.snapshot(other) : AsOf.snapshot(other, date);
++                Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
++                for (Rollup.Figures f : s.people().values()) {
++                    if (!f.retired() && f.grade() != null) {
++                        java.math.BigDecimal d = "n/a".equals(f.due()) ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(f.due());
++                        grades.merge(f.grade(), d, java.math.BigDecimal::add);
++                    }
++                }
++                grades.forEach((g, d) -> gradeDue.put(g, ClaimController.money(d)));
++            }
++            return Map.of("exists", exists, "gradeDue", gradeDue);
++        }));
++    }
++
+     /** The sheet's today: the date every date decision and default date on the sheet uses. */
+     public static LocalDate today(Connection c, String sheetId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
