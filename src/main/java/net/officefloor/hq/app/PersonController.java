@@ -263,6 +263,40 @@ public final class PersonController {
         return graded;
     }
 
+    /**
+     * Rewrites every grade record of the person on {@code from} — their first grade and each dated
+     * grade — to {@code into}, so the person is on {@code into} for all dates on which they were on
+     * {@code from}. Frozen figures and figures bound by a statement are kept as they were.
+     */
+    static void regradeAll(String sheet, long personId, String from, String into) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET grade = ? WHERE id = ? AND sheet_id = ? AND grade = ?")) {
+                    ps.setString(1, into);
+                    ps.setLong(2, personId);
+                    ps.setString(3, sheet);
+                    ps.setString(4, from);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person_grade SET grade = ? WHERE person_id = ? AND grade = ?")) {
+                    ps.setString(1, into);
+                    ps.setLong(2, personId);
+                    ps.setString(3, from);
+                    ps.executeUpdate();
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The ids of the sheet's people, in list order, whose grade in force on the date is the grade. */
     static List<Long> onGrade(Connection c, String sheet, String grade, LocalDate on) throws SQLException {
         List<Long> out = new ArrayList<>();

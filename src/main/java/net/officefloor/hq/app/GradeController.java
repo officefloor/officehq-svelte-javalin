@@ -100,7 +100,8 @@ public final class GradeController {
      * POST /api/sheets/{id}/grades/merge — body {@code {"from", "into"}}; only a steward. Writes
      * GRADE_MERGED, then gives every person whose grade in force on the sheet's today is the merged
      * grade the other from the sheet's today, each exactly as the person form would (PERSON_EDITED and
-     * the figures it moved), in list order. The same grade twice, or a retired grade to merge into, is
+     * the figures it moved), in list order; each one's move is then made retroactive — every grade
+     * record of theirs on the merged grade becomes the other — followed by the figures that moved. The same grade twice, or a retired grade to merge into, is
      * refused. Answers how many people were moved.
      */
     public static void merge(Context ctx) throws SQLException {
@@ -133,7 +134,18 @@ public final class GradeController {
                 }
             }
             Audit.change("GRADE_MERGED", sheet, by, "from=" + from, "into=" + into);
-            int merged = PersonController.gradeEach(ctx, sheet, by, moving, into, null);
+            int merged = 0;
+            for (long personId : moving) {
+                if (PersonController.gradeEach(ctx, sheet, by, List.of(personId), into, null) == 0) {
+                    continue;
+                }
+                merged++;
+                // Retroactive: every grade record of theirs on the merged grade becomes the other,
+                // so all their claims, whatever their date, use its rates, terms and thresholds.
+                Rollup.Snapshot before = Rollup.snapshot(sheet);
+                PersonController.regradeAll(sheet, personId, from, into);
+                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+            }
             ctx.json(Map.of("merged", merged));
         }
     }

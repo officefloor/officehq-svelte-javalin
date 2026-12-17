@@ -65,7 +65,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/grades/retire", change(GradeController::retire));
             config.routes.post("/api/sheets/{id}/grades", change(GradeController::add));
             // Rollup.tracked, and each person's figures recorded after their own change as well.
-            config.routes.post("/api/sheets/{id}/grades/merge", change(Rollup.tracked(GradeController::merge)));
+            // Not Rollup.tracked: it takes the lock and records each person's figures itself.
+            config.routes.post("/api/sheets/{id}/grades/merge", change(GradeController::merge));
             config.routes.get("/api/sheets/{id}/tags", AsOf.view(ClaimController::tags));
             config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
             // Read from the store as it is now, filtered by the as-of date itself (NoteController.get).
