@@ -5,6 +5,7 @@
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
+  import Summary from './Summary.svelte';
   import { session } from '../session.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
@@ -159,6 +160,17 @@
   }
 
   const dueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
+
+  // The summary's figures: each person not retired with their grade today and due-total, and the
+  // sheet's claims counted by status.
+  const summaryGrades = $derived(
+    people.filter((p) => p.retiredFrom === null).map((p) => ({ grade: gradeNow(p), due: dueByPerson.get(p.id) ?? null })),
+  );
+  const statusCounts = $derived.by(() => {
+    const by = new Map<string, number>();
+    for (const c of claims) by.set(c.status, (by.get(c.status) ?? 0) + 1);
+    return by;
+  });
 
   function showDue(due: number | null | undefined): string {
     return due == null ? 'n/a' : formatCents(due);
@@ -432,6 +444,8 @@
 <Settings {sheetId} {loaded} bind:floor bind:terms bind:latePct />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
+
+<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} />
 
 <section data-testid="people">
   <h2>People</h2>

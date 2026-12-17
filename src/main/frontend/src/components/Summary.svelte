@@ -1,0 +1,70 @@
+<script lang="ts">
+  import { formatCents } from '../money';
+  import { grades, type Grade } from './Rates.svelte';
+  import type { Period } from './Periods.svelte';
+
+  // The summary panel: figures taken from the same values the list shows, so they always agree.
+  let {
+    gradeRows,
+    periods,
+    dueByPeriod,
+    statusCounts,
+  }: {
+    gradeRows: { grade: Grade | undefined; due: number | null }[]; // each person not retired: grade today and due-total
+    periods: Period[];
+    dueByPeriod: Map<number, number>;
+    statusCounts: Map<string, number>; // claims by status
+  } = $props();
+
+  // PENDING is listed so the panel covers every status a claim may be reported with; none is made today.
+  const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+
+  const byGrade = $derived.by(() => {
+    const by = new Map<Grade, { count: number; due: number }>(grades.map((g) => [g, { count: 0, due: 0 }]));
+    for (const row of gradeRows) {
+      const acc = row.grade === undefined ? undefined : by.get(row.grade);
+      if (!acc) continue;
+      acc.count++;
+      acc.due += row.due ?? 0;
+    }
+    return by;
+  });
+</script>
+
+<section data-testid="summary">
+  <h2>Summary</h2>
+  <table>
+    <thead><tr><th>Grade</th><th>People</th><th>Due</th></tr></thead>
+    <tbody>
+      {#each grades as g (g)}
+        <tr>
+          <td>{g}</td>
+          <td data-testid="summary-grade-{g}-count">{byGrade.get(g)?.count ?? 0}</td>
+          <td data-testid="summary-grade-{g}-due-total">{formatCents(byGrade.get(g)?.due ?? 0)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Period</th><th>Due</th></tr></thead>
+    <tbody>
+      {#each periods as p (p.id)}
+        <tr>
+          <td>{p.name}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{formatCents(dueByPeriod.get(p.id) ?? 0)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Status</th><th>Claims</th></tr></thead>
+    <tbody>
+      {#each statuses as s (s)}
+        <tr>
+          <td>{s}</td>
+          <td data-testid="summary-status-{s}-count">{statusCounts.get(s) ?? 0}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</section>
