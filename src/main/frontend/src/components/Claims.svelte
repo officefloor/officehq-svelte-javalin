@@ -6,6 +6,7 @@
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     number: number | null; // given when opened; none for a draft or a voided claim
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
+    openedBy: string | null; // the user who opened it; none for a draft or a voided claim
   };
 
   /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
@@ -87,7 +88,9 @@
     } catch (e) {
       if (path === base)
         actionErrors[claim.id] =
-          e instanceof HttpError && e.status === 409
+          e instanceof HttpError && e.status === 403 && action === 'settle'
+            ? 'You opened this claim, so someone else must settle it.'
+            : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
             : 'The claim could not be changed.';
     }
@@ -154,6 +157,7 @@
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>
+      <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
