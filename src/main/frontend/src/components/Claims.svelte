@@ -28,6 +28,8 @@
   let acting = $state<number | null>(null);
   // The reason typed for rejecting each pending claim.
   let rejectReasons = $state<Record<number, string>>({});
+  // The date typed to settle each claim as of (blank: as of now).
+  let settleDates = $state<Record<number, string>>({});
   // The void reason chosen for each claim, from the sheet's list.
   let voidChoices = $state<Record<number, string>>({});
   // Each claim's timeline as last shown: its audit lines, newest first, as the file holds them.
@@ -49,12 +51,15 @@
     delete claimErrors[c.id];
     acting = c.id;
     try {
-      await changeClaimStatus(sheet, c.id, action, action === 'reject' ? (rejectReasons[c.id] ?? '') : action === 'void' ? (voidChoices[c.id] ?? '') : '');
+      await changeClaimStatus(sheet, c.id, action, action === 'reject' ? (rejectReasons[c.id] ?? '') : action === 'void' ? (voidChoices[c.id] ?? '') : '',
+        action === 'settle' ? (settleDates[c.id] ?? '') : '');
       if (action === 'reject') delete rejectReasons[c.id];
       if (action === 'void') delete voidChoices[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
+      // A settle date is for the one settle it was typed for, taken or refused.
+      if (action === 'settle') delete settleDates[c.id];
       acting = null;
     }
   }
@@ -440,6 +445,7 @@
       {/if}
       <button type="button" data-testid="claim-open" disabled={acting === c.id} onclick={() => act(c, 'open')}>Open</button>
       <button type="button" data-testid="claim-review" disabled={acting === c.id} onclick={() => act(c, 'review')}>Review</button>
+      <label>Settle as of <input data-testid="claim-settle-date" placeholder="YYYY-MM-DD" bind:value={settleDates[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-settle" disabled={acting === c.id} onclick={() => act(c, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-approve" disabled={acting === c.id} onclick={() => act(c, 'approve')}>Approve</button>
       <label>Reason <input data-testid="claim-reject-reason" bind:value={rejectReasons[c.id]} oninput={() => delete claimErrors[c.id]} /></label>

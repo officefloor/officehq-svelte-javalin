@@ -330,10 +330,24 @@ public final class ClaimController {
                 throw new BadRequestResponse("Enter a reason for the rejection.");
             }
         }
+        AsOfFigure asOf = null;
+        if (t == Transition.SETTLE) {
+            ActionRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ActionRequest.class);
+            String raw = body == null || body.on() == null ? "" : body.on().trim();
+            if (!raw.isEmpty()) {
+                LocalDate on;
+                try {
+                    on = LocalDate.parse(raw);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("Enter the settle date as YYYY-MM-DD.");
+                }
+                asOf = settleFigureAsOf(sheet, claimId, on);
+            }
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                Claim claim = changeStatus(c, sheet, claimId, t, Audit.user(ctx), reason);
+                Claim claim = changeStatus(c, sheet, claimId, t, Audit.user(ctx), reason, false, asOf);
                 c.commit();
                 ctx.json(claim);
             } catch (RuntimeException | SQLException e) {
@@ -515,8 +529,11 @@ public final class ClaimController {
     public record BulkRequest(List<Long> claimIds, String reason) {
     }
 
-    /** The body of a claim action: {@code reason} is the reason a rejection gives, or the void reason chosen. */
-    public record ActionRequest(String reason) {
+    /**
+     * The body of a claim action: {@code reason} is the reason a rejection gives, or the void reason
+     * chosen; {@code on} is the date a settle is made as of (blank: the sheet's today, as it is now).
+     */
+    public record ActionRequest(String reason, String on) {
     }
 
     /** Opens the DRAFT claim by every rule of its open button, as the user; refusals are thrown. */
@@ -535,6 +552,52 @@ public final class ClaimController {
      */
     private static Claim changeStatus(Connection c, String sheet, long claimId, Transition t, String user,
             String reason, boolean judgedElsewhere) throws SQLException {
+        return changeStatus(c, sheet, claimId, t, user, reason, judgedElsewhere, null);
+    }
+
+    /** A settle as of a date: the date, and the claim's due as it stood at the end of it (null: n/a). */
+    private record AsOfFigure(LocalDate on, BigDecimal due) {
+    }
+
+    /**
+     * The figure a settle as of {@code on} freezes: the claim's due as the as-of view works it out at
+     * the end of that day, with that date as the sheet's today. A date after the sheet's today, or a
+     * claim not on the sheet then, is refused (409) before anything is written.
+     */
+    private static AsOfFigure settleFigureAsOf(String sheet, long claimId, LocalDate on) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate today = SheetController.today(c, sheet);
+            if (on.isAfter(today)) {
+                throw new ConflictResponse("A claim cannot be settled as of a date after the sheet's today.");
+            }
+        }
+        Object[] figure = AsOf.at(sheet, on, c -> {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT status, claim_date, due_by, amount FROM claim WHERE id = ? AND sheet_id = ?"
+                            + " AND status <> 'DELETED'")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    String status = rs.getString(1);
+                    LocalDate claimDate = rs.getDate(2).toLocalDate();
+                    LocalDate dueBy = rs.getDate(3).toLocalDate();
+                    boolean correction = rs.getBigDecimal(4).signum() < 0;
+                    return new Object[] { shown(c, sheet, claimId, correction, status, claimDate, dueBy) };
+                }
+            }
+        });
+        if (figure == null) {
+            throw new ConflictResponse("The claim was not on the sheet on " + on + ".");
+        }
+        return new AsOfFigure(on, (BigDecimal) figure[0]);
+    }
+
+    /** {@code asOf}: a settle made as of a date, freezing the figure the claim had then (null: as of now). */
+    private static Claim changeStatus(Connection c, String sheet, long claimId, Transition t, String user,
+            String reason, boolean judgedElsewhere, AsOfFigure asOf) throws SQLException {
         // The claim's row is locked until commit, so two users changing the same claim at once
         // cannot both succeed.
         String status;
@@ -689,7 +752,8 @@ public final class ClaimController {
         BigDecimal due = null;
         if (t == Transition.SETTLE || t == Transition.APPROVE) {
             // A correction has no late charge; a bound claim's due is the one its statement bound.
-            due = shown(c, sheet, claimId, correction, status, claimDate, dueBy);
+            due = t == Transition.SETTLE && asOf != null ? asOf.due()
+                    : shown(c, sheet, claimId, correction, status, claimDate, dueBy);
             // A claim due above the proof threshold in force on its date needs a proof first;
             // checked before the clerk limit, so such a claim never goes to PENDING.
             if (!judgedElsewhere) {
@@ -740,7 +804,11 @@ public final class ClaimController {
                         rs.getString(12));
                 if (settles) {
                     String shown = due == null ? "n/a" : money(due);
-                    audit(event, sheet, user, rs.getString(2), v, audited, "due=" + shown);
+                    if (asOf != null && t == Transition.SETTLE) {
+                        audit(event, sheet, user, rs.getString(2), v, audited, "due=" + shown, "on=" + asOf.on());
+                    } else {
+                        audit(event, sheet, user, rs.getString(2), v, audited, "due=" + shown);
+                    }
                     PersonController.notifyWatchers(c, sheet, user, rs.getLong(1), rs.getString(2), audited);
                 } else if (voidsSettled) {
                     List<String> extra = new ArrayList<>(List.of("reversed=" + (frozen == null ? "n/a" : money(frozen))));

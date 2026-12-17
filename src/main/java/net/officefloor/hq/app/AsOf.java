@@ -100,6 +100,37 @@ public final class AsOf {
         return out[0];
     }
 
+    /** Work read from a copy of the sheet as of a date ({@link #at}). */
+    @FunctionalInterface
+    interface Reading<T> {
+        T read(Connection c) throws SQLException;
+    }
+
+    /**
+     * Reads the sheet as it stood at the end of {@code date}, with the date as its today, by the app's
+     * own code on a copy made for the call and dropped after it. Call it reading the app's own schema.
+     */
+    static <T> T at(String sheet, LocalDate date, Reading<T> work) throws SQLException {
+        String schema = build(sheet, date);
+        Object[] out = new Object[1];
+        try {
+            Database.within(schema, () -> {
+                try (Connection c = Database.dataSource().getConnection()) {
+                    out[0] = work.read(c);
+                }
+            });
+        } catch (SQLException | RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        } finally {
+            drop(schema);
+        }
+        @SuppressWarnings("unchecked")
+        T result = (T) out[0];
+        return result;
+    }
+
     /** Copies the sheet as it stood at the end of {@code date} into a new schema; returns its name. */
     private static String build(String sheet, LocalDate date) throws SQLException {
         synchronized (DDL) {

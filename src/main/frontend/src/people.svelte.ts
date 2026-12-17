@@ -556,10 +556,12 @@ export function releaseClaimLocks(): void {
 
 /** Open, settle, approve, reject (with a reason), void (with a reason from the sheet's list, while it has any) or re-settle a claim; the server refuses a change its
  *  status, or the user's role, does not allow. */
-export async function changeClaimStatus(sheet: string, claimId: number, action: ClaimAction, reason = ''): Promise<void> {
+/** `on`: for a settle, the date it is made as of (blank: the sheet's today, as it is now). */
+export async function changeClaimStatus(sheet: string, claimId: number, action: ClaimAction, reason = '', on = ''): Promise<void> {
   const r = reason.trim();
+  const d = on.trim();
   if (action === 'reject' && !r) throw new Error('Enter a reason for the rejection.');
-  const body = action === 'reject' || (action === 'void' && r) ? { reason: r } : {};
+  const body = action === 'reject' || (action === 'void' && r) ? { reason: r } : action === 'settle' && d ? { on: d } : {};
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/${action}`, body);
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
