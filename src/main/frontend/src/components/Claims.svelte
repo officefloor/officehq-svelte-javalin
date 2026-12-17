@@ -1,9 +1,15 @@
 <script lang="ts" module>
-  export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+  export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+
+  /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
+  export function counts(claim: Claim): boolean {
+    return claim.status === 'OPEN' || claim.status === 'SETTLED';
+  }
 </script>
 
 <script lang="ts">
-  import { postJson } from '../api/http';
+  import { HttpError, postJson } from '../api/http';
   import { AMOUNT, cents, dueCents, formatCents } from '../money';
 
   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
@@ -28,6 +34,8 @@
   let formNote = $state('');
   let formError = $state('');
   let saving = $state(false);
+  // The error of the last status action taken on a claim, by claim id.
+  let actionErrors = $state<Record<number, string>>({});
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
@@ -45,6 +53,21 @@
     formDate = claim.date;
     formNote = claim.note;
     formError = '';
+  }
+
+  async function changeStatus(claim: Claim, action: 'open' | 'settle' | 'void'): Promise<void> {
+    const path = base;
+    delete actionErrors[claim.id];
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/${action}`, {});
+      if (path === base) onsaved(saved);
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
+            : 'The claim could not be changed.';
+    }
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -107,11 +130,16 @@
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-due">{rate === undefined ? 'n/a' : formatCents(dueCents(cents(claim.amount), rate))}</span>
+      <span data-testid="claim-status">{claim.status}</span>
+      <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
+      <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-void" onclick={() => changeStatus(claim, 'void')}>Void</button>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
       {:else}
         <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
       {/if}
+      {#if actionErrors[claim.id]}<p data-testid="claim-error">{actionErrors[claim.id]}</p>{/if}
     </li>
   {/each}
 </ul>

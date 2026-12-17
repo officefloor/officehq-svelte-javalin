@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { cents, dueCents, formatCents } from '../money';
-  import Claims, { type Claim } from './Claims.svelte';
+  import Claims, { counts, type Claim } from './Claims.svelte';
   import Rates, { grades, type Grade, type Rate } from './Rates.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
@@ -34,10 +34,10 @@
   });
   const claimedByPerson = $derived.by(() => {
     const by = new Map<number, number>();
-    for (const c of claims) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of claims) if (counts(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
-  const claimedTotal = $derived(claims.reduce((sum, c) => sum + cents(c.amount), 0));
+  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   const rates = $derived(new Map(rateList.map((r) => [r.grade, r.pct])));
   // A person's due-total: their claimed at their grade's rate; null (n/a) when the grade has none.
   const dueByPerson = $derived.by(() => {
