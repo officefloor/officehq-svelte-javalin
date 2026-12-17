@@ -415,6 +415,90 @@ public final class PersonController {
         ctx.json(saved);
     }
 
+    record BulkGradeResult(int graded, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-grade {ids, grade, from} — give the chosen people a grade together,
+     * in list order, each exactly as saving the person form with that grade and from-date would
+     * (the from-date blank: the sheet's today), with its PERSON_EDITED line and its rollup lines.
+     * All in one change: a refusal (an unknown grade or date, or a person not on the sheet) changes
+     * nothing. Answers how many were graded and the people as they now are.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        Object rawGrade = body.get("grade");
+        String grade = rawGrade == null ? "" : rawGrade.toString().trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        Object rawFrom = body.get("from");
+        String fromText = rawFrom == null ? "" : rawFrom.toString().trim();
+        LocalDate from = null;
+        if (!fromText.isEmpty()) {
+            try {
+                from = LocalDate.parse(fromText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("from must be a date (yyyy-mm-dd)");
+            }
+        }
+        if (!(body.get("ids") instanceof List<?> raw) || raw.isEmpty()) {
+            throw new BadRequestResponse("ids must be a non-empty list of person ids");
+        }
+        java.util.Set<Long> chosen = new java.util.HashSet<>();
+        for (Object o : raw) {
+            try {
+                chosen.add(Long.valueOf(String.valueOf(o).trim()));
+            } catch (NumberFormatException e) {
+                throw new BadRequestResponse("ids must be a list of person ids");
+            }
+        }
+        LocalDate gradeFrom = from;
+        List<Person> graded = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            List<Long> ordered = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id FROM person WHERE sheet_id = ? ORDER BY id FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (chosen.contains(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+            if (ordered.size() != chosen.size()) {
+                throw new NotFoundResponse("no such person on this sheet");
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            List<String> lines = new ArrayList<>();
+            List<Person> result = new ArrayList<>();
+            for (long personId : ordered) {
+                Person was = find(c, sheet, personId);
+                if (gradeFrom != null || !grade.equals(gradeOn(was.grades(), today))) {
+                    recordGrade(c, personId, gradeFrom != null ? gradeFrom : today, grade);
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Person after = find(c, sheet, personId);
+                lines.add(Audit.change("PERSON_EDITED", sheet, user, "name=" + after.name(), "grade=" + after.grade()));
+                lines.addAll(Rollup.lines(c, sheet, user, before));
+                before = Rollup.now(c, sheet);
+                result.add(after);
+            }
+            Audit.recordAndCommit(c, lines);
+            return result;
+        });
+        ctx.json(new BulkGradeResult(graded.size(), graded));
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId}/retire {from} — retire the person from a date (the
      * sheet's today when blank). It does not change the person's version: an open editor stays valid.

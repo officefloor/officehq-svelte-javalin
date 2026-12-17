@@ -91,6 +91,14 @@
   let settleResult = $state<{ settled: number; refused: number } | null>(null);
   let settleError = $state('');
   let bulkSettling = $state(false);
+  // The people ticked for a bulk grade, by person id; the grade and from-date (blank: the sheet's
+  // today) to give them; the last bulk grade's count, cleared while the next one runs.
+  let selectedPeople = $state<Record<number, boolean>>({});
+  let bulkGradeValue = $state<Grade>('A');
+  let bulkGradeFrom = $state('');
+  let bulkGraded = $state<number | null>(null);
+  let bulkGradeError = $state('');
+  let bulkGrading = $state(false);
   // Retired people are kept (their settled and statement-bound claims count in every total; their other open
   // ones too until their retirement date is reached) but listed only when asked for.
   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
@@ -377,6 +385,35 @@
     }
   }
 
+  // Gives every ticked person the chosen grade from the chosen date; the server grades them in list
+  // order, each as the person form would, and refuses the whole change if it cannot.
+  async function bulkGrade(): Promise<void> {
+    if (bulkGrading) return;
+    bulkGraded = null;
+    bulkGradeError = '';
+    const ids = shownPeople.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-grade`;
+    const sheetPath = base;
+    bulkGrading = true;
+    try {
+      const result = await postJson<{ graded: number; people: Person[] }>(path, {
+        ids,
+        grade: bulkGradeValue,
+        from: bulkGradeFrom,
+      });
+      if (sheetPath !== base) return;
+      const byId = new Map(result.people.map((p) => [p.id, p]));
+      people = people.map((p) => byId.get(p.id) ?? p);
+      selectedPeople = {};
+      bulkGradeFrom = '';
+      bulkGraded = result.graded;
+    } catch {
+      if (sheetPath === base) bulkGradeError = 'The people could not be graded.';
+    } finally {
+      bulkGrading = false;
+    }
+  }
+
   async function quickAdd(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (quickSaving) return; // a second submit before the first has answered
@@ -604,6 +641,9 @@
     bulkError = '';
     settleResult = null;
     settleError = '';
+    selectedPeople = {};
+    bulkGraded = null;
+    bulkGradeError = '';
     resetForm();
     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath)])
       .then(([list, claimList, rateRows, periodRows, patronRows, watchIds]) => {
@@ -806,13 +846,27 @@
     {#if settleError}<p data-testid="bulk-settle-error">{settleError}</p>{/if}
   </div>
 
+  <div data-testid="bulk-people">
+    <select data-testid="bulk-grade" aria-label="Grade for the selected people" bind:value={bulkGradeValue}
+      onchange={() => (bulkGradeError = '')}>
+      {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+    </select>
+    <input data-testid="bulk-grade-from" placeholder="yyyy-mm-dd (empty: today)" aria-label="Grade from"
+      bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
+    <button type="button" data-testid="bulk-grade-apply" onclick={bulkGrade} disabled={bulkGrading}>Grade selected people</button>
+    {#if bulkGraded !== null}<span>Graded <strong data-testid="bulk-graded">{bulkGraded}</strong></span>{/if}
+    {#if bulkGradeError}<p data-testid="person-error">{bulkGradeError}</p>{/if}
+  </div>
+
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
         <tr data-testid="person-row-{person.id}">
+          <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+            bind:checked={selectedPeople[person.id]} onchange={() => (bulkGradeError = '')} /></td>
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
