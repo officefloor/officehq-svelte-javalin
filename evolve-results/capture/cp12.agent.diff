@@ -1,0 +1,83 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9a00edbc..6c1cc1ae 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { getJson, postJson, HttpError } from '../api/http';
+-  import { cents, dueCents, formatCents } from '../money';
+-  import Claims, { counts, type Claim } from './Claims.svelte';
++  import { cents, formatCents } from '../money';
++  import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
+   import Rates, { grades, rateOn, sameKey, type Grade, type Rate } from './Rates.svelte';
+   import { session } from '../session.svelte';
+ 
+@@ -41,13 +41,21 @@
+   const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
+   // The rate in force on the sheet's today for each grade.
+   const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, session.today)])));
+-  // A person's due-total: their claimed at their grade's rate in force today; null (n/a) when the grade has
+-  // none. It stays live: a settled claim's frozen due is shown on the claim only.
++  // A person's due-total: the sum of their counting claims' already-rounded figures (a settled claim's
++  // frozen figure, otherwise its live one); 0.00 with nothing that counts. When their grade has no rate
++  // today it is null (n/a) unless a settled claim keeps a frozen figure: then the figures there are.
+   const dueByPerson = $derived.by(() => {
+     const by = new Map<number, number | null>();
+     for (const p of people) {
+-      const pct = rates.get(p.grade);
+-      by.set(p.id, pct === undefined ? null : dueCents(claimedByPerson.get(p.id) ?? 0, pct));
++      const gradeRates = rateList.filter((r) => r.grade === p.grade);
++      let sum = 0;
++      let frozen = false;
++      for (const c of claimsByPerson.get(p.id) ?? []) {
++        if (!counts(c)) continue;
++        if (c.status === 'SETTLED' && c.due !== null) frozen = true;
++        sum += claimDueCents(c, gradeRates) ?? 0;
++      }
++      by.set(p.id, rates.get(p.grade) === undefined && !frozen ? null : sum);
+     }
+     return by;
+   });
+diff --git a/src/main/frontend/src/money.ts b/src/main/frontend/src/money.ts
+index 81fa94b2..3dfbfd52 100644
+--- a/src/main/frontend/src/money.ts
++++ b/src/main/frontend/src/money.ts
+@@ -22,11 +22,14 @@ export const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
+ 
+ /**
+  * Whole cents due on `amountCents` at `pct` (a percent string with up to two decimals): the amount
+- * times the rate divided by 100, rounded half up to whole cents. Done in BigInt so large amounts
++ * times the rate divided by 100, rounded half to even to whole cents. Done in BigInt so large amounts
+  * stay exact.
+  */
+ export function dueCents(amountCents: number, pct: string): number {
+   const basisPoints = BigInt(cents(pct)); // the percent in hundredths
+   const product = BigInt(amountCents) * basisPoints; // in 1/10000 of a cent
+-  return Number((product + 5000n) / 10000n);
++  const whole = product / 10000n;
++  const rest = product % 10000n;
++  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
++  return Number(up ? whole + 1n : whole);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 00f57548..42eb7fe7 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
+  *
+  * <p>Settling a claim freezes its due: its amount at its person's grade's rate in force on the
+  * claim's date (the rate whose from-date is the latest on or before it) at that moment,
+- * rounded half up to cents, is stored and later rate changes do not alter it. A claim settled while
++ * rounded half to even to cents, is stored and later rate changes do not alter it. A claim settled while
+  * its grade has no rate in force on its date has no frozen due (shown n/a, and live from then on). The CLAIM_SETTLED line
+  * ends with {@code due=<due>} ({@code due=n/a} when there was no rate).
+  */
+@@ -205,7 +205,7 @@ public final class ClaimController {
+             };
+             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
+             BigDecimal frozen = t == Transition.SETTLE && pct != null
+-                    ? new BigDecimal(current.amount()).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP)
++                    ? new BigDecimal(current.amount()).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN)
+                     : current.due() == null ? null : new BigDecimal(current.due());
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET status = ?, number = ?, settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
