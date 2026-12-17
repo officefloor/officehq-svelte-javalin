@@ -34,7 +34,8 @@ import java.util.regex.Pattern;
  * ({@link ClaimController.Late#graced}); its due-by is unchanged.
  * <p>The clerk limit, the cap, the floor, the terms (the sheet's and each grade's) and the late percent
  * and the proof threshold ({@code proof-threshold}: a claim whose due is above the one in force on its date
- * cannot be settled or approved while it has no proofs; blank for none) and the note threshold ({@code note-threshold}:
+ * cannot be settled or approved while it has no proofs; blank for none; a grade may have its own, {@code proof-threshold-A}
+ * etc., blank for the sheet's, see {@link #proofThresholdOn}) and the note threshold ({@code note-threshold}:
  * a claim whose due is above the one in force on its date cannot be opened with an empty note; blank for none) are dated ({@link Dated}): each save records its value from a from-date (blank: the sheet's today),
  * keeping those already recorded. A claim takes the floor, late percent and terms in force on its
  * date; the clerk limit and the cap are those in force on the sheet's today.
@@ -63,6 +64,7 @@ public final class SettingsController {
     private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
     private static final Pattern GRADE_GRACE = Pattern.compile("grace-[ABC]");
+    private static final Pattern GRADE_PROOF_THRESHOLD = Pattern.compile("proof-threshold-[ABC]");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     /** The actions of the permission matrix ({@code perm-<action>}), and those the standing rule keeps to stewards. */
     static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
@@ -78,12 +80,12 @@ public final class SettingsController {
     record Entry(String from, String value) {
     }
 
-    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
+    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
             Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate) { // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
-    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C");
+    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C");
 
     /**
      * A dated setting's recorded values, by from-date (a value is null for blank), and its starting
@@ -153,6 +155,11 @@ public final class SettingsController {
                 String v = dated(c, sheet, "grace-" + g).on(today);
                 gradeGrace.put(g, v == null ? "" : v);
             }
+            Map<String, String> gradeProofThreshold = new TreeMap<>();
+            for (String g : List.of("A", "B", "C")) {
+                BigDecimal v = dated(c, sheet, "proof-threshold-" + g).moneyOn(today);
+                gradeProofThreshold.put(g, v == null ? "" : ClaimController.money(v));
+            }
             String latePct = ClaimController.money(latePcts(c, sheet).moneyOn(today));
             LocalDate policy = policyDate(c, sheet);
             String policyDate = policy == null ? "" : policy.toString();
@@ -186,7 +193,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString()));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString()));
         }
     }
 
@@ -455,7 +462,7 @@ public final class SettingsController {
     /** A money setting's value as typed: null for a blank clerk limit or cap. */
     private static BigDecimal money(String key, String text) {
         BigDecimal value;
-        if (text.isEmpty() && (key.equals("clerk-limit") || key.equals("cap") || key.equals("proof-threshold") || key.equals("note-threshold"))) {
+        if (text.isEmpty() && (key.equals("clerk-limit") || key.equals("cap") || key.equals("proof-threshold") || GRADE_PROOF_THRESHOLD.matcher(key).matches() || key.equals("note-threshold"))) {
             value = null;
         } else if (LIMIT.matcher(text).matches()) {
             value = new BigDecimal(text).setScale(2);
@@ -463,6 +470,8 @@ public final class SettingsController {
             throw new BadRequestResponse("the floor must be a number with up to two decimals");
         } else if (key.equals("proof-threshold")) {
             throw new BadRequestResponse("the proof threshold must be a number with up to two decimals, or blank");
+        } else if (GRADE_PROOF_THRESHOLD.matcher(key).matches()) {
+            throw new BadRequestResponse("a grade's proof threshold must be a number with up to two decimals, or blank for the sheet's");
         } else if (key.equals("note-threshold")) {
             throw new BadRequestResponse("the note threshold must be a number with up to two decimals, or blank");
         } else if (key.equals("cap")) {
@@ -526,6 +535,16 @@ public final class SettingsController {
     /** The sheet's proof thresholds: a claim whose due is above the one in force on its date needs a proof to be settled or approved; none when blank. */
     static Dated proofThresholds(Connection c, String sheet) throws SQLException {
         return dated(c, sheet, "proof-threshold");
+    }
+
+    /**
+     * The proof threshold in force for a claim of a person on a date: the threshold of the person's grade on
+     * that date ({@code proof-threshold-A} etc.) in force on it when one is set, else the sheet's; null for none.
+     */
+    static BigDecimal proofThresholdOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        String grade = PersonController.gradeOn(c, personId, date);
+        BigDecimal own = grade == null ? null : dated(c, sheet, "proof-threshold-" + grade.trim()).moneyOn(date);
+        return own != null ? own : proofThresholds(c, sheet).moneyOn(date);
     }
 
     /** The sheet's note thresholds: a claim whose due is above the one in force on its date cannot be opened with an empty note; none when blank. */

@@ -31,7 +31,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -45,7 +45,7 @@
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   // The dated settings, each with a from-date input of its own.
-  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`)];
+  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)];
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromInput = $state<Record<string, string>>({});
 
@@ -62,6 +62,10 @@
   let thresholdInput = $state('');
   let thresholdTouched = false;
   // The note threshold in force on the sheet's today ('' for none): a claim whose due is above the one in force on its date cannot be opened with an empty note.
+  // Each grade's proof threshold in force on the sheet's today ('' for none: the sheet's applies), and their inputs.
+  let gradeThreshold = $state<Record<string, string>>({});
+  let gradeThresholdInput = $state<Record<string, string>>({});
+  let gradeThresholdTouched: Record<string, boolean> = {};
   let noteThreshold = $state('');
   let noteThresholdInput = $state('');
   let noteThresholdTouched = false;
@@ -120,6 +124,9 @@
     proofThreshold = '';
     thresholdInput = '';
     thresholdTouched = false;
+    gradeThreshold = {};
+    gradeThresholdInput = {};
+    gradeThresholdTouched = {};
     noteThreshold = '';
     noteThresholdInput = '';
     noteThresholdTouched = false;
@@ -182,6 +189,8 @@
           if (!capTouched) capInput = s.cap;
           proofThreshold = s.proofThreshold;
           if (!thresholdTouched) thresholdInput = s.proofThreshold;
+          gradeThreshold = Object.fromEntries(GRADES.map((g) => [g, s.gradeProofThreshold?.[g] ?? '']));
+          for (const g of GRADES) if (!gradeThresholdTouched[g]) gradeThresholdInput[g] = gradeThreshold[g];
           noteThreshold = s.noteThreshold ?? '';
           if (!noteThresholdTouched) noteThresholdInput = noteThreshold;
           if (!floorTouched) floorInput = s.floor;
@@ -219,6 +228,13 @@
     if (thresholdValue !== '' && !LIMIT.test(thresholdValue)) {
       settingsError = 'Type the proof threshold as a number with up to two decimals, or leave it blank for none.';
       return;
+    }
+    for (const g of GRADES) {
+      const v = (gradeThresholdInput[g] ?? '').trim();
+      if (v !== '' && !LIMIT.test(v)) {
+        settingsError = `Type grade ${g}'s proof threshold as a number with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
     }
     const noteThresholdValue = noteThresholdInput.trim();
     if (noteThresholdValue !== '' && !LIMIT.test(noteThresholdValue)) {
@@ -292,6 +308,10 @@
     if (limitTouched || dated('clerk-limit') || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
     if (capTouched || dated('cap') || capValue !== cap) changes.push({ key: 'cap', value: capValue });
     if (thresholdTouched || dated('proof-threshold') || thresholdValue !== proofThreshold) changes.push({ key: 'proof-threshold', value: thresholdValue });
+    for (const g of GRADES) {
+      const v = (gradeThresholdInput[g] ?? '').trim();
+      if (gradeThresholdTouched[g] || dated(`proof-threshold-${g}`) || v !== (gradeThreshold[g] ?? '')) changes.push({ key: `proof-threshold-${g}`, value: v });
+    }
     if (noteThresholdTouched || dated('note-threshold') || noteThresholdValue !== noteThreshold) changes.push({ key: 'note-threshold', value: noteThresholdValue });
     if (floorValue !== '' && (floorTouched || dated('floor') || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || dated('terms') || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
@@ -333,6 +353,11 @@
           proofThreshold = saved.value;
           thresholdInput = saved.value;
           thresholdTouched = false;
+        } else if (saved.key.startsWith('proof-threshold-')) {
+          const g = saved.key.slice('proof-threshold-'.length);
+          gradeThreshold[g] = saved.value;
+          gradeThresholdInput[g] = saved.value;
+          gradeThresholdTouched[g] = false;
         } else if (saved.key === 'note-threshold') {
           noteThreshold = saved.value;
           noteThresholdInput = saved.value;
@@ -502,6 +527,28 @@
     </label>
     <span>Now: <strong data-testid="setting-proof-threshold-current">{proofThreshold}</strong>{proofThreshold === '' ? 'none' : ''}</span>
     {@render fromField('proof-threshold')}
+    {#each GRADES as g (g)}
+      <label>
+        Proof threshold for grade {g}
+        <input
+          data-testid="setting-proof-threshold-{g}"
+          inputmode="decimal"
+          placeholder="blank: the sheet's"
+          bind:value={gradeThresholdInput[g]}
+          onbeforeinput={() => {
+            // also when clearing a field that is already blank, which changes no value
+            settingsError = '';
+            gradeThresholdTouched[g] = true;
+          }}
+          oninput={() => {
+            settingsError = '';
+            gradeThresholdTouched[g] = true;
+          }}
+        />
+      </label>
+      <span>Now: <strong data-testid="setting-proof-threshold-{g}-current">{gradeThreshold[g] ?? ''}</strong>{(gradeThreshold[g] ?? '') === '' ? "the sheet's" : ''}</span>
+      {@render fromField(`proof-threshold-${g}`)}
+    {/each}
     <label>
       Note threshold
       <input

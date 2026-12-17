@@ -844,10 +844,10 @@ public final class ClaimController {
                                     ? boundFigure(current)
                                     : due(new BigDecimal(current.amount()), pct, mode),
                             SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode);
-            // Proof threshold: a claim whose due is above the threshold in force on its date cannot be
+            // Proof threshold: a claim whose due is above the threshold in force on its date (its person's grade's, else the sheet's) cannot be
             // settled or approved without a proof; this comes before the clerk limit (never PENDING).
             if (freezes && frozen != null) {
-                BigDecimal threshold = SettingsController.proofThresholds(c, sheet).moneyOn(LocalDate.parse(current.date()));
+                BigDecimal threshold = SettingsController.proofThresholdOn(c, sheet, current.personId(), LocalDate.parse(current.date()));
                 if (threshold != null && frozen.compareTo(threshold) > 0 && proofs(c, sheet, claimId) == 0) {
                     throw new HttpResponseException(422, "a claim with a due above the proof threshold needs a proof first");
                 }
