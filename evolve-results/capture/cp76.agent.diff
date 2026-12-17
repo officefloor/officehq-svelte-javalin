@@ -1,0 +1,74 @@
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index 2204b610..b588dbde 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -225,8 +225,8 @@ final class AsOf {
+                     : bound != null ? bound
+                     : na ? null
+                     : ClaimController.due(k.amount(), Rollup.rateOn(gradeRates, k.date()), mode);
+-            if (figure == null && gradeRates.stream().anyMatch(r -> r.from() == null || !r.from().isAfter(k.date()))) {
+-                na = true; // a rate had started for its date, so the one that would apply had ended
++            if (figure == null) {
++                na = true; // no figure (no rate applies to its date): bound to n/a, whatever later rates or grades
+             }
+             if (figure != null) {
+                 kept = true;
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 915092df..21490436 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -63,11 +63,19 @@ public final class SheetController {
+         } catch (DateTimeParseException e) {
+             throw new BadRequestResponse("today must be a date (yyyy-mm-dd)");
+         }
+-        // No line of its own; the auto closes' lines, then the rollup lines when figures move with the date.
++        // A SNAPSHOT line per person (when the day changes), then the auto closes' lines, then the rollup lines when figures move with the date.
+         Database.transaction(c -> {
+             Rollup.Snapshot before = Rollup.before(c, id);
++            boolean changed = !today.equals(today(c, id));
++            // A change of today first snapshots each person's due-total on the day being left, in list order.
++            java.util.List<String> lines = new java.util.ArrayList<>();
++            if (changed) {
++                for (Rollup.Figures f : before.people().values()) {
++                    lines.add(Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.dueTotal()));
++                }
++            }
+             // A change of today releases every claim lock on the sheet (the open editors close).
+-            if (!today.equals(today(c, id))) {
++            if (changed) {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
+                     ps.setString(1, id);
+                     ps.executeUpdate();
+@@ -81,7 +89,7 @@ public final class SheetController {
+                 }
+             }
+             // Periods past their grace days close first; their lines come before the rollup lines.
+-            java.util.List<String> lines = new java.util.ArrayList<>(PeriodController.autoClose(c, id, user, today));
++            lines.addAll(PeriodController.autoClose(c, id, user, today));
+             lines.addAll(Rollup.lines(c, id, user, before));
+             Audit.recordAndCommit(c, lines);
+             return null;
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index ba8e8300..b87b9e7c 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -21,7 +21,7 @@ import java.util.Map;
+  * A person's statement. Taking one records their due-total at that moment and binds each of their
+  * claims that counts (OPEN, PENDING or SETTLED) to the figure it has then: a settled claim's frozen due, a
+  * claim already bound its bound figure (a PENDING claim its live one: while pending it is not bound), otherwise its amount at the rate of the grade the person had
+- * on the claim's date, in force on that date (n/a when the rate that would apply has ended: it is bound to n/a). From then on the claim shows and totals that figure, whatever later
++ * on the claim's date, in force on that date (n/a when no rate applies to it, as when the rate that would apply has ended or none was set: it is bound to n/a). From then on the claim shows and totals that figure, whatever later
+  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
+  * does not count (nor an open one dated within one of the person's holds, unless already bound) is left
+  * unbound (live again).
+@@ -138,8 +138,8 @@ public final class StatementController {
+                                 : bound != null ? bound
+                                 : na ? null
+                                 : ClaimController.due(rs.getBigDecimal(3), rs.getBigDecimal(7), mode); // the rate figure, unfloored
+-                        if (figure == null && rs.getBoolean(13)) {
+-                            na = true; // a rate had started for its date, so the one that would apply has ended
++                        if (figure == null) {
++                            na = true; // no figure (no rate applies to its date): bound to n/a, whatever later rates or grades
+                         }
+                         if (figure != null) {
+                             kept = true;
