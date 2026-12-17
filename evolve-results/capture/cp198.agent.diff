@@ -1,0 +1,64 @@
+diff --git a/src/main/frontend/src/components/Duplicates.svelte b/src/main/frontend/src/components/Duplicates.svelte
+new file mode 100644
+index 00000000..01db5c27
+--- /dev/null
++++ b/src/main/frontend/src/components/Duplicates.svelte
+@@ -0,0 +1,38 @@
++<script lang="ts">
++  import { fig } from '../locale.svelte';
++  import { people, cents, money } from '../people.svelte';
++
++  let shown = $state(false);
++
++  // Per person (list order), then date, then amount: each date and amount carried by two or more
++  // of the person's claims, VOID and DELETED claims left out.
++  let dups = $derived(
++    people.list.flatMap((p) => {
++      const groups = new Map<string, { date: string; amount: number; count: number }>();
++      for (const c of p.claims) {
++        if (c.status === 'VOID' || c.status === 'DELETED') continue;
++        const amount = cents(c.amount);
++        const key = `${c.date}|${amount}`;
++        const g = groups.get(key);
++        if (g) g.count++;
++        else groups.set(key, { date: c.date, amount, count: 1 });
++      }
++      return [...groups.values()]
++        .filter((g) => g.count >= 2)
++        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.amount - b.amount))
++        .map((g) => `${p.name} ${g.date} ${fig(money(g.amount))} x${g.count}`);
++    }),
++  );
++</script>
++
++<section data-testid="dups">
++  <h2>Duplicate claims</h2>
++  <button type="button" data-testid="dups-show" onclick={() => (shown = true)}>Show duplicates</button>
++  {#if shown}
++    <ul>
++      {#each dups as line (line)}
++        <li data-testid="dup-line">{line}</li>
++      {/each}
++    </ul>
++  {/if}
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index bf3daab0..2d975f63 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -14,6 +14,7 @@
+   import Pools from '../components/Pools.svelte';
+   import Crews from '../components/Crews.svelte';
+   import Summary from '../components/Summary.svelte';
++  import Duplicates from '../components/Duplicates.svelte';
+   import Dashboard from '../components/Dashboard.svelte';
+   import Consolidated from '../components/Consolidated.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+@@ -221,6 +222,7 @@
+       <ImportOpenings sheet={session.sheet} />
+       <People sheet={session.sheet} />
+       <Summary />
++      <Duplicates />
+       <Dashboard />
+       <TreeSearch sheet={session.sheet} />
+       <AuditViewer sheet={session.sheet} />
