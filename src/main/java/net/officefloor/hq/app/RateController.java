@@ -42,16 +42,16 @@ public final class RateController {
 
     /**
      * POST /api/sheets/{id}/rates — body {@code {"grade": ..., "pct": ..., "from": ...}} sets the
-     * grade's rate from the date (blank: from the beginning of time), replacing any rate the grade
-     * already has for that from-date.
+     * grade's rate from the date (blank: from the beginning of time) as a new version of any rate
+     * the grade already has for that from-date (which is kept as an older version).
      */
     public static void set(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         RateRequest body = ctx.bodyAsClass(RateRequest.class);
         Checked rate = body == null ? check(null, null, null, null)
                 : check(body.grade(), body.pct(), body.from(), body.to());
-        apply(ctx, sheet, rate);
-        ctx.json(rate.toRate());
+        int version = apply(ctx, sheet, rate);
+        ctx.json(rate.toRate(version));
     }
 
     /**
@@ -102,9 +102,9 @@ public final class RateController {
 
     /** A rate that passed the form's rules. */
     private record Checked(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
-        Rate toRate() {
+        Rate toRate(int version) {
             return new Rate(grade, pct.toPlainString(), from == null ? null : from.toString(),
-                    to == null ? null : to.toString());
+                    to == null ? null : to.toString(), version);
         }
     }
 
@@ -157,12 +157,16 @@ public final class RateController {
         }
     }
 
-    /** Sets a checked rate, replacing the grade's rate for its from-date, and writes RATE_SET. */
-    private static void apply(Context ctx, String sheet, Checked rate) throws SQLException {
+    /**
+     * Sets a checked rate as the newest version of the grade's rate for its from-date (the one it
+     * replaces kept as an older version), and writes RATE_SET. Answers its version number.
+     */
+    private static int apply(Context ctx, String sheet, Checked rate) throws SQLException {
         String grade = rate.grade();
         BigDecimal pct = rate.pct();
         LocalDate from = rate.from();
         LocalDate to = rate.to();
+        int version;
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
@@ -176,6 +180,29 @@ public final class RateController {
                         }
                     }
                 }
+                // The rate it replaces, if any, is kept as an older version; the rate row becomes
+                // the newest version, one more than it.
+                version = 1;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)"
+                                + " SELECT sheet_id, grade, from_date, version, pct, to_date FROM rate"
+                                + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setObject(3, from == null ? null : Date.valueOf(from), java.sql.Types.DATE);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT MAX(version) FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setObject(3, from == null ? null : Date.valueOf(from), java.sql.Types.DATE);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && rs.getObject(1) != null) {
+                            version = rs.getInt(1) + 1;
+                        }
+                    }
+                }
                 try (PreparedStatement ps = c.prepareStatement(
                         "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
                     ps.setString(1, sheet);
@@ -184,12 +211,13 @@ public final class RateController {
                     ps.executeUpdate();
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, ?)")) {
                     ps.setString(1, sheet);
                     ps.setString(2, grade);
                     ps.setBigDecimal(3, pct);
                     ps.setObject(4, from == null ? null : Date.valueOf(from), java.sql.Types.DATE);
                     ps.setObject(5, to == null ? null : Date.valueOf(to), java.sql.Types.DATE);
+                    ps.setInt(6, version);
                     ps.executeUpdate();
                 }
                 c.commit();
@@ -208,6 +236,7 @@ public final class RateController {
             fields.add("to=" + to);
         }
         Audit.change("RATE_SET", sheet, Audit.user(ctx), fields.toArray(String[]::new));
+        return version;
     }
 
     /** How many levels of parent sheets a grade with no rate in force looks up. */
@@ -302,7 +331,7 @@ public final class RateController {
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
+                "SELECT grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -310,7 +339,7 @@ public final class RateController {
                     Date to = rs.getDate(4);
                     out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                             from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString()));
+                            to == null ? null : to.toLocalDate().toString(), rs.getInt(5)));
                 }
             }
         }
@@ -329,8 +358,9 @@ public final class RateController {
 
     /**
      * A rate; {@code from} is null for a rate that applies from the beginning of time, {@code to}
-     * null for one that applies with no end (else it applies through that date).
+     * null for one that applies with no end (else it applies through that date); {@code version} its
+     * version count (the newest version, in force; 1 for a rate never replaced).
      */
-    public record Rate(String grade, String pct, String from, String to) {
+    public record Rate(String grade, String pct, String from, String to, int version) {
     }
 }

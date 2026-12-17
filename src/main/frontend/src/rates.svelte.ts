@@ -7,8 +7,9 @@ import { session } from './session.svelte';
 import { holidays } from './holidays.svelte';
 
 /** A rate; `from` is null for a rate that applies from the beginning of time, `to` null for one
- *  with no end (else it applies through that date). */
-export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null };
+ *  with no end (else it applies through that date); `version` its version count (it is the newest
+ *  version, the one in force). */
+export type Rate = { grade: Grade; pct: string; from: string | null; to: string | null; version: number };
 
 /** A parent sheet's rates. */
 export type Inherited = { sheet: string; rates: Rate[] };
@@ -42,7 +43,8 @@ export async function loadInheritedRates(sheet: string): Promise<void> {
 }
 
 /** Set a grade's rate from a date (blank: from the beginning of time) through a date (blank: no
- *  end), replacing the grade's rate for that from-date. */
+ *  end), as a new version of the grade's rate for that from-date (the old one kept as an older
+ *  version). */
 export async function setRate(sheet: string, grade: string, pct: string, from: string, to: string): Promise<void> {
   const p = pct.trim();
   const f = from.trim();
