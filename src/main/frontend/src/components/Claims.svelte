@@ -9,6 +9,7 @@
     openedBy: string | null; // the user who opened it; none for a draft; a voided claim keeps it
     stated: boolean; // bound to a figure by its person's last statement
     statedDue: string | null; // the figure it was bound to; null when unbound or it had none
+    corrects: number | null; // a correction (a negative amount): the number of the settled claim it corrects
   };
 
   /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
@@ -36,7 +37,9 @@
       const grade = gradeOn(grades, claim.date);
       const rate = grade === undefined ? undefined : rateOn(rates, grade, claim.date);
       if (rate === undefined) return null;
-      figure = Math.max(dueCents(cents(claim.amount), rate), floor);
+      const amount = cents(claim.amount);
+      const due = dueCents(amount, rate);
+      figure = amount < 0 ? due : Math.max(due, floor); // a correction has no floor
     }
     return figure + lateCents(claim, figure, late);
   }
@@ -52,7 +55,7 @@
 
   /** The late charge in cents on an OPEN claim's figure: the late percent for every full 30 days overdue. */
   function lateCents(claim: Claim, figure: number, late: Late): number {
-    if (claim.status !== 'OPEN') return 0;
+    if (claim.status !== 'OPEN' || figure < 0) return 0; // a correction gains no late charge
     const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
     if (periods <= 0) return 0;
     const pct = (cents(late.pct) * periods).toString().padStart(3, '0');
@@ -73,7 +76,7 @@
 
 <script lang="ts">
   import { HttpError, postJson } from '../api/http';
-  import { AMOUNT, formatCents } from '../money';
+  import { SIGNED_AMOUNT, formatCents } from '../money';
   import { periodOf, type Period } from './Periods.svelte';
 
   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
@@ -108,6 +111,7 @@
   let formAmount = $state('');
   let formDate = $state('');
   let formNote = $state('');
+  let formCorrects = $state('');
   let formError = $state('');
   let saving = $state(false);
   // The error of the last status action taken on a claim, by claim id.
@@ -127,6 +131,7 @@
     formAmount = '';
     formDate = '';
     formNote = '';
+    formCorrects = '';
     formError = '';
   }
 
@@ -141,6 +146,7 @@
     formAmount = claim.amount;
     formDate = claim.date;
     formNote = claim.note;
+    formCorrects = claim.corrects === null ? '' : String(claim.corrects);
     formError = '';
   }
 
@@ -174,8 +180,22 @@
     if (saving) return; // a second submit before the first has answered
     formError = '';
     const amount = formAmount.trim();
-    if (!AMOUNT.test(amount)) {
-      formError = 'Type an amount of 0.00 or more, with up to two decimals.';
+    if (!SIGNED_AMOUNT.test(amount)) {
+      formError = 'Type an amount with up to two decimals (below zero for a correction).';
+      return;
+    }
+    const corrects = formCorrects.trim();
+    if (corrects && !/^\d{1,9}$/.test(corrects)) {
+      formError = 'Type the number of the claim it corrects.';
+      return;
+    }
+    const negative = amount.startsWith('-') && /[1-9]/.test(amount);
+    if (negative && !corrects) {
+      formError = 'A negative amount is a correction: name the settled claim it corrects.';
+      return;
+    }
+    if (!negative && corrects) {
+      formError = 'Only a negative amount corrects a claim.';
       return;
     }
     const date = formDate.trim();
@@ -183,7 +203,7 @@
       formError = 'Type a date as yyyy-mm-dd.';
       return;
     }
-    const body = { amount, date, note: formNote };
+    const body = { amount, date, note: formNote, corrects };
     const id = editingId;
     const path = base;
     if (id !== null) delete actionErrors[id];
@@ -201,7 +221,8 @@
       if (path === base && id !== null && e instanceof HttpError && e.status === 409)
         actionErrors[id] = 'Only a DRAFT claim can be edited; void it and add a new one.';
       else if (path === base && e instanceof HttpError && e.status === 423) formError = 'That date is inside a closed period.';
-      else if (path === base && e instanceof HttpError && e.status === 422) formError = 'That date is after the person retired.';
+      else if (path === base && e instanceof HttpError && e.status === 422)
+        formError = corrects ? 'That is not a settled claim of this person.' : 'That date is after the person retired.';
       else if (path === base) formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;
@@ -222,6 +243,10 @@
     Note
     <input data-testid="claim-form-note" bind:value={formNote} oninput={() => (formError = '')} />
   </label>
+  <label>
+    Corrects
+    <input data-testid="claim-form-corrects" inputmode="numeric" placeholder="claim no." bind:value={formCorrects} oninput={() => (formError = '')} />
+  </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -238,6 +263,7 @@
       <span data-testid="claim-due">{dueOf(claim)}</span>
       <span data-testid="claim-due-by">{dueBy(claim, terms)}</span>
       <span data-testid="claim-overdue">{overdue(claim, terms, today) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-corrects">{claim.corrects ?? ''}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>

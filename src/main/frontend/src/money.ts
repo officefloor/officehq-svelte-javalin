@@ -4,17 +4,24 @@
 /** An amount the user may type: a number of 0.00 or more with up to two decimals. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
-/** Whole cents of an amount string with up to two decimals. */
+/** An amount the claim form takes: a number with up to two decimals, below zero for a correction. */
+export const SIGNED_AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+
+/** Whole cents of an amount string with up to two decimals (it may be below zero). */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  const text = amount.trim();
+  const negative = text.startsWith('-');
+  const [whole, frac = ''] = (negative ? text.slice(1) : text).split('.');
+  const value = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -value : value;
 }
 
-/** Whole cents shown with two decimals. */
+/** Whole cents shown with two decimals (a minus sign in front when below zero). */
 export function formatCents(total: number): string {
-  const whole = Math.floor(total / 100);
-  const frac = String(total % 100).padStart(2, '0');
-  return `${whole}.${frac}`;
+  const size = Math.abs(total);
+  const whole = Math.floor(size / 100);
+  const frac = String(size % 100).padStart(2, '0');
+  return `${total < 0 ? '-' : ''}${whole}.${frac}`;
 }
 
 /** A rate the user may type: a percent from 0.00 to 100.00 with up to two decimals. */
@@ -26,6 +33,7 @@ export const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
  * stay exact.
  */
 export function dueCents(amountCents: number, pct: string): number {
+  if (amountCents < 0) return -dueCents(-amountCents, pct); // half to even is symmetric about zero
   const basisPoints = BigInt(cents(pct)); // the percent in hundredths
   const product = BigInt(amountCents) * basisPoints; // in 1/10000 of a cent
   const whole = product / 10000n;
