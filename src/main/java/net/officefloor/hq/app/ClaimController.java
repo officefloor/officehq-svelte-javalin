@@ -312,12 +312,53 @@ public final class ClaimController {
 
     /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edit a claim. */
     public static void update(Context ctx) throws SQLException {
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        ctx.json(edit(ctx, (c, sheet, claimId) -> fields(body, SheetController.today(c, sheet)), true));
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/amount {amount} — change a draft's amount in its row:
+     * the claim form's edit with the claim's date, note and corrects kept as they are stored.
+     */
+    public static void updateAmount(Context ctx) throws SQLException {
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        ctx.json(edit(ctx, (c, sheet, claimId) -> {
+            Map<String, Object> stored = new java.util.HashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT claim_date, note, corrects FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    stored.put("date", rs.getDate(1).toLocalDate().toString());
+                    stored.put("note", rs.getString(2));
+                    stored.put("corrects", rs.getString(3));
+                }
+            }
+            stored.put("amount", body.get("amount"));
+            return fields(stored, SheetController.today(c, sheet));
+        }, false));
+    }
+
+    /** The fields an edit saves, read in the edit's transaction. */
+    @FunctionalInterface
+    private interface EditFields {
+        Fields read(Connection c, String sheet, long claimId) throws SQLException;
+    }
+
+    /**
+     * Edit a DRAFT claim by the claim form's rules, writing CLAIM_EDITED; {@code releaseLock} when
+     * the edit is the saving of the claim's editor.
+     */
+    private static Claim edit(Context ctx, EditFields fieldsOf, boolean releaseLock) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
-        Claim claim = Database.transaction(c -> {
+        return Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
-            Fields f = fields(ctx, SheetController.today(c, sheet));
+            Fields f = fieldsOf.read(c, sheet, claimId);
             long personId;
             String person;
             String status;
@@ -358,7 +399,8 @@ public final class ClaimController {
             refuseUnlessCorrects(c, sheet, personId, f);
             // Saving the editor releases its lock.
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?"
+                            + (releaseLock ? ", locked_by = NULL" : "") + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, f.amount());
                 ps.setDate(2, Date.valueOf(f.date()));
                 ps.setString(3, f.note());
@@ -374,7 +416,6 @@ public final class ClaimController {
                     c, sheet, user, before));
             return withLog(c, sheet, f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy));
         });
-        ctx.json(claim);
     }
 
     /** The user whose open editor locks the claim, or null when it is unlocked; 404 when there is no such claim. */

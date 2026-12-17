@@ -224,6 +224,8 @@
   let redateDates = $state<Record<number, string>>({});
   // The amount typed to split off each claim, by claim id.
   let splitAmounts = $state<Record<number, string>>({});
+  // The amount typed in each claim's row to change it to, by claim id.
+  let inlineAmounts = $state<Record<number, string>>({});
   // The person chosen to move each claim to, by claim id.
   let reassignTo = $state<Record<number, string>>({});
   const others = $derived(people.filter((p) => p.id !== personId));
@@ -580,6 +582,56 @@
     }
   }
 
+  // Change a draft's amount in its row, by the claim form's rules; the server refuses a claim that
+  // cannot be edited, one another user has locked, one in a closed period, and a viewer.
+  async function saveInlineAmount(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const amount = (inlineAmounts[claim.id] ?? '').trim();
+    if (!SIGNED_AMOUNT.test(amount)) {
+      actionErrors[claim.id] = 'Type an amount with up to two decimals (below zero for a correction).';
+      return;
+    }
+    const negative = amount.startsWith('-') && /[1-9]/.test(amount);
+    if (negative && claim.corrects === null) {
+      actionErrors[claim.id] = 'A negative amount is a correction: name the settled claim it corrects.';
+      return;
+    }
+    if (!negative && claim.corrects !== null) {
+      actionErrors[claim.id] = 'Only a negative amount corrects a claim.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/amount`, { amount });
+      if (path === base) {
+        delete inlineAmounts[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'Your role may not edit a claim on this sheet.'
+            : e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 409 && claim.status === 'DRAFT'
+            ? 'Another user is editing this claim.'
+            : e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim cannot be edited; void it and add a new one.`
+            : e instanceof HttpError && e.status === 422 && claim.corrects !== null
+            ? 'That is not a settled claim of this person.'
+            : e instanceof HttpError && e.status === 422
+            ? 'That date is after the person retired.'
+            : e instanceof HttpError && e.status === 400
+            ? 'Type an amount with up to two decimals (below zero for a correction).'
+            : 'The claim could not be saved.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -707,6 +759,9 @@
       <input data-testid="claim-split-amount" aria-label="Amount to split off" inputmode="decimal" placeholder="amount"
         bind:value={splitAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>
+      <input data-testid="claim-inline-amount" aria-label="New amount" inputmode="decimal" placeholder="amount"
+        bind:value={inlineAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-inline-save" onclick={() => saveInlineAmount(claim)}>Save amount</button>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={cancelEditor}>Cancel</button>
       {:else}
