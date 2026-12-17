@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7a9ca156528b741e4986efe03a7b7b83abb34929",
+  "reset_sha": "",
+  "preagent_sha": "bada4b4e1488e4afa94a2b61edfd285074acc9d6",
+  "prev_sha": "bada4b4e1488e4afa94a2b61edfd285074acc9d6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8840285999999999,
+    "input_tokens": 42,
+    "output_tokens": 9109,
+    "cache_read_tokens": 991243,
+    "cache_creation_tokens": 62929,
+    "num_turns": 21,
+    "duration_ms": 219282,
+    "duration_api_ms": 104113,
+    "model": "claude-opus-5-5",
+    "session_id": "48e6d0c4-6e37-4a5a-9fd1-56f2bab830fc",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a dated rounding mode setting, and claims round by it. All 4 tests in `bin/e2e` pass. After that run I only reworded a doc comment in `SettingsController.java`, and I didn't re-run the tests after that.\n\n**How it works**\n- **Storing it:** the rounding mode is saved like the floor, as the dated setting `rounding` in the existing `setting_dated` table, so no new migration was needed.\n- **Saving it:** saves write `SETTING_CHANGED key=rounding value=<mode>`, with `from=<date>` added when a from-date is given.\n- **Refusals:** blank is accepted and means none. Any value other than `half-up` or `half-even` is refused with an error on the settings, and nothing is stored or written to the audit file. Both the browser and the server check this.\n- **Rounding:** if a claim's date has a rounding mode in force, every live figure uses that mode: the rate figure and each compounding late charge. A correction goes by the date of the claim it corrects, as it does now. With no mode in force, the policy-date rule applies as before.\n\n**Where the changes are**\n- **Server:**\n  - `SettingsController.java`: checks and saves the new setting, and has a helper `roundingOn` that gives the mode in force on a date.\n  - `ClaimController.java`: `rounding(...)` now uses that mode when there is one; both places that round figures pass it in.\n- **Front end:**\n  - `settings.svelte.ts`: a matching `roundingOn` helper and the same check before saving.\n  - `rates.svelte.ts`: rounds the same way as the server, so the screen matches.\n  - `Settings.svelte`: adds the `setting-rounding` and `setting-rounding-from` fields and shows the mode in force today in `setting-rounding-current`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8840285999999999,
+        "num_turns": 21,
+        "duration_ms": 219282,
+        "duration_api_ms": 104113,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
