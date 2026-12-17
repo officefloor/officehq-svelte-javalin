@@ -28,7 +28,9 @@ import java.util.regex.Pattern;
  * added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days) up
  * to the end and the sheet's today that the plan has not made one for yet, dated that day with an
  * empty note, by the claim form's rules: a date the form refuses is skipped, and tried again by the
- * next generate.
+ * next generate. A plan may name one of the sheet's descendants: its claims are then made on that
+ * sheet for the person of the same name there (none when there is no such person), by that sheet's
+ * rules and written in that sheet's audit.
  */
 public final class PlanController {
 
@@ -53,21 +55,24 @@ public final class PlanController {
      * One plan as the screen shows it; {@code generated} is how many claims it has made so far, and
      * {@code nextDates} its first five plan dates after the sheet's today and on or before its end.
      * {@code paused} is whether its latest pause has not been resumed; a plan date a pause covers is
-     * skipped, not postponed.
+     * skipped, not postponed. {@code sheet} is the descendant sheet it makes its claims on ("" for
+     * its own sheet).
      */
     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-            int generated, List<String> nextDates, boolean paused, List<Pause> pauses, List<Change> changes) {
+            int generated, List<String> nextDates, boolean paused, List<Pause> pauses, List<Change> changes,
+            String sheet) {
 
         Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end,
-                int generated, LocalDate today, List<Pause> pauses, List<Change> changes) {
+                int generated, LocalDate today, List<Pause> pauses, List<Change> changes, String sheet) {
             this(id, personId, amount, start, every, day, end, generated,
                     next(start, every, day, end, today, pauses),
-                    !pauses.isEmpty() && pauses.get(pauses.size() - 1).until() == null, pauses, changes);
+                    !pauses.isEmpty() && pauses.get(pauses.size() - 1).until() == null, pauses, changes,
+                    sheet == null ? "" : sheet);
         }
 
         private static List<String> next(String start, Integer every, Integer day, String end, LocalDate today,
                 List<Pause> pauses) {
-            Plan shape = new Plan(0, 0, "", start, every, day, end, 0, List.of(), false, pauses, List.of());
+            Plan shape = new Plan(0, 0, "", start, every, day, end, 0, List.of(), false, pauses, List.of(), "");
             return shape.dates(LocalDate.parse(end)).stream().filter(d -> d.isAfter(today)).limit(5)
                     .map(LocalDate::toString).toList();
         }
@@ -93,7 +98,7 @@ public final class PlanController {
         }
     }
 
-    public record PlanRequest(String amount, String start, String every, String day, String end) {
+    public record PlanRequest(String amount, String start, String every, String day, String end, String sheet) {
     }
 
     /** GET /api/sheets/{id}/plans — the sheet's plans, in the order they were added. */
@@ -114,6 +119,7 @@ public final class PlanController {
         String everyRaw = body == null || body.every() == null ? "" : body.every().trim();
         String dayRaw = body == null || body.day() == null ? "" : body.day().trim();
         String endRaw = body == null || body.end() == null ? "" : body.end().trim();
+        String target = body == null || body.sheet() == null ? "" : body.sheet().trim();
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet);
             String person = personName(c, sheet, personId);
@@ -144,9 +150,12 @@ public final class PlanController {
             if (end.isBefore(start)) {
                 throw new BadRequestResponse("The plan's end date is before its start.");
             }
+            if (!target.isEmpty() && !isDescendant(sheet, target)) {
+                throw new BadRequestResponse("Enter the id of a sheet below this one (a descendant) for the plan.");
+            }
             long id;
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date, by_user) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, month_day, end_date, by_user, target_sheet) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -156,17 +165,22 @@ public final class PlanController {
                 ps.setObject(6, day, Types.INTEGER);
                 ps.setDate(7, Date.valueOf(end));
                 ps.setString(8, Audit.user(ctx));
+                ps.setString(9, target.isEmpty() ? null : target);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     id = keys.getLong(1);
                 }
             }
-            Audit.change("PLAN_ADDED", sheet, Audit.user(ctx), "name=" + person,
+            List<String> fields = new ArrayList<>(List.of("name=" + person,
                     "amount=" + ClaimController.money(amount), "start=" + start,
-                    day != null ? "day=" + day : "every=" + every, "end=" + end);
+                    day != null ? "day=" + day : "every=" + every, "end=" + end));
+            if (!target.isEmpty()) {
+                fields.add("sheet=" + target);
+            }
+            Audit.change("PLAN_ADDED", sheet, Audit.user(ctx), fields.toArray(String[]::new));
             ctx.status(201).json(new Plan(id, personId, ClaimController.money(amount), start.toString(), every, day,
-                    end.toString(), 0, today, List.of(), List.of()));
+                    end.toString(), 0, today, List.of(), List.of(), target));
         }
     }
 
@@ -178,7 +192,7 @@ public final class PlanController {
             ctx.json(Map.of("made", 0));
             return;
         }
-        record Made(String person, ClaimController.Valid claim, boolean lateEntry) {
+        record Made(String sheet, String person, ClaimController.Valid claim, boolean lateEntry) {
         }
         List<Made> made = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
@@ -186,7 +200,16 @@ public final class PlanController {
             try {
                 LocalDate today = SheetController.today(c, sheet);
                 for (Plan p : plans(c, sheet)) {
+                    // A plan naming a descendant makes its claims there, for the person of the same name.
+                    String on = p.sheet().isEmpty() ? sheet : p.sheet();
                     String person = personName(c, sheet, p.personId());
+                    Long personId = on.equals(sheet) ? Long.valueOf(p.personId()) : personNamed(c, on, person);
+                    if (personId == null) {
+                        continue;
+                    }
+                    if (!on.equals(sheet)) {
+                        person = personName(c, on, personId);
+                    }
                     LocalDate last = LocalDate.parse(p.end());
                     if (today.isBefore(last)) {
                         last = today;
@@ -198,16 +221,16 @@ public final class PlanController {
                         ClaimController.Valid v;
                         LocalDate dueBy;
                         try {
-                            v = ClaimController.valid(c, sheet,
+                            v = ClaimController.valid(c, on,
                                     new ClaimController.ClaimRequest(p.amount(), d.toString(), "", null));
-                            dueBy = ClaimController.dueByFor(c, sheet, p.personId(), v.date());
-                            PeriodController.refuseIfClosed(c, sheet, dueBy);
-                            PersonController.refuseIfRetired(c, sheet, p.personId(), v.date());
+                            dueBy = ClaimController.dueByFor(c, on, personId, v.date());
+                            PeriodController.refuseIfClosed(c, on, dueBy);
+                            PersonController.refuseIfRetired(c, on, personId, v.date());
                         } catch (HttpResponseException e) {
                             continue; // refused by the claim form: tried again next time
                         }
-                        boolean lateEntry = PeriodController.softClosed(c, sheet, dueBy);
-                        long claimId = insertClaim(c, sheet, user, p.personId(), v, dueBy, lateEntry);
+                        boolean lateEntry = PeriodController.softClosed(c, on, dueBy);
+                        long claimId = insertClaim(c, on, user, personId, v, dueBy, lateEntry);
                         try (PreparedStatement ps = c.prepareStatement(
                                 "INSERT INTO plan_claim (sheet_id, plan_id, claim_date, claim_id) VALUES (?, ?, ?, ?)")) {
                             ps.setString(1, sheet);
@@ -216,7 +239,7 @@ public final class PlanController {
                             ps.setLong(4, claimId);
                             ps.executeUpdate();
                         }
-                        made.add(new Made(person, v, lateEntry));
+                        made.add(new Made(on, person, v, lateEntry));
                     }
                 }
                 c.commit();
@@ -228,9 +251,9 @@ public final class PlanController {
             }
         }
         for (Made m : made) {
-            ClaimController.addedAudit(sheet, user, m.person(), m.claim());
+            ClaimController.addedAudit(m.sheet(), user, m.person(), m.claim());
             if (m.lateEntry()) {
-                ClaimController.audit("LATE_ENTRY", sheet, user, m.person(), m.claim(), null);
+                ClaimController.audit("LATE_ENTRY", m.sheet(), user, m.person(), m.claim(), null);
             }
         }
         ctx.json(Map.of("made", made.size()));
@@ -400,7 +423,7 @@ public final class PlanController {
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT pl.id, pl.person_id, pl.amount, pl.start_date, pl.every_days, pl.month_day, pl.end_date,"
-                        + " (SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = pl.id)"
+                        + " (SELECT COUNT(*) FROM plan_claim pc WHERE pc.plan_id = pl.id), pl.target_sheet"
                         + " FROM plan pl JOIN person p ON p.id = pl.person_id AND p.sheet_id = pl.sheet_id"
                         + " WHERE pl.sheet_id = ? ORDER BY pl.id")) {
             ps.setString(1, sheet);
@@ -409,11 +432,37 @@ public final class PlanController {
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
                             rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), today,
-                            pauses(c, rs.getLong(1)), changes(c, rs.getLong(1))));
+                            pauses(c, rs.getLong(1)), changes(c, rs.getLong(1)), rs.getString(9)));
                 }
             }
         }
         return out;
+    }
+
+    /** The id of the person on the sheet whose name is {@code name} (compared as names are); null when none. */
+    private static Long personNamed(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(TRIM(?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
+    /** Whether {@code target} is one of the sheet's descendants (its parent, or its parent's, and so on, is the sheet). */
+    private static boolean isDescendant(String sheet, String target) throws SQLException {
+        try (Connection p = Database.primary().getConnection()) {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (String at = SettingsController.parent(p, target); at != null && seen.add(at);
+                    at = SettingsController.parent(p, at)) {
+                if (at.equals(sheet)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     private static String personName(Connection c, String sheet, long personId) throws SQLException {

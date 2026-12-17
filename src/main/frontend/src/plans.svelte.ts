@@ -1,4 +1,5 @@
-// The active sheet's plans: each a person's amount, start date, every N days or monthly on a day
+// The active sheet's plans (each may name a descendant sheet whose person of the same name gets
+// its claims): each a person's amount, start date, every N days or monthly on a day
 // of the month (1 to 31), and end date.
 // Generating makes the plans' DRAFT claims for the plan dates up to the end and the sheet's today
 // that a plan has not made yet; each plan counts how many claims it has made so far, and lists its
@@ -6,7 +7,7 @@
 import { getJson, postJson } from './api/http';
 import { loadPeople } from './people.svelte';
 
-export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; nextDates: string[]; paused: boolean; changes: PlanChange[] };
+export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; nextDates: string[]; paused: boolean; changes: PlanChange[]; sheet: string };
 
 /** One change of a plan's amount, made on the sheet's today. */
 export type PlanChange = { date: string; amount: string };
@@ -29,7 +30,7 @@ export function plansOf(personId: number): Plan[] {
   return plans.list.filter((p) => p.personId === personId);
 }
 
-export type PlanFields = { amount: string; start: string; every: string; day: string; end: string };
+export type PlanFields = { amount: string; start: string; every: string; day: string; end: string; sheet: string };
 
 /** Add a plan to the person; the server refuses a bad amount or interval and an end before the start. */
 export async function addPlan(sheet: string, personId: number, f: PlanFields): Promise<void> {
@@ -39,6 +40,7 @@ export async function addPlan(sheet: string, personId: number, f: PlanFields): P
     every: f.every.trim(),
     day: f.day.trim(),
     end: f.end.trim(),
+    sheet: f.sheet.trim(),
   });
   plans.list.push(created);
 }

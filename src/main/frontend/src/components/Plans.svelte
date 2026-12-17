@@ -10,6 +10,7 @@
   let every = $state('');
   let day = $state('');
   let end = $state('');
+  let target = $state('');
   let error = $state('');
   let adding = $state(false);
 
@@ -46,12 +47,13 @@
     error = '';
     adding = true;
     try {
-      await addPlan(sheet, person.id, { amount, start, every, day, end });
+      await addPlan(sheet, person.id, { amount, start, every, day, end, sheet: target });
       amount = '';
       start = '';
       every = '';
       day = '';
       end = '';
+      target = '';
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -72,6 +74,7 @@
           every <span data-testid="plan-every">{pl.every}</span> days
         {/if}
         to <span data-testid="plan-end">{pl.end}</span>,
+        {#if pl.sheet}on sheet <span data-testid="plan-sheet">{pl.sheet}</span>,{/if}
         made <span data-testid="plan-generated">{pl.generated}</span>;
         next <span data-testid="plan-next-dates">{pl.nextDates.join(', ')}</span>;
         paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
@@ -96,6 +99,7 @@
     <label>every <input data-testid="plan-form-every" bind:value={every} /> days</label>
     <label>or monthly on day <input data-testid="plan-form-day" placeholder="1 to 31" bind:value={day} /></label>
     <label>end <input data-testid="plan-form-end" placeholder="YYYY-MM-DD" bind:value={end} /></label>
+    <label>for sheet <input data-testid="plan-form-sheet" placeholder="a descendant sheet id (blank: this sheet)" bind:value={target} /></label>
     <button type="submit" data-testid="plan-form-submit" disabled={adding}>Add plan</button>
     {#if error}<p role="alert" data-testid="plan-error">{error}</p>{/if}
   </form>
