@@ -1,0 +1,32 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5ff07e61..46ccb442 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -973,6 +973,9 @@
+         <span>score <span data-testid="person-score">{personScore(p, session.today)}</span></span>
+         <span>band <span data-testid="person-band">{scoreBand(personScore(p, session.today), settings.scoreMid, settings.scoreHigh)}</span></span>
+         <span>open <span data-testid="person-open-total">{fig(money(openCents(p)))}</span></span>
++        {#each ['OPEN', 'SETTLED'] as st (st)}
++          <span>{st.toLowerCase()} claims <span data-testid="person-claims-{st}-count">{p.claims.filter((c) => c.status === st).length}</span></span>
++        {/each}
+         <span>cut <span data-testid="person-cut-total">{fig(personCutTotal(p.id))}</span></span>
+         {#each periods.list as pd (pd.id)}
+           <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{fig(money(personPeriodDue(pd, p)))}</span></span>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e52ce771..8f15ce3c 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -244,11 +244,11 @@ export function retired(p: Person): boolean {
+ }
+ 
+ /** The person's timeline: one line per dated thing about them, in date order; on one date their
+- *  grade changes, then claims (in the order added), then holds, then retirements, then unretirements. */
++ *  grade changes, then claims (as listed, newest first), then holds, then retirements, then unretirements. */
+ export function timeline(p: Person): string[] {
+   const items: { date: string; rank: number; line: string }[] = [];
+   for (const g of p.grades ?? []) items.push({ date: g.from, rank: 0, line: `${g.from} grade ${g.grade}` });
+-  for (const c of [...(p.claims ?? [])].reverse()) {
++  for (const c of p.claims ?? []) {
+     items.push({ date: c.date, rank: 1, line: `${c.date} claim ${c.amount} ${c.status}` });
+   }
+   for (const h of p.holds ?? []) {
