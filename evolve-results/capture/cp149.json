@@ -1,0 +1,64 @@
+{
+  "checkpoint": 149,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp149_period-claim-cap",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "19fe2cdf09bc21e3a978bbec4651d45300b6646f",
+  "reset_sha": "",
+  "preagent_sha": "276858120d9c796d6935628f7e9d5ba8bdb87537",
+  "prev_sha": "276858120d9c796d6935628f7e9d5ba8bdb87537",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0391178000000003,
+    "input_tokens": 46,
+    "output_tokens": 11956,
+    "cache_read_tokens": 1198109,
+    "cache_creation_tokens": 70024,
+    "num_turns": 24,
+    "duration_ms": 253332,
+    "duration_api_ms": 134017,
+    "model": "claude-opus-5-5",
+    "session_id": "600166f0-ea64-47f1-9616-e07056b45948",
+    "stop_reason": "success",
+    "result_text": "I've added the per-person cap on open claims to periods, and all 4 tests in the e2e spec pass (`bin/e2e`). One gap: the spec never actually hits the cap when opening a claim. Its only cap refusal is a cap of `0` rejected on the period form. So the refusal when opening a claim is written but no test exercises it.\n\n**What changed**\n- **Stored data:** a new migration, `V82__period_claim_cap.sql`, adds a `claim_cap` column to periods. It holds a whole number of at least 1, or nothing for no cap. Cloning a sheet copies it along with the rest of the period.\n- **Adding a period:** the form has a new cap field (`period-form-cap`), and each period row shows its cap (`period-cap`, blank when there is none). A blank cap means no cap. `0`, negatives and non-numbers are refused, on screen and on the server, with the form's usual error. `PERIOD_ADDED` gets `cap=<n>` at the end of the line only when a cap was given. Generated monthly periods have no cap.\n- **Opening a claim:** the check sits in the one place that handles every claim status change, so it covers opening a single claim and the bulk-open button. When the claim falls in a capped period and the person already has that many OPEN or PENDING claims in it, opening is refused. A single open shows the error on the claim; a bulk open counts it as refused. Either way nothing is written to the store or the audit file.\n\n**Worth knowing**\n- A claim belongs to a period by its due-by date (fixed when the claim is created), which is how the app already assigns claims to periods. So a claim dated near the end of a period can count against the next one.\n- While checking the cap, the server locks the period's row until the open is saved. That way two people opening claims for the same person at the same moment can't both slip past the limit.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0391178000000003,
+        "num_turns": 24,
+        "duration_ms": 253332,
+        "duration_api_ms": 134017,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp149.agent.jsonl",
+  "agent_diff_file": "cp149.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
