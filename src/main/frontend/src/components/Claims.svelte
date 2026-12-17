@@ -8,7 +8,7 @@
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
     openedBy: string | null; // the user who opened it; none for a draft; a voided claim keeps it
     stated: boolean; // bound to a figure by its person's last statement
-    statedDue: string | null; // the figure it was bound to; null when unbound or it had none
+    statedDue: string | null; // the figure it was bound to; null when unbound or it had none; 'n/a' when bound to none (its rate had ended)
     corrects: string | null; // a correction (a negative amount): the number of the settled claim it corrects
     listOrder: number; // its place in the list: the highest is listed first (a moved claim takes a new one)
     dueBy: string; // the date it is due by (yyyy-mm-dd), fixed when it was created from its grade's terms
@@ -59,6 +59,8 @@
     const halfUp = rounding < late.policyDate;
     let figure: number;
     // A PENDING claim is not bound by a statement: it shows its live figure.
+    // A claim bound to n/a (its rate had ended) has no figure, nor a late charge to add to.
+    if (claim.stated && claim.statedDue === 'n/a' && claim.status !== 'PENDING') return null;
     if (claim.stated && claim.statedDue !== null && claim.status !== 'PENDING') {
       figure = cents(claim.statedDue);
     } else {

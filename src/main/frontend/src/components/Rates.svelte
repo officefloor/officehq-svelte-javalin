@@ -1,12 +1,14 @@
 <script lang="ts" module>
   export type Grade = 'A' | 'B' | 'C';
   // `from` is the date the rate applies from (yyyy-mm-dd); null when it applies from the start.
-  export type Rate = { grade: Grade; from: string | null; pct: string };
+  // `to` is the date it applies through; null (or absent) when it has no end.
+  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null };
   export const grades: Grade[] = ['A', 'B', 'C'];
 
   /**
    * The percent of the grade's rate in force on `date`: the one whose from-date is the latest on or
-   * before it (a rate with no from-date applies from the start); undefined when none applies.
+   * before it (a rate with no from-date applies from the start); undefined when none applies, or when
+   * that rate's to-date is before `date`.
    */
   export function rateOn(rates: Rate[], grade: Grade, date: string): string | undefined {
     let best: Rate | undefined;
@@ -14,7 +16,8 @@
       if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
       if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
     }
-    return best?.pct;
+    if (best === undefined || (best.to != null && best.to < date)) return undefined;
+    return best.pct;
   }
 
   // A grade a person has from a date (yyyy-mm-dd); `from` is null for the first, which applies from the start.
@@ -52,6 +55,7 @@
   let formGrade = $state<Grade>('A');
   let formPct = $state('');
   let formFrom = $state('');
+  let formTo = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -74,14 +78,24 @@
       formError = 'Type a from-date as yyyy-mm-dd, or leave it empty for from the start.';
       return;
     }
+    const to = formTo.trim();
+    if (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      formError = 'Type a to-date as yyyy-mm-dd, or leave it empty for no end.';
+      return;
+    }
+    if (to && from && to < from) {
+      formError = 'The to-date cannot be before the from-date.';
+      return;
+    }
     const path = base;
     saving = true;
     try {
-      const saved = await postJson<Rate>(path, { grade: formGrade, pct, from });
+      const saved = await postJson<Rate>(path, { grade: formGrade, pct, from, to });
       if (path === base) {
         onset(saved);
         formPct = '';
         formFrom = '';
+        formTo = '';
       }
     } catch {
       if (path === base) formError = 'The rate could not be set.';
@@ -111,6 +125,10 @@
       From
       <input data-testid="rate-form-from" placeholder="yyyy-mm-dd (empty: from the start)" bind:value={formFrom} oninput={() => (formError = '')} />
     </label>
+    <label>
+      To
+      <input data-testid="rate-form-to" placeholder="yyyy-mm-dd (empty: no end)" bind:value={formTo} oninput={() => (formError = '')} />
+    </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}
   </form>
@@ -133,7 +151,7 @@
     {#each sorted as r (`${r.grade}-${r.from ?? 'start'}`)}
       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
         <span>{r.grade}</span> {r.from === null ? 'from the start' : `from ${r.from}`}:
-        <span data-testid="rate-pct">{r.pct}</span>%
+        <span data-testid="rate-pct">{r.pct}</span>%{#if r.to}, through <span data-testid="rate-to">{r.to}</span>{/if}
       </li>
     {/each}
   </ul>

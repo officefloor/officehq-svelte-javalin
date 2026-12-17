@@ -92,7 +92,7 @@ public final class ClaimController {
             String due, // the due frozen when it was settled; null when none was frozen
             String openedBy, // the user who opened it; null for a draft or a voided claim
             boolean stated, // bound to a figure by its person's last statement
-            String statedDue, // the figure it was bound to; null when unbound or it had none
+            String statedDue, // the figure it was bound to; null when unbound or it had none; "n/a" when bound to none (its rate had ended)
             String corrects, // the number of the claim it corrects; null for an ordinary claim
             long listOrder, // its place in the list: the highest is listed first
             String dueBy, // the date it is due by, fixed when it was created
@@ -173,14 +173,14 @@ public final class ClaimController {
     }
 
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, list_order, due_by";
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, list_order, due_by, stated_na";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim claim(ResultSet rs) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
-                rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
+                rs.getBoolean(10), rs.getBoolean(15) ? NA : money(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
                 rs.getDate(14).toLocalDate().toString());
     }
 
@@ -408,11 +408,11 @@ public final class ClaimController {
             BigDecimal pct;
             LocalDate roundOn;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by, c.stated_na "
                             + "FROM claim c JOIN person p ON p.id = c.person_id "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
-                            + "AND r2.from_key <= c.claim_date) "
+                            + "AND r2.from_key <= c.claim_date) AND (r.to_date IS NULL OR r.to_date >= c.claim_date) "
                             + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -423,7 +423,7 @@ public final class ClaimController {
                     current = new Claim(claimId, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                             rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
                             rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(10),
-                            rs.getBoolean(11), money(rs.getBigDecimal(12)), rs.getString(13), rs.getLong(15),
+                            rs.getBoolean(11), rs.getBoolean(17) ? NA : money(rs.getBigDecimal(12)), rs.getString(13), rs.getLong(15),
                             rs.getDate(16).toLocalDate().toString());
                     person = rs.getString(6);
                     pct = rs.getBigDecimal(9);
@@ -456,6 +456,7 @@ public final class ClaimController {
             boolean freezes = t == Transition.SETTLE || t == Transition.APPROVE;
             BigDecimal frozen = !freezes
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
+                    : boundNa(current) ? null // bound to n/a: nothing to freeze, nor a late charge to add to
                     : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.dueBy()),
                             boundFigure(current) != null
                                     ? boundFigure(current)
@@ -539,7 +540,7 @@ public final class ClaimController {
                         throw new NotFoundResponse("no such claim on this sheet");
                     }
                     current = claim(rs);
-                    from = rs.getString(15);
+                    from = rs.getString(16);
                 }
             }
             String to = personName(c, sheet, toId);
@@ -562,7 +563,7 @@ public final class ClaimController {
                 listOrder = rs.getLong(1);
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, list_order = ? "
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, list_order = ? "
                             + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
                 ps.setLong(1, toId);
                 ps.setLong(2, listOrder);
@@ -667,8 +668,16 @@ public final class ClaimController {
      * (a pending claim shows its live figure).
      */
     private static BigDecimal boundFigure(Claim claim) {
-        return claim.stated() && claim.statedDue() != null && !"PENDING".equals(claim.status())
+        return claim.stated() && claim.statedDue() != null && !boundNa(claim) && !"PENDING".equals(claim.status())
                 ? new BigDecimal(claim.statedDue()) : null;
+    }
+
+    /** The figure a claim bound to none shows. */
+    static final String NA = "n/a";
+
+    /** Whether a statement bound the claim to n/a (its rate had ended), and it still shows that. */
+    private static boolean boundNa(Claim claim) {
+        return claim.stated() && NA.equals(claim.statedDue()) && !"PENDING".equals(claim.status());
     }
 
     /** Whether a claim of this status is open: OPEN, or PENDING a steward's approval. */

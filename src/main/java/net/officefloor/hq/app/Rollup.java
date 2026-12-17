@@ -96,7 +96,7 @@ public final class Rollup {
         return all;
     }
 
-    private record Rate(LocalDate from, BigDecimal pct) { // from: null applies from the start
+    private record Rate(LocalDate from, LocalDate to, BigDecimal pct) { // from: null applies from the start; to: null has no end
     }
 
     private static LocalDate key(Rate r) {
@@ -113,7 +113,10 @@ public final class Rollup {
                 best = r;
             }
         }
-        return best == null ? null : best.pct();
+        if (best == null || (best.to() != null && best.to().isBefore(date))) {
+            return null; // none in force, or the one that would apply has ended
+        }
+        return best.pct();
     }
 
     /**
@@ -129,7 +132,7 @@ public final class Rollup {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by FROM claim c "
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
                         + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c")
                         + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
@@ -140,7 +143,8 @@ public final class Rollup {
                     LocalDate date = rs.getDate(3).toLocalDate();
                     String grade = PersonController.gradeOn(grades.getOrDefault(rs.getLong(1), List.of()), date);
                     BigDecimal figure = figure(rs.getBigDecimal(2), date, rs.getBigDecimal(4),
-                            rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates.getOrDefault(grade, List.of()), floor,
+                            rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rs.getBoolean(5) && rs.getBoolean(10),
+                            rates.getOrDefault(grade, List.of()), floor,
                             rs.getString(7), rs.getDate(9).toLocalDate(), late,
                             rounding.mode(rs.getDate(8).toLocalDate()));
                     if (figure != null) {
@@ -159,7 +163,7 @@ public final class Rollup {
     static String claimDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -170,7 +174,8 @@ public final class Rollup {
                 String grade = PersonController.gradeOn(
                         PersonController.grades(c, sheet).getOrDefault(rs.getLong(1), List.of()), date);
                 BigDecimal figure = figure(rs.getBigDecimal(2), date, rs.getBigDecimal(4),
-                        rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates(c, sheet).getOrDefault(grade, List.of()),
+                        rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rs.getBoolean(5) && rs.getBoolean(10),
+                        rates(c, sheet).getOrDefault(grade, List.of()),
                         SettingsController.floor(c, sheet), rs.getString(7), rs.getDate(9).toLocalDate(),
                         ClaimController.Late.of(c, sheet),
                         ClaimController.Rounding.of(c, sheet).mode(rs.getDate(8).toLocalDate()));
@@ -181,27 +186,31 @@ public final class Rollup {
 
     /**
      * A counting claim's figure: its frozen due, else its bound figure, else its live due, with the late
-     * charge of an overdue OPEN claim on top; null for none.
+     * charge of an overdue OPEN claim on top; null for none (also when a statement bound it to n/a).
      */
-    private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound,
+    private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound, boolean boundNa,
             List<Rate> gradeRates, BigDecimal floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode) {
         if (settled != null) {
             return settled;
         }
         // A PENDING claim is not bound by a statement: it shows its live figure.
+        if (boundNa && !"PENDING".equals(status)) {
+            return null; // bound to n/a (its rate had ended): no figure, nor a late charge to add to
+        }
         BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.liveDue(amount, rateOn(gradeRates, date), floor, mode);
         return late.withCharge(status, dueBy, base, mode);
     }
 
     private static Map<String, List<Rate>> rates(Connection c, String sheet) throws SQLException {
         Map<String, List<Rate>> rates = new HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, from_date, pct FROM rate WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     java.sql.Date from = rs.getDate(2);
                     rates.computeIfAbsent(rs.getString(1), g -> new ArrayList<>())
-                            .add(new Rate(from == null ? null : from.toLocalDate(), rs.getBigDecimal(3)));
+                            .add(new Rate(from == null ? null : from.toLocalDate(),
+                                    rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), rs.getBigDecimal(3)));
                 }
             }
         }
@@ -237,7 +246,7 @@ public final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by FROM claim c "
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
                         + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c"))) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -251,7 +260,7 @@ public final class Rollup {
                     BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
                     a.claimed = a.claimed.add(amount);
                     LocalDate date = rs.getDate(3).toLocalDate();
-                    BigDecimal figure = figure(amount, date, settled, bound,
+                    BigDecimal figure = figure(amount, date, settled, bound, rs.getBoolean(5) && rs.getBoolean(10),
                             rates.getOrDefault(PersonController.gradeOn(a.grades, date), List.of()), floor, rs.getString(7), rs.getDate(9).toLocalDate(), late,
                             rounding.mode(rs.getDate(8).toLocalDate()));
                     if (figure != null) {
