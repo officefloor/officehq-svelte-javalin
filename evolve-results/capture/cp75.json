@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8bb52d5465ed6f7480d74f2e5ee91ac870dbc963",
+  "reset_sha": "",
+  "preagent_sha": "a398ccec5f0d123707d634bd083086ab876a09c8",
+  "prev_sha": "a398ccec5f0d123707d634bd083086ab876a09c8",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0367304,
+    "input_tokens": 8,
+    "output_tokens": 836,
+    "cache_read_tokens": 243153,
+    "cache_creation_tokens": 1786,
+    "num_turns": 3,
+    "duration_ms": 12548,
+    "duration_api_ms": 117719,
+    "model": "claude-opus-5-5",
+    "session_id": "3db92221-fe5b-4618-b007-547b9de5d9c9",
+    "stop_reason": "success",
+    "result_text": "Bulk grading is in, and all 4 tests in the acceptance spec pass with `bin/e2e`. You can now tick people on the list, pick a grade and a from-date, and press one button to give them all that grade; the screen then shows how many were changed.\n\n**How it behaves:**\n- People are always handled in list order, whatever order they were ticked in.\n- Each person gets exactly what saving the person form would give them: the grade from that date, with today's date if it's left blank. Each one writes its own `PERSON_EDITED` line, followed by that person's own `ROLLUP` and `TOTALS` lines.\n- It works like an edit in other ways too. It raises each person's version, so someone with that person's editor open elsewhere gets the usual \"someone else has saved this person\" refusal. And, as in the form, a blank from-date with a grade the person already has records no new grade but still writes `PERSON_EDITED`.\n- The whole batch is all-or-nothing. If the grade or date is invalid, or someone isn't on the sheet, nothing is stored or audited and an error appears by the button. Viewers, archived sheets and as-of screens are refused by the existing checks, which apply to every endpoint.\n- After a successful run the ticks and the from-date are cleared, so the next batch starts fresh. Reloading the sheet clears them too.\n\n**Where the changes are:**\n- **Server:** a new `bulkGrade` handler in `PersonController.java`, registered in `Application.java` at `POST /api/sheets/{id}/bulk-grade`.\n- **Front end:** in `People.svelte`, a `person-select` checkbox on each row, plus a bar above the table with `bulk-grade`, `bulk-grade-from`, `bulk-grade-apply`, the `bulk-graded` count, and an error that uses the `person-error` test id the test helper expects.\n\nNo database migration was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0367304,
+        "num_turns": 3,
+        "duration_ms": 12548,
+        "duration_api_ms": 117719,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,201 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2686c783..8bc1cb73 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -91,6 +91,14 @@
+   let settleResult = $state<{ settled: number; refused: number } | null>(null);
+   let settleError = $state('');
+   let bulkSettling = $state(false);
++  // The people ticked for a bulk grade, by person id; the grade and from-date (blank: the sheet's
++  // today) to give them; the last bulk grade's count, cleared while the next one runs.
++  let selectedPeople = $state<Record<number, boolean>>({});
++  let bulkGradeValue = $state<Grade>('A');
++  let bulkGradeFrom = $state('');
++  let bulkGraded = $state<number | null>(null);
++  let bulkGradeError = $state('');
++  let bulkGrading = $state(false);
+   // Retired people are kept (their settled and statement-bound claims count in every total; their other open
+   // ones too until their retirement date is reached) but listed only when asked for.
+   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
+@@ -377,6 +385,35 @@
+     }
+   }
+ 
++  // Gives every ticked person the chosen grade from the chosen date; the server grades them in list
++  // order, each as the person form would, and refuses the whole change if it cannot.
++  async function bulkGrade(): Promise<void> {
++    if (bulkGrading) return;
++    bulkGraded = null;
++    bulkGradeError = '';
++    const ids = shownPeople.filter((p) => selectedPeople[p.id]).map((p) => p.id);
++    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-grade`;
++    const sheetPath = base;
++    bulkGrading = true;
++    try {
++      const result = await postJson<{ graded: number; people: Person[] }>(path, {
++        ids,
++        grade: bulkGradeValue,
++        from: bulkGradeFrom,
++      });
++      if (sheetPath !== base) return;
++      const byId = new Map(result.people.map((p) => [p.id, p]));
++      people = people.map((p) => byId.get(p.id) ?? p);
++      selectedPeople = {};
++      bulkGradeFrom = '';
++      bulkGraded = result.graded;
++    } catch {
++      if (sheetPath === base) bulkGradeError = 'The people could not be graded.';
++    } finally {
++      bulkGrading = false;
++    }
++  }
++
+   async function quickAdd(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (quickSaving) return; // a second submit before the first has answered
+@@ -604,6 +641,9 @@
+     bulkError = '';
+     settleResult = null;
+     settleError = '';
++    selectedPeople = {};
++    bulkGraded = null;
++    bulkGradeError = '';
+     resetForm();
+     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath)])
+       .then(([list, claimList, rateRows, periodRows, patronRows, watchIds]) => {
+@@ -806,13 +846,27 @@
+     {#if settleError}<p data-testid="bulk-settle-error">{settleError}</p>{/if}
+   </div>
+ 
++  <div data-testid="bulk-people">
++    <select data-testid="bulk-grade" aria-label="Grade for the selected people" bind:value={bulkGradeValue}
++      onchange={() => (bulkGradeError = '')}>
++      {#each grades as g (g)}<option value={g}>{g}</option>{/each}
++    </select>
++    <input data-testid="bulk-grade-from" placeholder="yyyy-mm-dd (empty: today)" aria-label="Grade from"
++      bind:value={bulkGradeFrom} oninput={() => (bulkGradeError = '')} />
++    <button type="button" data-testid="bulk-grade-apply" onclick={bulkGrade} disabled={bulkGrading}>Grade selected people</button>
++    {#if bulkGraded !== null}<span>Graded <strong data-testid="bulk-graded">{bulkGraded}</strong></span>{/if}
++    {#if bulkGradeError}<p data-testid="person-error">{bulkGradeError}</p>{/if}
++  </div>
++
+   <table data-testid="people-list">
+     <thead>
+-      <tr><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
++      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+       {#each shownPeople as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
++          <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
++            bind:checked={selectedPeople[person.id]} onchange={() => (bulkGradeError = '')} /></td>
+           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
+           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
+           <td data-testid="person-terms">{person.terms ?? ''}</td>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 6ffb65c4..313c10b7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -70,6 +70,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
++            config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f1764bfe..42f288b4 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -415,6 +415,90 @@ public final class PersonController {
+         ctx.json(saved);
+     }
+ 
++    record BulkGradeResult(int graded, List<Person> people) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/bulk-grade {ids, grade, from} — give the chosen people a grade together,
++     * in list order, each exactly as saving the person form with that grade and from-date would
++     * (the from-date blank: the sheet's today), with its PERSON_EDITED line and its rollup lines.
++     * All in one change: a refusal (an unknown grade or date, or a person not on the sheet) changes
++     * nothing. Answers how many were graded and the people as they now are.
++     */
++    public static void bulkGrade(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        Object rawGrade = body.get("grade");
++        String grade = rawGrade == null ? "" : rawGrade.toString().trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("grade must be A, B or C");
++        }
++        Object rawFrom = body.get("from");
++        String fromText = rawFrom == null ? "" : rawFrom.toString().trim();
++        LocalDate from = null;
++        if (!fromText.isEmpty()) {
++            try {
++                from = LocalDate.parse(fromText);
++            } catch (DateTimeParseException e) {
++                throw new BadRequestResponse("from must be a date (yyyy-mm-dd)");
++            }
++        }
++        if (!(body.get("ids") instanceof List<?> raw) || raw.isEmpty()) {
++            throw new BadRequestResponse("ids must be a non-empty list of person ids");
++        }
++        java.util.Set<Long> chosen = new java.util.HashSet<>();
++        for (Object o : raw) {
++            try {
++                chosen.add(Long.valueOf(String.valueOf(o).trim()));
++            } catch (NumberFormatException e) {
++                throw new BadRequestResponse("ids must be a list of person ids");
++            }
++        }
++        LocalDate gradeFrom = from;
++        List<Person> graded = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            List<Long> ordered = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id FROM person WHERE sheet_id = ? ORDER BY id FOR UPDATE")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        if (chosen.contains(rs.getLong(1))) {
++                            ordered.add(rs.getLong(1));
++                        }
++                    }
++                }
++            }
++            if (ordered.size() != chosen.size()) {
++                throw new NotFoundResponse("no such person on this sheet");
++            }
++            LocalDate today = SheetController.today(c, sheet);
++            List<String> lines = new ArrayList<>();
++            List<Person> result = new ArrayList<>();
++            for (long personId : ordered) {
++                Person was = find(c, sheet, personId);
++                if (gradeFrom != null || !grade.equals(gradeOn(was.grades(), today))) {
++                    recordGrade(c, personId, gradeFrom != null ? gradeFrom : today, grade);
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++                    ps.setLong(1, personId);
++                    ps.setString(2, sheet);
++                    ps.executeUpdate();
++                }
++                Person after = find(c, sheet, personId);
++                lines.add(Audit.change("PERSON_EDITED", sheet, user, "name=" + after.name(), "grade=" + after.grade()));
++                lines.addAll(Rollup.lines(c, sheet, user, before));
++                before = Rollup.now(c, sheet);
++                result.add(after);
++            }
++            Audit.recordAndCommit(c, lines);
++            return result;
++        });
++        ctx.json(new BulkGradeResult(graded.size(), graded));
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/retire {from} — retire the person from a date (the
+      * sheet's today when blank). It does not change the person's version: an open editor stays valid.
