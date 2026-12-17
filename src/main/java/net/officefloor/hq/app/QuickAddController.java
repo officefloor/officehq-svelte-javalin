@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The quick-add bar: a name and an amount make a DRAFT claim with that amount, dated the sheet's
+ * The quick-add bar: a name and an amount make a DRAFT claim with that amount, dated the sheet's entry date while set, otherwise its
  * today, with an empty note, for the person of that name (compared without regard to case). When
  * no one on the sheet has the name, the person is added first with grade A. Every rule of adding a
  * person and adding a claim applies, and the whole quick-add is one change: when any part is
@@ -50,7 +50,7 @@ public final class QuickAddController {
                 lines.addAll(Rollup.withLines(PersonController.addedLine(sheet, user, person), c, sheet, user, before));
                 before = Rollup.now(c, sheet);
             }
-            ClaimController.Fields f = new ClaimController.Fields(amount, SheetController.today(c, sheet), "");
+            ClaimController.Fields f = new ClaimController.Fields(amount, SettingsController.entryDefault(c, sheet), "");
             ClaimController.Claim claim = ClaimController.insert(c, sheet, user, person.id(), f);
             lines.addAll(Rollup.withLines(ClaimController.addedLines(f, claim, sheet, user, person.name()), c, sheet, user, before));
             Audit.recordAndCommit(c, lines);

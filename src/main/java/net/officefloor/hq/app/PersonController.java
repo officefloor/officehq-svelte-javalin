@@ -423,7 +423,7 @@ public final class PersonController {
      * in list order, each exactly as saving the person form with that grade and from-date would
      * (the from-date blank: the sheet's today), with its PERSON_EDITED line and its rollup lines.
      * All in one change: a refusal (an unknown grade or date, or a person not on the sheet) changes
-     * nothing. Answers how many were graded and the people as they now are.
+     * nothing. Answers how many were graded and the people as they now are; a viewer's grades no one.
      */
     public static void bulkGrade(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
@@ -453,6 +453,13 @@ public final class PersonController {
                 chosen.add(Long.valueOf(String.valueOf(o).trim()));
             } catch (NumberFormatException e) {
                 throw new BadRequestResponse("ids must be a list of person ids");
+            }
+        }
+        // A viewer's bulk grade goes through with nothing done: no one is graded.
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user)) {
+                ctx.json(new BulkGradeResult(0, List.of()));
+                return;
             }
         }
         LocalDate gradeFrom = from;

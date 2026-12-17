@@ -41,7 +41,8 @@ import java.util.regex.Pattern;
  * numbering ({@code period-numbering-from}) numbers claims opened within their period from a date
  * (yyyy-mm-dd) on, or is off when blank. The grace days ({@code grace-days}: a whole number, blank for off,
  * not dated) close every open period whose to-date plus the grace days is before a new today
- * ({@link PeriodController#autoClose}). A role is assigned to a user name: {@code clerk} (the default for any
+ * ({@link PeriodController#autoClose}). The entry date ({@code entry-date}: a date, blank for off, not dated) is,
+ * while set, the default date of a new claim in place of the sheet's today ({@link #entryDefault}). A role is assigned to a user name: {@code clerk} (the default for any
  * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
  * nothing (see {@link #refuseViewer}).
  */
@@ -73,7 +74,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold) { // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate) { // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -148,6 +149,7 @@ public final class SettingsController {
             LocalDate numbering = periodNumberingFrom(c, sheet);
             String numberingFrom = numbering == null ? "" : numbering.toString();
             Integer grace = graceDays(c, sheet);
+            LocalDate entry = entryDate(c, sheet);
             List<Role> roles = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -174,7 +176,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString()));
         }
     }
 
@@ -195,7 +197,7 @@ public final class SettingsController {
             setGraceDays(ctx, sheet, user, text);
             return;
         }
-        if (key.equals("policy-date") || key.equals("period-numbering-from")) {
+        if (key.equals("policy-date") || key.equals("period-numbering-from") || key.equals("entry-date")) {
             setUndated(ctx, sheet, user, key, text);
             return;
         }
@@ -311,9 +313,9 @@ public final class SettingsController {
         }
     }
 
-    /** Save the policy date or the period numbering date: a date, or blank. Neither is dated. */
+    /** Save the policy date, the period numbering date or the entry date: a date, or blank. None is dated. */
     private static void setUndated(Context ctx, String sheet, String user, String key, String text) throws SQLException {
-        String column = key.equals("policy-date") ? "policy_date" : "period_numbering_from";
+        String column = key.equals("policy-date") ? "policy_date" : key.equals("entry-date") ? "entry_date" : "period_numbering_from";
         Object value;
         String shown;
         if (text.isEmpty()) {
@@ -538,6 +540,26 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's entry date as set; null when blank (off: a new claim defaults to the sheet's today). */
+    static LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                java.sql.Date d = rs.getDate(1);
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The default date of a new claim: the entry date while it is set, otherwise the sheet's today. */
+    static LocalDate entryDefault(Connection c, String sheet) throws SQLException {
+        LocalDate entry = entryDate(c, sheet);
+        return entry != null ? entry : SheetController.today(c, sheet);
+    }
+
     /** The sheet's policy date as set; null when blank (the sheet's today stands in). */
     static LocalDate policyDate(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
@@ -567,7 +589,7 @@ public final class SettingsController {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
+        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-grade")) {
             return;
         }
         String user = ctx.header("X-User");

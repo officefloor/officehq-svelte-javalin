@@ -244,7 +244,7 @@ public final class ClaimController {
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         Claim claim = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
-            Fields f = fields(ctx, SheetController.today(c, sheet));
+            Fields f = fields(ctx, SettingsController.entryDefault(c, sheet));
             String person = personName(c, sheet, personId);
             refuseUnlessCorrects(c, sheet, personId, f);
             Claim added = insert(c, sheet, user, personId, f);

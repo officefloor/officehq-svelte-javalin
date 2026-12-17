@@ -13,7 +13,7 @@ import java.util.Map;
 /**
  * The paste box: lines of {@code name,amount,date,note} each add a DRAFT claim, in order, for the
  * person of that name on the sheet (compared as names are compared). The date may be blank (the
- * sheet's today) and the note may hold commas or be absent. Blank lines are skipped. Every line is
+ * sheet's entry date while set, else its today) and the note may hold commas or be absent. Blank lines are skipped. Every line is
  * checked with the claim form's rules (a paste names no correction, so a negative amount is
  * refused) and the whole paste is one change: when any line is refused (404 for an unknown name)
  * nothing is stored and nothing is written to the audit file. Otherwise each claim is written as
@@ -37,7 +37,7 @@ public final class PasteController {
         Object rawText = ctx.bodyAsClass(Map.class).get("text");
         List<String[]> lines = lines(rawText == null ? "" : rawText.toString());
         Result result = Database.transaction(c -> {
-            LocalDate today = SheetController.today(c, sheet);
+            LocalDate defaultDate = SettingsController.entryDefault(c, sheet);
             List<PersonController.Person> people = new ArrayList<>();
             List<ClaimController.Fields> fields = new ArrayList<>();
             for (String[] line : lines) {
@@ -49,7 +49,7 @@ public final class PasteController {
                 body.put("amount", line[1]);
                 body.put("date", line[2]);
                 body.put("note", line[3]);
-                ClaimController.Fields f = ClaimController.fields(body, today);
+                ClaimController.Fields f = ClaimController.fields(body, defaultDate);
                 ClaimController.refuseUnlessCorrects(c, sheet, person.id(), f);
                 people.add(person);
                 fields.add(f);
