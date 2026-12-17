@@ -14,6 +14,7 @@
     dueBy: string; // the date it is due by (yyyy-mm-dd), fixed when it was created from its grade's terms
     log: string[]; // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
     deferredUntil: string | null; // the date it is deferred until (yyyy-mm-dd); null when never deferred
+    proofs: number; // its proofs count: one with a due above the proof threshold on its date needs one to be settled or approved
   };
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
@@ -244,6 +245,8 @@
             ? `Only a steward can ${action} a pending claim.`
             : e instanceof HttpError && e.status === 423
             ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 422 && (action === 'settle' || action === 'approve')
+            ? `The claim's due is above the proof threshold; add a proof before it can be ${DONE[action]}.`
             : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(claim, today)
             ? `The claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
             : e instanceof HttpError && e.status === 409
@@ -281,6 +284,28 @@
             : e instanceof HttpError && (e.status === 422 || e.status === 400)
             ? 'A claim can only be deferred to a date after today.'
             : 'The claim could not be deferred.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // Raise the claim's proofs count by one; the server refuses a SETTLED or VOID claim, and one in a closed period.
+  async function addProof(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/proof`, {});
+      if (path === base) onsaved(saved);
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim cannot gain a proof.`
+            : 'The proof could not be added.';
     } finally {
       changing.delete(claim.id);
     }
@@ -417,7 +442,9 @@
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span>
-      <span data-testid="claim-deferred-until">{deferred(claim, today) ? claim.deferredUntil : ''}</span>
+      <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
+      <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
+      <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-approve" onclick={() => changeStatus(claim, 'approve')}>Approve</button>

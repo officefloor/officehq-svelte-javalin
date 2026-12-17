@@ -2,7 +2,7 @@
   import { getJson, postJson } from '../api/http';
   import { START_FLOOR, START_LATE_PCT, type Dated } from './Claims.svelte';
 
-  // The sheet's settings (the clerk limit, the cap, the floor, the terms, each grade's own terms and the late percent) and the roles assigned to user names. A
+  // The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, each grade's own terms and the late percent) and the roles assigned to user names. A
   // name with no role listed is a clerk. `loaded` changes on every sheet load, so the settings are
   // re-read. `cap` is bound by the owner: the most a person's due-total may be ('' for none). `floor` is bound by the owner: the least a claim's live due may be. `terms` is bound
   // too: the days after a claim's date by which it is due (a grade with terms of its own uses
@@ -30,7 +30,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[]; dated: Record<string, Dated> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[]; dated: Record<string, Dated> };
 
   const ROLES = ['clerk', 'steward'];
   const GRADES = ['A', 'B', 'C'];
@@ -39,7 +39,7 @@
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   // The dated settings, each with a from-date input of its own.
-  const DATED = ['clerk-limit', 'cap', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct'];
+  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct'];
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromInput = $state<Record<string, string>>({});
 
@@ -51,6 +51,10 @@
   let limitTouched = false;
   let capInput = $state('');
   let capTouched = false;
+  // The proof threshold in force on the sheet's today ('' for none): a claim whose due is above the one in force on its date needs a proof to be settled.
+  let proofThreshold = $state('');
+  let thresholdInput = $state('');
+  let thresholdTouched = false;
   let floorInput = $state('');
   let floorTouched = false;
   let termsInput = $state('');
@@ -86,6 +90,9 @@
     cap = '';
     capInput = '';
     capTouched = false;
+    proofThreshold = '';
+    thresholdInput = '';
+    thresholdTouched = false;
     floorTouched = false;
     termsInput = '';
     termsTouched = false;
@@ -127,6 +134,8 @@
           roles = s.roles;
           if (!limitTouched) limitInput = s.clerkLimit ?? '';
           if (!capTouched) capInput = s.cap;
+          proofThreshold = s.proofThreshold;
+          if (!thresholdTouched) thresholdInput = s.proofThreshold;
           if (!floorTouched) floorInput = s.floor;
           if (!termsTouched) termsInput = String(s.terms);
           gradeTerms = Object.fromEntries(GRADES.map((g) => [g, s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g])]));
@@ -150,6 +159,11 @@
     const capValue = capInput.trim();
     if (capValue !== '' && !LIMIT.test(capValue)) {
       settingsError = 'Type the cap as a number with up to two decimals, or leave it blank for no cap.';
+      return;
+    }
+    const thresholdValue = thresholdInput.trim();
+    if (thresholdValue !== '' && !LIMIT.test(thresholdValue)) {
+      settingsError = 'Type the proof threshold as a number with up to two decimals, or leave it blank for none.';
       return;
     }
     if (!LIMIT.test(floorValue) && (floorTouched || floorValue !== '')) {
@@ -194,6 +208,7 @@
     const changes: { key: string; value: string; from?: string }[] = [];
     if (limitTouched || dated('clerk-limit') || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
     if (capTouched || dated('cap') || capValue !== cap) changes.push({ key: 'cap', value: capValue });
+    if (thresholdTouched || dated('proof-threshold') || thresholdValue !== proofThreshold) changes.push({ key: 'proof-threshold', value: thresholdValue });
     if (floorValue !== '' && (floorTouched || dated('floor') || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || dated('terms') || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
     for (const g of GRADES) {
@@ -220,6 +235,10 @@
           cap = saved.value;
           capInput = saved.value;
           capTouched = false;
+        } else if (saved.key === 'proof-threshold') {
+          proofThreshold = saved.value;
+          thresholdInput = saved.value;
+          thresholdTouched = false;
         } else if (saved.key === 'terms') {
           terms = Number(saved.value);
           termsInput = saved.value;
@@ -347,6 +366,26 @@
     </label>
     <span>Now: <strong data-testid="setting-cap-current">{cap}</strong>{cap === '' ? 'no cap' : ''}</span>
     {@render fromField('cap')}
+    <label>
+      Proof threshold
+      <input
+        data-testid="setting-proof-threshold"
+        inputmode="decimal"
+        placeholder="blank: none"
+        bind:value={thresholdInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          thresholdTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          thresholdTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-proof-threshold-current">{proofThreshold}</strong>{proofThreshold === '' ? 'none' : ''}</span>
+    {@render fromField('proof-threshold')}
     <label>
       Floor
       <input
