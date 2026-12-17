@@ -79,10 +79,11 @@
   /**
    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
    * last statement bound it to, otherwise its amount at the rate of the grade the person had on the
-   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's), at least the sheet's floor in force on the claim's date (`floor`,
-   * its dated floors); null (n/a) when none is there. An overdue OPEN claim gains the late percent of that
-   * figure for every full 30 days it is overdue, rounded like a due and added on top; a statement
-   * never binds that charge, so it follows the sheet's today. Both roundings are half up when the
+   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's); null (n/a)
+   * when none is there. An overdue OPEN claim gains the late percent of that figure for every full 30
+   * days it is overdue, rounded like a due and added on top; then the floor in force on the claim's date
+   * (`floor`, its dated floors) is applied last: the due is the greater of the two. A statement binds
+   * only the rate figure, never the charge or the floor. A correction has neither. Both roundings are half up when the
    * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
    */
   export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: Dated, late: Late, rounding: string): number | null {
@@ -99,10 +100,12 @@
       const rate = grade === undefined ? undefined : rateOn(rates, grade, claim.date);
       if (rate === undefined) return null;
       const amount = cents(claim.amount);
-      const due = dueCents(amount, rate, halfUp);
-      figure = amount < 0 ? due : Math.max(due, cents(valueOn(floor, claim.date, START_FLOOR))); // a correction has no floor
+      figure = dueCents(amount, rate, halfUp);
     }
-    return figure + lateCents(claim, figure, late, halfUp);
+    // A correction has neither floor nor late charge.
+    if (cents(claim.amount) < 0) return figure;
+    // The floor is applied last: the greater of the floor and the figure with its late charge.
+    return Math.max(figure + lateCents(claim, figure, late, halfUp), cents(valueOn(floor, claim.date, START_FLOOR)));
   }
 
   /** The days from one date (yyyy-mm-dd) to another. */

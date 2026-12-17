@@ -538,16 +538,18 @@ public final class ClaimController {
             // Re-settling freezes the figure the claim would have today as an open claim bound by
             // no statement: today's rates, grades, floor and late charge.
             BigDecimal frozen = t == Transition.RESETTLE
-                    ? Late.of(c, sheet).withCharge("OPEN", LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
-                            liveDue(new BigDecimal(current.amount()), pct, SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode), mode)
+                    ? Late.of(c, sheet).live("OPEN", LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
+                            new BigDecimal(current.amount()), due(new BigDecimal(current.amount()), pct, mode),
+                            SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode)
                     : !freezes
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
                     : boundNa(current) ? null // bound to n/a: nothing to freeze, nor a late charge to add to
-                    : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
+                    : Late.of(c, sheet).live(current.status(), LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
+                            new BigDecimal(current.amount()),
                             boundFigure(current) != null
                                     ? boundFigure(current)
-                                    : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode),
-                            mode);
+                                    : due(new BigDecimal(current.amount()), pct, mode),
+                            SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode);
             // Proof threshold: a claim whose due is above the threshold in force on its date cannot be
             // settled or approved without a proof; this comes before the clerk limit (never PENDING).
             if (freezes && frozen != null) {
@@ -1029,13 +1031,6 @@ public final class ClaimController {
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 
-    /** A claim's live due: its due at the percent, but at least the floor (the sheet's in force on its date); null without a rate. */
-    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode mode) {
-        BigDecimal due = due(amount, pct, mode);
-        // A correction (a negative amount) has no floor.
-        return due == null || floor == null || amount.signum() < 0 ? due : due.max(floor.setScale(2));
-    }
-
     /**
      * SQL for the date a claim (aliased {@code c}) rounds by: the date of the claim it corrects for a
      * correction, otherwise its own date.
@@ -1089,6 +1084,19 @@ public final class ClaimController {
                 }
             }
             return figure.add(charge);
+        }
+
+        /**
+         * A non-settled claim's due: its figure (the rate figure, or the one a statement bound) with its
+         * late charge on top, but at least the floor (the sheet's in force on its date), applied last.
+         * A correction (a negative amount) has neither floor nor charge. Null stays null.
+         */
+        BigDecimal live(String status, LocalDate date, LocalDate dueBy, BigDecimal amount, BigDecimal figure, BigDecimal floor, RoundingMode mode) {
+            if (figure == null || amount.signum() < 0) {
+                return figure;
+            }
+            BigDecimal charged = withCharge(status, date, dueBy, figure, mode);
+            return floor == null ? charged : charged.max(floor.setScale(2));
         }
     }
 

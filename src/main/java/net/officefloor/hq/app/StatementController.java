@@ -23,11 +23,12 @@ import java.util.Map;
  * does not count (nor an open one dated within one of the person's holds, unless already bound) is left
  * unbound (live again).
  *
- * <p>A statement binds the figure under any late charge, never the charge itself: an overdue claim's
- * charge keeps following the sheet's today ({@link ClaimController.Late}).
+ * <p>A statement binds the rate figure, under any late charge and floor, never the charge or the floor
+ * themselves: an overdue claim's charge keeps following the sheet's today ({@link ClaimController.Late}),
+ * and the floor in force on the claim's date is applied last, on top of the bound figure and its charge.
  *
- * <p>The due-total is the sum of the counting claims' figures, each overdue OPEN claim's with its late
- * charge on top, held to the sheet's cap; n/a (not capped) when the person's grade has no
+ * <p>The due-total is the sum of the counting claims' dues, each overdue OPEN claim's with its late
+ * charge on top and each unsettled one at least the floor, held to the sheet's cap; n/a (not capped) when the person's grade has no
  * rate on the sheet's today and no counting claim has a figure (frozen, bound or live). The STATEMENT line is
  * {@code name=<name> due-total=<due-total> claims=<count of counting claims>}.
  */
@@ -96,14 +97,16 @@ public final class StatementController {
                         BigDecimal figure = settled != null ? settled
                                 : bound != null ? bound
                                 : na ? null
-                                : ClaimController.liveDue(rs.getBigDecimal(3), rs.getBigDecimal(7), floor.moneyOn(rs.getDate(8).toLocalDate()), mode);
+                                : ClaimController.due(rs.getBigDecimal(3), rs.getBigDecimal(7), mode); // the rate figure, unfloored
                         if (figure == null && rs.getBoolean(13)) {
                             na = true; // a rate had started for its date, so the one that would apply has ended
                         }
                         if (figure != null) {
                             kept = true;
                         }
-                        BigDecimal charged = late.withCharge(status, rs.getDate(8).toLocalDate(), rs.getDate(10).toLocalDate(), figure, mode);
+                        BigDecimal charged = settled != null ? settled
+                                : late.live(status, rs.getDate(8).toLocalDate(), rs.getDate(10).toLocalDate(), rs.getBigDecimal(3), figure,
+                                        floor.moneyOn(rs.getDate(8).toLocalDate()), mode);
                         if (charged != null) {
                             total = total.add(charged);
                         }
