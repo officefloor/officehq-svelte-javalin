@@ -1,0 +1,93 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7e14283a..4d1429ff 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -65,7 +65,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/grades/retire", change(GradeController::retire));
+             config.routes.post("/api/sheets/{id}/grades", change(GradeController::add));
+             // Rollup.tracked, and each person's figures recorded after their own change as well.
+-            config.routes.post("/api/sheets/{id}/grades/merge", change(Rollup.tracked(GradeController::merge)));
++            // Not Rollup.tracked: it takes the lock and records each person's figures itself.
++            config.routes.post("/api/sheets/{id}/grades/merge", change(GradeController::merge));
+             config.routes.get("/api/sheets/{id}/tags", AsOf.view(ClaimController::tags));
+             config.routes.post("/api/sheets/{id}/holidays", change(Rollup.tracked(HolidayController::create)));
+             // Read from the store as it is now, filtered by the as-of date itself (NoteController.get).
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index 4127ee73..4d5d5410 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -100,7 +100,8 @@ public final class GradeController {
+      * POST /api/sheets/{id}/grades/merge — body {@code {"from", "into"}}; only a steward. Writes
+      * GRADE_MERGED, then gives every person whose grade in force on the sheet's today is the merged
+      * grade the other from the sheet's today, each exactly as the person form would (PERSON_EDITED and
+-     * the figures it moved), in list order. The same grade twice, or a retired grade to merge into, is
++     * the figures it moved), in list order; each one's move is then made retroactive — every grade
++     * record of theirs on the merged grade becomes the other — followed by the figures that moved. The same grade twice, or a retired grade to merge into, is
+      * refused. Answers how many people were moved.
+      */
+     public static void merge(Context ctx) throws SQLException {
+@@ -133,7 +134,18 @@ public final class GradeController {
+                 }
+             }
+             Audit.change("GRADE_MERGED", sheet, by, "from=" + from, "into=" + into);
+-            int merged = PersonController.gradeEach(ctx, sheet, by, moving, into, null);
++            int merged = 0;
++            for (long personId : moving) {
++                if (PersonController.gradeEach(ctx, sheet, by, List.of(personId), into, null) == 0) {
++                    continue;
++                }
++                merged++;
++                // Retroactive: every grade record of theirs on the merged grade becomes the other,
++                // so all their claims, whatever their date, use its rates, terms and thresholds.
++                Rollup.Snapshot before = Rollup.snapshot(sheet);
++                PersonController.regradeAll(sheet, personId, from, into);
++                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
++            }
+             ctx.json(Map.of("merged", merged));
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 5093b17c..82997923 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -263,6 +263,40 @@ public final class PersonController {
+         return graded;
+     }
+ 
++    /**
++     * Rewrites every grade record of the person on {@code from} — their first grade and each dated
++     * grade — to {@code into}, so the person is on {@code into} for all dates on which they were on
++     * {@code from}. Frozen figures and figures bound by a statement are kept as they were.
++     */
++    static void regradeAll(String sheet, long personId, String from, String into) throws SQLException {
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person SET grade = ? WHERE id = ? AND sheet_id = ? AND grade = ?")) {
++                    ps.setString(1, into);
++                    ps.setLong(2, personId);
++                    ps.setString(3, sheet);
++                    ps.setString(4, from);
++                    ps.executeUpdate();
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE person_grade SET grade = ? WHERE person_id = ? AND grade = ?")) {
++                    ps.setString(1, into);
++                    ps.setLong(2, personId);
++                    ps.setString(3, from);
++                    ps.executeUpdate();
++                }
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++        }
++    }
++
+     /** The ids of the sheet's people, in list order, whose grade in force on the date is the grade. */
+     static List<Long> onGrade(Connection c, String sheet, String grade, LocalDate on) throws SQLException {
+         List<Long> out = new ArrayList<>();
