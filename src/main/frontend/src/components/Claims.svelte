@@ -184,9 +184,9 @@
     formError = '';
   }
 
-  type Action = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+  type Action = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
   const DONE: Record<Action, string> = {
-    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided',
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided', resettle: 're-settled',
   };
 
   async function changeStatus(claim: Claim, action: Action): Promise<void> {
@@ -212,6 +212,8 @@
             ? 'You opened this claim, so someone else must settle it.'
             : e instanceof HttpError && e.status === 403 && claim.openedBy === session.user && action === 'approve'
             ? 'You opened this claim, so another steward must approve it.'
+            : e instanceof HttpError && e.status === 403 && action === 'resettle'
+            ? 'Only a steward can re-settle a claim.'
             : e instanceof HttpError && e.status === 403
             ? `Only a steward can ${action} a pending claim.`
             : e instanceof HttpError && e.status === 423
@@ -361,6 +363,7 @@
         bind:value={rejectReasons[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-reject" onclick={() => changeStatus(claim, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" onclick={() => changeStatus(claim, 'void')}>Void</button>
+      <button type="button" data-testid="claim-resettle" onclick={() => changeStatus(claim, 'resettle')}>Re-settle</button>
       <select data-testid="claim-reassign-to" aria-label="Move to" bind:value={reassignTo[claim.id]}
         onchange={() => delete actionErrors[claim.id]}>
         <option value="">Move to…</option>

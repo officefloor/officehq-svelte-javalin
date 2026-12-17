@@ -75,6 +75,11 @@ import java.util.regex.Pattern;
  * rounded like any claim, with no floor and no late charge. It is numbered, opened and settled like
  * any claim and counts in every total.
  *
+ * <p>Re-settling: a steward re-settles a SETTLED claim ({@code resettle}), freezing it again at the
+ * figure it would have today as an open claim bound by no statement (today's rates, grades, floor and
+ * late charge). Anyone else is refused (403), any other status (409), a claim in a closed period
+ * (423). Its status log gains a SETTLED line; CLAIM_RESETTLED ends {@code old=<previous> new=<new>}.
+ *
  * <p>Reassigning: a steward can move a DRAFT, OPEN or PENDING claim to another person ({@link #reassign}).
  *
  * <p>A claim dated inside a closed period cannot be added, edited, opened, settled or voided, nor
@@ -306,6 +311,7 @@ public final class ClaimController {
         SETTLE(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"), // or PENDING (CLAIM_PENDING) above the clerk limit
         APPROVE(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
         REJECT(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
+        RESETTLE(List.of("SETTLED"), "SETTLED", "CLAIM_RESETTLED"), // a steward re-freezes a settled claim
         VOID(List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED");
 
         final List<String> from;
@@ -320,7 +326,7 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, approve, reject or void a claim.
+     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle, approve, reject, void or re-settle a claim.
      * Rejecting takes {reason} (required).
      */
     public static void changeStatus(Context ctx) throws SQLException {
@@ -466,6 +472,9 @@ public final class ClaimController {
             if ((t == Transition.APPROVE || t == Transition.REJECT) && !steward) {
                 throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
             }
+            if (t == Transition.RESETTLE && !steward) {
+                throw new ForbiddenResponse("only a steward can re-settle a claim");
+            }
             if (t == Transition.APPROVE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("the user who opened a claim cannot approve it");
             }
@@ -478,7 +487,12 @@ public final class ClaimController {
             // Approving freezes a PENDING claim's live figure (a statement does not bind it while pending).
             RoundingMode mode = Rounding.of(c, sheet).mode(roundOn);
             boolean freezes = t == Transition.SETTLE || t == Transition.APPROVE;
-            BigDecimal frozen = !freezes
+            // Re-settling freezes the figure the claim would have today as an open claim bound by
+            // no statement: today's rates, grades, floor and late charge.
+            BigDecimal frozen = t == Transition.RESETTLE
+                    ? Late.of(c, sheet).withCharge("OPEN", LocalDate.parse(current.dueBy()),
+                            liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet), mode), mode)
+                    : !freezes
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
                     : boundNa(current) ? null // bound to n/a: nothing to freeze, nor a late charge to add to
                     : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.dueBy()),
@@ -515,6 +529,9 @@ public final class ClaimController {
                     "person=" + person, "amount=" + current.amount(), "date=" + current.date()), number);
             if (freezes && "SETTLED".equals(to)) {
                 line += " due=" + (frozen == null ? "n/a" : frozen.toPlainString());
+            }
+            if (t == Transition.RESETTLE) {
+                line += " old=" + (current.due() == null ? NA : current.due()) + " new=" + (frozen == null ? NA : frozen.toPlainString());
             }
             if (t == Transition.REJECT) {
                 line += " reason=" + reason;
