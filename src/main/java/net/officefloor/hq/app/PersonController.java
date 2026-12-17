@@ -1272,6 +1272,86 @@ public final class PersonController {
         ctx.json(Map.of("retired", retired));
     }
 
+    /** The body of a bulk hold: the ticked people, the from-date (blank: today) and to-date (blank: open-ended). */
+    public record BulkHoldRequest(List<Long> personIds, String from, String to) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/hold — body {@code {"personIds": [...], "from": ..., "to": ...}}:
+     * gives each selected person, in list order, a hold from the from-date (blank: the sheet's
+     * today) to the to-date (blank: open-ended) exactly as the row's hold would. Each is its own
+     * change, followed by the figures it moved. Dates the row would refuse refuse the whole request
+     * (400); a viewer's, or an archived sheet's, holds no one. Answers how many were held.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Audit.user(ctx);
+        BulkHoldRequest body = ctx.bodyAsClass(BulkHoldRequest.class);
+        java.util.Set<Long> selected = new java.util.HashSet<>(
+                body == null || body.personIds() == null ? List.of() : body.personIds());
+        if (selected.isEmpty()) {
+            throw new BadRequestResponse("Tick the people to hold.");
+        }
+        String rawFrom = body.from() == null ? "" : body.from().trim();
+        String rawTo = body.to() == null ? "" : body.to().trim();
+        LocalDate givenFrom = rawFrom.isEmpty() ? null : parseDate(rawFrom, "Enter the hold's from-date as YYYY-MM-DD.");
+        LocalDate to = rawTo.isEmpty() ? null : parseDate(rawTo, "Enter the hold's to-date as YYYY-MM-DD.");
+        LocalDate from;
+        try (Connection c = Database.dataSource().getConnection()) {
+            from = givenFrom != null ? givenFrom : SheetController.today(c, sheet);
+        }
+        if (to != null && to.isBefore(from)) {
+            throw new BadRequestResponse("The hold's to-date cannot be before its from-date.");
+        }
+        if (Viewer.is(ctx) || Archive.is(ctx)) {
+            ctx.json(Map.of("held", 0)); // a viewer's, or an archived sheet's, bulk action does nothing
+            return;
+        }
+        int held = 0;
+        // Its own lock and snapshots (not Rollup.tracked), so each person's figures follow them.
+        synchronized (Rollup.lock(sheet)) {
+            List<Long> ordered = new ArrayList<>();
+            try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (selected.contains(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+            for (long personId : ordered) {
+                Rollup.Snapshot before = Rollup.snapshot(sheet);
+                String name;
+                try (Connection c = Database.dataSource().getConnection()) {
+                    try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, personId);
+                        ps.setString(2, sheet);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next()) {
+                                continue;
+                            }
+                            name = rs.getString(1);
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
+                        ps.setLong(1, personId);
+                        ps.setDate(2, Date.valueOf(from));
+                        ps.setDate(3, to == null ? null : Date.valueOf(to));
+                        ps.executeUpdate();
+                    }
+                }
+                held++;
+                Audit.change("PERSON_HELD", sheet, user, "name=" + name, "from=" + from);
+                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+            }
+        }
+        ctx.json(Map.of("held", held));
+    }
+
     /** The body of a move: {@code "up"} or {@code "down"}. */
     public record MoveRequest(String direction) {
     }

@@ -829,6 +829,23 @@ export async function bulkRetire(sheet: string, date: string): Promise<number> {
   return retired;
 }
 
+/** Hold the ticked people together from `from` (blank: the sheet's today) to `to` (blank:
+ *  open-ended): the server holds each, in list order, as the row's hold would. Re-reads the people
+ *  and unticks every person. Answers how many were held. */
+export async function bulkHold(sheet: string, from: string, to: string): Promise<number> {
+  if (selection.people.length === 0) throw new Error('Tick the people to hold.');
+  const f = from.trim();
+  const t = to.trim();
+  if (f && !DATE.test(f)) throw new Error("Enter the hold's from-date as YYYY-MM-DD.");
+  if (t && !DATE.test(t)) throw new Error("Enter the hold's to-date as YYYY-MM-DD.");
+  if (f && t && t < f) throw new Error("The hold's to-date cannot be before its from-date.");
+  const { held } = await postJson<{ held: number }>(`/api/sheets/${encodeURIComponent(sheet)}/people/hold`,
+    { personIds: selection.people, from: f, to: t });
+  selection.people = [];
+  await loadPeople(sheet);
+  return held;
+}
+
 /** Quick-add: a DRAFT claim of `amount`, dated the sheet's today, for the person named `name`
  *  (added first with grade A when not on the sheet). The server answers the person as they are now. */
 export async function quickAdd(sheet: string, name: string, amount: string): Promise<void> {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, quickAdded, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, quickAdded, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, bulkHold, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, personScore, scoreBand, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { settings } from '../settings.svelte';
@@ -198,6 +198,31 @@
       bulkRetireError = (e as Error).message;
     } finally {
       bulkRetiring = false;
+    }
+  }
+
+  // Bulk hold: the from-date (blank: the sheet's today) and to-date (blank: open-ended) of the hold
+  // the ticked people get, and how many the last press held, cleared while the next one runs.
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  let heldCount = $state<number | null>(null);
+  let bulkHoldError = $state('');
+  let bulkHolding = $state(false);
+
+  async function holdSelected(): Promise<void> {
+    if (bulkHolding) return; // the last press has not answered yet
+    heldCount = null;
+    bulkHoldError = '';
+    personErrors = {}; // the press is the next action on every row
+    bulkHolding = true;
+    try {
+      heldCount = await bulkHold(sheet, bulkHoldFrom, bulkHoldTo);
+      bulkHoldFrom = '';
+      bulkHoldTo = '';
+    } catch (e) {
+      bulkHoldError = (e as Error).message;
+    } finally {
+      bulkHolding = false;
     }
   }
 
@@ -856,6 +881,24 @@
     </button>
     {#if retiredCount !== null}<span>retired <span data-testid="bulk-retired">{retiredCount}</span></span>{/if}
     {#if bulkRetireError}<p role="alert" data-testid="person-error">{bulkRetireError}</p>{/if}
+  </div>
+
+  <div>
+    <label>
+      Hold selected from
+      <input data-testid="bulk-hold-from" bind:value={bulkHoldFrom} placeholder="YYYY-MM-DD (blank: today)"
+        oninput={() => (bulkHoldError = '')} />
+    </label>
+    <label>
+      to
+      <input data-testid="bulk-hold-to" bind:value={bulkHoldTo} placeholder="YYYY-MM-DD (blank: open)"
+        oninput={() => (bulkHoldError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-hold" disabled={bulkHolding} onclick={holdSelected}>
+      Hold selected ({selection.people.length})
+    </button>
+    {#if heldCount !== null}<span>held <span data-testid="bulk-held">{heldCount}</span></span>{/if}
+    {#if bulkHoldError}<p role="alert" data-testid="person-error">{bulkHoldError}</p>{/if}
   </div>
 
   <PlanGenerate {sheet} />

@@ -104,6 +104,8 @@ public class Application {
             // Not Rollup.tracked: it takes the lock and records each person's figures itself.
             config.routes.post("/api/sheets/{id}/people/retire", AsOf.guard(PersonController::bulkRetire));
             // Not Rollup.tracked: it takes the lock and records each person's figures itself.
+            config.routes.post("/api/sheets/{id}/people/hold", AsOf.guard(PersonController::bulkHold));
+            // Not Rollup.tracked: it takes the lock and records each person's figures itself.
             config.routes.post("/api/sheets/{id}/people/import", change(PersonController::importPeople));
             config.routes.post("/api/sheets/{id}/people/{personId}", change(Rollup.tracked(PersonController::update)));
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", change(Rollup.tracked(PersonController::statement)));
