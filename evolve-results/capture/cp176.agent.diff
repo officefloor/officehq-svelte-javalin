@@ -1,0 +1,175 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 6a9f35ae..690865a7 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -19,8 +19,8 @@ export type Claim = { id: number; personId: number;
+   due: string | null;
+   /** The signed-in user who opened the claim; null until it is opened. */
+   openedBy: string | null;
+-  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a),
+-   *  whether OPEN, PENDING or SETTLED. */
++  /** Bound by the person's last statement: it then shows and totals `statedDue` (null: n/a), the
++   *  due as shown when bound (late charge and floor included), whether OPEN, PENDING or SETTLED. */
+   stated: boolean;
+   statedDue: string | null;
+   /** The due-by, fixed when the claim was created: its date plus its person's own terms, else their grade's then, else the sheet's then. */
+diff --git a/src/main/frontend/src/rates.svelte.ts b/src/main/frontend/src/rates.svelte.ts
+index 3da29f78..90d4e153 100644
+--- a/src/main/frontend/src/rates.svelte.ts
++++ b/src/main/frontend/src/rates.svelte.ts
+@@ -170,16 +170,18 @@ export function isCorrection(c: Claim): boolean {
+ 
+ /**
+  * A claim's due, in cents: the figure fixed when it was settled; else the greater of the floor in
+- * force on the claim's date and its figure plus its late charge, the figure being the rate figure
+- * its person's last statement bound it to (never while PENDING), else live at the rate of the
+- * grade its person has in force on the claim's date. A correction has no floor and no late
++ * force on the claim's date and its figure plus its late charge, the figure being live at the
++ * rate of the grade its person has in force on the claim's date; while its person's last statement
++ * binds it, the due that statement bound (as shown then, late charge and floor included). A correction has no floor and no late
+  * charge. Null with no figure.
+  */
+ export function claimDue(c: Claim, p: Person, candidate?: { grade: Grade; pct: string }): number | null {
+   if (c.due !== null) return cents(c.due);
+   const grade = gradeOn(p, c.date);
+   const pct = candidate !== undefined && candidate.grade === grade ? candidate.pct : claimRateOn(grade, c.date, c.added);
+-  const figure = bound(c) ? (c.statedDue === null ? null : cents(c.statedDue)) : dueCents(cents(c.amount), pct, halfUp(roundingDate(c, p)));
++  // A statement binds the due as shown then, late charge and floor included: it stays as it is.
++  if (bound(c)) return c.statedDue === null ? null : cents(c.statedDue);
++  const figure = dueCents(cents(c.amount), pct, halfUp(roundingDate(c, p)));
+   if (figure === null) return null;
+   if (isCorrection(c)) return figure;
+   return Math.max(figure + lateCents(c, figure, session.today), cents(floorOn(c.date)));
+@@ -192,11 +194,10 @@ function daysBetween(from: string, to: string): number {
+ 
+ /**
+  * A claim's late charge, in cents: when it is overdue, for each full 30 days overdue, the late
+- * percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its figure (the
+- * bound figure when stated, else the live one) plus the charges of the boundaries before it
+- * (compounding), each rounded to the cent by the policy date, the
+- * charges added up; a boundary at 0.00 adds nothing. Never bound by a statement; frozen into the
+- * due when the claim is settled.
++ * percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of its live figure
++ * plus the charges of the boundaries before it (compounding), each rounded to the cent by the
++ * policy date, the charges added up; a boundary at 0.00 adds nothing. A statement binds it into
++ * the claim's due as shown; frozen into the due when the claim is settled.
+  */
+ export function lateCents(c: Claim, figureCents: number, today: string | null): number {
+   if (c.waived || !overdue(c, today) || today === null || isCorrection(c)) return 0;
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index fe9026c6..3495462a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -620,8 +620,7 @@ public final class ClaimController {
+         if (t == Transition.OPEN && (note == null || note.trim().isEmpty())) {
+             BigDecimal noteThreshold = SettingsController.noteThresholdOn(c, sheet, claimDate);
+             if (noteThreshold != null) {
+-                BigDecimal figure = figure(c, sheet, claimId);
+-                BigDecimal live = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
++                BigDecimal live = shown(c, sheet, claimId, correction, status, claimDate, dueBy);
+                 if (live != null && live.compareTo(noteThreshold) > 0) {
+                     throw new ConflictResponse("A claim due above the note threshold (" + money(noteThreshold)
+                             + ") needs a note before it can be opened.");
+@@ -638,8 +637,7 @@ public final class ClaimController {
+         if (t == Transition.OPEN) {
+             BigDecimal reviewThreshold = SettingsController.reviewThresholdOn(c, sheet, claimDate);
+             if (reviewThreshold != null) {
+-                BigDecimal figure = figure(c, sheet, claimId);
+-                BigDecimal live = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
++                BigDecimal live = shown(c, sheet, claimId, correction, status, claimDate, dueBy);
+                 toReview = live != null && live.compareTo(reviewThreshold) > 0;
+             }
+         }
+@@ -654,15 +652,15 @@ public final class ClaimController {
+         if (t == Transition.REVIEW) {
+             number = nextNumber(c, sheet, dueBy);
+         }
+-        // Settling fixes the claim's due at the figure it has then: the one a statement bound it
+-        // to, else the rate its person's grade has for the claim's date (none when no rate applies).
+-        // The late charge it has then, and the floor applied last, are frozen in with it.
++        // Settling fixes the claim's due at the figure it has then: the due a statement bound it
++        // to (its late charge and floor included), else the rate its person's grade has for the
++        // claim's date (none when no rate applies) with the late charge it has then, and the floor
++        // applied last, frozen in with it.
+         // Approving fixes it the same way, at the (live) figure it has at that moment.
+         BigDecimal due = null;
+         if (t == Transition.SETTLE || t == Transition.APPROVE) {
+-            BigDecimal figure = figure(c, sheet, claimId);
+-            // A correction has no late charge.
+-            due = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
++            // A correction has no late charge; a bound claim's due is the one its statement bound.
++            due = shown(c, sheet, claimId, correction, status, claimDate, dueBy);
+             // A claim due above the proof threshold in force on its date needs a proof first;
+             // checked before the clerk limit, so such a claim never goes to PENDING.
+             // The threshold is that of its person's grade on its date when one is set, else the sheet's.
+@@ -1686,7 +1684,7 @@ public final class ClaimController {
+         }
+     }
+ 
+-    /** The claim's figure now: its settled due, else its bound figure when stated, else live. */
++    /** The claim's figure now: its settled due, else its bound due when stated, else live (before late charge and floor). */
+     static BigDecimal figureOf(Connection c, String sheet, Claim claim) throws SQLException {
+         if (claim.due() != null) {
+             return new BigDecimal(claim.due());
+@@ -1713,8 +1711,13 @@ public final class ClaimController {
+         }
+     }
+ 
+-    /** The claim's figure now, ignoring a settled due: its bound figure when stated, else live. */
+-    private static BigDecimal figure(Connection c, String sheet, long claimId) throws SQLException {
++    /**
++     * The claim's due as shown now, ignoring a settled due: the due a statement bound it to when
++     * stated (as shown then, its late charge and floor included), else live with its late charge
++     * and floor (a correction has neither).
++     */
++    private static BigDecimal shown(Connection c, String sheet, long claimId, boolean correction, String status,
++            LocalDate claimDate, LocalDate dueBy) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT stated, stated_due FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+@@ -1726,7 +1729,8 @@ public final class ClaimController {
+                 }
+             }
+         }
+-        return currentDue(c, sheet, claimId);
++        BigDecimal figure = currentDue(c, sheet, claimId);
++        return correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
+     }
+ 
+     /**
+@@ -1944,8 +1948,15 @@ public final class ClaimController {
+         return total;
+     }
+ 
+-    /** As above; a correction has no late charge. */
++    /**
++     * As above; a correction has no late charge. A claim a statement binds (and no settling froze)
++     * takes none on top: its bound figure is its due as shown when bound, late charge and floor
++     * included, and no longer follows the sheet's today.
++     */
+     static BigDecimal withLate(BigDecimal figure, Late late, Claim claim) {
++        if (bound(claim) && claim.due() == null) {
++            return figure;
++        }
+         // A correction, and a voided claim that keeps the figure its settling froze, take no late charge or floor.
+         if (claim.amount().startsWith("-") || ("VOID".equals(claim.status()) && claim.due() != null)) {
+             return figure;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index edb06c69..afbd6249 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -789,10 +789,11 @@ public final class PersonController {
+             } else {
+                 figure = ClaimController.currentDue(c, sheet, claim.id());
+             }
++            // The statement binds the due as shown, late charge and floor included (a figure an
++            // earlier statement bound stays as it is): it no longer follows the sheet's today.
++            figure = ClaimController.withLate(figure, late, claim);
+             if (figure != null) {
+-                // The statement binds the figure; its total shows the late charge on top, which
+-                // keeps following the sheet's today.
+-                total = total.add(ClaimController.withLate(figure, late, claim));
++                total = total.add(figure);
+                 fixed = true;
+             }
+             figures.put(claim.id(), figure);
