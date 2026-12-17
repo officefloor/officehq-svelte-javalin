@@ -114,8 +114,9 @@ public final class SheetController {
 
     /**
      * The figures of the sheet's descendants (the sheets naming it as their parent, theirs, and so
-     * on; the sheet itself left out), each sheet's figures as that sheet shows them, added up: the
-     * number of people, the due-total and the overdue-total; per grade the due-totals of the people
+     * on; the sheet itself left out): per person of them, their due-total ("n/a" when none), their
+     * overdue-total and their name and aliases as names are compared (the screen trims and counts
+     * over the whole tree); each sheet's figures as that sheet shows them, added up: per grade the due-totals of the people
      * on it (retired people left out; none counted as 0); per status the count of claims in it. The
      * screen adds the sheet's own. The
      * family is the tree as it is now; as of a date ({@code asOf}), every sheet of it is taken as it
@@ -152,17 +153,14 @@ public final class SheetController {
                 }
             }
         }
-        int people = 0;
-        java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
-        java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
+        java.util.List<Map<String, Object>> members = new java.util.ArrayList<>();
         Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
         Map<String, Integer> statuses = new java.util.TreeMap<>();
         for (String child : found) {
             Rollup.Snapshot s = asOf == null ? Rollup.snapshot(child) : AsOf.snapshot(child, asOf);
-            people += s.people().size();
-            due = due.add(s.dueTotal());
-            overdue = overdue.add(s.overdueTotal());
             for (Rollup.Figures f : s.people().values()) {
+                members.add(Map.of("due", f.due(), "overdue", ClaimController.money(f.overdue()),
+                        "keys", java.util.List.copyOf(f.keys())));
                 if (!f.retired() && f.grade() != null) {
                     java.math.BigDecimal d = "n/a".equals(f.due()) ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(f.due());
                     grades.merge(f.grade(), d, java.math.BigDecimal::add);
@@ -172,8 +170,7 @@ public final class SheetController {
         }
         Map<String, String> gradeDue = new java.util.TreeMap<>();
         grades.forEach((g, d) -> gradeDue.put(g, ClaimController.money(d)));
-        return Map.of("people", people, "dueTotal", ClaimController.money(due),
-                "overdueTotal", ClaimController.money(overdue), "gradeDue", gradeDue, "statuses", statuses);
+        return Map.of("members", members, "gradeDue", gradeDue, "statuses", statuses);
     }
 
     /** The sheet's today: the date every date decision and default date on the sheet uses. */

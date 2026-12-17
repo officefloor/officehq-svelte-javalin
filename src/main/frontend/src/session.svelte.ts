@@ -30,11 +30,14 @@ export const session = $state<{ user: string | null; sheet: string | null; today
 
 type SheetResponse = { id: string; today: string; archived: boolean; parent: string; descendants?: Descendants };
 
-/** The figures of the sheet's descendants (the sheet itself left out), each sheet's as it shows them, added up. */
+/** One person of a descendant sheet: their due-total ('n/a' when none), overdue-total and their
+ *  name and aliases as names are compared. */
+export type Member = { due: string; overdue: string; keys: string[] };
+
+/** The figures of the sheet's descendants (the sheet itself left out). */
 export type Descendants = {
-  people: number;
-  dueTotal: string;
-  overdueTotal: string;
+  /** Every person of the descendant sheets. */
+  members: Member[];
   /** Per grade: the due-totals of the people on it (retired people left out), added up. */
   gradeDue: Record<string, string>;
   /** Per status: the count of claims in it. */
@@ -42,7 +45,7 @@ export type Descendants = {
 };
 
 function noDescendants(): Descendants {
-  return { people: 0, dueTotal: '0.00', overdueTotal: '0.00', gradeDue: {}, statuses: {} };
+  return { members: [], gradeDue: {}, statuses: {} };
 }
 
 /** Sign in by name; there is no password. */

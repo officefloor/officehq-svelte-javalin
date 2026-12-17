@@ -1,17 +1,46 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, money, cents, GRADES, gradeOn, retired } from '../people.svelte';
-  import { personDue } from '../rates.svelte';
+  import { people, money, cents, GRADES, gradeOn, retired, nameKey } from '../people.svelte';
+  import { personDue, overdueCents } from '../rates.svelte';
   import { session } from '../session.svelte';
-  import { STATUSES, sheetDueCents, sheetOverdueCents, statusCount } from '../totals';
+  import { STATUSES, statusCount, trimmedSum } from '../totals';
 
-  // The sheet and all its descendants: this sheet's own figures as the header shows them, plus
-  // its descendants' (each as that sheet shows it), added up. With no children, its own figures.
-  // As of a date, every sheet of the tree is taken as it stood then: the server's figures then include this sheet's own.
+  // The sheet and all its descendants. As of a date, every sheet of the tree is taken as it stood
+  // then: the server's figures then include this sheet's own.
   let own = $derived(session.asOf === null ? people.list : []);
-  let peopleCount = $derived(own.length + session.descendants.people);
-  let dueTotal = $derived(money(sheetDueCents(own, session.today) + cents(session.descendants.dueTotal)));
-  let overdueTotal = $derived(money(sheetOverdueCents(own, session.today) + cents(session.descendants.overdueTotal)));
+
+  // Every person of the tree: their due-total in cents (null: n/a), overdue in cents, and keys.
+  let members = $derived([
+    ...own.map((p) => ({
+      due: personDue(p, session.today),
+      overdue: overdueCents(p, session.today),
+      keys: [nameKey(p.name), ...p.aliases.map(nameKey)],
+    })),
+    ...session.descendants.members.map((m) => ({
+      due: m.due === 'n/a' ? null : cents(m.due),
+      overdue: cents(m.overdue),
+      keys: m.keys,
+    })),
+  ]);
+
+  // Each person once across the tree: people whose names or aliases match are one person.
+  let peopleCount = $derived.by(() => {
+    const parent = members.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    const byKey = new Map<string, number>();
+    members.forEach((m, i) => {
+      for (const k of m.keys) {
+        const j = byKey.get(k);
+        if (j === undefined) byKey.set(k, i);
+        else parent[find(i)] = find(j);
+      }
+    });
+    return members.filter((_, i) => find(i) === i).length;
+  });
+
+  // Trimmed once over every person of the tree (n/a is no figure).
+  let dueTotal = $derived(money(trimmedSum(members.map((m) => m.due).filter((d): d is number => d !== null))));
+  let overdueTotal = $derived(money(trimmedSum(members.map((m) => m.overdue))));
 
   // Per grade: the due-totals of the people on it on each sheet's today (retired people left out),
   // added up over the tree — as the summary shows them per sheet.

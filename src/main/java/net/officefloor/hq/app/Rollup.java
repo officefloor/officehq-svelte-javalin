@@ -36,7 +36,8 @@ public final class Rollup {
      * claims' dues; grade is the grade they have in force on the sheet's today; retired is whether
      * they are retired (from any date).
      */
-    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade, boolean retired) {
+    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade, boolean retired,
+            java.util.Set<String> keys) {
     }
 
     /** The sheet's figures: per person (in the order they were added), the totals, and per status the
@@ -143,6 +144,17 @@ public final class Rollup {
             ClaimController.Late late = ClaimController.late(c, sheet);
             Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, today);
             BigDecimal cap = SettingsController.cap(c, sheet);
+            // Per person: their name and aliases as names are compared (trimmed, lower-cased).
+            Map<Long, java.util.Set<String>> keys = new java.util.HashMap<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id, alias_key FROM person_alias WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        keys.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashSet<>()).add(rs.getString(2));
+                    }
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT p.id, p.name, " + PersonController.gradeOnSql("?")
                             + ", p.retired_from FROM person p WHERE p.sheet_id = ? ORDER BY COALESCE(p.list_pos, p.id)")) {
@@ -191,7 +203,7 @@ public final class Rollup {
                         due = SettingsController.capped(due, cap);
                         people.put(id, new Figures(rs.getString(2), claimed,
                                 none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade,
-                                rs.getDate(4) != null));
+                                rs.getDate(4) != null, personKeys(rs.getString(2), keys.get(id))));
                         claimedTotal = claimedTotal.add(claimed);
                         overdues.add(overdue);
                         if (!none) {
@@ -202,6 +214,15 @@ public final class Rollup {
             }
         }
         return new Snapshot(people, claimedTotal, trimmedSum(dues), trimmedSum(overdues), statuses);
+    }
+
+    private static java.util.Set<String> personKeys(String name, java.util.Set<String> aliases) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        out.add(PersonController.key(name));
+        if (aliases != null) {
+            out.addAll(aliases);
+        }
+        return out;
     }
 
     /** The figures added up; with three or more, the single highest and lowest are left out. */
