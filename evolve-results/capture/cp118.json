@@ -1,0 +1,64 @@
+{
+  "checkpoint": 118,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp118_import-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2b1530d0e082dac67e9cab1ba11d56c3b3c9cb6e",
+  "reset_sha": "",
+  "preagent_sha": "75dabb2d0787133d80d18e95e511b078753891e9",
+  "prev_sha": "75dabb2d0787133d80d18e95e511b078753891e9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5506558,
+    "input_tokens": 24,
+    "output_tokens": 7292,
+    "cache_read_tokens": 405039,
+    "cache_creation_tokens": 40464,
+    "num_turns": 12,
+    "duration_ms": 239133,
+    "duration_api_ms": 71377,
+    "model": "claude-opus-5-5",
+    "session_id": "0e5f11fd-0184-4c88-8368-74e028e5fe1d",
+    "stop_reason": "success",
+    "result_text": "You can now paste rates into a rate import box, and all 4 tests in `bin/e2e` pass.\n\n**How it behaves**\n- You paste one rate per line as `grade,rate,from,to`. The from and to dates can be left off or left blank, and blank lines are skipped.\n- Every line is checked against the rate form's rules before anything is set. If any line fails, or the box is empty, the error `import-rates-error` shows and nothing is stored or written to the audit file.\n- If every line passes, they are set in order, all in one database transaction. Each line replaces any rate for the same grade and from-date, and writes its own `RATE_SET` line followed by the ROLLUP/TOTALS lines it moves, the same as a form submit.\n- `import-rates-set` then shows how many rates were set. The count clears while an import is running, and the error clears when you type in the box or import again.\n\n**Server** (`RateController.java`)\n- The new endpoint is `POST /api/sheets/{id}/rates/import`, registered in `Application.java`.\n- I moved the rate form's checks and the save step out of the existing `set` handler into two helpers, `parse` and `apply`, so the single-rate form and the import share one copy of the logic. The form still works as before: same responses, same audit lines.\n- A refused import names the line that failed in its error message.\n\n**Front end** (`Rates.svelte`)\n- The import form uses the test ids `import-rates`, `import-rates-submit`, `import-rates-set` and `import-rates-error`.\n- Rates the server stores are added to the on-screen list straight away, so the current-rate figures update without reloading the sheet.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5506558,
+        "num_turns": 12,
+        "duration_ms": 239133,
+        "duration_api_ms": 71377,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp118.agent.jsonl",
+  "agent_diff_file": "cp118.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
