@@ -1,0 +1,166 @@
+diff --git a/src/main/frontend/src/plans.svelte.ts b/src/main/frontend/src/plans.svelte.ts
+index bdba0e3e..f25c05f0 100644
+--- a/src/main/frontend/src/plans.svelte.ts
++++ b/src/main/frontend/src/plans.svelte.ts
+@@ -59,9 +59,10 @@ export async function setPlanPaused(sheet: string, planId: number, on: boolean):
+   if (i >= 0) plans.list[i] = updated;
+ }
+ 
+-/** Change a plan's amount from the sheet's today; the server refuses a bad amount. */
++/** Change a plan's amount from the sheet's today (its DRAFT claims take it too); the server refuses a bad amount. */
+ export async function setPlanAmount(sheet: string, planId: number, amount: string): Promise<void> {
+   const updated = await postJson<Plan>(`${base(sheet)}/plans/${planId}/amount`, { amount: amount.trim() });
+   const i = plans.list.findIndex((p) => p.id === planId);
+   if (i >= 0) plans.list[i] = updated;
++  await loadPeople(sheet);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 0d9b684b..70c39d0d 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -85,7 +85,8 @@ public class Application {
+             // Like a bulk action, a viewer's generate goes through and makes nothing (PlanController.generate).
+             config.routes.post("/api/sheets/{id}/plans/{planId}/pause", change(PlanController::pause));
+             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", change(PlanController::resume));
+-            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", change(PlanController::changeAmount));
++            // Rollup.tracked: the plan's DRAFT claims take its new amount.
++            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", change(Rollup.tracked(PlanController::changeAmount)));
+             config.routes.post("/api/sheets/{id}/plans/generate", AsOf.guard(Archive.guard(Rollup.tracked(PlanController::generate))));
+             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
+             config.routes.get("/api/sheets/{id}/shares", AsOf.view(ShareController::list));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 9ab9ff30..dfeffb90 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -222,6 +222,70 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** A claim edited on {@code sheet} for {@code person}: what {@link #audit} records as CLAIM_EDITED. */
++    record Edited(String sheet, String person, Valid claim, String number) {
++    }
++
++    /**
++     * Gives each of the claims that is still a DRAFT the amount, as the claim form would edit it
++     * (keeping its date, note, correction, reference and tags): a draft the form would refuse
++     * (locked by another user's editor, in a closed period, of a retired person, with lines adding
++     * up to another amount, or otherwise invalid) is left as it is. Answers the edits made, in the
++     * order of {@code claimIds}, for the caller to audit once they are committed.
++     */
++    static List<Edited> editDraftAmounts(Connection c, String user, List<Long> claimIds, BigDecimal amount)
++            throws SQLException {
++        List<Edited> out = new ArrayList<>();
++        for (long claimId : claimIds) {
++            String sheet;
++            long personId;
++            String person;
++            String number;
++            Valid v;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT c.sheet_id, c.status, c.person_id, c.locked_by, c.due_by, c.claim_date, c.note, c.corrects, c.ref, c.tags, c.number, p.name"
++                            + " FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ?")) {
++                ps.setLong(1, claimId);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next() || !"DRAFT".equals(rs.getString(2))) {
++                        continue;
++                    }
++                    sheet = rs.getString(1);
++                    personId = rs.getLong(3);
++                    number = rs.getString(11);
++                    person = rs.getString(12);
++                    try {
++                        refuseIfLockedByOther(rs.getString(4), user);
++                        v = valid(c, sheet, new ClaimRequest(money(amount), rs.getDate(6).toLocalDate().toString(),
++                                rs.getString(7), rs.getString(8), rs.getString(9), rs.getString(10)));
++                        PeriodController.refuseIfClosed(c, sheet, rs.getDate(5).toLocalDate());
++                        PersonController.refuseIfRetired(c, sheet, personId, v.date());
++                        refuseIfBadCorrection(c, sheet, personId, v, claimId);
++                    } catch (io.javalin.http.HttpResponseException e) {
++                        continue; // the claim form would refuse this edit
++                    }
++                }
++            }
++            BigDecimal lined = linesTotal(c, claimId);
++            if (lined != null && lined.compareTo(v.amount()) != 0) {
++                continue;
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND status = 'DRAFT'"
++                            + " AND (locked_by IS NULL OR locked_by = ?)")) {
++                ps.setBigDecimal(1, v.amount());
++                ps.setString(2, user);
++                ps.setLong(3, claimId);
++                ps.setString(4, user);
++                if (ps.executeUpdate() == 0) {
++                    continue;
++                }
++            }
++            out.add(new Edited(sheet, person, v, number));
++        }
++        return out;
++    }
++
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/edit — opens the claim's editor for the user, locking
+      * the claim for everyone else until the editor is saved or cancelled, or the sheet's today
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 64ac7f4e..38dc7653 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -308,7 +308,10 @@ public final class PlanController {
+ 
+     /**
+      * POST /api/sheets/{id}/plans/{planId}/amount — changes the plan's amount from the sheet's today,
+-     * by the claim form's rules; claims the plan has already made keep theirs.
++     * by the claim form's rules. The claims the plan has made that are still DRAFT take the new
++     * amount, each as the claim form would edit it (writing CLAIM_EDITED, on the sheet the claim is
++     * on); a draft the claim form would refuse to edit keeps its amount. Claims in any other status
++     * keep theirs.
+      */
+     public static void changeAmount(Context ctx) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+@@ -322,6 +325,7 @@ public final class PlanController {
+                     new ClaimController.ClaimRequest(raw, "", "", null)).amount();
+             LocalDate today = SheetController.today(c, sheet);
+             String user = Audit.user(ctx);
++            List<ClaimController.Edited> edited;
+             c.setAutoCommit(false);
+             try {
+                 try (PreparedStatement ps = c.prepareStatement(
+@@ -340,6 +344,7 @@ public final class PlanController {
+                     ps.setString(5, user);
+                     ps.executeUpdate();
+                 }
++                edited = ClaimController.editDraftAmounts(c, user, planClaims(c, planId), amount);
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -349,10 +354,28 @@ public final class PlanController {
+             }
+             Audit.change("PLAN_CHANGED", sheet, user, "name=" + personName(c, sheet, plan.personId()),
+                     "start=" + plan.start(), "amount=" + ClaimController.money(amount));
++            for (ClaimController.Edited e : edited) {
++                ClaimController.audit("CLAIM_EDITED", e.sheet(), user, e.person(), e.claim(), e.number());
++            }
+             ctx.json(plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow());
+         }
+     }
+ 
++    /** The ids of the claims the plan has made, oldest first. */
++    private static List<Long> planClaims(Connection c, long planId) throws SQLException {
++        List<Long> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY claim_date, id")) {
++            ps.setLong(1, planId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getLong(1));
++                }
++            }
++        }
++        return out;
++    }
++
+     private static List<Change> changes(Connection c, long planId) throws SQLException {
+         List<Change> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
