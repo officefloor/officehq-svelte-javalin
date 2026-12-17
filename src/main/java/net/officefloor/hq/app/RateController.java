@@ -55,6 +55,40 @@ public final class RateController {
         ctx.json(rates);
     }
 
+    /** A rate set on an ancestor of the sheet: {@code level} 1 for the parent, 2 for its parent, 3 above that. */
+    record Inherited(String grade, String from, String pct, String to, int level) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/rates/inherited — every rate set on the sheet's ancestors (up to
+     * {@link Rates#LEVELS} levels up), each with its level: a grade with no rate in force on a date on
+     * the sheet goes by the nearest one's in force on it.
+     */
+    public static void inherited(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        SheetController.user(ctx);
+        List<Inherited> rates = new ArrayList<>();
+        try (Connection c = Database.read(ctx, sheet)) {
+            int level = 1;
+            for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+                    ps.setString(1, ancestor);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            java.sql.Date from = rs.getDate(2);
+                            java.sql.Date to = rs.getDate(4);
+                            rates.add(new Inherited(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
+                                    rs.getBigDecimal(3).setScale(2).toPlainString(), to == null ? null : to.toLocalDate().toString(), level));
+                        }
+                    }
+                }
+                level++;
+            }
+        }
+        ctx.json(rates);
+    }
+
     /** POST /api/sheets/{id}/rates {grade, pct, from, to} — set a grade's rate from a date (or from the start), through a date (or with no end). */
     public static void set(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);

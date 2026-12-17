@@ -2,18 +2,33 @@
   export type Grade = 'A' | 'B' | 'C';
   // `from` is the date the rate applies from (yyyy-mm-dd); null when it applies from the start.
   // `to` is the date it applies through; null (or absent) when it has no end.
-  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null };
+  // `level` is absent (0) for a rate set on this sheet, 1 for one set on its parent, 2 on the parent's parent, 3 above that.
+  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null; level?: number };
+  /** How many levels up a sheet's rates are looked for. */
+  export const LEVELS = 3;
   export const grades: Grade[] = ['A', 'B', 'C'];
 
   /**
-   * The percent of the grade's rate in force on `date`: the one whose from-date is the latest on or
+   * The percent of the grade's rate in force on `date`: the sheet's own when one is in force, else its
+   * parent's, then the parent's parent, up to LEVELS levels up; undefined when none is.
+   */
+  export function rateOn(rates: Rate[], grade: Grade, date: string): string | undefined {
+    for (let level = 0; level <= LEVELS; level++) {
+      const pct = rateAt(rates, grade, date, level);
+      if (pct !== undefined) return pct;
+    }
+    return undefined;
+  }
+
+  /**
+   * The percent of the grade's rate at a level in force on `date`: the one whose from-date is the latest on or
    * before it (a rate with no from-date applies from the start); undefined when none applies, or when
    * that rate's to-date is before `date`.
    */
-  export function rateOn(rates: Rate[], grade: Grade, date: string): string | undefined {
+  function rateAt(rates: Rate[], grade: Grade, date: string, level: number): string | undefined {
     let best: Rate | undefined;
     for (const r of rates) {
-      if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+      if (r.grade !== grade || (r.level ?? 0) !== level || (r.from !== null && r.from > date)) continue;
       if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
     }
     if (best === undefined || (best.to != null && best.to < date)) return undefined;
@@ -44,7 +59,8 @@
   import { PERCENT } from '../money';
 
   // The sheet's rates, the one in force on the sheet's today for each grade, and the form that sets
-  // one. `onset` hands a rate the server stored back to the owner of the rates.
+  // one. `rates` holds the sheet's own and those inherited from its ancestors (each with its level);
+  // only its own are listed. `onset` hands a rate the server stored back to the owner of the rates.
   let {
     sheetId,
     rates,
@@ -60,7 +76,7 @@
   let saving = $state(false);
 
   const sorted = $derived(
-    [...rates].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
+    rates.filter((r) => (r.level ?? 0) === 0).sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
   );
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/rates`);
 

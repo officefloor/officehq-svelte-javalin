@@ -21,7 +21,8 @@
     graces = $bindable({}),
     policyDate = $bindable(''),
     pot = $bindable(''),
-  }: { sheetId: string; loaded: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; pot?: string } = $props();
+    parent = $bindable(''),
+  }: { sheetId: string; loaded: number; parent?: string; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; pot?: string } = $props();
 
   // The values in force on the sheet's today.
   let floor = $state(START_FLOOR);
@@ -32,7 +33,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; parent?: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -100,6 +101,9 @@
   // The pot ('' when none; bound by the owner): shared out as cuts among each balanced pool's members.
   let potInput = $state('');
   let potTouched = false;
+  // The parent sheet ('' when none; bound by the owner): a grade with no rate in force on a date here goes by its rates.
+  let parentInput = $state('');
+  let parentTouched = false;
   // Each action's roles as set ('' for the standing rule), and their inputs.
   let permissions = $state<Record<string, string>>({});
   let permInput = $state<Record<string, string>>({});
@@ -160,6 +164,9 @@
     pot = '';
     potInput = '';
     potTouched = false;
+    parent = '';
+    parentInput = '';
+    parentTouched = false;
     fromInput = {};
     permissions = {};
     permInput = {};
@@ -214,6 +221,8 @@
           if (!entryTouched) entryInput = entryDate;
           pot = s.pot ?? '';
           if (!potTouched) potInput = pot;
+          parent = s.parent ?? '';
+          if (!parentTouched) parentInput = parent;
           permissions = { ...(s.permissions ?? {}) };
           for (const a of ACTIONS) if (!permTouched[a]) permInput[a] = permissions[a] ?? '';
   }
@@ -343,6 +352,8 @@
     if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
     if (entryTouched || entryValue !== entryDate) changes.push({ key: 'entry-date', value: entryValue });
     if (potTouched || potValue !== pot) changes.push({ key: 'pot', value: potValue });
+    const parentValue = parentInput.trim();
+    if (parentTouched || parentValue !== parent) changes.push({ key: 'parent', value: parentValue });
     for (const a of ACTIONS) {
       const v = (permInput[a] ?? '').trim();
       if (permTouched[a] || v !== (permissions[a] ?? '')) changes.push({ key: `perm-${a}`, value: v });
@@ -407,6 +418,10 @@
           entryDate = saved.value;
           entryInput = saved.value;
           entryTouched = false;
+        } else if (saved.key === 'parent') {
+          parent = saved.value;
+          parentInput = saved.value;
+          parentTouched = false;
         } else if (saved.key === 'pot') {
           pot = saved.value;
           potInput = saved.value;
@@ -484,6 +499,7 @@
 
 <section data-testid="settings">
   <h2>Settings</h2>
+  <p>Parent sheet: <strong data-testid="sheet-parent">{parent}</strong>{parent === '' ? ' none' : ''}</p>
 
   <form data-testid="settings-form" onsubmit={saveSettings}>
     <label>
@@ -783,6 +799,24 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-pot-current">{pot}</strong>{pot === '' ? 'none' : ''}</span>
+    <label>
+      Parent sheet
+      <input
+        data-testid="setting-parent"
+        placeholder="blank: none"
+        bind:value={parentInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          parentTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          parentTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-parent-current">{parent}</strong>{parent === '' ? 'none' : ''}</span>
     <h3>Who may</h3>
     {#each ACTIONS as a (a)}
       <label>

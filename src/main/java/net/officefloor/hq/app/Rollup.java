@@ -111,17 +111,39 @@ public final class Rollup {
         return all;
     }
 
-    record Rate(LocalDate from, LocalDate to, BigDecimal pct) { // from: null applies from the start; to: null has no end
+    /**
+     * A grade's rate: {@code level} is 0 for the sheet's own, 1 for its parent's, 2 for the parent's
+     * parent and 3 for the one above that.
+     */
+    record Rate(LocalDate from, LocalDate to, BigDecimal pct, int level) { // from: null applies from the start; to: null has no end
+
+        Rate(LocalDate from, LocalDate to, BigDecimal pct) {
+            this(from, to, pct, 0);
+        }
     }
 
     private static LocalDate key(Rate r) {
         return r.from() == null ? LocalDate.MIN : r.from();
     }
 
+    /**
+     * The rate in force on the date: the sheet's own, else (when it has none in force) its parent's,
+     * then the parent's parent, up to {@link Rates#LEVELS} levels up; null when none is.
+     */
     static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+        for (int level = 0; level <= Rates.LEVELS; level++) {
+            BigDecimal pct = rateOn(rates, date, level);
+            if (pct != null) {
+                return pct;
+            }
+        }
+        return null;
+    }
+
+    private static BigDecimal rateOn(List<Rate> rates, LocalDate date, int level) {
         Rate best = null;
         for (Rate r : rates) {
-            if (r.from() != null && r.from().isAfter(date)) {
+            if (r.level() != level || (r.from() != null && r.from().isAfter(date))) {
                 continue;
             }
             if (best == null || key(r).isAfter(key(best))) {
@@ -303,20 +325,9 @@ public final class Rollup {
         return late.live(status, grade, date, dueBy, amount, base, floor.moneyOn(date), mode);
     }
 
+    /** Every grade's rates: the sheet's own and those of its ancestors, each with its level. */
     private static Map<String, List<Rate>> rates(Connection c, String sheet) throws SQLException {
-        Map<String, List<Rate>> rates = new HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    java.sql.Date from = rs.getDate(2);
-                    rates.computeIfAbsent(rs.getString(1), g -> new ArrayList<>())
-                            .add(new Rate(from == null ? null : from.toLocalDate(),
-                                    rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate(), rs.getBigDecimal(3)));
-                }
-            }
-        }
-        return rates;
+        return Rates.layered(c, sheet);
     }
 
     private static Snapshot snapshot(Connection c, String sheet) throws SQLException {

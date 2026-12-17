@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -49,7 +50,8 @@ import java.util.regex.Pattern;
  * ({@link PeriodController#autoClose}). The entry date ({@code entry-date}: a date, blank for off, not dated) is,
  * while set, the default date of a new claim in place of the sheet's today ({@link #entryDefault}). The pot
  * ({@code pot}: an amount with up to two decimals, blank for none, not dated) is shared out as cuts among
- * the members of each balanced pool (worked out by the screen). A role is assigned to a user name: {@code clerk} (the default for any
+ * the members of each balanced pool (worked out by the screen). The parent ({@code parent}: a sheet id, blank for
+ * none, not dated) is the sheet whose rates a grade goes by on a date it has none in force on here ({@link Rates}). A role is assigned to a user name: {@code clerk} (the default for any
  * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
  * nothing (see {@link #refuseViewer}).
  */
@@ -83,7 +85,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot) { // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent) { // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -196,7 +198,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue)));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet)));
         }
     }
 
@@ -219,6 +221,10 @@ public final class SettingsController {
         }
         if (key.equals("pot")) {
             setPot(ctx, sheet, user, text);
+            return;
+        }
+        if (key.equals("parent")) {
+            setParent(ctx, sheet, user, text);
             return;
         }
         if (key.equals("policy-date") || key.equals("period-numbering-from") || key.equals("entry-date")) {
@@ -354,6 +360,49 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", "pot", "value", shown));
+    }
+
+    /**
+     * Save the parent: a sheet id, or blank for none. Not dated. Refused when it is this sheet, when it
+     * names a sheet that has this sheet as an ancestor, or when it names a sheet never loaded.
+     */
+    private static void setParent(Context ctx, String sheet, String user, String text) throws SQLException {
+        Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (!text.isEmpty()) {
+                if (text.equals(sheet)) {
+                    throw new HttpResponseException(422, "a sheet cannot be its own parent");
+                }
+                if (!SheetController.exists(c, text)) {
+                    throw new HttpResponseException(422, "the parent must be a sheet that has been loaded");
+                }
+                if (Rates.ancestors(c, text, Integer.MAX_VALUE).contains(sheet)) {
+                    throw new HttpResponseException(422, "the parent cannot be a sheet that has this sheet as an ancestor");
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM sheet_parent WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                ps.executeUpdate();
+            }
+            if (!text.isEmpty()) {
+                try (PreparedStatement ps = c.prepareStatement("INSERT INTO sheet_parent (sheet_id, parent_id) VALUES (?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, text);
+                    ps.executeUpdate();
+                }
+            }
+            // The parent's rates move live dues, so the rollup lines follow the setting's own line.
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("SETTING_CHANGED", sheet, user,
+                    "key=parent", "value=" + text), c, sheet, user, before));
+            return null;
+        });
+        ctx.json(Map.of("key", "parent", "value", text));
+    }
+
+    /** The sheet's parent as set: "" when none. */
+    static String parentOf(Connection c, String sheet) throws SQLException {
+        String p = Rates.parent(c, sheet);
+        return p == null ? "" : p;
     }
 
     /** The sheet's pot; null when blank (none). */

@@ -864,11 +864,8 @@ public final class ClaimController {
             LocalDate roundOn;
             String editedBy;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by, c.stated_na, c.edited_by "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, " + RATE + ", c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by, c.stated_na, c.edited_by "
                             + "FROM claim c JOIN person p ON p.id = c.person_id "
-                            + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
-                            + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
-                            + "AND r2.from_key <= c.claim_date) AND (r.to_date IS NULL OR r.to_date >= c.claim_date) "
                             + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -1740,6 +1737,12 @@ public final class ClaimController {
     static BigDecimal due(BigDecimal amount, BigDecimal pct, RoundingMode mode) {
         return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
+
+    /**
+     * SQL for the rate a claim (aliased {@code c}) goes by: its person's grade on its date in force on
+     * that date, the sheet's own else its ancestors' ({@link Rates}); NULL when none is.
+     */
+    static final String RATE = "RATE_ON(c.sheet_id, " + PersonController.gradeOn("c.person_id", "c.claim_date") + ", c.claim_date)";
 
     /**
      * SQL for the date a claim (aliased {@code c}) rounds by: the date of the claim it corrects for a

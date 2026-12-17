@@ -151,6 +151,16 @@ public final class SheetController {
         }
     }
 
+    /** Whether a sheet with the id has been loaded. */
+    static boolean exists(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     /** Whether the sheet is archived; false for a sheet not yet loaded. */
     static boolean archived(Connection c, String sheetId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {

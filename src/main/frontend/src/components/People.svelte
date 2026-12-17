@@ -38,7 +38,11 @@
   let templates = $state<Template[]>([]); // the sheet's claim templates, by name
   let voidReasons = $state<string[]>([]); // the sheet's void reasons, in the order they were added
   let knownTags = $state<string[]>([]); // every tag ever used on the sheet, as the store held them when loaded
-  let rateList = $state<Rate[]>([]);
+  let ownRates = $state<Rate[]>([]); // the rates set on this sheet
+  let inheritedRates = $state<Rate[]>([]); // the rates set on its ancestors, each with its level
+  let parent = $state(''); // the sheet's parent ('' for none), read and saved by the settings
+  // Every rate the sheet goes by: its own, else its ancestors' (see rateOn).
+  const rateList = $derived([...ownRates, ...inheritedRates]);
   let periods = $state<Period[]>([]); // by from-date
   let cap = $state(''); // the sheet's cap ('' for none), read and saved by the settings
   const capCents = $derived(cap === '' ? null : cents(cap));
@@ -459,7 +463,7 @@
   }
 
   function rateSet(saved: Rate): void {
-    rateList = [...rateList.filter((r) => !sameKey(r, saved)), saved];
+    ownRates = [...ownRates.filter((r) => !sameKey(r, saved)), saved];
   }
 
   function periodSaved(added: Period): void {
@@ -844,6 +848,25 @@
     }
   }
 
+  // The ancestors' rates, re-read on every load and whenever the parent changes.
+  $effect(() => {
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/rates/inherited`;
+    void loaded;
+    void parent;
+    let current = true;
+    inheritedRates = [];
+    getJson<Rate[]>(path)
+      .then((rows) => {
+        if (current) inheritedRates = rows;
+      })
+      .catch(() => {
+        if (current) listError = 'The rates could not be loaded.';
+      });
+    return () => {
+      current = false;
+    };
+  });
+
   $effect(() => {
     const path = base;
     const claimsPath = claimsBase;
@@ -860,7 +883,7 @@
     watched = new Set();
     claims = [];
     knownTags = [];
-    rateList = [];
+    ownRates = [];
     periods = [];
     patronLinks = [];
     aliasList = [];
@@ -892,7 +915,7 @@
         if (current) {
           people = list;
           claims = claimList;
-          rateList = rateRows;
+          ownRates = rateRows;
           periods = periodRows;
           patronLinks = patronRows;
           aliasList = aliasRows;
@@ -1011,7 +1034,7 @@
 
 <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:pot />
+<Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:pot />
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />

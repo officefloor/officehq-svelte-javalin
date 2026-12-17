@@ -111,12 +111,9 @@ public final class StatementController {
                 dueTotal = stated.dueTotal();
             } else {
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by, "
+                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, " + ClaimController.RATE + ", c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by, "
                             + PersonController.countsLive("c") + ", c.stated_na, EXISTS (SELECT 1 FROM rate r3 WHERE r3.sheet_id = c.sheet_id AND r3.grade = "
                             + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r3.from_key <= c.claim_date), " + PersonController.gradeOn("c.person_id", "c.claim_date") + " FROM claim c "
-                            + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
-                            + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
-                            + "AND r2.from_key <= c.claim_date) AND (r.to_date IS NULL OR r.to_date >= c.claim_date) "
                             + "WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.id FOR UPDATE")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -324,19 +321,8 @@ public final class StatementController {
         return Map.of("person", person, "claims", logged);
     }
 
-    /** Whether the grade has a rate in force on the date. */
+    /** Whether the grade has a rate in force on the date: the sheet's own, else its ancestors'. */
     private static boolean hasRate(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM rate r WHERE r.sheet_id = ? AND r.grade = ? AND r.from_key = (SELECT MAX(r2.from_key) "
-                        + "FROM rate r2 WHERE r2.sheet_id = r.sheet_id AND r2.grade = r.grade AND r2.from_key <= ?) "
-                        + "AND (r.to_date IS NULL OR r.to_date >= ?)")) {
-            ps.setString(1, sheet);
-            ps.setString(2, grade);
-            ps.setDate(3, Date.valueOf(date));
-            ps.setDate(4, Date.valueOf(date));
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        }
+        return Rates.on(c, sheet, grade, date) != null;
     }
 }

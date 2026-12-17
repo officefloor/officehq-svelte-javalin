@@ -59,6 +59,10 @@ public final class Database {
         try {
             c.setAutoCommit(false);
             AsOfView.rewind(c, sheet, asof);
+            // The rates the sheet inherits are its ancestors' as they stood then too.
+            for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
+                AsOfView.rewind(c, ancestor, asof);
+            }
         } catch (SQLException | RuntimeException e) {
             c.rollback();
             c.setAutoCommit(true);

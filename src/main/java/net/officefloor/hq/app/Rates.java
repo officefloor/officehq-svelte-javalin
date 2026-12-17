@@ -1,0 +1,91 @@
+package net.officefloor.hq.app;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The rates a sheet goes by. A sheet may name a parent sheet ({@code parent}, see
+ * {@link SettingsController}): when a grade has no rate in force on a date on the sheet, the parent's
+ * rate for that grade and date is used, then the parent's parent, up to {@link #LEVELS} levels up.
+ */
+public final class Rates {
+
+    /** How many levels up a sheet's rates are looked for. */
+    static final int LEVELS = 3;
+
+    private Rates() {
+    }
+
+    /** The sheet's parent as set; null when none (or the sheet was never loaded). */
+    static String parent(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM sheet_parent WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The sheet's ancestors, nearest first, up to {@code max} of them. */
+    static List<String> ancestors(Connection c, String sheet, int max) throws SQLException {
+        List<String> chain = new ArrayList<>();
+        String at = sheet;
+        while (chain.size() < max) {
+            String p = parent(c, at);
+            if (p == null || p.equals(sheet) || chain.contains(p)) {
+                break;
+            }
+            chain.add(p);
+            at = p;
+        }
+        return chain;
+    }
+
+    /** Every grade's rates: the sheet's own (level 0) and those of its ancestors (level 1 to {@link #LEVELS}). */
+    static Map<String, List<Rollup.Rate>> layered(Connection c, String sheet) throws SQLException {
+        Map<String, List<Rollup.Rate>> rates = new HashMap<>();
+        own(c, sheet, 0, rates);
+        int level = 1;
+        for (String ancestor : ancestors(c, sheet, LEVELS)) {
+            own(c, ancestor, level++, rates);
+        }
+        return rates;
+    }
+
+    /** The rates set on one sheet, added to {@code into} at a level. */
+    private static void own(Connection c, String sheet, int level, Map<String, List<Rollup.Rate>> into) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.sql.Date from = rs.getDate(2);
+                    java.sql.Date to = rs.getDate(4);
+                    into.computeIfAbsent(rs.getString(1).trim(), g -> new ArrayList<>())
+                            .add(new Rollup.Rate(from == null ? null : from.toLocalDate(),
+                                    to == null ? null : to.toLocalDate(), rs.getBigDecimal(3), level));
+                }
+            }
+        }
+    }
+
+    /** The grade's rate in force on the date for the sheet, its own else its ancestors'; null when none is. */
+    static BigDecimal on(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        if (grade == null || date == null) {
+            return null;
+        }
+        return Rollup.rateOn(layered(c, sheet).getOrDefault(grade.trim(), List.of()), date);
+    }
+
+    /** {@link #on} for queries: the database function {@code RATE_ON(sheet, grade, date)} (V67). */
+    public static BigDecimal rateOn(Connection c, String sheet, String grade, java.sql.Date date) throws SQLException {
+        return on(c, sheet, grade, date == null ? null : date.toLocalDate());
+    }
+}

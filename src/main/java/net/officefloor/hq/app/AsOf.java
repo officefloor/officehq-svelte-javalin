@@ -79,9 +79,18 @@ final class AsOf {
         return list;
     }
 
-    /** Every grade's rates as they stood. */
+    /** Every grade's rates as they stood: the sheet's own, and its ancestors' (as each stood) at their levels. */
     static Map<String, List<Rollup.Rate>> rates(Connection c, String sheet, LocalDate date) throws SQLException {
         Map<String, List<Rollup.Rate>> rates = new HashMap<>();
+        rates(c, sheet, date, 0, rates);
+        int level = 1;
+        for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
+            rates(c, ancestor, date, level++, rates);
+        }
+        return rates;
+    }
+
+    private static void rates(Connection c, String sheet, LocalDate date, int level, Map<String, List<Rollup.Rate>> rates) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT h.grade, h.from_date, h.pct, h.to_date FROM rate_history h WHERE h.sheet_id = ? AND h.id = ("
                         + "SELECT MAX(h2.id) FROM rate_history h2 WHERE h2.sheet_id = h.sheet_id AND h2.grade = h.grade "
@@ -94,11 +103,10 @@ final class AsOf {
                     Date to = rs.getDate(4);
                     rates.computeIfAbsent(rs.getString(1), g -> new ArrayList<>()).add(new Rollup.Rate(
                             from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
-                            rs.getBigDecimal(3)));
+                            rs.getBigDecimal(3), level));
                 }
             }
         }
-        return rates;
     }
 
     /** The person's recorded grades as they stood. */
