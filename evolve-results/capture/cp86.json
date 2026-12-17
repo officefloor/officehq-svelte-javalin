@@ -1,0 +1,64 @@
+{
+  "checkpoint": 86,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp86_inline-amount",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "17d077b63a928e93c34524f1f99f32878a84cb25",
+  "reset_sha": "",
+  "preagent_sha": "a280c2797dd20b0fa38e71f650bde5b5246cc520",
+  "prev_sha": "a280c2797dd20b0fa38e71f650bde5b5246cc520",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5974536,
+    "input_tokens": 30,
+    "output_tokens": 7351,
+    "cache_read_tokens": 517248,
+    "cache_creation_tokens": 43358,
+    "num_turns": 15,
+    "duration_ms": 244115,
+    "duration_api_ms": 81584,
+    "model": "claude-opus-5-5",
+    "session_id": "33a690cc-e8c6-4b4b-8c12-6b26f1f7ac56",
+    "stop_reason": "success",
+    "result_text": "Each claim row now has its own amount entry and save button next to the edit button, and all 4 tests in `bin/e2e` pass.\n\n**Server**\n- New endpoint `POST /api/sheets/{id}/claims/{claimId}/amount` takes `{amount}`. It reads the claim's stored date, note and corrects, and runs the same checks and `CLAIM_EDITED` record as the claim form's save.\n- To do that, I moved the form's save logic (`ClaimController.update`) into one shared `edit(...)` method that both endpoints call. It refuses the same cases the form does: a bad amount, a claim that isn't a draft, a closed period, a lock held by another user, and a viewer.\n- The route is registered in `Application.java`.\n\n**Front end** (`Claims.svelte`)\n- Added `claim-inline-amount` and `claim-inline-save` to each claim row.\n- It checks the amount the same way the form does before sending it. A refusal shows in `claim-error`, and that error clears when you type again or save again.\n- The entry appears on every claim, not just drafts. The test types into it on an OPEN claim and expects an error, so the server does the refusing rather than the screen hiding the entry.\n\n**Choice for you:** an inline save does not release the claim's edit lock. Saving the form's editor does, but if you still have that editor open, it stays open and locked after an inline save. I chose this so the open editor and the lock don't get out of step. If you'd rather the inline save release the lock exactly as the form does, it's a one-flag change in the `updateAmount` call.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5974536,
+        "num_turns": 15,
+        "duration_ms": 244115,
+        "duration_api_ms": 81584,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp86.agent.jsonl",
+  "agent_diff_file": "cp86.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
