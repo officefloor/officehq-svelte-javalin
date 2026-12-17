@@ -19,7 +19,9 @@ import java.util.regex.Pattern;
 /**
  * A sheet's settings and roles. The clerk limit ({@code clerk-limit}) is the highest due a clerk
  * may settle: a number with up to two decimals, travelling as a string with two decimals; blank
- * (null) means no limit. The floor ({@code floor}) is the least a claim's live due may be: a number
+ * (null) means no limit. The cap ({@code cap}) is the most a person's due-total may be: a number with
+ * up to two decimals, or blank (null) for none; a due-total above it shows the cap, an n/a one is not
+ * capped. The floor ({@code floor}) is the least a claim's live due may be: a number
  * with up to two decimals (never blank), 1.00 on a new sheet. The terms ({@code terms}) are the
  * number of days after a claim's date by which it is due: a whole number of days (never blank), 14
  * on a new sheet. A grade may have terms of its own ({@code terms-A}, {@code terms-B}, {@code terms-C}):
@@ -48,7 +50,7 @@ public final class SettingsController {
     record Role(String user, String role) {
     }
 
-    record Settings(String clerkLimit, String floor, int terms, Map<String, Integer> gradeTerms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles) { // clerkLimit: null when there is no limit; policyDate, periodNumberingFrom: "" when blank
+    record Settings(String clerkLimit, String cap, String floor, int terms, Map<String, Integer> gradeTerms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles) { // clerkLimit: null when there is no limit; cap: "" when there is none; policyDate, periodNumberingFrom: "" when blank
     }
 
     /** GET /api/sheets/{id}/settings — the clerk limit and the roles assigned on the sheet. */
@@ -57,6 +59,8 @@ public final class SettingsController {
         SheetController.user(ctx);
         try (Connection c = Database.dataSource().getConnection()) {
             String limit = ClaimController.money(clerkLimit(c, sheet));
+            BigDecimal capValue = cap(c, sheet);
+            String cap = capValue == null ? "" : ClaimController.money(capValue);
             String floor = ClaimController.money(floor(c, sheet));
             int terms = terms(c, sheet);
             Map<String, Integer> gradeTerms = gradeTerms(c, sheet);
@@ -75,11 +79,11 @@ public final class SettingsController {
                     }
                 }
             }
-            ctx.json(new Settings(limit, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, roles));
+            ctx.json(new Settings(limit, cap, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, roles));
         }
     }
 
-    /** POST /api/sheets/{id}/settings {key, value} — change a setting (clerk-limit, floor, terms, late-pct, policy-date or period-numbering-from). */
+    /** POST /api/sheets/{id}/settings {key, value} — change a setting (clerk-limit, cap, floor, terms, late-pct, policy-date or period-numbering-from). */
     public static void set(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
@@ -92,6 +96,7 @@ public final class SettingsController {
         }
         String column = switch (key) {
             case "clerk-limit" -> "clerk_limit";
+            case "cap" -> "due_cap";
             case "floor" -> "due_floor";
             case "terms" -> "terms";
             case "late-pct" -> "late_pct";
@@ -143,7 +148,7 @@ public final class SettingsController {
                 ps.setString(2, sheet);
                 ps.executeUpdate();
             }
-            // The floor, the late percent and the policy date move live dues, so the rollup lines follow the setting's own line.
+            // The cap, the floor, the late percent and the policy date move live dues, so the rollup lines follow the setting's own line.
             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("SETTING_CHANGED", sheet, user,
                     "key=" + key, "value=" + shown), c, sheet, user, before));
             return null;
@@ -219,15 +224,17 @@ public final class SettingsController {
         }
     }
 
-    /** A money setting's value as typed: null for a blank clerk limit. */
+    /** A money setting's value as typed: null for a blank clerk limit or cap. */
     private static BigDecimal money(String key, String text) {
         BigDecimal value;
-        if (text.isEmpty() && key.equals("clerk-limit")) {
+        if (text.isEmpty() && (key.equals("clerk-limit") || key.equals("cap"))) {
             value = null;
         } else if (LIMIT.matcher(text).matches()) {
             value = new BigDecimal(text).setScale(2);
         } else if (key.equals("floor")) {
             throw new BadRequestResponse("the floor must be a number with up to two decimals");
+        } else if (key.equals("cap")) {
+            throw new BadRequestResponse("the cap must be a number with up to two decimals, or blank");
         } else {
             throw new BadRequestResponse("the clerk limit must be a number with up to two decimals, or blank");
         }
@@ -275,6 +282,24 @@ public final class SettingsController {
                 return rs.getBigDecimal(1);
             }
         }
+    }
+
+    /** The sheet's cap: the most a person's due-total may be; null when there is none. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT due_cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                return rs.getBigDecimal(1);
+            }
+        }
+    }
+
+    /** A due-total held to the cap: the lesser of the two (unchanged when there is no cap). */
+    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
+        return cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);
     }
 
     /** The sheet's floor: the least a claim's live due may be. */

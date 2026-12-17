@@ -1,9 +1,9 @@
 <script lang="ts">
   import { getJson, postJson } from '../api/http';
 
-  // The sheet's settings (the clerk limit, the floor, the terms, each grade's own terms and the late percent) and the roles assigned to user names. A
+  // The sheet's settings (the clerk limit, the cap, the floor, the terms, each grade's own terms and the late percent) and the roles assigned to user names. A
   // name with no role listed is a clerk. `loaded` changes on every sheet load, so the settings are
-  // re-read. `floor` is bound by the owner: the least a claim's live due may be. `terms` is bound
+  // re-read. `cap` is bound by the owner: the most a person's due-total may be ('' for none). `floor` is bound by the owner: the least a claim's live due may be. `terms` is bound
   // too: the days after a claim's date by which it is due (a grade with terms of its own uses
   // those; a claim's due-by is fixed by the server when it is created); and `latePct`: the percent of an overdue
   // claim's figure charged for every full 30 days it is overdue; and `policyDate`: the date before
@@ -11,17 +11,18 @@
   let {
     sheetId,
     loaded,
+    cap = $bindable(''),
     floor = $bindable('1.00'),
     terms = $bindable(14),
     latePct = $bindable('0.00'),
     policyDate = $bindable(''),
-  }: { sheetId: string; loaded: number; floor?: string; terms?: number; latePct?: string; policyDate?: string } = $props();
+  }: { sheetId: string; loaded: number; cap?: string; floor?: string; terms?: number; latePct?: string; policyDate?: string } = $props();
 
   // The period numbering from-date ('' when off): from it on, claims opened are numbered within their period.
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+  type Settings = { clerkLimit: string | null; cap: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
 
   const ROLES = ['clerk', 'steward'];
   const GRADES = ['A', 'B', 'C'];
@@ -36,6 +37,8 @@
   // or that differs from the value in force.
   let limitInput = $state('');
   let limitTouched = false;
+  let capInput = $state('');
+  let capTouched = false;
   let floorInput = $state('');
   let floorTouched = false;
   let termsInput = $state('');
@@ -68,6 +71,9 @@
     limitInput = '';
     floorInput = '';
     limitTouched = false;
+    cap = '';
+    capInput = '';
+    capTouched = false;
     floorTouched = false;
     termsInput = '';
     termsTouched = false;
@@ -87,12 +93,14 @@
       .then((s) => {
         if (current) {
           clerkLimit = s.clerkLimit;
+          cap = s.cap;
           floor = s.floor;
           terms = s.terms;
           latePct = s.latePct;
           policyDate = s.policyDate;
           roles = s.roles;
           if (!limitTouched) limitInput = s.clerkLimit ?? '';
+          if (!capTouched) capInput = s.cap;
           if (!floorTouched) floorInput = s.floor;
           if (!termsTouched) termsInput = String(s.terms);
           gradeTerms = Object.fromEntries(GRADES.map((g) => [g, s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g])]));
@@ -119,6 +127,11 @@
     const floorValue = floorInput.trim();
     if (limit !== '' && !LIMIT.test(limit)) {
       settingsError = 'Type the clerk limit as a number with up to two decimals, or leave it blank for no limit.';
+      return;
+    }
+    const capValue = capInput.trim();
+    if (capValue !== '' && !LIMIT.test(capValue)) {
+      settingsError = 'Type the cap as a number with up to two decimals, or leave it blank for no cap.';
       return;
     }
     if (!LIMIT.test(floorValue) && (floorTouched || floorValue !== '')) {
@@ -154,6 +167,7 @@
     }
     const changes: { key: string; value: string }[] = [];
     if (limitTouched || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
+    if (capTouched || capValue !== cap) changes.push({ key: 'cap', value: capValue });
     if (floorValue !== '' && (floorTouched || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
     for (const g of GRADES) {
@@ -172,6 +186,10 @@
         if (saved.key === 'clerk-limit') {
           clerkLimit = saved.value === '' ? null : saved.value;
           limitTouched = false;
+        } else if (saved.key === 'cap') {
+          cap = saved.value;
+          capInput = saved.value;
+          capTouched = false;
         } else if (saved.key === 'terms') {
           terms = Number(saved.value);
           termsInput = saved.value;
@@ -260,6 +278,25 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-clerk-limit-current">{clerkLimit ?? ''}</strong>{clerkLimit === null ? 'no limit' : ''}</span>
+    <label>
+      Cap
+      <input
+        data-testid="setting-cap"
+        inputmode="decimal"
+        placeholder="blank: no cap"
+        bind:value={capInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          capTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          capTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-cap-current">{cap}</strong>{cap === '' ? 'no cap' : ''}</span>
     <label>
       Floor
       <input

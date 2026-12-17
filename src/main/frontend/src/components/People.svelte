@@ -30,6 +30,8 @@
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
   let rateList = $state<Rate[]>([]);
   let periods = $state<Period[]>([]); // by from-date
+  let cap = $state(''); // the sheet's cap ('' for none), read and saved by the settings
+  const capCents = $derived(cap === '' ? null : cents(cap));
   let floor = $state('1.00'); // the sheet's floor, read and saved by the settings
   const floorCents = $derived(cents(floor));
   let latePct = $state('0.00'); // the sheet's late percent, read and saved by the settings
@@ -121,7 +123,8 @@
   // frozen figure, otherwise its live one); 0.00 with nothing that counts. When their grade has no rate
   // today it is null (n/a) unless a counting claim has a figure (frozen, bound, or live at the rate
   // of an earlier grade): then the figures there are.
-  const dueByPerson = $derived.by(() => {
+  // This is the sum before the cap; `dueByPerson` holds it to the cap.
+  const uncappedByPerson = $derived.by(() => {
     const by = new Map<number, number | null>();
     for (const p of people) {
       let sum = 0;
@@ -137,6 +140,17 @@
     }
     return by;
   });
+  // A person's due-total as shown and added up: at most the sheet's cap (n/a is not capped).
+  const dueByPerson = $derived.by(() => {
+    const by = new Map<number, number | null>();
+    for (const [id, due] of uncappedByPerson) by.set(id, due === null || capCents === null ? due : Math.min(due, capCents));
+    return by;
+  });
+  // A person's excess: how far the sum of their figures is above the cap (0 otherwise).
+  function excess(personId: number): number {
+    const due = uncappedByPerson.get(personId) ?? null;
+    return due === null || capCents === null ? 0 : Math.max(due - capCents, 0);
+  }
   // A period's due-total: the figures of the counting claims whose date falls in it (none as 0.00);
   // a closed period's is the one fixed when it was closed.
   const dueByPeriod = $derived.by(() => {
@@ -522,7 +536,7 @@
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:floor bind:latePct bind:policyDate />
+<Settings {sheetId} {loaded} bind:cap bind:floor bind:latePct bind:policyDate />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
@@ -590,7 +604,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -599,6 +613,7 @@
           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
+          <td data-testid="person-excess">{formatCents(excess(person.id))}</td>
           <td data-testid="person-overdue-count">{overdueByPerson.get(person.id)?.count ?? 0}</td>
           <td data-testid="person-overdue-total">{formatCents(overdueByPerson.get(person.id)?.total ?? 0)}</td>
           <td data-testid="person-statement-count">{person.statementCount}</td>

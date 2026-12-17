@@ -27,6 +27,7 @@ import java.util.Objects;
  * an overdue OPEN claim's with its late charge on top ({@link ClaimController.Late}). It is n/a when the grade
  * the person has on the sheet's today has no rate in force then and no counting claim has a figure
  * (frozen, bound, or live at the rate of an earlier grade).</li>
+ * <li>A due-total (not n/a) above the sheet's cap is the cap.</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
  * <li>A person's open (OPEN or PENDING) claims dated within one of their holds (from its from-date to its
  * to-date, if any) count in none of these (nor in a period's due-total), unless bound by a statement;
@@ -223,6 +224,7 @@ public final class Rollup {
         BigDecimal floor = SettingsController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
+        BigDecimal cap = SettingsController.cap(c, sheet);
         final class Acc {
             String name;
             List<PersonController.DatedGrade> grades;
@@ -277,11 +279,12 @@ public final class Rollup {
             Acc a = e.getValue();
             boolean hasRate = rateOn(rates.getOrDefault(PersonController.gradeOn(a.grades, today), List.of()), today) != null;
             boolean shown = hasRate || a.kept;
+            BigDecimal due = SettingsController.capped(a.due, cap);
             figures.put(e.getKey(), new Figures(a.name, ClaimController.money(a.claimed),
-                    shown ? ClaimController.money(a.due) : "n/a"));
+                    shown ? ClaimController.money(due) : "n/a"));
             claimedTotal = claimedTotal.add(a.claimed);
             if (shown) {
-                dueTotal = dueTotal.add(a.due);
+                dueTotal = dueTotal.add(due);
             }
         }
         return new Snapshot(figures, ClaimController.money(claimedTotal), ClaimController.money(dueTotal));

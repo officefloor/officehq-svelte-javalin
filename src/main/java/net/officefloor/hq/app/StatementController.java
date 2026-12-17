@@ -27,7 +27,7 @@ import java.util.Map;
  * charge keeps following the sheet's today ({@link ClaimController.Late}).
  *
  * <p>The due-total is the sum of the counting claims' figures, each overdue OPEN claim's with its late
- * charge on top; n/a when the person's grade has no
+ * charge on top, held to the sheet's cap; n/a (not capped) when the person's grade has no
  * rate on the sheet's today and no counting claim has a figure (frozen, bound or live). The STATEMENT line is
  * {@code name=<name> due-total=<due-total> claims=<count of counting claims>}.
  */
@@ -113,7 +113,8 @@ public final class StatementController {
                 }
             }
             grade = PersonController.find(c, sheet, personId).grade(); // the grade in force on today
-            String dueTotal = kept || hasRate(c, sheet, grade, today) ? total.toPlainString() : "n/a";
+            String dueTotal = kept || hasRate(c, sheet, grade, today)
+                    ? SettingsController.capped(total, SettingsController.cap(c, sheet)).toPlainString() : "n/a";
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ?, stated_na = ? WHERE id = ? AND sheet_id = ?")) {
                 for (Bind b : binds) {
