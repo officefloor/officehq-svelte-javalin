@@ -1,0 +1,64 @@
+{
+  "checkpoint": 11,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp11_rates-effective-dated",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A rate can carry a from-date. A grade may have several rates with different from-dates; a claim\nuses the rate whose from-date is the latest one on or before the claim's date, and a rate with no\nfrom-date applies from the beginning of time. A claim dated before every rate that could apply has\ndue n/a. Setting a rate for a grade and from-date that already exist replaces that rate. Show, per\ngrade, the rate in force on the sheet's today. RATE_SET gains from=<date> when one was given.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate can carry a from-date. A grade may have several rates with different from-dates; a claim\nuses the rate whose from-date is the latest one on or before the claim's date, and a rate with no\nfrom-date applies from the beginning of time. A claim dated before every rate that could apply has\ndue n/a. Setting a rate for a grade and from-date that already exist replaces that rate. Show, per\ngrade, the rate in force on the sheet's today. RATE_SET gains from=<date> when one was given.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3a9f4eb582244ecefd9bc4534eef81fd3413335c",
+  "reset_sha": "",
+  "preagent_sha": "ed091b17bcbd8babfa7363610c1336034f7b732e",
+  "prev_sha": "ed091b17bcbd8babfa7363610c1336034f7b732e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8147596,
+    "input_tokens": 40,
+    "output_tokens": 11293,
+    "cache_read_tokens": 847178,
+    "cache_creation_tokens": 52413,
+    "num_turns": 20,
+    "duration_ms": 327743,
+    "duration_api_ms": 112619,
+    "model": "claude-opus-5-5",
+    "session_id": "f1734cc8-c186-4e3b-8317-0f6ff3a03534",
+    "stop_reason": "success",
+    "result_text": "I added from-dates to rates, and all 4 acceptance tests now pass under `bin/e2e`.\n\n**What it does now**\n- A grade can have several rates, one per from-date. A rate with no from-date applies from the beginning of time.\n- Setting a rate for a grade and from-date that already exist replaces that rate instead of adding a second one.\n- Each claim's due uses the rate whose from-date is the latest one on or before the claim's date. A claim dated before every rate for its grade shows due `n/a`.\n- Settling a claim freezes its due at that same dated rate.\n- The Rates panel has a new From field (`rate-form-from`; left empty means \"from the start\"). It lists every rate as `rate-row-<grade>-<from|start>`, and `rate-current-<grade>` shows the rate in force on the sheet's today.\n- `RATE_SET` audit lines end with `from=<date>` when a from-date was given.\n\n**One thing that may look odd:** a person's due-total (and the overall due total) is their claimed amount times the rate in force on the sheet's today. It is not the sum of their claims' dues. That is what the test expects: in the first test, Ada's claims show dues of 1.00, 3.00 and 3.00, but her total is 9.00 (30.00 claimed at today's 30%). If you'd rather the total add up the claims' dues, that's a separate change.\n\n**Where the changes are**\n- **Database:** new migration `V10__rate_from_date.sql` adds a nullable `from_date`. The key is now grade plus from-date, so each grade can have only one rate per from-date (and one with none).\n- **Server:** `RateController` reads, checks and stores the from-date and writes the new audit field. `ClaimController` picks the dated rate when a claim is settled.\n- **Front end:** `Rates.svelte` has the new field and list, plus a shared helper that finds the rate in force on a date. `People.svelte` and `Claims.svelte` use that helper for today's rates and for each claim's due.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8147596,
+        "num_turns": 20,
+        "duration_ms": 327743,
+        "duration_api_ms": 112619,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp11.agent.jsonl",
+  "agent_diff_file": "cp11.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
