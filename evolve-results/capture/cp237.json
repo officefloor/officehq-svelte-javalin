@@ -1,0 +1,64 @@
+{
+  "checkpoint": 237,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp237_today-permission",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0da0b3d7dd1317aaf1cfb7ea45fa0258f13d29a0",
+  "reset_sha": "",
+  "preagent_sha": "0e275d859c8e995f82352c7617a4334d4e4d29b3",
+  "prev_sha": "0e275d859c8e995f82352c7617a4334d4e4d29b3",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5409005999999998,
+    "input_tokens": 78,
+    "output_tokens": 18090,
+    "cache_read_tokens": 2320103,
+    "cache_creation_tokens": 89346,
+    "num_turns": 39,
+    "duration_ms": 1052353,
+    "duration_api_ms": 209560,
+    "model": "claude-opus-5-5",
+    "session_id": "cdb718f7-9573-483d-81c7-1defb5e4cb71",
+    "stop_reason": "success",
+    "result_text": "The permission matrix now has a `today` entry, and `bin/e2e` passes all 4 tests in the spec.\n\n**The change you asked for**\n- **Server:** `today` is now an action in the permission matrix, and blank keeps the standing rule of clerk or steward (`SettingsController.java`). A viewer was already blocked, and a restricted user counts as a clerk, so blank means \"anyone but a viewer\". It's saved and audited the same way as the other entries (`SETTING_CHANGED \u2026 key=perm-today value=<roles>`).\n- **Check:** `SheetController.setToday` now asks the matrix first. If the user's role isn't allowed, it refuses with \"Your role may not change the sheet's today.\" That message shows in the `sheet-error` element, and nothing is written to the store or the audit file.\n- **Front end:** `today` is added to the list of permission actions (`settings.svelte.ts`). That gives the settings screen the `setting-perm-today` input and its `-current` value, both of which the test uses.\n\n**A second fix I had to make.** Scenario 3 never sets `perm-today`, but it still failed every time on the pool cut for period P2 (`pool-cut-P2`). Cuts for a past period are worked out as they stood at the end of that period. Retirements were the exception: the app doesn't record when a retirement was entered. So retiring Ada and Cam on 2026-04-12 also wiped their cuts for P2, which ended on 2026-03-31. To fix it:\n- A new migration, `V121__person_retired_on.sql`, adds a `retired_on` column. Retiring a person fills it with the sheet's today, and unretiring clears it.\n- `PersonController` returns it to the front end as `retiredOn`.\n- In `pools.svelte.ts`, a past period's cuts now count only retirements recorded by that period's last day. Today's cuts work as before.\n\nPeople retired before this change have no `retired_on` value, so their retirements still count in every past period's cuts, as they did before.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5409005999999998,
+        "num_turns": 39,
+        "duration_ms": 1052353,
+        "duration_api_ms": 209560,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp237.agent.jsonl",
+  "agent_diff_file": "cp237.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,229 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e6148fb2..ad648d88 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -195,6 +195,8 @@ export type Person = { id: number; name: string;
+   statementCount: number; statedTotal: string | null; statementDate: string | null;
+   /** The date the person is retired from; null while not retired. Set means retired at once, whatever the date. */
+   retiredFrom: string | null;
++  /** The sheet's today the retirement was recorded on; null (or absent) while not retired or not recorded. */
++  retiredOn?: string | null;
+   /** Whether the person has any hold. */
+   held: boolean;
+   /** The person's holds, in the order they were added. */
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index 8d72907e..3dd05249 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -29,7 +29,9 @@ export type PoolMember = {
+ 
+ /** What a cut is worked out from: the pools (with their members), the day taken as the sheet's
+  *  today, and the sheet's pot ('' for none). */
+-type CutView = { pools: Pool[]; today: string | null; pot: string };
++/** `recordedBy`: for a past day, the day whose end the cuts stand at — only the retirements
++ *  recorded by then count; absent for the sheet as it stands now. */
++type CutView = { pools: Pool[]; today: string | null; pot: string; recordedBy?: string };
+ 
+ /** The view as the sheet stands now. */
+ function currentView(): CutView {
+@@ -214,11 +216,12 @@ function shareCents(m: PoolMember): number {
+   return toCents(m.share);
+ }
+ 
+-/** Whether the member is a retired person. */
+-function isRetired(m: PoolMember): boolean {
++/** Whether the member is a retired person; with `day`, only a retirement recorded by that day counts. */
++function isRetired(m: PoolMember, day?: string): boolean {
+   if (m.personId === null) return false;
+   const person = people.list.find((p) => p.id === m.personId);
+-  return person !== undefined && retired(person);
++  if (person === undefined || !retired(person)) return false;
++  return day === undefined || person.retiredOn == null || person.retiredOn <= day;
+ }
+ 
+ /** Whether the member is a person with a hold in force on the sheet's today. */
+@@ -266,8 +269,9 @@ function cutCents(pool: Pool, view: CutView = currentView(), depth = 0): Map<str
+   // on hold today gets a cut of 0.00, their share spread over the others in proportion to theirs;
+   // the others split the pot by their shares. A pool whose every member is retired shows no cuts.
+   const members = pool.members.filter((m) => inForceOn(m, view.today));
+-  if (members.length > 0 && members.every(isRetired)) return null;
+-  const withCut = members.filter((m) => !onHoldToday(m, view.today) && !isRetired(m));
++  const retiredThen = (m: PoolMember) => isRetired(m, view.recordedBy);
++  if (members.length > 0 && members.every(retiredThen)) return null;
++  const withCut = members.filter((m) => !onHoldToday(m, view.today) && !retiredThen(m));
+   const divisor = BigInt(withCut.reduce((sum, m) => sum + shareCents(m), 0));
+   for (const m of members) out.set(memberKey(m), 0n);
+   if (divisor === 0n) return out;
+@@ -304,7 +308,7 @@ export function cuts(pool: Pool): Map<string, string> | null {
+  *  its members, the pot and the holds as they were then, with that day as the sheet's today; null
+  *  when the pool was not there then or showed no cuts. */
+ export function cutsAt(pool: Pool, day: string): Map<string, string> | null {
+-  const view: CutView = { pools: allPoolsOn(day), today: day, pot: potOn(day) };
++  const view: CutView = { pools: allPoolsOn(day), today: day, pot: potOn(day), recordedBy: day };
+   const then = view.pools.find((p) => p.id === pool.id);
+   const out = then === undefined ? null : cutCents(then, view);
+   return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));
+diff --git a/src/main/frontend/src/settings.svelte.ts b/src/main/frontend/src/settings.svelte.ts
+index a1081191..ced7b3b4 100644
+--- a/src/main/frontend/src/settings.svelte.ts
++++ b/src/main/frontend/src/settings.svelte.ts
+@@ -21,14 +21,14 @@ export type Role = { user: string; role: string };
+ 
+ // The permission matrix: for each action, the roles that may take it, as a comma separated list.
+ // A blank entry keeps the standing rule. Not dated.
+-export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++export const PERMISSION_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
+ /** The standing rule for each action, used while its entry is blank. */
+ export const DEFAULT_PERMISSIONS: Record<PermissionAction, string> = {
+-  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward',
++  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward', today: 'clerk,steward',
+ };
+ const noPermissions = (): Record<PermissionAction, string> =>
+-  ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '' });
++  ({ open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' });
+ export type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[];
+   /** The policy date set (YYYY-MM-DD); '' when blank, and the sheet's today is the policy date. */
+   policyDate: string;
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 641ff200..a3d47d5a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1058,7 +1058,7 @@ public final class PersonController {
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
++                    "UPDATE person SET retired_from = ?, retired_on = (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) WHERE id = ? AND sheet_id = ?")) {
+                 ps.setDate(1, Date.valueOf(from));
+                 ps.setLong(2, personId);
+                 ps.setString(3, sheet);
+@@ -1106,7 +1106,7 @@ public final class PersonController {
+                     ps.executeUpdate();
+                 }
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?")) {
++                        "UPDATE person SET retired_from = NULL, retired_on = NULL WHERE id = ? AND sheet_id = ?")) {
+                     ps.setLong(1, personId);
+                     ps.setString(2, sheet);
+                     ps.executeUpdate();
+@@ -1257,7 +1257,7 @@ public final class PersonController {
+                         }
+                     }
+                     try (PreparedStatement ps = c.prepareStatement(
+-                            "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
++                            "UPDATE person SET retired_from = ?, retired_on = (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) WHERE id = ? AND sheet_id = ?")) {
+                         ps.setDate(1, Date.valueOf(from));
+                         ps.setLong(2, personId);
+                         ps.setString(3, sheet);
+@@ -2319,7 +2319,7 @@ public final class PersonController {
+                     + termsOnSql("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
+                     + ", contact, origin_sheet, tags,"
+                     + " CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) THEN flag_reason END,"
+-                    + " approver"
++                    + " approver, retired_on"
+                     + " FROM person p";
+ 
+     private static List<Person> people(Connection c, String sheet) throws SQLException {
+@@ -2383,6 +2383,7 @@ public final class PersonController {
+         long id = rs.getLong(1);
+         Date date = rs.getDate(7);
+         Date retired = rs.getDate(8);
++        Date retiredOn = rs.getDate(15);
+         int t = rs.getInt(9);
+         Integer terms = rs.wasNull() ? null : t;
+         return new Person(id, rs.getString(2), rs.getString(3), rs.getInt(4), claims.getOrDefault(id, List.of()),
+@@ -2395,7 +2396,7 @@ public final class PersonController {
+                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
+                 rs.getString(11), retirements.getOrDefault(id, List.of()), ClaimController.tagList(rs.getString(12)),
+                 snapshotLines.getOrDefault(id, List.of()), statementLines.getOrDefault(id, List.of()),
+-                rs.getString(13), rs.getString(14));
++                rs.getString(13), rs.getString(14), retiredOn == null ? null : retiredOn.toLocalDate().toString());
+     }
+ 
+     /** {@code tags}: as typed (comma separated); once checked, as stored (sorted, comma separated; null: none). */
+@@ -2452,6 +2453,7 @@ public final class PersonController {
+      * {@code statementLines}: one per statement still standing (a cancelled one is gone), including
+      * those a merge or transfer brought over, in the order taken, as "<statement date> <due-total>".
+      * {@code flag}: the reason of the person's flag while it is in force on the sheet's today; null otherwise.
++     * {@code retiredOn}: the sheet's today the retirement was recorded on; null while not retired (or not recorded).
+      * {@code approver}: the user who may approve or reject the person's PENDING claims as a steward may; null for none.
+      */
+     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
+@@ -2459,7 +2461,7 @@ public final class PersonController {
+             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
+             Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+             List<Retirement> retirements, List<String> tags, List<String> snapshotLines,
+-            List<String> statementLines, String flag, String approver) {
++            List<String> statementLines, String flag, String approver, String retiredOn) {
+     }
+ 
+     public record AliasRequest(String alias) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index fe9eaf6f..9af23b25 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -46,10 +46,10 @@ import java.util.regex.Pattern;
+  * year start month (1 to 12; 1 unless set; not dated; audited as key=fiscal-start-month): a fiscal year
+  * runs twelve months from it and is named FY&lt;yyyy&gt; by the calendar year its first day falls in. The default grade (one of the grades; blank is A; not dated; audited as
+  * key=default-grade): the grade the quick-add bar gives a new person and an import line with a blank grade
+- * takes; changing it changes no one. The permission matrix (not dated): for each of open, settle, void, reassign, close and
+- * reopen, the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
++ * takes; changing it changes no one. The permission matrix (not dated): for each of open, settle, void, reassign, close,
++ * reopen and today (changing the sheet's today), the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
+  * as key=perm-&lt;action&gt;); a blank entry keeps the standing rule (open, settle, void and close by
+- * clerk and steward; reassign and reopen by steward).
++ * clerk and steward; reassign and reopen by steward; today by anyone but a viewer).
+  */
+ public final class SettingsController {
+ 
+@@ -93,6 +93,7 @@ public final class SettingsController {
+         m.put("reassign", STEWARD);
+         m.put("close", CLERK + "," + STEWARD);
+         m.put("reopen", STEWARD);
++        m.put("today", CLERK + "," + STEWARD);
+         return java.util.Collections.unmodifiableMap(m);
+     }
+ 
+@@ -422,7 +423,7 @@ public final class SettingsController {
+             }
+             for (String key : body.permissions().keySet()) {
+                 if (!PERMISSION_DEFAULTS.containsKey(key)) {
+-                    throw new BadRequestResponse("Choose an action: open, settle, void, reassign, close or reopen.");
++                    throw new BadRequestResponse("Choose an action: open, settle, void, reassign, close, reopen or today.");
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index d4bc7eb0..4cd04ad0 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.sql.Connection;
+ import java.sql.Date;
+@@ -49,6 +50,10 @@ public final class SheetController {
+             throw new BadRequestResponse("Enter today as a date (YYYY-MM-DD).");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
++            // The permission matrix decides which roles may change the sheet's today.
++            if (!SettingsController.allowed(c, id, Audit.user(ctx), "today")) {
++                throw new ConflictResponse("Your role may not change the sheet's today.");
++            }
+             // The sheet as it stands at the end of the today it is leaving, for a statement as of
+             // a date (Snapshot).
+             LocalDate leaving = today(c, id);
+diff --git a/src/main/resources/db/migration/V121__person_retired_on.sql b/src/main/resources/db/migration/V121__person_retired_on.sql
+new file mode 100644
+index 00000000..03433c88
+--- /dev/null
++++ b/src/main/resources/db/migration/V121__person_retired_on.sql
+@@ -0,0 +1,4 @@
++-- The sheet's today the person's retirement was recorded on; null while they are not retired, or
++-- when not recorded (always there). A pool's cuts as they stood at the end of a past day count only
++-- the retirements recorded by then.
++ALTER TABLE person ADD COLUMN retired_on DATE;
