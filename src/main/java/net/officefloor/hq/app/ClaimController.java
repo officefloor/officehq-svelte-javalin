@@ -304,6 +304,31 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/people/{personId}/claims/from-template {template} — add a DRAFT claim with
+     * the named template's amount and note as they are now, dated as a claim with no date, by every
+     * rule of the claim form (CLAIM_ADDED as the form writes it); 404 when there is no such template.
+     */
+    public static void fromTemplate(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+        Object rawName = body.get("template");
+        String name = rawName == null ? "" : rawName.toString().strip();
+        Claim claim = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Fields f = fields(TemplateController.claimBody(c, sheet, name), SettingsController.entryDefault(c, sheet));
+            String person = personName(c, sheet, personId);
+            refuseUnlessCorrects(c, sheet, personId, f);
+            refuseIfRefUsed(c, sheet, f.ref(), null);
+            Claim added = insert(c, sheet, user, personId, f);
+            Audit.recordAndCommit(c, Rollup.withLines(addedLines(f, added, sheet, user, person), c, sheet, user, before));
+            return added;
+        });
+        ctx.status(201).json(claim);
+    }
+
+    /**
      * Add a DRAFT claim for a person on the sheet; refused (423) when its date is inside a closed
      * period, or (422) when it is dated after the person's retirement date. The caller records the
      * CLAIM_ADDED line ({@link Fields#audit}) and commits.

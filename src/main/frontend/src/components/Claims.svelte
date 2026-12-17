@@ -186,6 +186,7 @@
   import { SIGNED_AMOUNT, formatCents } from '../money';
   import { periodOf, type Period } from './Periods.svelte';
   import { session } from '../session.svelte';
+  import type { Template } from './Templates.svelte';
 
   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
   // claim the server stored back to the owner of the list.
@@ -203,6 +204,7 @@
     periods,
     people,
     voidReasons,
+    templates,
     selected = $bindable(),
     onsaved,
   }: {
@@ -219,6 +221,7 @@
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its due-by
     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
     voidReasons: string[]; // the sheet's void reasons: while there are any, a void needs one of them
+    templates: Template[]; // the sheet's claim templates a claim can be added from
     selected: Record<number, boolean>; // the claims ticked for a bulk action, by claim id
     onsaved: (claim: Claim) => void;
   } = $props();
@@ -698,6 +701,39 @@
     }
   }
 
+  // The template chosen to add a claim from.
+  let templateChoice = $state('');
+
+  // The add-from-template button: a DRAFT claim with the template's amount and note as stored
+  // now, dated like a claim with no date; refused by the same rules as the claim form.
+  async function addFromTemplate(): Promise<void> {
+    if (saving) return;
+    formError = '';
+    const name = templateChoice;
+    if (!name) {
+      formError = 'Choose a template.';
+      return;
+    }
+    const path = base;
+    saving = true;
+    try {
+      const saved = await postJson<Claim>(`${path}/people/${personId}/claims/from-template`, { template: name });
+      if (path === base) onsaved(saved);
+    } catch (e) {
+      if (path !== base) return;
+      formError =
+        e instanceof HttpError && e.status === 404
+          ? 'That template is no longer on the sheet.'
+          : e instanceof HttpError && e.status === 423
+          ? 'That date is inside a closed period.'
+          : e instanceof HttpError && e.status === 422
+          ? 'That date is after the person retired.'
+          : 'The claim could not be added.';
+    } finally {
+      saving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered
@@ -792,6 +828,16 @@
   </button>
   {#if formError}<p data-testid="claim-form-error">{formError}</p>{/if}
 </form>
+
+<div data-testid="claim-template">
+  <select data-testid="claim-template-select" aria-label="Template" bind:value={templateChoice} onchange={() => (formError = '')}>
+    <option value="">Template…</option>
+    {#each templates as t (t.name)}
+      <option value={t.name}>{t.name}</option>
+    {/each}
+  </select>
+  <button type="button" data-testid="claim-template-add" disabled={saving} onclick={addFromTemplate}>Add from template</button>
+</div>
 
 <ul data-testid="claims-list">
   {#each claims as claim (claim.id)}

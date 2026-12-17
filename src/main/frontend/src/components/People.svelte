@@ -8,6 +8,7 @@
   import Delegations from './Delegations.svelte';
   import Holidays from './Holidays.svelte';
   import VoidReasons from './VoidReasons.svelte';
+  import Templates, { type Template } from './Templates.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { viewToday } from '../session.svelte';
@@ -33,6 +34,7 @@
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
+  let templates = $state<Template[]>([]); // the sheet's claim templates, by name
   let voidReasons = $state<string[]>([]); // the sheet's void reasons, in the order they were added
   let knownTags = $state<string[]>([]); // every tag ever used on the sheet, as the store held them when loaded
   let rateList = $state<Rate[]>([]);
@@ -938,6 +940,7 @@
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
+<Templates {sheetId} {loaded} bind:templates />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
@@ -1154,7 +1157,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} {periods} {people} {voidReasons} bind:selected={selectedClaims} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} {periods} {people} {voidReasons} {templates} bind:selected={selectedClaims} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}
