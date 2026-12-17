@@ -6,6 +6,8 @@
 
   let nameInput = $state('');
   let signinError = $state('');
+  // The sheet id shown as loaded: set once the people of the sheet are on screen.
+  let shownSheetId = $state('');
   let sheetInput = $state('');
   let sheetError = $state('');
   let loading = $state(0);
@@ -167,7 +169,7 @@
   </form>
 
   {#if session.sheetId}
-    <p>Sheet: <strong data-testid="sheet-current-id">{session.sheetId}</strong></p>
+    <p>Sheet: <strong data-testid="sheet-current-id">{shownSheetId}</strong></p>
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       Today: <strong data-testid="sheet-today">{session.today}</strong>
       <label>
@@ -215,7 +217,7 @@
       Show retired
     </label>
 
-    <People sheetId={session.sheetId} {loaded} {showRetired} />
+    <People sheetId={session.sheetId} {loaded} {showRetired} onloaded={(id) => (shownSheetId = id)} />
 
     <AuditViewer sheetId={session.sheetId} {loaded} />
   {:else}
