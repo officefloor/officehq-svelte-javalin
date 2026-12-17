@@ -76,6 +76,11 @@ public final class Rollup {
         return lines;
     }
 
+    /** The sheet's rollup as it stands now, within a change that already took {@link #before}. */
+    static Snapshot now(Connection c, String sheet) throws SQLException {
+        return snapshot(c, sheet);
+    }
+
     /** The change's own line followed by its rollup lines. */
     static List<String> withLines(String entry, Connection c, String sheet, String user, Snapshot before)
             throws SQLException {

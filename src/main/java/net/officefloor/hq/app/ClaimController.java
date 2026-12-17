@@ -96,26 +96,33 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Fields f = fields(ctx, SheetController.today(c, sheet));
             String person = personName(c, sheet, personId);
-            PeriodController.refuseIfClosed(c, sheet, f.date());
-            long id;
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setLong(2, personId);
-                ps.setBigDecimal(3, f.amount());
-                ps.setDate(4, Date.valueOf(f.date()));
-                ps.setString(5, f.note());
-                ps.executeUpdate();
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    id = keys.getLong(1);
-                }
-            }
+            Claim added = insert(c, sheet, personId, f);
             Audit.recordAndCommit(c, Rollup.withLines(f.audit("CLAIM_ADDED", sheet, user, person), c, sheet, user, before));
-            return f.toClaim(id, personId, "DRAFT", null, null, null, false, null);
+            return added;
         });
         ctx.status(201).json(claim);
+    }
+
+    /**
+     * Add a DRAFT claim for a person on the sheet; refused (423) when its date is inside a closed
+     * period. The caller records the CLAIM_ADDED line ({@link Fields#audit}) and commits.
+     */
+    static Claim insert(Connection c, String sheet, long personId, Fields f) throws SQLException {
+        PeriodController.refuseIfClosed(c, sheet, f.date());
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, f.amount());
+            ps.setDate(4, Date.valueOf(f.date()));
+            ps.setString(5, f.note());
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                return f.toClaim(keys.getLong(1), personId, "DRAFT", null, null, null, false, null);
+            }
+        }
     }
 
     /** POST /api/sheets/{id}/claims/{claimId} {amount, date, note} — edit a claim. */
@@ -334,7 +341,7 @@ public final class ClaimController {
         }
     }
 
-    private record Fields(BigDecimal amount, LocalDate date, String note) {
+    record Fields(BigDecimal amount, LocalDate date, String note) {
         Claim toClaim(long id, long personId, String status, Integer number, String due, String openedBy,
                 boolean stated, String statedDue) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
@@ -350,15 +357,7 @@ public final class ClaimController {
 
     private static Fields fields(Context ctx, LocalDate today) {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
-        Object rawAmount = body.get("amount");
-        String amountText = rawAmount == null ? "" : rawAmount.toString().trim();
-        if (!AMOUNT.matcher(amountText).matches()) {
-            throw new BadRequestResponse("amount must be a number of 0.00 or more with up to two decimals");
-        }
-        BigDecimal amount = new BigDecimal(amountText).setScale(2);
-        if (amount.precision() > 14) {
-            throw new BadRequestResponse("amount is too large");
-        }
+        BigDecimal amount = amount(body.get("amount"));
         Object rawDate = body.get("date");
         String dateText = rawDate == null ? "" : rawDate.toString().trim();
         LocalDate date;
@@ -377,6 +376,19 @@ public final class ClaimController {
             throw new BadRequestResponse("note is too long");
         }
         return new Fields(amount, date, note);
+    }
+
+    /** A claim's amount: a number of 0.00 or more with up to two decimals; refused otherwise. */
+    static BigDecimal amount(Object raw) {
+        String amountText = raw == null ? "" : raw.toString().trim();
+        if (!AMOUNT.matcher(amountText).matches()) {
+            throw new BadRequestResponse("amount must be a number of 0.00 or more with up to two decimals");
+        }
+        BigDecimal amount = new BigDecimal(amountText).setScale(2);
+        if (amount.precision() > 14) {
+            throw new BadRequestResponse("amount is too large");
+        }
+        return amount;
     }
 
     private static String sheetId(Context ctx) {

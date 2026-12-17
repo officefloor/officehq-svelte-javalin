@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
-  import { cents, formatCents } from '../money';
+  import { AMOUNT, cents, formatCents } from '../money';
   import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
   import Rates, { grades, rateOn, sameKey, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
@@ -27,6 +27,11 @@
   let formGrade = $state<Grade>('A');
   let formError = $state('');
   let saving = $state(false);
+  // The quick-add bar: a name and an amount make a draft claim, adding the person when new.
+  let quickName = $state('');
+  let quickAmount = $state('');
+  let quickError = $state('');
+  let quickSaving = $state(false);
   // The error of the last statement taken on a person, by person id.
   let personErrors = $state<Record<number, string>>({});
   // People with a statement still waiting for its answer; a second press meanwhile is ignored.
@@ -105,6 +110,40 @@
     else claims = [saved, ...claims];
   }
 
+  async function quickAdd(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (quickSaving) return; // a second submit before the first has answered
+    quickError = '';
+    const name = quickName.trim();
+    if (!name) {
+      quickError = 'Type a name.';
+      return;
+    }
+    const amount = quickAmount.trim();
+    if (!AMOUNT.test(amount)) {
+      quickError = 'Type an amount of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/quick-add`;
+    const sheetPath = base;
+    quickSaving = true;
+    try {
+      const result = await postJson<{ person: Person; personAdded: boolean; claim: Claim }>(path, { name, amount });
+      if (sheetPath !== base) return;
+      if (!people.some((p) => p.id === result.person.id)) people.push(result.person);
+      claimSaved(result.claim);
+      quickName = '';
+      quickAmount = '';
+    } catch (e) {
+      if (sheetPath !== base) return;
+      if (e instanceof HttpError && e.status === 423) quickError = "Today is inside a closed period.";
+      else if (e instanceof HttpError && e.status === 409) quickError = 'That name is already in use on this sheet.';
+      else quickError = 'The claim could not be added.';
+    } finally {
+      quickSaving = false;
+    }
+  }
+
   async function takeStatement(person: Person): Promise<void> {
     if (stating.has(person.id)) return;
     stating.add(person.id);
@@ -140,6 +179,7 @@
     periods = [];
     listError = '';
     personErrors = {};
+    quickError = '';
     resetForm();
     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath)])
       .then(([list, claimList, rateRows, periodRows]) => {
@@ -257,6 +297,19 @@
       <button type="button" data-testid="person-form-cancel" onclick={resetForm}>Cancel</button>
     {/if}
     {#if formError}<p data-testid="person-form-error">{formError}</p>{/if}
+  </form>
+
+  <form data-testid="quick-add" onsubmit={quickAdd}>
+    <label>
+      Name
+      <input data-testid="quick-name" bind:value={quickName} oninput={() => (quickError = '')} />
+    </label>
+    <label>
+      Amount
+      <input data-testid="quick-amount" inputmode="decimal" bind:value={quickAmount} oninput={() => (quickError = '')} />
+    </label>
+    <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
+    {#if quickError}<p data-testid="quick-error">{quickError}</p>{/if}
   </form>
 
   {#if listError}<p data-testid="people-error">{listError}</p>{/if}

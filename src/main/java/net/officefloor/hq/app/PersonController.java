@@ -82,25 +82,48 @@ public final class PersonController {
         Fields f = fields(ctx);
         Person person = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
-            requireNameFree(c, sheet, f.name(), null);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setString(2, f.name());
-                ps.setString(3, f.grade());
-                executeUnique(ps);
-                long id;
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    id = keys.getLong(1);
-                }
-                Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_ADDED", sheet, user,
-                        "name=" + f.name(), "grade=" + f.grade()), c, sheet, user, before));
-                return new Person(id, f.name(), f.grade(), 1, 0, null, null);
-            }
+            Person added = insert(c, sheet, f.name(), f.grade());
+            Audit.recordAndCommit(c, Rollup.withLines(addedLine(sheet, user, added), c, sheet, user, before));
+            return added;
         });
         ctx.status(201).json(person);
+    }
+
+    /**
+     * Add a person with a name already validated by {@link #name}; refused (409) when the name is
+     * in use on the sheet. The caller records {@link #addedLine} and commits.
+     */
+    static Person insert(Connection c, String sheet, String name, String grade) throws SQLException {
+        requireNameFree(c, sheet, name, null);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setString(3, grade);
+            executeUnique(ps);
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                return new Person(keys.getLong(1), name, grade, 1, 0, null, null);
+            }
+        }
+    }
+
+    /** The PERSON_ADDED record of a person just added. */
+    static String addedLine(String sheet, String user, Person p) {
+        return Audit.change("PERSON_ADDED", sheet, user, "name=" + p.name(), "grade=" + p.grade());
+    }
+
+    /** The person on the sheet with this name (compared without regard to case); null for none. */
+    static Person findByName(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COLUMNS + " WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? person(rs) : null;
+            }
+        }
     }
 
     /**
@@ -200,20 +223,25 @@ public final class PersonController {
 
     private static Fields fields(Context ctx) {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
-        Object rawName = body.get("name");
-        String name = rawName == null ? "" : rawName.toString().strip();
-        if (name.isEmpty()) {
-            throw new BadRequestResponse("name is required");
-        }
-        if (name.length() > 200) {
-            throw new BadRequestResponse("name is too long");
-        }
+        String name = name(body.get("name"));
         Object rawGrade = body.get("grade");
         String grade = rawGrade == null ? "" : rawGrade.toString().trim();
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("grade must be A, B or C");
         }
         return new Fields(name, grade);
+    }
+
+    /** A person's name as stored: without surrounding spaces; refused when empty or too long. */
+    static String name(Object raw) {
+        String name = raw == null ? "" : raw.toString().strip();
+        if (name.isEmpty()) {
+            throw new BadRequestResponse("name is required");
+        }
+        if (name.length() > 200) {
+            throw new BadRequestResponse("name is too long");
+        }
+        return name;
     }
 
     private static String sheetId(Context ctx) {
