@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
@@ -460,6 +460,20 @@
     }
   }
 
+  async function transferUndo(p: Person): Promise<void> {
+    if (transferring === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    transferring = p.id;
+    try {
+      await undoTransfer(sheet, p.id);
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      transferring = null;
+    }
+  }
+
   function reset(): void {
     editingId = null;
     name = '';
@@ -812,6 +826,10 @@
             oninput={() => delete personErrors[p.id]} />
         </label>
         <button type="button" data-testid="person-transfer" disabled={transferring === p.id} onclick={() => transfer(p)}>Transfer</button>
+        {#if p.origin}
+          <button type="button" data-testid="person-transfer-undo" disabled={transferring === p.id}
+            onclick={() => transferUndo(p)}>Undo transfer</button>
+        {/if}
         {#if patronErrors[p.id]}<p role="alert" data-testid="person-patron-error">{patronErrors[p.id]}</p>{/if}
         {#if personErrors[p.id]}<p role="alert" data-testid="person-error">{personErrors[p.id]}</p>{/if}
         <Plans {sheet} person={p} />

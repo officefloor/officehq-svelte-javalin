@@ -57,11 +57,28 @@ public final class TransferController {
         if (target.equals(sheet)) {
             throw new ConflictResponse("A person cannot be transferred to their own sheet.");
         }
-        // Both sheets' locks, always taken in the same order.
+        lockBoth(sheet, target, () -> {
+            run(ctx, sheet, target, personId, user);
+        });
+    }
+
+    private interface Locked {
+        void run() throws Exception;
+    }
+
+    /** Runs with both sheets' locks, always taken in the same order. */
+    private static void lockBoth(String sheet, String target, Locked body) throws Exception {
         String first = sheet.compareTo(target) < 0 ? sheet : target;
         String second = first.equals(sheet) ? target : sheet;
         synchronized (Rollup.lock(first)) {
             synchronized (Rollup.lock(second)) {
+                body.run();
+            }
+        }
+    }
+
+    /** The transfer itself, run with both sheets' locks held: moves the person and records each sheet's lines. */
+    private static String run(Context ctx, String sheet, String target, long personId, String user) throws Exception {
                 Rollup.Snapshot sourceBefore = Rollup.snapshot(sheet);
                 Rollup.Snapshot targetBefore = Rollup.snapshot(target);
                 Moved moved = move(sheet, target, personId, user);
@@ -74,6 +91,56 @@ public final class TransferController {
                 }
                 Rollup.record(ctx, target, targetBefore, Rollup.snapshot(target));
                 ctx.json(Map.of("name", name, "toSheet", target));
+                return name;
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/transfer-undo — undoes the transfer that brought the
+     * person to this sheet: only a steward of this sheet (403), and only on the sheet's today they
+     * arrived, for a person who arrived by transfer (409). The person is transferred back to the
+     * sheet they came from exactly as a transfer does, then this sheet records
+     * {@code PERSON_TRANSFER_UNDONE} followed by its rollup lines.
+     */
+    public static void undo(Context ctx) throws Exception {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        String user = Audit.user(ctx);
+        String target = arrival(sheet, personId, user);
+        lockBoth(sheet, target, () -> {
+            if (!target.equals(arrival(sheet, personId, user))) {
+                throw new ConflictResponse("The person's transfer changed meanwhile; re-load the sheet.");
+            }
+            Rollup.Snapshot before = Rollup.snapshot(sheet);
+            String name = run(ctx, sheet, target, personId, user);
+            Audit.change("PERSON_TRANSFER_UNDONE", sheet, user, "name=" + name, "to=" + target);
+            Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+        });
+    }
+
+    /** The sheet the person came from, refusing anyone but a steward, a later day and a person who did not arrive by transfer. */
+    private static String arrival(String sheet, long personId, String user) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new ForbiddenResponse("Only a steward can undo a transfer.");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT origin_sheet, arrived_on FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("No such person");
+                    }
+                    String origin = rs.getString(1);
+                    java.sql.Date arrived = rs.getDate(2);
+                    if (origin == null || arrived == null) {
+                        throw new ConflictResponse("This person did not arrive by transfer.");
+                    }
+                    if (!arrived.toLocalDate().equals(SheetController.today(c, sheet))) {
+                        throw new ConflictResponse("A transfer can only be undone on the day the person arrived.");
+                    }
+                    return origin;
+                }
             }
         }
     }
@@ -175,10 +242,11 @@ public final class TransferController {
                     mergedInto = PersonController.mergeRows(c, sheet, target, personId, intoId)[1];
                 } else {
                     try (PreparedStatement ps = c.prepareStatement(
-                            "UPDATE person SET sheet_id = ?, origin_sheet = ?, version = version + 1 WHERE id = ?")) {
+                            "UPDATE person SET sheet_id = ?, origin_sheet = ?, arrived_on = ?, version = version + 1 WHERE id = ?")) {
                         ps.setString(1, target);
                         ps.setString(2, sheet);
-                        ps.setLong(3, personId);
+                        ps.setDate(3, java.sql.Date.valueOf(SheetController.today(c, target)));
+                        ps.setLong(4, personId);
                         ps.executeUpdate();
                     }
                 }

@@ -381,6 +381,14 @@ export async function transferPerson(sheet: string, id: number, toSheet: string)
   await Promise.all([loadPeople(sheet), loadPools(sheet), loadCrews(sheet), loadPeriods(sheet)]);
 }
 
+/** Undo the transfer that brought the person to this sheet, sending them back: the server refuses
+ *  anyone but a steward, any day but the one they arrived and a person who did not arrive by
+ *  transfer. Re-reads what a transfer re-reads. */
+export async function undoTransfer(sheet: string, id: number): Promise<void> {
+  await postJson<unknown>(`${base(sheet)}/${id}/transfer-undo`, {});
+  await Promise.all([loadPeople(sheet), loadPools(sheet), loadCrews(sheet), loadPeriods(sheet)]);
+}
+
 /** Merge the person into another on the sheet: the server refuses anyone but a steward, the
  *  person themselves and either of them retired. Re-reads the people, the pools, the crews and the periods,
  *  since the merge moves the person's claims, patrons, pool memberships and period totals. */
