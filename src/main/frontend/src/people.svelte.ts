@@ -69,8 +69,8 @@ export type Claim = { id: number; personId: number;
 export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle' | 'delete' | 'restore' | 'review';
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total, and an
- *  OPEN or PENDING claim dated within one of its person's holds, or of a person whose retirement
- *  date the sheet's today has reached, counts toward none, unless a statement binds it. */
+ *  OPEN or PENDING claim of a person whose retirement date the sheet's today has reached counts
+ *  toward none, unless a statement binds it. Holds take nothing out of the totals. */
 export function counts(c: Claim, p: Person): boolean {
   return countsAs(c, c.status, p);
 }
@@ -105,11 +105,12 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
   return status;
 }
 
-// A hold takes out only a claim still OPEN or PENDING now; one since settled or voided counts by its status then.
+// Retirement takes out only a claim still OPEN or PENDING now; one since settled or voided counts by
+// its status then. A hold takes nothing out of the totals: it only keeps a held person out of pool cuts.
 function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
   return status === 'SETTLED'
     || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
-      && (bound(c) || !live(c) || (!c.held && !retiredBy(p, session.today) && !p.holds.some((h) => covers(h, c.date)))));
+      && (bound(c) || !live(c) || !retiredBy(p, session.today)));
 }
 
 /** Whether the claim counts toward claimed: as `counts`, except that a hold (the person's or the

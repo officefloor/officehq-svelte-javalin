@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
  * clerk limit puts it in PENDING instead: a steward other than its opener approves it (SETTLED) or
  * rejects it with a reason (back to OPEN). A PENDING claim is handled like an OPEN one, and a
  * statement binds it like any counting claim: while bound it shows and totals the bound figure. Only OPEN, PENDING and SETTLED
- * claims count toward the totals, and the OPEN and PENDING claims of a person dated within one of
- * their holds, and not bound by a statement, count toward none.
+ * claims count toward the totals, and the OPEN and PENDING claims of a retired person, not bound by
+ * a statement, count toward none. Holds take nothing out of the totals (only out of pool cuts).
  * <p>
  * A claim with a negative amount is a correction: it names, by number, a SETTLED claim of the same
  * person that it corrects, and is refused otherwise. Its due is its amount times the rate, rounded
@@ -2462,7 +2462,7 @@ public final class ClaimController {
     /** The sheet's claims grouped by person, each list newest first. */
     /**
      * Whether the claim counts toward the totals: SETTLED, or OPEN or PENDING unless it is deferred,
-     * or dated within one of its person's holds and not bound by a statement.
+     * or its person is retired and it is not bound by a statement. Holds do not take it out.
      */
     static boolean counts(Claim claim, List<PersonController.Hold> holds) {
         return countsAs(claim, claim.status(), holds);
@@ -2520,11 +2520,11 @@ public final class ClaimController {
         if (claim.deferred()) {
             return false;
         }
-        // A hold takes out only a claim that is still OPEN or PENDING now; one since settled or
-        // voided counts as usual by its status then.
+        // Retirement takes out only a claim that is still OPEN or PENDING now; one since settled or
+        // voided counts as usual by its status then. A hold (the person's or the claim's) takes
+        // nothing out of the totals: it only keeps a held person out of the pools' cuts.
         boolean liveNow = "OPEN".equals(claim.status()) || "PENDING".equals(claim.status());
-        // A held claim is taken out exactly as a held person's claims are.
-        return bound(claim) || !liveNow || (!claim.held() && holds.stream().noneMatch(h -> h.covers(claim.date())));
+        return bound(claim) || !liveNow || holds.stream().noneMatch(h -> h == PersonController.RETIRED);
     }
 
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
