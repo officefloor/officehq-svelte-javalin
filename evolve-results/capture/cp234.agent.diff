@@ -1,0 +1,106 @@
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index 3f8a4e72..5e408cd2 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -1,8 +1,27 @@
+ <script lang="ts">
+   import { getJson } from '../api/http';
++  import { csvValue, downloadCsv } from '../csv';
+ 
+   let { sheet }: { sheet: string } = $props();
+ 
++  type TreePerson = { sheet: string; name: string; grade: string; dueTotal: string };
++
++  let exportError = $state('');
++
++  // Download every person of the tree: this sheet's first in list order, then the other sheets'
++  // by sheet id.
++  async function exportTree(): Promise<void> {
++    exportError = '';
++    try {
++      const rows = await getJson<TreePerson[]>(`/api/sheets/${encodeURIComponent(sheet)}/tree-people`);
++      const lines = ['sheet,name,grade,due-total'];
++      for (const r of rows) lines.push([r.sheet, r.name, r.grade, r.dueTotal].map(csvValue).join(','));
++      downloadCsv(lines, `tree-${sheet}.csv`);
++    } catch (e) {
++      exportError = (e as Error).message;
++    }
++  }
++
+   type Hit = { sheet: string; personId: number; name: string; dueTotal: string };
+ 
+   let text = $state('');
+@@ -36,6 +55,8 @@
+     <span>Found <strong data-testid="search-count">{hits === null ? '' : hits.length}</strong></span>
+     {#if error}<p role="alert" data-testid="search-error">{error}</p>{/if}
+   </form>
++  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree CSV</button>
++  {#if exportError}<p role="alert" data-testid="export-tree-error">{exportError}</p>{/if}
+   {#if hits !== null}
+     <ul>
+       {#each hits as hit (`${hit.sheet}/${hit.personId}`)}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ff9378ea..37f5a672 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -58,6 +58,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/clone", change(CloneController::cloneSheet));
+             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
+             config.routes.get("/api/sheets/{id}/search", AsOf.view(SearchController::search));
++            config.routes.get("/api/sheets/{id}/tree-people", AsOf.view(SearchController::treePeople));
+             config.routes.get("/api/sheets/{id}/compare", AsOf.view(SheetController::compare));
+             config.routes.get("/api/sheets/{id}/holidays", AsOf.view(HolidayController::get));
+             config.routes.get("/api/sheets/{id}/grades", AsOf.view(GradeController::get));
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index f2c55f62..0534134f 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -36,9 +36,7 @@ public final class SearchController {
+         }
+         String q = ctx.queryParam("q");
+         String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+-        List<String> sheets = new ArrayList<>();
+-        sheets.add(sheet);
+-        sheets.addAll(PersonController.treeOf(sheet).stream().filter(s -> !s.equals(sheet)).sorted().toList());
++        List<String> sheets = treeSheets(sheet);
+         List<Hit> out = new ArrayList<>();
+         for (String s : sheets) {
+             Map<Long, List<String>> aliases = aliases(s);
+@@ -53,6 +51,37 @@ public final class SearchController {
+         ctx.json(out);
+     }
+ 
++    /** One line of the tree export. */
++    public record TreePerson(String sheet, String name, String grade, String dueTotal) {
++    }
++
++    /**
++     * GET /api/sheets/{id}/tree-people — every person of the sheet's tree: the sheet's own first in
++     * list order, then the other sheets' by sheet id, with their grade and due-total as their sheet
++     * shows them.
++     */
++    public static void treePeople(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("A sheet id is required");
++        }
++        List<TreePerson> out = new ArrayList<>();
++        for (String s : treeSheets(sheet)) {
++            for (Rollup.Figures f : Rollup.snapshot(s).people().values()) {
++                out.add(new TreePerson(s, f.name(), f.grade(), f.due()));
++            }
++        }
++        ctx.json(out);
++    }
++
++    /** The sheet, then the other sheets of its tree by sheet id. */
++    private static List<String> treeSheets(String sheet) throws SQLException {
++        List<String> sheets = new ArrayList<>();
++        sheets.add(sheet);
++        sheets.addAll(PersonController.treeOf(sheet).stream().filter(s -> !s.equals(sheet)).sorted().toList());
++        return sheets;
++    }
++
+     private static boolean matches(String text, String needle) {
+         return text != null && text.toLowerCase(Locale.ROOT).contains(needle);
+     }

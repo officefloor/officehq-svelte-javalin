@@ -1,0 +1,64 @@
+{
+  "checkpoint": 234,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp234_tree-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the people of the whole tree as a CSV file: a header line\nsheet,name,grade,due-total then one line per person, this sheet first in list order, then the\nother sheets of the tree by sheet id.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0e7c7f9f67899f806c7dbf89ba1ac0c4f8377465",
+  "reset_sha": "",
+  "preagent_sha": "55f319fe2e9f8da7987cf0af100e3d8b833f7c80",
+  "prev_sha": "55f319fe2e9f8da7987cf0af100e3d8b833f7c80",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3529144,
+    "input_tokens": 18,
+    "output_tokens": 3879,
+    "cache_read_tokens": 245312,
+    "cache_creation_tokens": 28275,
+    "num_turns": 9,
+    "duration_ms": 278456,
+    "duration_api_ms": 47683,
+    "model": "claude-opus-5-5",
+    "session_id": "8a878155-52ef-45c5-b553-9a9540b7304b",
+    "stop_reason": "success",
+    "result_text": "I added an \"Export tree CSV\" button (`data-testid=\"export-tree\"`). It downloads a CSV with the header `sheet,name,grade,due-total` and one line per person in the whole tree. This sheet's people come first in list order, then the other sheets' by sheet id. `bin/e2e` passes all 4 tests in the spec.\n\nHow it works:\n- **Server:** a new endpoint, `GET /api/sheets/{id}/tree-people`, in `SearchController.java` (registered in `Application.java`). The tree search already did the same walk over the sheet and its ancestors and descendants, in the same order, so I moved that into a shared helper and both now use it.\n- **Grade and due-total:** shown as each person's own sheet shows them, with `n/a` when there is no due-total. That's why Ben appears as `B,n/a` in the main sheet.\n- **Front end:** the button sits in the tree search panel (`TreeSearch.svelte`). It builds the file with the app's existing CSV helpers. If the request fails, an error shows as `export-tree-error`.\n\nThe export reads data and changes nothing, so it writes no audit record.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3529144,
+        "num_turns": 9,
+        "duration_ms": 278456,
+        "duration_api_ms": 47683,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp234.agent.jsonl",
+  "agent_diff_file": "cp234.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
