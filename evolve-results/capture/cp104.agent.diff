@@ -1,0 +1,39 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f5ae6134..bf28aa5b 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1331,7 +1331,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} — a steward moves a DRAFT, OPEN or
+-     * PENDING claim to another person on the sheet. It keeps its number and date, loses any figure a
++     * PENDING claim to another person on the sheet. It keeps its date, takes the next number in its
++     * sequence when it has one (see {@link #nextNumber}; the old one is never reused), loses any figure a
+      * statement bound it to (live again until its new person's next statement) and is listed as its
+      * new person's newest claim. Refused when the user is no steward (403), the claim is SETTLED or
+      * VOID or already the person's (409), it is a correction or dated after the new person retired
+@@ -1431,12 +1432,22 @@ public final class ClaimController {
+                     throw new ConflictResponse("the claim's status changed meanwhile");
+                 }
+             }
++            // A numbered claim takes the next number in its sequence; its old one is never reused.
++            String number = current.number() == null ? null : nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
++            if (number != null) {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?")) {
++                    ps.setString(1, number);
++                    ps.setLong(2, claimId);
++                    ps.setString(3, sheet);
++                    ps.executeUpdate();
++                }
++            }
+             History.claim(c, sheet, claimId);
+             String line = withNumber(Audit.change("CLAIM_REASSIGNED", sheet, user,
+-                    "person=" + to, "amount=" + current.amount(), "date=" + current.date()), current.number())
++                    "person=" + to, "amount=" + current.amount(), "date=" + current.date()), number)
+                     + " from=" + from + " to=" + to;
+             Claim reassigned = withLog(c, sheet, new Claim(claimId, toId, current.amount(), current.date(), current.note(), current.status(),
+-                    current.number(), current.due(), current.openedBy(), false, null, current.corrects(), listOrder, current.dueBy()));
++                    number, current.due(), current.openedBy(), false, null, current.corrects(), listOrder, current.dueBy()));
+             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+             return reassigned;
+         });
