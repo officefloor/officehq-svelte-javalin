@@ -20,7 +20,8 @@ import java.util.Map;
  * claim already bound its bound figure (a PENDING claim its live one: while pending it is not bound), otherwise its amount at the rate of the grade the person had
  * on the claim's date, in force on that date. From then on the claim shows and totals that figure, whatever later
  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
- * does not count (nor, while the person is held, an OPEN one) is left unbound (live again).
+ * does not count (nor an open one dated within one of the person's holds, unless already bound) is left
+ * unbound (live again).
  *
  * <p>A statement binds the figure under any late charge, never the charge itself: an overdue claim's
  * charge keeps following the sheet's today ({@link ClaimController.Late}).
@@ -51,9 +52,8 @@ public final class StatementController {
             ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
             String name;
             String grade;
-            boolean held;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -61,7 +61,6 @@ public final class StatementController {
                         throw new NotFoundResponse("no such person on this sheet");
                     }
                     name = rs.getString(1);
-                    held = rs.getBoolean(2);
                 }
             }
             record Bind(long id, boolean stated, BigDecimal figure) {
@@ -71,7 +70,8 @@ public final class StatementController {
             boolean kept = false; // a counting claim has a figure (frozen, bound or live)
             int counting = 0;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by FROM claim c "
+                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by, "
+                            + PersonController.countsLive("c") + " FROM claim c "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
                             + "AND r2.from_key <= c.claim_date) "
@@ -81,8 +81,8 @@ public final class StatementController {
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         String status = rs.getString(2);
-                        // While the person is held, their OPEN claims do not count either.
-                        if (!(status.equals("SETTLED") || (ClaimController.isOpen(status) && !held))) {
+                        // An open claim dated within a hold, and not bound already, does not count either.
+                        if (!rs.getBoolean(11)) {
                             binds.add(new Bind(rs.getLong(1), false, null));
                             continue;
                         }

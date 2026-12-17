@@ -19,8 +19,11 @@
     statedTotal: string | null; // the last statement's due-total; null before the first
     statementDate: string | null; // the sheet's today when the last statement was taken
     retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
-    held: boolean; // on hold: their OPEN and PENDING claims count in no live total; SETTLED ones still do
+    holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
+    // statement, count in no live total; their other claims still do
   };
+  // A hold from a date to a date (inclusive; null: open-ended).
+  type Hold = { from: string; to: string | null };
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
@@ -52,6 +55,9 @@
   let retireDates = $state<Record<number, string>>({});
   const retiring = new Set<number>();
   const holding = new Set<number>();
+  // The hold from- and to-dates typed on each person's row (blank from: the sheet's today; blank to: open-ended).
+  let holdFrom = $state<Record<number, string>>({});
+  let holdTo = $state<Record<number, string>>({});
   // Who backs whom: each link names a person and one of their patrons.
   type Patron = { personId: number; patronId: number };
   let patronLinks = $state<Patron[]>([]);
@@ -71,10 +77,17 @@
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
   const claimsBase = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
 
-  const heldIds = $derived(new Set(people.filter((p) => p.held).map((p) => p.id)));
-  // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim of a held person.
+  const holdsOf = $derived(new Map(people.map((p) => [p.id, p.holds])));
+  // Whether the claim is dated within one of its person's holds.
+  function heldOn(c: Claim): boolean {
+    return (holdsOf.get(c.personId) ?? []).some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
+  }
+  // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim dated
+  // within a hold of its person, unless a statement binds it.
   function live(c: Claim): boolean {
-    return counts(c) && !(isOpen(c) && heldIds.has(c.personId));
+    if (!counts(c)) return false;
+    if (!isOpen(c) || (c.stated && c.status === 'OPEN')) return true;
+    return !heldOn(c);
   }
 
   const claimsByPerson = $derived.by(() => {
@@ -360,18 +373,23 @@
     }
   }
 
-  async function toggleHold(person: Person): Promise<void> {
+  async function addHold(person: Person): Promise<void> {
     if (holding.has(person.id)) return;
     holding.add(person.id);
     const path = base;
     delete personErrors[person.id];
     delete patronErrors[person.id];
     try {
-      const saved = await postJson<Person>(`${path}/${person.id}/hold`, {});
+      const saved = await postJson<Person>(`${path}/${person.id}/hold`, {
+        from: holdFrom[person.id] ?? '',
+        to: holdTo[person.id] ?? '',
+      });
       if (path !== base) return;
       people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete holdFrom[person.id];
+      delete holdTo[person.id];
     } catch {
-      if (path === base) personErrors[person.id] = person.held ? 'The hold could not be released.' : 'The person could not be held.';
+      if (path === base) personErrors[person.id] = 'The person could not be held.';
     } finally {
       holding.delete(person.id);
     }
@@ -585,7 +603,7 @@
           <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
           <td data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
-          <td data-testid="person-hold">{person.held ? 'yes' : 'no'}</td>
+          <td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>
           <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((p) => p.name).join(', ')}</td>
           <td data-testid="person-backing">{formatCents(backing(person.id))}</td>
           <td>
@@ -599,9 +617,26 @@
               oninput={() => delete personErrors[person.id]}
             />
             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
-            <button type="button" data-testid="person-hold-toggle" onclick={() => toggleHold(person)}>
-              {person.held ? 'Release' : 'Hold'}
-            </button>
+            <ul data-testid="person-holds">
+              {#each person.holds as h, i (i)}
+                <li data-testid="person-hold-line">{h.from} – {h.to ?? 'open'}</li>
+              {/each}
+            </ul>
+            <input
+              data-testid="person-hold-from"
+              placeholder="yyyy-mm-dd (empty: today)"
+              aria-label="Hold from"
+              bind:value={holdFrom[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
+            <input
+              data-testid="person-hold-to"
+              placeholder="yyyy-mm-dd (empty: open)"
+              aria-label="Hold to"
+              bind:value={holdTo[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
+            <button type="button" data-testid="person-hold-toggle" onclick={() => addHold(person)}>Hold</button>
             <select
               data-testid="person-patron-select"
               aria-label="Patron"

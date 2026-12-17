@@ -28,8 +28,9 @@ import java.util.Objects;
  * the person has on the sheet's today has no rate in force then and no counting claim has a figure
  * (frozen, bound, or live at the rate of an earlier grade).</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
- * <li>While a person is held, their OPEN (and PENDING) claims count in none of these (nor in a period's
- * due-total); their SETTLED claims still do.</li>
+ * <li>A person's open (OPEN or PENDING) claims dated within one of their holds (from its from-date to its
+ * to-date, if any) count in none of these (nor in a period's due-total), unless bound by a statement;
+ * their other claims still do.</li>
  * </ul>
  *
  * <p>A change takes a {@link #before} snapshot first (which locks the sheet, so changes to one sheet
@@ -129,8 +130,7 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + ", c.due_by FROM claim c "
-                        + "JOIN person p ON p.id = c.person_id "
-                        + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status IN ('OPEN', 'PENDING') AND NOT p.held))"
+                        + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c")
                         + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, java.sql.Date.valueOf(from));
@@ -238,8 +238,7 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + ", c.due_by FROM claim c "
-                        + "JOIN person p ON p.id = c.person_id "
-                        + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status IN ('OPEN', 'PENDING') AND NOT p.held))")) {
+                        + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c"))) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
