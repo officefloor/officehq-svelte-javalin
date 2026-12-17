@@ -17,6 +17,19 @@
     return best?.pct;
   }
 
+  // A grade a person has from a date (yyyy-mm-dd); `from` is null for the first, which applies from the start.
+  export type DatedGrade = { from: string | null; grade: Grade };
+
+  /** The grade in force on `date`: the one whose from-date is the latest on or before it. */
+  export function gradeOn(grades: DatedGrade[], date: string): Grade | undefined {
+    let best: DatedGrade | undefined;
+    for (const g of grades) {
+      if (g.from !== null && g.from > date) continue;
+      if (best === undefined || (best.from ?? '') < (g.from ?? '')) best = g;
+    }
+    return best?.grade;
+  }
+
   /** Whether two rates are for the same grade and from-date. */
   export function sameKey(a: Rate, b: Rate): boolean {
     return a.grade === b.grade && a.from === b.from;

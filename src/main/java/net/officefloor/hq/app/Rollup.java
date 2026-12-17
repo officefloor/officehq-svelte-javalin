@@ -22,9 +22,10 @@ import java.util.Objects;
  * <li>A person's claimed is the sum of the amounts of their counting (OPEN or SETTLED) claims.</li>
  * <li>A person's due-total is the sum of their counting claims' figures (a settled claim's frozen
  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
- * the person's grade in force on the claim's date, at least the sheet's floor; none counts as 0.00),
+ * the grade the person had on the claim's date in force on that date, at least the sheet's floor; none counts as 0.00),
  * an overdue OPEN claim's with its late charge on top ({@link ClaimController.Late}). It is n/a when the grade
- * has no rate in force on the sheet's today and no counting claim keeps a frozen or bound figure.</li>
+ * the person has on the sheet's today has no rate in force then and no counting claim has a figure
+ * (frozen, bound, or live at the rate of an earlier grade).</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
  * <li>While a person is held, their OPEN claims count in none of these (nor in a period's
  * due-total); their SETTLED claims still do.</li>
@@ -119,11 +120,12 @@ public final class Rollup {
      */
     static BigDecimal dueBetween(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         Map<String, List<Rate>> rates = rates(c, sheet);
+        Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT p.grade, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status FROM claim c "
+                "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status FROM claim c "
                         + "JOIN person p ON p.id = c.person_id "
                         + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status = 'OPEN' AND NOT p.held))"
                         + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
@@ -132,8 +134,10 @@ public final class Rollup {
             ps.setDate(3, java.sql.Date.valueOf(to));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    BigDecimal figure = figure(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getBigDecimal(4),
-                            rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates.getOrDefault(rs.getString(1), List.of()), floor,
+                    LocalDate date = rs.getDate(3).toLocalDate();
+                    String grade = PersonController.gradeOn(grades.getOrDefault(rs.getLong(1), List.of()), date);
+                    BigDecimal figure = figure(rs.getBigDecimal(2), date, rs.getBigDecimal(4),
+                            rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates.getOrDefault(grade, List.of()), floor,
                             rs.getString(7), late);
                     if (figure != null) {
                         total = total.add(figure);
@@ -179,20 +183,21 @@ public final class Rollup {
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         final class Acc {
             String name;
-            String grade;
+            List<PersonController.DatedGrade> grades;
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal due = BigDecimal.ZERO.setScale(2);
-            boolean kept;
+            boolean kept; // a counting claim has a figure
         }
         Map<Long, Acc> people = new LinkedHashMap<>();
+        Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Acc a = new Acc();
                     a.name = rs.getString(2);
-                    a.grade = rs.getString(3);
+                    a.grades = grades.getOrDefault(rs.getLong(1), List.of());
                     people.put(rs.getLong(1), a);
                 }
             }
@@ -212,12 +217,11 @@ public final class Rollup {
                     BigDecimal settled = rs.getBigDecimal(4);
                     BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
                     a.claimed = a.claimed.add(amount);
-                    BigDecimal figure = figure(amount, rs.getDate(3).toLocalDate(), settled, bound,
-                            rates.getOrDefault(a.grade, List.of()), floor, rs.getString(7), late);
-                    if (settled != null || bound != null) {
-                        a.kept = true;
-                    }
+                    LocalDate date = rs.getDate(3).toLocalDate();
+                    BigDecimal figure = figure(amount, date, settled, bound,
+                            rates.getOrDefault(PersonController.gradeOn(a.grades, date), List.of()), floor, rs.getString(7), late);
                     if (figure != null) {
+                        a.kept = true;
                         a.due = a.due.add(figure);
                     }
                 }
@@ -228,7 +232,7 @@ public final class Rollup {
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
         for (Map.Entry<Long, Acc> e : people.entrySet()) {
             Acc a = e.getValue();
-            boolean hasRate = rateOn(rates.getOrDefault(a.grade, List.of()), today) != null;
+            boolean hasRate = rateOn(rates.getOrDefault(PersonController.gradeOn(a.grades, today), List.of()), today) != null;
             boolean shown = hasRate || a.kept;
             figures.put(e.getKey(), new Figures(a.name, ClaimController.money(a.claimed),
                     shown ? ClaimController.money(a.due) : "n/a"));

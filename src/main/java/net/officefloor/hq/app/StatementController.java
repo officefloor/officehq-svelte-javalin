@@ -17,8 +17,8 @@ import java.util.Map;
 /**
  * A person's statement. Taking one records their due-total at that moment and binds each of their
  * claims that counts (OPEN or SETTLED) to the figure it has then: a settled claim's frozen due, a
- * claim already bound its bound figure, otherwise its amount at the rate of the person's grade in
- * force on the claim's date. From then on the claim shows and totals that figure, whatever later
+ * claim already bound its bound figure, otherwise its amount at the rate of the grade the person had
+ * on the claim's date, in force on that date. From then on the claim shows and totals that figure, whatever later
  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
  * does not count (nor, while the person is held, an OPEN one) is left unbound (live again).
  *
@@ -27,7 +27,7 @@ import java.util.Map;
  *
  * <p>The due-total is the sum of the counting claims' figures, each overdue OPEN claim's with its late
  * charge on top; n/a when the person's grade has no
- * rate on the sheet's today and no claim keeps a frozen or bound figure. The STATEMENT line is
+ * rate on the sheet's today and no counting claim has a figure (frozen, bound or live). The STATEMENT line is
  * {@code name=<name> due-total=<due-total> claims=<count of counting claims>}.
  */
 public final class StatementController {
@@ -52,7 +52,7 @@ public final class StatementController {
             String grade;
             boolean held;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, grade, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -60,26 +60,23 @@ public final class StatementController {
                         throw new NotFoundResponse("no such person on this sheet");
                     }
                     name = rs.getString(1);
-                    grade = rs.getString(2);
-                    held = rs.getBoolean(3);
+                    held = rs.getBoolean(2);
                 }
             }
             record Bind(long id, boolean stated, BigDecimal figure) {
             }
             List<Bind> binds = new ArrayList<>();
             BigDecimal total = BigDecimal.ZERO.setScale(2);
-            boolean kept = false; // a claim keeps a frozen or bound figure
+            boolean kept = false; // a counting claim has a figure (frozen, bound or live)
             int counting = 0;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date FROM claim c "
-                            + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = ? AND r.from_key = ("
-                            + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = ? "
+                            + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
+                            + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
                             + "AND r2.from_key <= c.claim_date) "
                             + "WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.id FOR UPDATE")) {
-                ps.setString(1, grade);
-                ps.setString(2, grade);
-                ps.setString(3, sheet);
-                ps.setLong(4, personId);
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         String status = rs.getString(2);
@@ -93,7 +90,7 @@ public final class StatementController {
                         BigDecimal figure = settled != null ? settled
                                 : bound != null ? bound
                                 : ClaimController.liveDue(rs.getBigDecimal(3), rs.getBigDecimal(7), floor);
-                        if (settled != null || bound != null) {
+                        if (figure != null) {
                             kept = true;
                         }
                         BigDecimal charged = late.withCharge(status, rs.getDate(8).toLocalDate(), figure);
@@ -105,6 +102,7 @@ public final class StatementController {
                     }
                 }
             }
+            grade = PersonController.find(c, sheet, personId).grade(); // the grade in force on today
             String dueTotal = kept || hasRate(c, sheet, grade, today) ? total.toPlainString() : "n/a";
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {

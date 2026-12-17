@@ -2,7 +2,7 @@
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
   import Claims, { claimDueCents, counts, overdue, type Claim } from './Claims.svelte';
-  import Rates, { grades, rateOn, sameKey, type Grade, type Rate } from './Rates.svelte';
+  import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
   import { session } from '../session.svelte';
@@ -12,7 +12,8 @@
   // `showRetired` belongs to the screen: retired people get a row only while it is on.
   let { sheetId, loaded, showRetired }: { sheetId: string; loaded: number; showRetired: boolean } = $props();
 
-  type Person = { id: number; name: string; grade: Grade; version: number;
+  type Person = { id: number; name: string; version: number;
+    grades: DatedGrade[]; // every grade recorded, each with its from-date (the first from the start)
     statementCount: number; // how many statements have been taken
     statedTotal: string | null; // the last statement's due-total; null before the first
     statementDate: string | null; // the sheet's today when the last statement was taken
@@ -34,6 +35,7 @@
   let editingVersion = 0; // the version of the person the editor loaded
   let formName = $state('');
   let formGrade = $state<Grade>('A');
+  let formGradeFrom = $state(''); // the date the grade applies from (blank: the sheet's today)
   let formError = $state('');
   let saving = $state(false);
   // The quick-add bar: a name and an amount make a draft claim, adding the person when new.
@@ -85,21 +87,28 @@
   const claimedTotal = $derived(claims.reduce((sum, c) => sum + (live(c) ? cents(c.amount) : 0), 0));
   // The rate in force on the sheet's today for each grade.
   const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, session.today)])));
+  // A person's grade in force on the sheet's today.
+  function gradeNow(p: Person): Grade | undefined {
+    return gradeOn(p.grades, session.today);
+  }
+  const gradesOf = $derived(new Map(people.map((p) => [p.id, p.grades])));
   // A person's due-total: the sum of their counting claims' already-rounded figures (a settled claim's
   // frozen figure, otherwise its live one); 0.00 with nothing that counts. When their grade has no rate
-  // today it is null (n/a) unless a settled claim keeps a frozen figure: then the figures there are.
+  // today it is null (n/a) unless a counting claim has a figure (frozen, bound, or live at the rate
+  // of an earlier grade): then the figures there are.
   const dueByPerson = $derived.by(() => {
     const by = new Map<number, number | null>();
     for (const p of people) {
-      const gradeRates = rateList.filter((r) => r.grade === p.grade);
       let sum = 0;
       let frozen = false;
       for (const c of claimsByPerson.get(p.id) ?? []) {
         if (!live(c)) continue;
-        if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;
-        sum += claimDueCents(c, gradeRates, floorCents, late) ?? 0;
+        const due = claimDueCents(c, rateList, p.grades, floorCents, late);
+        if (due !== null) frozen = true;
+        sum += due ?? 0;
       }
-      by.set(p.id, rates.get(p.grade) === undefined && !frozen ? null : sum);
+      const grade = gradeNow(p);
+      by.set(p.id, (grade === undefined || rates.get(grade) === undefined) && !frozen ? null : sum);
     }
     return by;
   });
@@ -108,13 +117,11 @@
   const dueByPeriod = $derived.by(() => {
     const by = new Map<number, number>();
     for (const p of periods) if (p.closed && p.closedTotal !== null) by.set(p.id, cents(p.closedTotal));
-    const gradeOf = new Map(people.map((p) => [p.id, p.grade]));
     for (const c of claims) {
       if (!live(c)) continue;
       const period = periodOf(periods, c.date);
       if (!period || period.closed) continue;
-      const grade = gradeOf.get(c.personId);
-      const due = claimDueCents(c, rateList.filter((r) => r.grade === grade), floorCents, late) ?? 0;
+      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floorCents, late) ?? 0;
       by.set(period.id, (by.get(period.id) ?? 0) + due);
     }
     return by;
@@ -122,11 +129,9 @@
   // Each person's overdue claims that count in the live totals: how many, and the sum of their dues.
   const overdueByPerson = $derived.by(() => {
     const by = new Map<number, { count: number; total: number }>();
-    const gradeOf = new Map(people.map((p) => [p.id, p.grade]));
     for (const c of claims) {
       if (!live(c) || !overdue(c, terms, session.today)) continue;
-      const grade = gradeOf.get(c.personId);
-      const due = claimDueCents(c, rateList.filter((r) => r.grade === grade), floorCents, late) ?? 0;
+      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floorCents, late) ?? 0;
       const acc = by.get(c.personId) ?? { count: 0, total: 0 };
       by.set(c.personId, { count: acc.count + 1, total: acc.total + due });
     }
@@ -345,13 +350,15 @@
     editingId = null;
     formName = '';
     formGrade = 'A';
+    formGradeFrom = '';
     formError = '';
   }
 
   function openEditor(person: Person): void {
     editingId = person.id;
     formName = person.name;
-    formGrade = person.grade;
+    formGrade = gradeNow(person) ?? 'A';
+    formGradeFrom = '';
     editingVersion = person.version;
     formError = '';
   }
@@ -365,7 +372,7 @@
       const current = list.find((p) => p.id === id);
       if (current && editingId === id) {
         formName = current.name;
-        formGrade = current.grade;
+        formGrade = gradeNow(current) ?? 'A';
         editingVersion = current.version;
       }
     } catch {
@@ -387,8 +394,15 @@
       formError = 'That name is already in use on this sheet.';
       return;
     }
+    const gradeFrom = formGradeFrom.trim();
+    if (gradeFrom && !/^\d{4}-\d{2}-\d{2}$/.test(gradeFrom)) {
+      formError = 'Type the grade from-date as yyyy-mm-dd.';
+      return;
+    }
     const id = editingId;
-    const body = id === null ? { name, grade: formGrade } : { name, grade: formGrade, version: editingVersion };
+    const body = id === null
+      ? { name, grade: formGrade, gradeFrom }
+      : { name, grade: formGrade, gradeFrom, version: editingVersion };
     const path = base;
     saving = true;
     try {
@@ -435,6 +449,10 @@
         {/each}
       </select>
     </label>
+    <label>
+      Grade from
+      <input data-testid="person-form-grade-from" placeholder="yyyy-mm-dd" bind:value={formGradeFrom} oninput={() => (formError = '')} />
+    </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save'}
     </button>
@@ -472,7 +490,7 @@
       {#each shownPeople as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
-          <td data-testid="person-grade">{person.grade}</td>
+          <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
           <td data-testid="person-overdue-count">{overdueByPerson.get(person.id)?.count ?? 0}</td>
@@ -515,7 +533,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} floor={floorCents} {terms} today={session.today} {latePct} {periods} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} {periods} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

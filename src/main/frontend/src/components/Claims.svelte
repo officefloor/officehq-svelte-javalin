@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import { cents, dueCents } from '../money';
-  import { rateOn, type Rate } from './Rates.svelte';
+  import { gradeOn, rateOn, type DatedGrade, type Rate } from './Rates.svelte';
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -21,19 +21,20 @@
 
   /**
    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
-   * last statement bound it to, otherwise its amount at the rate of the person's grade in force on
-   * the claim's date (`rates` are that grade's rates), at least the sheet's floor (`floor`, in
+   * last statement bound it to, otherwise its amount at the rate of the grade the person had on the
+   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's), at least the sheet's floor (`floor`, in
    * cents); null (n/a) when none is there. An overdue OPEN claim gains the late percent of that
    * figure for every full 30 days it is overdue, rounded like a due and added on top; a statement
    * never binds that charge, so it follows the sheet's today.
    */
-  export function claimDueCents(claim: Claim, rates: Rate[], floor: number, late: Late): number | null {
+  export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: number, late: Late): number | null {
     if (claim.due !== null) return cents(claim.due);
     let figure: number;
     if (claim.stated && claim.statedDue !== null) {
       figure = cents(claim.statedDue);
     } else {
-      const rate = rates.length === 0 ? undefined : rateOn(rates, rates[0].grade, claim.date);
+      const grade = gradeOn(grades, claim.date);
+      const rate = grade === undefined ? undefined : rateOn(rates, grade, claim.date);
       if (rate === undefined) return null;
       figure = Math.max(dueCents(cents(claim.amount), rate), floor);
     }
@@ -82,6 +83,7 @@
     personId,
     claims,
     rates,
+    grades,
     floor,
     terms,
     today,
@@ -92,7 +94,8 @@
     sheetId: string;
     personId: number;
     claims: Claim[];
-    rates: Rate[]; // the person's grade's rates, each with its from-date
+    rates: Rate[]; // the sheet's rates, each with its grade and from-date
+    grades: DatedGrade[]; // the person's grades, each with its from-date
     floor: number; // the sheet's floor in cents: the least a live due may be
     terms: number; // the sheet's terms: days after a claim's date by which it is due
     today: string; // the sheet's today
@@ -115,7 +118,7 @@
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
   function dueOf(claim: Claim): string {
-    const due = claimDueCents(claim, rates, floor, { pct: latePct, terms, today });
+    const due = claimDueCents(claim, rates, grades, floor, { pct: latePct, terms, today });
     return due === null ? 'n/a' : formatCents(due);
   }
 
