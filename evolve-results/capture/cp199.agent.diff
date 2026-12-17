@@ -1,0 +1,204 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index af45e142..226aea58 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { people, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
++  import { people, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
+@@ -409,6 +409,25 @@
+     }
+   }
+ 
++  // The approver typed on each row.
++  let approverInputs = $state<Record<number, string>>({});
++  let approving = $state<number | null>(null);
++
++  async function saveApprover(p: Person): Promise<void> {
++    if (approving === p.id) return;
++    delete personErrors[p.id];
++    delete patronErrors[p.id];
++    approving = p.id;
++    try {
++      await setApprover(sheet, p.id, approverInputs[p.id] ?? '');
++      delete approverInputs[p.id];
++    } catch (e) {
++      personErrors[p.id] = (e as Error).message;
++    } finally {
++      approving = null;
++    }
++  }
++
+   // The watch toggle in flight.
+   let watching = $state<number | null>(null);
+ 
+@@ -871,6 +890,13 @@
+             oninput={() => delete personErrors[p.id]} />
+         </label>
+         <button type="button" data-testid="person-flag" disabled={flagging === p.id} onclick={() => addFlag(p)}>Flag</button>
++        <span>Approver <strong data-testid="person-approver">{p.approver ?? ''}</strong></span>
++        <label>
++          Approver
++          <input data-testid="person-approver-input" placeholder="user name" bind:value={approverInputs[p.id]}
++            oninput={() => delete personErrors[p.id]} />
++        </label>
++        <button type="button" data-testid="person-approver-save" disabled={approving === p.id} onclick={() => saveApprover(p)}>Set approver</button>
+         <span>Watched <strong data-testid="person-watched">{watchedBy(p, session.user) ? 'yes' : 'no'}</strong></span>
+         <button type="button" data-testid="person-watch" disabled={watching === p.id} onclick={() => watch(p)}>
+           {watchedBy(p, session.user) ? 'Unwatch' : 'Watch'}</button>
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 270adb5e..f8872f51 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -192,6 +192,8 @@ export type Person = { id: number; name: string;
+   statementLines: string[];
+   /** The reason of the person's flag while it is in force on the sheet's today; null otherwise. */
+   flag: string | null;
++  /** The user who may approve or reject the person's PENDING claims as a steward may; null for none. */
++  approver: string | null;
+   /** Whether the name or an alias is used on another sheet of the sheet's tree (its ancestors and descendants). */
+   clashing: boolean;
+   /** The person's own terms in force on the sheet's today, in days, used in place of their grade's and the sheet's when a claim's
+@@ -393,6 +395,12 @@ export async function flagPerson(sheet: string, id: number, reason: string, unti
+   people.list = people.list.map((p) => (p.id === id ? saved : p));
+ }
+ 
++/** Name the user who may approve or reject the person's PENDING claims (blank: none). */
++export async function setApprover(sheet: string, id: number, user: string): Promise<void> {
++  const saved = await postJson<Person>(`${base(sheet)}/${id}/approver`, { user: user.trim() });
++  people.list = people.list.map((p) => (p.id === id ? saved : p));
++}
++
+ /** Start watching the person as the signed-in user, or stop when already watching. */
+ export async function toggleWatch(sheet: string, id: number): Promise<void> {
+   const saved = await postJson<Person>(`${base(sheet)}/${id}/watch`, {});
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ac83789b..f7d46846 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -99,6 +99,7 @@ public class Application {
+             // Not Rollup.tracked: a move changes no figure, only the order the people are listed in.
+             config.routes.post("/api/sheets/{id}/people/{personId}/move", change(PersonController::move));
+             config.routes.post("/api/sheets/{id}/people/{personId}/flag", change(PersonController::flag));
++            config.routes.post("/api/sheets/{id}/people/{personId}/approver", change(PersonController::setApprover));
+             config.routes.post("/api/sheets/{id}/people/{personId}/hold", change(Rollup.tracked(PersonController::hold)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/watch", change(Rollup.tracked(PersonController::watch)));
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", change(Rollup.tracked(PersonController::addPatron)));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 7638d109..2ea9fed4 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -696,9 +696,11 @@ public final class ClaimController {
+         if (t == Transition.SETTLE && !judgedElsewhere) {
+             refuseSettleByOwnEyes(openedBy, editedBy, user);
+         }
+-        // Approving and rejecting are a steward's; the opener cannot approve their own claim.
++        // Approving and rejecting are a steward's, or the person's approver's; the opener cannot
++        // approve their own claim.
+         if ((t == Transition.APPROVE || t == Transition.REJECT)
+-                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))
++                && !user.equals(PersonController.approverOf(c, sheet, personIdOf(c, claimId)))) {
+             throw new ConflictResponse("Only a steward can " + t.action + " a pending claim.");
+         }
+         if (t == Transition.APPROVE && user.equals(openedBy)) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index f8e514a4..0bf2190b 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1299,6 +1299,48 @@ public final class PersonController {
+     public record FlagRequest(String reason, String until) {
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/approver — body {@code {"user": ...}} names the user who
++     * may approve or reject the person's PENDING claims as a steward may (the opener and the last
++     * editor still may not approve their own); blank clears it.
++     */
++    public static void setApprover(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        ApproverRequest body = ctx.bodyAsClass(ApproverRequest.class);
++        String approver = body == null || body.user() == null ? "" : body.user().trim();
++        if (approver.length() > 100) {
++            throw new BadRequestResponse("An approver's user name is at most 100 characters.");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            String name = nameOf(c, sheet, personId);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setString(1, approver.isEmpty() ? null : approver);
++                ps.setLong(2, personId);
++                ps.setString(3, sheet);
++                ps.executeUpdate();
++            }
++            Audit.change("APPROVER_SET", sheet, Audit.user(ctx), "name=" + name, "user=" + approver);
++            ctx.json(person(c, sheet, personId));
++        }
++    }
++
++    /** The user named as the person's approver; null when none is. */
++    static String approverOf(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT approver FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    public record ApproverRequest(String user) {
++    }
++
+     private static LocalDate parseDate(String raw, String message) {
+         try {
+             return LocalDate.parse(raw);
+@@ -2051,7 +2093,8 @@ public final class PersonController {
+             "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
+                     + termsOnSql("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
+                     + ", contact, origin_sheet, tags,"
+-                    + " CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) THEN flag_reason END"
++                    + " CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) THEN flag_reason END,"
++                    + " approver"
+                     + " FROM person p";
+ 
+     private static List<Person> people(Connection c, String sheet) throws SQLException {
+@@ -2127,7 +2170,7 @@ public final class PersonController {
+                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
+                 rs.getString(11), retirements.getOrDefault(id, List.of()), ClaimController.tagList(rs.getString(12)),
+                 snapshotLines.getOrDefault(id, List.of()), statementLines.getOrDefault(id, List.of()),
+-                rs.getString(13));
++                rs.getString(13), rs.getString(14));
+     }
+ 
+     /** {@code tags}: as typed (comma separated); once checked, as stored (sorted, comma separated; null: none). */
+@@ -2184,13 +2227,14 @@ public final class PersonController {
+      * {@code statementLines}: one per statement still standing (a cancelled one is gone), including
+      * those a merge or transfer brought over, in the order taken, as "<statement date> <due-total>".
+      * {@code flag}: the reason of the person's flag while it is in force on the sheet's today; null otherwise.
++     * {@code approver}: the user who may approve or reject the person's PENDING claims as a steward may; null for none.
+      */
+     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
+             Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
+             List<Retirement> retirements, List<String> tags, List<String> snapshotLines,
+-            List<String> statementLines, String flag) {
++            List<String> statementLines, String flag, String approver) {
+     }
+ 
+     public record AliasRequest(String alias) {
+diff --git a/src/main/resources/db/migration/V105__person_approver.sql b/src/main/resources/db/migration/V105__person_approver.sql
+new file mode 100644
+index 00000000..88a56f27
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__person_approver.sql
+@@ -0,0 +1,2 @@
++-- The user who may approve or reject the person's PENDING claims as a steward may; empty for none.
++ALTER TABLE person ADD COLUMN approver VARCHAR(100);

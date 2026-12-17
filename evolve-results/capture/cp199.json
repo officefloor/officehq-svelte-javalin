@@ -1,0 +1,64 @@
+{
+  "checkpoint": 199,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp199_approvers",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "20315b962b8b183c08ec1875fbae4b640af9e502",
+  "reset_sha": "",
+  "preagent_sha": "722820e077c8c82c97b7961fb5f7169f84ff03e4",
+  "prev_sha": "722820e077c8c82c97b7961fb5f7169f84ff03e4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5738954,
+    "input_tokens": 32,
+    "output_tokens": 6323,
+    "cache_read_tokens": 547337,
+    "cache_creation_tokens": 42230,
+    "num_turns": 16,
+    "duration_ms": 192310,
+    "duration_api_ms": 70265,
+    "model": "claude-opus-5-5",
+    "session_id": "b2860ff3-5b4a-4a85-9a4c-7f5c46696193",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has an approver: an entry and a \"Set approver\" button, with the current approver shown next to them. That user can approve or reject the person's PENDING claims the same way a steward can. I ran `bin/e2e` and all 4 tests in the spec passed.\n\n**How it works**\n- **Stored data:** a new migration, `V105__person_approver.sql`, adds an `approver` column to `person`.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/people/{personId}/approver`, saves the name and writes `APPROVER_SET sheet=<id> by=<user> name=<person> user=<approver>` to the audit file. The steward-only check for approve and reject in `ClaimController` now also lets the person's approver through. The opener and the last editor still can't approve their own claims.\n- **Front end:** the row shows the approver as `person-approver`, with the entry `person-approver-input` and the button `person-approver-save`. A refusal shows in `person-error`, which is cleared when you type in the entry or press the button again.\n\n**Choices the request didn't settle**\n- **Who can set an approver:** anyone allowed to make changes on the sheet. It isn't limited to stewards.\n- **Blank entry:** saving an empty entry removes the approver, and the audit line ends `user=` with nothing after it.\n- **No check on the name:** any name up to 100 characters is accepted, whether or not that user has signed in or has a role.\n- **Merge, transfer and clone:** these don't do anything special with the approver. A person moved to another sheet keeps theirs, since their row comes with them.\n\nTell me if you want any of these handled differently.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5738954,
+        "num_turns": 16,
+        "duration_ms": 192310,
+        "duration_api_ms": 70265,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp199.agent.jsonl",
+  "agent_diff_file": "cp199.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
