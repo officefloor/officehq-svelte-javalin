@@ -832,7 +832,7 @@ public final class ClaimController {
      * Refuse (422) a correction that does not name a SETTLED claim of the same person by number, and
      * a claim of 0.00 or more that names one.
      */
-    private static void refuseUnlessCorrects(Connection c, String sheet, long personId, Fields f) throws SQLException {
+    static void refuseUnlessCorrects(Connection c, String sheet, long personId, Fields f) throws SQLException {
         if (f.amount().signum() >= 0) {
             if (f.corrects() != null) {
                 throw new HttpResponseException(422, "only a claim with a negative amount corrects another");
@@ -856,7 +856,11 @@ public final class ClaimController {
     }
 
     private static Fields fields(Context ctx, LocalDate today) {
-        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        return fields(ctx.bodyAsClass(Map.class), today);
+    }
+
+    /** A claim form's fields {amount, date, note, corrects}, checked by the claim form's rules. */
+    static Fields fields(Map<?, ?> body, LocalDate today) {
         BigDecimal amount = signedAmount(body.get("amount"));
         Object rawCorrects = body.get("corrects");
         String correctsText = rawCorrects == null ? "" : rawCorrects.toString().trim();

@@ -49,6 +49,12 @@
   let quickAmount = $state('');
   let quickError = $state('');
   let quickSaving = $state(false);
+  // The paste box: lines of name,amount,date,note each add a draft claim; the last paste's count is
+  // cleared while the next one runs.
+  let pasteText = $state('');
+  let pasteError = $state('');
+  let pasteAdded = $state<number | null>(null);
+  let pasting = $state(false);
   // The error of the last statement taken on a person, by person id.
   let personErrors = $state<Record<number, string>>({});
   // People with a statement still waiting for its answer; a second press meanwhile is ignored.
@@ -347,6 +353,34 @@
     }
   }
 
+  async function pasteClaims(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (pasting) return; // a second submit before the first has answered
+    pasteError = '';
+    pasteAdded = null;
+    if (!pasteText.trim()) {
+      pasteError = 'Paste at least one line of name,amount,date,note.';
+      return;
+    }
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/paste-claims`;
+    const sheetPath = base;
+    pasting = true;
+    try {
+      const result = await postJson<{ added: number; claims: Claim[] }>(path, { text: pasteText });
+      if (sheetPath !== base) return;
+      for (const c of result.claims) claimSaved(c);
+      pasteText = '';
+      pasteAdded = result.added;
+    } catch (e) {
+      if (sheetPath !== base) return;
+      if (e instanceof HttpError && e.status === 404) pasteError = 'A line names someone who is not on this sheet.';
+      else if (e instanceof HttpError && e.status === 423) pasteError = 'A line is dated inside a closed period.';
+      else pasteError = 'The claims could not be added: every line must be a valid claim.';
+    } finally {
+      pasting = false;
+    }
+  }
+
   async function takeStatement(person: Person): Promise<void> {
     if (stating.has(person.id)) return;
     stating.add(person.id);
@@ -468,6 +502,8 @@
     patronErrors = {};
     retireDates = {};
     quickError = '';
+    pasteError = '';
+    pasteAdded = null;
     selectedClaims = {};
     bulkResult = null;
     bulkError = '';
@@ -623,6 +659,16 @@
     </label>
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
     {#if quickError}<p data-testid="quick-error">{quickError}</p>{/if}
+  </form>
+
+  <form data-testid="paste-box" onsubmit={pasteClaims}>
+    <label>
+      Paste claims (name,amount,date,note per line)
+      <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
+    {#if pasteAdded !== null}<span>Added <strong data-testid="paste-added">{pasteAdded}</strong></span>{/if}
+    {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
   </form>
 
   {#if listError}<p data-testid="people-error">{listError}</p>{/if}
