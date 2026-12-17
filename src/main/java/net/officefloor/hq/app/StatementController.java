@@ -21,7 +21,7 @@ import java.util.Map;
  * A person's statement. Taking one records their due-total at that moment and binds each of their
  * claims that counts (OPEN, PENDING or SETTLED) to the figure it has then: a settled claim's frozen due, a
  * claim already bound its bound figure (a PENDING claim its live one: while pending it is not bound), otherwise its amount at the rate of the grade the person had
- * on the claim's date, in force on that date (n/a when the rate that would apply has ended: it is bound to n/a). From then on the claim shows and totals that figure, whatever later
+ * on the claim's date, in force on that date (n/a when no rate applies to it, as when the rate that would apply has ended or none was set: it is bound to n/a). From then on the claim shows and totals that figure, whatever later
  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
  * does not count (nor an open one dated within one of the person's holds, unless already bound) is left
  * unbound (live again).
@@ -138,8 +138,8 @@ public final class StatementController {
                                 : bound != null ? bound
                                 : na ? null
                                 : ClaimController.due(rs.getBigDecimal(3), rs.getBigDecimal(7), mode); // the rate figure, unfloored
-                        if (figure == null && rs.getBoolean(13)) {
-                            na = true; // a rate had started for its date, so the one that would apply has ended
+                        if (figure == null) {
+                            na = true; // no figure (no rate applies to its date): bound to n/a, whatever later rates or grades
                         }
                         if (figure != null) {
                             kept = true;

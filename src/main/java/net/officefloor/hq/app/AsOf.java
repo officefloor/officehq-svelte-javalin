@@ -225,8 +225,8 @@ final class AsOf {
                     : bound != null ? bound
                     : na ? null
                     : ClaimController.due(k.amount(), Rollup.rateOn(gradeRates, k.date()), mode);
-            if (figure == null && gradeRates.stream().anyMatch(r -> r.from() == null || !r.from().isAfter(k.date()))) {
-                na = true; // a rate had started for its date, so the one that would apply had ended
+            if (figure == null) {
+                na = true; // no figure (no rate applies to its date): bound to n/a, whatever later rates or grades
             }
             if (figure != null) {
                 kept = true;

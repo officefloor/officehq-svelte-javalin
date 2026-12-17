@@ -63,11 +63,19 @@ public final class SheetController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("today must be a date (yyyy-mm-dd)");
         }
-        // No line of its own; the auto closes' lines, then the rollup lines when figures move with the date.
+        // A SNAPSHOT line per person (when the day changes), then the auto closes' lines, then the rollup lines when figures move with the date.
         Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, id);
+            boolean changed = !today.equals(today(c, id));
+            // A change of today first snapshots each person's due-total on the day being left, in list order.
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            if (changed) {
+                for (Rollup.Figures f : before.people().values()) {
+                    lines.add(Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.dueTotal()));
+                }
+            }
             // A change of today releases every claim lock on the sheet (the open editors close).
-            if (!today.equals(today(c, id))) {
+            if (changed) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
                     ps.setString(1, id);
                     ps.executeUpdate();
@@ -81,7 +89,7 @@ public final class SheetController {
                 }
             }
             // Periods past their grace days close first; their lines come before the rollup lines.
-            java.util.List<String> lines = new java.util.ArrayList<>(PeriodController.autoClose(c, id, user, today));
+            lines.addAll(PeriodController.autoClose(c, id, user, today));
             lines.addAll(Rollup.lines(c, id, user, before));
             Audit.recordAndCommit(c, lines);
             return null;
