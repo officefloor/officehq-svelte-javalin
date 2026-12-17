@@ -47,7 +47,9 @@ import java.util.regex.Pattern;
  * (yyyy-mm-dd) on, or is off when blank. The grace days ({@code grace-days}: a whole number, blank for off,
  * not dated) close every open period whose to-date plus the grace days is before a new today
  * ({@link PeriodController#autoClose}). The entry date ({@code entry-date}: a date, blank for off, not dated) is,
- * while set, the default date of a new claim in place of the sheet's today ({@link #entryDefault}). A role is assigned to a user name: {@code clerk} (the default for any
+ * while set, the default date of a new claim in place of the sheet's today ({@link #entryDefault}). The pot
+ * ({@code pot}: an amount with up to two decimals, blank for none, not dated) is shared out as cuts among
+ * the members of each balanced pool (worked out by the screen). A role is assigned to a user name: {@code clerk} (the default for any
  * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
  * nothing (see {@link #refuseViewer}).
  */
@@ -81,7 +83,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate) { // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot) { // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -166,6 +168,7 @@ public final class SettingsController {
             LocalDate numbering = periodNumberingFrom(c, sheet);
             String numberingFrom = numbering == null ? "" : numbering.toString();
             Integer grace = graceDays(c, sheet);
+            BigDecimal potValue = pot(c, sheet);
             LocalDate entry = entryDate(c, sheet);
             List<Role> roles = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
@@ -193,7 +196,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString()));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue)));
         }
     }
 
@@ -212,6 +215,10 @@ public final class SettingsController {
         String text = rawValue == null ? "" : rawValue.toString().trim();
         if (key.equals("grace-days")) {
             setGraceDays(ctx, sheet, user, text);
+            return;
+        }
+        if (key.equals("pot")) {
+            setPot(ctx, sheet, user, text);
             return;
         }
         if (key.equals("policy-date") || key.equals("period-numbering-from") || key.equals("entry-date")) {
@@ -323,6 +330,44 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", "grace-days", "value", shown));
+    }
+
+    /** Save the pot: an amount with up to two decimals, or blank for none. Not dated. */
+    private static void setPot(Context ctx, String sheet, String user, String text) throws SQLException {
+        BigDecimal value;
+        if (text.isEmpty()) {
+            value = null;
+        } else if (LIMIT.matcher(text).matches()) {
+            value = new BigDecimal(text).setScale(2);
+        } else {
+            throw new BadRequestResponse("the pot must be a number with up to two decimals, or blank for none");
+        }
+        String shown = value == null ? "" : ClaimController.money(value);
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, value);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=pot", "value=" + shown));
+            return null;
+        });
+        ctx.json(Map.of("key", "pot", "value", shown));
+    }
+
+    /** The sheet's pot; null when blank (none). */
+    static BigDecimal pot(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                BigDecimal v = rs.getBigDecimal(1);
+                return v == null ? null : v.setScale(2);
+            }
+        }
     }
 
     /** The sheet's grace days; null when blank (auto close is off). */

@@ -6,16 +6,18 @@
 
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
-  import { cents, formatCents } from '../money';
+  import { cents, dueCents, formatCents } from '../money';
 
   // The sheet's pools. `loaded` changes on every sheet load, so the list is re-read then. `people`
   // is every person on the sheet (retired included): the ones a member may be chosen from, and
-  // whether a member is retired (a retired member's share counts as 0.00 toward the total).
+  // whether a member is retired (a retired member's share counts as 0.00 toward the total). `pot` is
+  // the sheet's pot ('' for none), shared out as cuts among the members of each balanced pool.
   let {
     sheetId,
     loaded,
     people,
-  }: { sheetId: string; loaded: number; people: { id: number; name: string; retiredFrom: string | null }[] } = $props();
+    pot = '',
+  }: { sheetId: string; loaded: number; people: { id: number; name: string; retiredFrom: string | null }[]; pot?: string } = $props();
 
   type MemberForm = { personId: string; share: string; error: string; saving: boolean };
 
@@ -33,6 +35,27 @@
 
   function totalOf(pool: Pool): number {
     return pool.members.reduce((sum, m) => sum + (retired.has(m.personId) ? 0 : cents(m.share)), 0);
+  }
+
+  // Each member's cut of the pot in whole cents, by person id; none (an empty map) when the pool is
+  // not balanced or there is no pot. A member's cut is the pot times their share divided by 100,
+  // rounded half to even; a retired member cuts 0.00. The remainder (the pot minus the cuts added up)
+  // goes to the member with the largest share, the earliest added on a tie, so the cuts total the pot.
+  function cutsOf(pool: Pool, total: number): Map<number, number> {
+    const cuts = new Map<number, number>();
+    if (pot === '' || total !== 10000) return cuts;
+    const potCents = cents(pot);
+    let sum = 0;
+    let largest: PoolMember | null = null;
+    for (const m of pool.members) {
+      const share = retired.has(m.personId) ? 0 : cents(m.share);
+      const cut = share === 0 ? 0 : dueCents(potCents, m.share);
+      cuts.set(m.personId, cut);
+      sum += cut;
+      if (largest === null || share > (retired.has(largest.personId) ? 0 : cents(largest.share))) largest = m;
+    }
+    if (largest !== null) cuts.set(largest.personId, (cuts.get(largest.personId) ?? 0) + potCents - sum);
+    return cuts;
   }
 
   // Each pool's member form, made when the pool is first shown.
@@ -151,6 +174,7 @@
     {#each pools as pool (pool.id)}
       {@const form = forms[pool.id]}
       {@const total = totalOf(pool)}
+      {@const cuts = cutsOf(pool, total)}
       <li data-testid="pool-row-{pool.name}">
         <strong data-testid="pool-name">{pool.name}</strong>
         Total share: <span data-testid="pool-total-share">{formatCents(total)}</span>
@@ -160,6 +184,7 @@
             <li data-testid="pool-member-{pool.name}-{m.personId}">
               <span data-testid="pool-member-name">{m.name}</span>
               <span data-testid="pool-share">{m.share}</span>
+              <span data-testid="pool-cut">{cuts.has(m.personId) ? formatCents(cuts.get(m.personId) ?? 0) : ''}</span>
               {#if retired.has(m.personId)}<span data-testid="pool-member-retired">(retired)</span>{/if}
             </li>
           {/each}

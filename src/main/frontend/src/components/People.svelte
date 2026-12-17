@@ -45,6 +45,7 @@
   let floors = $state<Dated>([]); // the sheet's dated floors, read and saved by the settings
   let latePcts = $state<Dated>([]); // the sheet's dated late percents, read and saved by the settings
   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
+  let pot = $state(''); // the sheet's pot ('' for none), read and saved by the settings; shared out in the pools
   let graces = $state<Record<string, Dated>>({}); // each grade's dated grace days, read and saved by the settings
   const late = $derived({ pct: latePcts, today: viewToday(), policyDate: policyDate || viewToday(), grace: graces });
   let listError = $state('');
@@ -937,12 +938,12 @@
 
 <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:graces bind:policyDate />
+<Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:pot />
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Templates {sheetId} {loaded} bind:templates />
-<Pools {sheetId} {loaded} {people} />
+<Pools {sheetId} {loaded} {people} {pot} />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 

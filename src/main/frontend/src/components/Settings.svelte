@@ -20,7 +20,8 @@
     latePcts = $bindable([]),
     graces = $bindable({}),
     policyDate = $bindable(''),
-  }: { sheetId: string; loaded: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string } = $props();
+    pot = $bindable(''),
+  }: { sheetId: string; loaded: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; pot?: string } = $props();
 
   // The values in force on the sheet's today.
   let floor = $state(START_FLOOR);
@@ -31,7 +32,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -96,6 +97,9 @@
   let entryDate = $state('');
   let entryInput = $state('');
   let entryTouched = false;
+  // The pot ('' when none; bound by the owner): shared out as cuts among each balanced pool's members.
+  let potInput = $state('');
+  let potTouched = false;
   // Each action's roles as set ('' for the standing rule), and their inputs.
   let permissions = $state<Record<string, string>>({});
   let permInput = $state<Record<string, string>>({});
@@ -153,6 +157,9 @@
     entryDate = '';
     entryInput = '';
     entryTouched = false;
+    pot = '';
+    potInput = '';
+    potTouched = false;
     fromInput = {};
     permissions = {};
     permInput = {};
@@ -205,6 +212,8 @@
           if (!graceTouched) graceInput = graceDays;
           entryDate = s.entryDate ?? '';
           if (!entryTouched) entryInput = entryDate;
+          pot = s.pot ?? '';
+          if (!potTouched) potInput = pot;
           permissions = { ...(s.permissions ?? {}) };
           for (const a of ACTIONS) if (!permTouched[a]) permInput[a] = permissions[a] ?? '';
   }
@@ -289,6 +298,11 @@
       settingsError = 'Type the entry date as yyyy-mm-dd, or leave it blank for off.';
       return;
     }
+    const potValue = potInput.trim();
+    if (potValue !== '' && !LIMIT.test(potValue)) {
+      settingsError = 'Type the pot as a number with up to two decimals, or leave it blank for none.';
+      return;
+    }
     for (const a of ACTIONS) {
       const v = (permInput[a] ?? '').trim();
       if (v !== '' && !v.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
@@ -328,6 +342,7 @@
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
     if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
     if (entryTouched || entryValue !== entryDate) changes.push({ key: 'entry-date', value: entryValue });
+    if (potTouched || potValue !== pot) changes.push({ key: 'pot', value: potValue });
     for (const a of ACTIONS) {
       const v = (permInput[a] ?? '').trim();
       if (permTouched[a] || v !== (permissions[a] ?? '')) changes.push({ key: `perm-${a}`, value: v });
@@ -392,6 +407,10 @@
           entryDate = saved.value;
           entryInput = saved.value;
           entryTouched = false;
+        } else if (saved.key === 'pot') {
+          pot = saved.value;
+          potInput = saved.value;
+          potTouched = false;
         } else if (saved.key.startsWith('perm-')) {
           const a = saved.key.slice('perm-'.length);
           permissions[a] = saved.value;
@@ -745,6 +764,25 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-entry-date-current">{entryDate}</strong>{entryDate === '' ? "off: the sheet's today" : ''}</span>
+    <label>
+      Pot
+      <input
+        data-testid="setting-pot"
+        inputmode="decimal"
+        placeholder="blank: none"
+        bind:value={potInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          potTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          potTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-pot-current">{pot}</strong>{pot === '' ? 'none' : ''}</span>
     <h3>Who may</h3>
     {#each ACTIONS as a (a)}
       <label>

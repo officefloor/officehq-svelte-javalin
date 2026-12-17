@@ -21,7 +21,8 @@ import java.util.regex.Pattern;
  * A member, a person of the sheet with a share percent (up to two decimals, more than 0.00 and at
  * most 100.00), is added from the pool's row (POOL_MEMBER_ADDED pool=<pool> name=<person>
  * share=<share>); a bad share is refused (400), a person already in the pool (409). A person can be
- * in several pools. The pool's total share and whether it is balanced are worked out by the screen.
+ * in several pools. The pool's total share, whether it is balanced and each member's cut of the sheet's
+ * pot ({@link SettingsController#pot}) are worked out by the screen.
  */
 public final class PoolController {
 
