@@ -1,0 +1,321 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+new file mode 100644
+index 00000000..e7d46351
+--- /dev/null
++++ b/src/main/frontend/src/components/People.svelte
+@@ -0,0 +1,126 @@
++<script lang="ts">
++  import { getJson, postJson } from '../api/http';
++
++  // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
++  // again re-reads the list from the store.
++  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
++
++  type Grade = 'A' | 'B' | 'C';
++  type Person = { id: number; name: string; grade: Grade };
++  const grades: Grade[] = ['A', 'B', 'C'];
++
++  let people = $state<Person[]>([]);
++  let listError = $state('');
++  let editingId = $state<number | null>(null);
++  let formName = $state('');
++  let formGrade = $state<Grade>('A');
++  let formError = $state('');
++  let saving = $state(false);
++
++  const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
++
++  $effect(() => {
++    const path = base;
++    void loaded;
++    let current = true;
++    people = [];
++    listError = '';
++    resetForm();
++    getJson<Person[]>(path)
++      .then((list) => {
++        if (current) people = list;
++      })
++      .catch(() => {
++        if (current) listError = 'The people could not be loaded.';
++      });
++    return () => {
++      current = false;
++    };
++  });
++
++  function resetForm(): void {
++    editingId = null;
++    formName = '';
++    formGrade = 'A';
++    formError = '';
++  }
++
++  function openEditor(person: Person): void {
++    editingId = person.id;
++    formName = person.name;
++    formGrade = person.grade;
++    formError = '';
++  }
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    formError = '';
++    if (!formName.trim()) {
++      formError = 'Type a name.';
++      return;
++    }
++    const body = { name: formName, grade: formGrade };
++    const id = editingId;
++    const path = base;
++    saving = true;
++    try {
++      if (id === null) {
++        const added = await postJson<Person>(path, body);
++        if (path === base) people.push(added);
++      } else {
++        const saved = await postJson<Person>(`${path}/${id}`, body);
++        if (path === base) people = people.map((p) => (p.id === saved.id ? saved : p));
++      }
++      if (path === base) resetForm();
++    } catch {
++      if (path === base) formError = id === null ? 'The person could not be added.' : 'The person could not be saved.';
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<section data-testid="people">
++  <h2>People</h2>
++
++  <form data-testid="person-form" onsubmit={submit}>
++    <label>
++      Name
++      <input data-testid="person-form-name" bind:value={formName} oninput={() => (formError = '')} />
++    </label>
++    <label>
++      Grade
++      <select data-testid="person-form-grade" bind:value={formGrade} onchange={() => (formError = '')}>
++        {#each grades as g (g)}
++          <option value={g}>{g}</option>
++        {/each}
++      </select>
++    </label>
++    <button type="submit" data-testid="person-form-submit" disabled={saving}>
++      {editingId === null ? 'Add person' : 'Save'}
++    </button>
++    {#if editingId !== null}
++      <button type="button" data-testid="person-form-cancel" onclick={resetForm}>Cancel</button>
++    {/if}
++    {#if formError}<p data-testid="person-form-error">{formError}</p>{/if}
++  </form>
++
++  {#if listError}<p data-testid="people-error">{listError}</p>{/if}
++
++  <table data-testid="people-list">
++    <thead>
++      <tr><th>Name</th><th>Grade</th><th></th></tr>
++    </thead>
++    <tbody>
++      {#each people as person (person.id)}
++        <tr data-testid="person-row-{person.id}">
++          <td data-testid="person-name" style="white-space: pre">{person.name}</td>
++          <td data-testid="person-grade">{person.grade}</td>
++          <td>
++            <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
++          </td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index d814e05d..922cb119 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { session, signIn } from '../session.svelte';
+   import { postJson } from '../api/http';
++  import People from '../components/People.svelte';
+ 
+   let nameInput = $state('');
+   let signinError = $state('');
+@@ -8,6 +9,7 @@
+   let sheetError = $state('');
+   let loading = $state(0);
+   let todayInput = $state('');
++  let loaded = $state(0);
+ 
+   type Sheet = { id: string; today: string };
+ 
+@@ -36,6 +38,7 @@
+         session.sheetId = sheet.id;
+         session.today = sheet.today;
+         todayInput = sheet.today;
++        loaded++;
+       }
+     } catch {
+       if (ticket === loading) sheetError = 'The sheet could not be loaded.';
+@@ -96,6 +99,8 @@
+       </label>
+       <button type="submit" data-testid="sheet-today-save">Set today</button>
+     </form>
++
++    <People sheetId={session.sheetId} {loaded} />
+   {:else}
+     <p data-testid="home-empty">Load a sheet to begin.</p>
+   {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8a8c3201..97e1ab07 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -36,6 +36,9 @@ public class Application {
+             // REST endpoints.
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
++            config.routes.get("/api/sheets/{id}/people", PersonController::list);
++            config.routes.post("/api/sheets/{id}/people", PersonController::add);
++            config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+new file mode 100644
+index 00000000..b3869384
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -0,0 +1,118 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++/**
++ * People on a sheet: each has a name (required, kept as typed) and a grade (A, B or C). They are
++ * listed in the order they were added.
++ */
++public final class PersonController {
++
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
++
++    private PersonController() {
++    }
++
++    record Person(long id, String name, String grade) {
++    }
++
++    /** GET /api/sheets/{id}/people — every person on the sheet, in the order added. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        List<Person> people = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
++                }
++            }
++        }
++        ctx.json(people);
++    }
++
++    /** POST /api/sheets/{id}/people {name, grade} — add a person. */
++    public static void add(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        Fields f = fields(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.today(c, sheet); // the sheet must exist
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
++                    Statement.RETURN_GENERATED_KEYS)) {
++                ps.setString(1, sheet);
++                ps.setString(2, f.name());
++                ps.setString(3, f.grade());
++                ps.executeUpdate();
++                try (ResultSet keys = ps.getGeneratedKeys()) {
++                    keys.next();
++                    ctx.status(201).json(new Person(keys.getLong(1), f.name(), f.grade()));
++                }
++            }
++        }
++    }
++
++    /** POST /api/sheets/{id}/people/{personId} {name, grade} — edit a person. */
++    public static void update(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        Fields f = fields(ctx);
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement(
++                     "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
++            ps.setString(1, f.name());
++            ps.setString(2, f.grade());
++            ps.setLong(3, personId);
++            ps.setString(4, sheet);
++            if (ps.executeUpdate() == 0) {
++                throw new NotFoundResponse("no such person on this sheet");
++            }
++        }
++        ctx.json(new Person(personId, f.name(), f.grade()));
++    }
++
++    private record Fields(String name, String grade) {
++    }
++
++    private static Fields fields(Context ctx) {
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        Object rawName = body.get("name");
++        String name = rawName == null ? "" : rawName.toString();
++        if (name.isBlank()) {
++            throw new BadRequestResponse("name is required");
++        }
++        if (name.length() > 200) {
++            throw new BadRequestResponse("name is too long");
++        }
++        Object rawGrade = body.get("grade");
++        String grade = rawGrade == null ? "" : rawGrade.toString().trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("grade must be A, B or C");
++        }
++        return new Fields(name, grade);
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/resources/db/migration/V3__person.sql b/src/main/resources/db/migration/V3__person.sql
+new file mode 100644
+index 00000000..bdaeb952
+--- /dev/null
++++ b/src/main/resources/db/migration/V3__person.sql
+@@ -0,0 +1,8 @@
++-- People on a sheet, listed in the order they were added (by id).
++CREATE TABLE person (
++    id       BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    name     VARCHAR(200) NOT NULL,
++    grade    CHAR(1)      NOT NULL CHECK (grade IN ('A', 'B', 'C'))
++);
++CREATE INDEX person_sheet ON person (sheet_id, id);
