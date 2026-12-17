@@ -15,6 +15,7 @@
     dueByPeriod,
     statusCounts,
     tagDues,
+    monthDues,
     voidCounts,
   }: {
     gradeRows: { grade: Grade | undefined; due: number | null; active: boolean }[]; // each person not retired: grade today, due-total and whether active
@@ -22,6 +23,7 @@
     dueByPeriod: Map<number, number>;
     statusCounts: Map<string, number>; // claims by status
     tagDues: [string, number][]; // every tag ever used on the sheet, sorted, with its due-total in cents
+    monthDues: [string, number][]; // every month (yyyy-mm) a claim on the sheet is dated in, sorted, with its due-total in cents
     voidCounts: Map<string, number>; // per reason on the sheet's list, in its order, the count of VOID claims voided with it
   } = $props();
 
@@ -93,6 +95,17 @@
         <tr>
           <td>{tag}</td>
           <td data-testid="tag-{tag}-due-total">{formatCents(due)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Month</th><th>Due</th></tr></thead>
+    <tbody>
+      {#each monthDues as [month, due] (month)}
+        <tr>
+          <td>{month}</td>
+          <td data-testid="month-{month}-due-total">{formatCents(due)}</td>
         </tr>
       {/each}
     </tbody>

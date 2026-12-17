@@ -350,6 +350,17 @@
     }
     return [...by.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   });
+  // Every calendar month (yyyy-mm) any claim on the sheet is dated in, sorted, each with its due-total:
+  // the figures of the claims dated in it that count in the live totals.
+  const monthDues = $derived.by(() => {
+    const by = new Map<string, number>();
+    for (const c of claims) {
+      const month = c.date.slice(0, 7);
+      const due = live(c) ? (claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0) : 0;
+      by.set(month, (by.get(month) ?? 0) + due);
+    }
+    return [...by.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  });
   // Per reason on the sheet's list, the count of VOID claims voided with it.
   const voidCounts = $derived.by(() => {
     const by = new Map<string, number>(voidReasons.map((r) => [r, 0]));
@@ -866,7 +877,7 @@
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
-<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} {voidCounts} />
+<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} {monthDues} {voidCounts} />
 
 <section data-testid="people">
   <h2>People</h2>
