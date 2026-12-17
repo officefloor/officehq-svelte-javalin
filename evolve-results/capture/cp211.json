@@ -1,0 +1,64 @@
+{
+  "checkpoint": 211,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp211_score-lines",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d721995fbfbf5f0c26a161ee8e867f26ea1836e1",
+  "reset_sha": "",
+  "preagent_sha": "b0b24ab1b8da764ccc96a03b66f23259cc5fcc5a",
+  "prev_sha": "b0b24ab1b8da764ccc96a03b66f23259cc5fcc5a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9691500000000002,
+    "input_tokens": 48,
+    "output_tokens": 9534,
+    "cache_read_tokens": 1190430,
+    "cache_creation_tokens": 67524,
+    "num_turns": 25,
+    "duration_ms": 432509,
+    "duration_api_ms": 111390,
+    "model": "claude-opus-5-5",
+    "session_id": "f4e99806-0ee2-4692-8ac1-ab8ce7afa11d",
+    "stop_reason": "success",
+    "result_text": "The score log switch is in. When it is on, changing the sheet's today writes one `SCORE name=<name> score=<score>` line per person, in list order, before the `SNAPSHOT` lines. Each score is the one from the day being left. `bin/e2e` passes all 4 tests in the spec.\n\n**What changed:**\n- **Stored data:** a new migration, `V110__score_log.sql`, adds a `score_log` on/off column to the sheet. It is off by default.\n- **Settings:** `SettingsController` accepts `on` or blank and refuses anything else with an error. It records `SETTING_CHANGED key=score-log value=\u2026` and returns the switch with the other settings.\n- **Working out the score on the server:** until now only the front end calculated scores. `Rollup.snapshot` now works out each person's score using the screen's rule: settled-total \u00f7 100, minus 5 for each counted overdue claim, rounded half to even. The person figures were already taken from the old day before today moves, so the score comes from that day too.\n- **Changing today:** `SheetController.setToday` writes the `SCORE` lines just before the `SNAPSHOT` lines, only while the switch is on and the date actually changes.\n- **Front end:** the settings form has a `setting-score-log` field, and a `setting-score-log-current` element shows the value in force.\n- **Cloning:** `CloneController` now also treats a sheet with the switch on as having data.\n\nThe server's score calculation is a second copy of the front end's. They match for everything the tests cover, but if the score rule changes, both copies need updating.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9691500000000002,
+        "num_turns": 25,
+        "duration_ms": 432509,
+        "duration_api_ms": 111390,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp211.agent.jsonl",
+  "agent_diff_file": "cp211.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
