@@ -1,0 +1,484 @@
+diff --git a/src/main/frontend/src/components/PoolRow.svelte b/src/main/frontend/src/components/PoolRow.svelte
+index 3fc5d8da..351c058f 100644
+--- a/src/main/frontend/src/components/PoolRow.svelte
++++ b/src/main/frontend/src/components/PoolRow.svelte
+@@ -1,7 +1,9 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { pools, addPoolMember, totalCents, cuts, formatCents, memberKey, type Pool, type MemberChoice } from '../pools.svelte';
++  import { pools, addPoolMember, totalCents, cuts, cutsAt, formatCents, memberKey, type Pool, type MemberChoice } from '../pools.svelte';
+   import { people } from '../people.svelte';
++  import { periods } from '../periods.svelte';
++  import { session } from '../session.svelte';
+ 
+   let { sheet, pool }: { sheet: string; pool: Pool } = $props();
+ 
+@@ -18,6 +20,12 @@
+ 
+   const total = $derived(totalCents(pool));
+   const cutOf = $derived(cuts(pool));
++  // Every period that has ended by the sheet's today, with each member's cut as it stood at its end.
++  const history = $derived(
++    session.today === null
++      ? []
++      : periods.list.filter((p) => p.to <= (session.today as string)).map((p) => ({ name: p.name, cuts: cutsAt(pool, p.to) }))
++  );
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+@@ -50,6 +58,9 @@
+           <span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? '…'}</span>
+         {/if}
+         <span data-testid="pool-cut">{fig(cutOf?.get(memberKey(m)) ?? '')}</span>
++        {#each history as h (h.name)}
++          <span>{h.name}: <span data-testid="pool-cut-{h.name}">{fig(h.cuts?.get(memberKey(m)) ?? '')}</span></span>
++        {/each}
+       </li>
+     {/each}
+   </ul>
+diff --git a/src/main/frontend/src/crews.svelte.ts b/src/main/frontend/src/crews.svelte.ts
+index 2f477f00..1fd6adf6 100644
+--- a/src/main/frontend/src/crews.svelte.ts
++++ b/src/main/frontend/src/crews.svelte.ts
+@@ -7,8 +7,10 @@ import { people, type Person } from './people.svelte';
+ import { personDue } from './rates.svelte';
+ import { pools } from './pools.svelte';
+ 
+-export type CrewMember = { personId: number; name: string };
+-export type Crew = { id: number; name: string; leadId: number | null; lead: string; members: CrewMember[] };
++/** addedOn: the sheet's today the member was added on (null when not recorded: always there). */
++export type CrewMember = { personId: number; name: string; addedOn?: string | null };
++/** addedOn: the sheet's today the crew was added on (null when not recorded: always there). */
++export type Crew = { id: number; name: string; leadId: number | null; lead: string; members: CrewMember[]; addedOn?: string | null };
+ 
+ export const crews = $state<{ list: Crew[] }>({ list: [] });
+ 
+diff --git a/src/main/frontend/src/pools.svelte.ts b/src/main/frontend/src/pools.svelte.ts
+index b72df416..9c9090b6 100644
+--- a/src/main/frontend/src/pools.svelte.ts
++++ b/src/main/frontend/src/pools.svelte.ts
+@@ -4,7 +4,8 @@
+ // pool's pot: the sheet's pot for a pool that is a member of none, otherwise its cut in the pool
+ // above. A pool is a member of at most one pool, never contains itself, and a chain of pools is at
+ // most three deep. A crew is also a pool (see {@link crewPool}), listed after the pools; a pool and
+-// a crew never share a name.
++// a crew never share a name. For every period that has ended, each member is also shown their cut
++// as it stood at the end of that period (see {@link cutsAt}).
+ import { getJson, postJson } from './api/http';
+ import { crews, personName, type Crew } from './crews.svelte';
+ import { people, retired, covers } from './people.svelte';
+@@ -20,12 +21,27 @@ export type PoolMember = {
+   share: string;
+   from: string | null;
+   to: string | null;
++  /** The sheet's today the member was added on; null (or absent) when not recorded: always there. */
++  addedOn?: string | null;
+ };
+ 
++/** What a cut is worked out from: the pools (with their members), the day taken as the sheet's
++ *  today, and the sheet's pot ('' for none). */
++type CutView = { pools: Pool[]; today: string | null; pot: string };
++
++/** The view as the sheet stands now. */
++function currentView(): CutView {
++  return { pools: allPools(), today: session.today, pot: settings.pot };
++}
++
+ /** Whether the membership's dates include the sheet's today; a member whose dates do not is left
+  *  out entirely: not in the total share, not in the balance, no cut. */
+ export function inForce(m: PoolMember): boolean {
+-  const today = session.today;
++  return inForceOn(m, session.today);
++}
++
++/** Whether the membership's dates include the day (null: always). */
++function inForceOn(m: PoolMember, today: string | null): boolean {
+   if (today === null) return true;
+   return (m.from === null || m.from <= today) && (m.to === null || today <= m.to);
+ }
+@@ -40,7 +56,9 @@ export function memberKey(m: PoolMember): string {
+ 
+ const MAX_DEPTH = 3;
+ /** A pool; crewId is set on the pool a crew is (its id then is the crew's id negated). */
+-export type Pool = { id: number; name: string; members: PoolMember[]; crewId?: number };
++export type Pool = { id: number; name: string; members: PoolMember[]; crewId?: number;
++  /** The sheet's today the pool was added on; null (or absent) when not recorded: always there. */
++  addedOn?: string | null };
+ 
+ export const pools = $state<{ list: Pool[] }>({ list: [] });
+ 
+@@ -48,9 +66,20 @@ export const pools = $state<{ list: Pool[] }>({ list: [] });
+  *  order) at equal shares, 100.00 split as patrons' shares are: each rounded half to even to two
+  *  decimals, the remainder on the lead. */
+ export function crewPool(crew: Crew): Pool {
++  return crewPoolOn(crew, null);
++}
++
++/** Whether a thing added on `addedOn` (null or absent: not recorded) was there on the day (null: now). */
++function addedBy(addedOn: string | null | undefined, day: string | null): boolean {
++  return day === null || addedOn === null || addedOn === undefined || addedOn <= day;
++}
++
++/** The pool a crew was at the end of the day (null: now): only the members added by then. */
++function crewPoolOn(crew: Crew, day: string | null): Pool {
++  const kept = crew.members.filter((m) => addedBy(m.addedOn, day));
+   // A crew with no lead (it left the sheet) is its members alone, the remainder on the first.
+-  const ids = [...(crew.leadId === null ? [] : [{ personId: crew.leadId, name: crew.lead }]), ...crew.members];
+-  if (ids.length === 0) return { id: -crew.id, crewId: crew.id, name: crew.name, members: [] };
++  const ids = [...(crew.leadId === null ? [] : [{ personId: crew.leadId, name: crew.lead }]), ...kept];
++  if (ids.length === 0) return { id: -crew.id, crewId: crew.id, name: crew.name, members: [], addedOn: crew.addedOn };
+   const each = Number(divHalfEven(10000n, BigInt(ids.length)));
+   const shares = ids.map(() => each);
+   shares[0] += 10000 - each * ids.length;
+@@ -58,6 +87,7 @@ export function crewPool(crew: Crew): Pool {
+     id: -crew.id,
+     crewId: crew.id,
+     name: crew.name,
++    addedOn: crew.addedOn,
+     members: ids.map((m, i) => ({
+       personId: m.personId,
+       poolId: null,
+@@ -74,6 +104,26 @@ export function allPools(): Pool[] {
+   return [...pools.list, ...crews.list.map(crewPool)];
+ }
+ 
++/** Every pool of the sheet as it stood at the end of the day: those added by then, each with the
++ *  members added by then. */
++function allPoolsOn(day: string): Pool[] {
++  const kept = (p: Pool): Pool => ({ ...p, members: p.members.filter((m) => addedBy(m.addedOn, day)) });
++  return [
++    ...pools.list.filter((p) => addedBy(p.addedOn, day)).map(kept),
++    ...crews.list.filter((c) => addedBy(c.addedOn, day)).map((c) => crewPoolOn(c, day))
++  ];
++}
++
++/** The pot as it stood on the day: the value recorded with the latest from-date on or before it;
++ *  '' when none (or blank). */
++function potOn(day: string): string {
++  let best: { from: string; value: string } | undefined;
++  for (const d of (settings.history as Record<string, { from: string; value: string }[] | undefined>)['pot'] ?? []) {
++    if (d.from <= day && (best === undefined || d.from > best.from)) best = d;
++  }
++  return best?.value ?? '';
++}
++
+ function base(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}/pools`;
+ }
+@@ -128,8 +178,8 @@ export async function addPoolMember(
+ }
+ 
+ /** The pool that has pool `id` as a member, if any. */
+-function parentOf(id: number): Pool | undefined {
+-  return allPools().find((p) => p.members.some((m) => m.poolId === id));
++function parentOf(id: number, list: Pool[] = allPools()): Pool | undefined {
++  return list.find((p) => p.members.some((m) => m.poolId === id));
+ }
+ 
+ /** How many pools deep the chain below pool `id` goes, the pool itself counting one. */
+@@ -170,8 +220,7 @@ function isRetired(m: PoolMember): boolean {
+ }
+ 
+ /** Whether the member is a person with a hold in force on the sheet's today. */
+-function onHoldToday(m: PoolMember): boolean {
+-  const today = session.today;
++function onHoldToday(m: PoolMember, today: string | null): boolean {
+   if (m.personId === null || today === null) return false;
+   const person = people.list.find((p) => p.id === m.personId);
+   return person !== undefined && person.holds.some((h) => covers(h, today));
+@@ -180,7 +229,11 @@ function onHoldToday(m: PoolMember): boolean {
+ /** The pool's total share, in cents: a retired member's share counts as given, and a member whose
+  *  dates do not include the sheet's today is left out. */
+ export function totalCents(pool: Pool): number {
+-  return pool.members.filter(inForce).reduce((sum, m) => sum + shareCents(m), 0);
++  return totalCentsOn(pool, session.today);
++}
++
++function totalCentsOn(pool: Pool, today: string | null): number {
++  return pool.members.filter((m) => inForceOn(m, today)).reduce((sum, m) => sum + shareCents(m), 0);
+ }
+ 
+ /** n / d rounded half to even (n at least 0, d more than 0). */
+@@ -192,27 +245,27 @@ function divHalfEven(n: bigint, d: bigint): bigint {
+ 
+ /** The pool's pot in cents: the sheet's pot for a pool that is a member of none, otherwise its cut
+  *  in the pool above; null when there is none (no sheet pot, or an unbalanced pool above). */
+-function potCents(pool: Pool, depth = 0): bigint | null {
+-  const parent = parentOf(pool.id);
++function potCents(pool: Pool, view: CutView, depth = 0): bigint | null {
++  const parent = parentOf(pool.id, view.pools);
+   if (parent === undefined || depth > MAX_DEPTH) {
+-    const pot = settings.pot.trim();
++    const pot = view.pot.trim();
+     return parent === undefined && pot !== '' ? BigInt(toCents(pot)) : null;
+   }
+-  return cutCents(parent, depth + 1)?.get(`pool-${pool.name}`) ?? null;
++  return cutCents(parent, view, depth + 1)?.get(`pool-${pool.name}`) ?? null;
+ }
+ 
+ /** Each member's cut of the pool's pot in cents, by member key; null when not balanced or no pot. */
+-function cutCents(pool: Pool, depth = 0): Map<string, bigint> | null {
+-  if (totalCents(pool) !== 10000) return null;
+-  const pot = potCents(pool, depth);
++function cutCents(pool: Pool, view: CutView = currentView(), depth = 0): Map<string, bigint> | null {
++  if (totalCentsOn(pool, view.today) !== 10000) return null;
++  const pot = potCents(pool, view, depth);
+   if (pot === null) return null;
+   const out = new Map<string, bigint>();
+   // A member whose dates do not include today is left out (no cut at all); a retired member or one
+   // on hold today gets a cut of 0.00, their share spread over the others in proportion to theirs;
+   // the others split the pot by their shares. A pool whose every member is retired shows no cuts.
+-  const members = pool.members.filter(inForce);
++  const members = pool.members.filter((m) => inForceOn(m, view.today));
+   if (members.length > 0 && members.every(isRetired)) return null;
+-  const withCut = members.filter((m) => !onHoldToday(m) && !isRetired(m));
++  const withCut = members.filter((m) => !onHoldToday(m, view.today) && !isRetired(m));
+   const divisor = BigInt(withCut.reduce((sum, m) => sum + shareCents(m), 0));
+   for (const m of members) out.set(memberKey(m), 0n);
+   if (divisor === 0n) return out;
+@@ -245,6 +298,16 @@ export function cuts(pool: Pool): Map<string, string> | null {
+   return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));
+ }
+ 
++/** Each member's cut (two decimals, by member key) as it stood at the end of the day: the pool,
++ *  its members, the pot and the holds as they were then, with that day as the sheet's today; null
++ *  when the pool was not there then or showed no cuts. */
++export function cutsAt(pool: Pool, day: string): Map<string, string> | null {
++  const view: CutView = { pools: allPoolsOn(day), today: day, pot: potOn(day) };
++  const then = view.pools.find((p) => p.id === pool.id);
++  const out = then === undefined ? null : cutCents(then, view);
++  return out === null ? null : new Map([...out].map(([k, c]) => [k, formatBig(c)]));
++}
++
+ function formatBig(cents: bigint): string {
+   const sign = cents < 0n ? '-' : '';
+   const abs = cents < 0n ? -cents : cents;
+diff --git a/src/main/java/net/officefloor/hq/app/CrewController.java b/src/main/java/net/officefloor/hq/app/CrewController.java
+index 88716703..0251db3f 100644
+--- a/src/main/java/net/officefloor/hq/app/CrewController.java
++++ b/src/main/java/net/officefloor/hq/app/CrewController.java
+@@ -37,17 +37,18 @@ public final class CrewController {
+             throw new BadRequestResponse("Choose the crew's lead.");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+-            SheetController.today(c, sheet); // 404 when the sheet does not exist
++            java.time.LocalDate today = SheetController.today(c, sheet); // 404 when the sheet does not exist
+             String lead = personName(c, body.leadId(), sheet);
+             if (PoolController.named(c, sheet, name)) {
+                 throw new BadRequestResponse("There is already a pool named " + name + ".");
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO crew (sheet_id, name, lead_id, by_user) VALUES (?, ?, ?, ?)")) {
++                    "INSERT INTO crew (sheet_id, name, lead_id, by_user, added_on) VALUES (?, ?, ?, ?, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, name);
+                 ps.setLong(3, body.leadId());
+                 ps.setString(4, by);
++                ps.setObject(5, today);
+                 ps.executeUpdate();
+             } catch (SQLException e) {
+                 if ("23505".equals(e.getSQLState())) {
+@@ -71,7 +72,7 @@ public final class CrewController {
+             throw new BadRequestResponse("Choose the person to add.");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+-            SheetController.today(c, sheet);
++            java.time.LocalDate today = SheetController.today(c, sheet);
+             String crew;
+             long leadId;
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -91,11 +92,12 @@ public final class CrewController {
+                 throw new BadRequestResponse(member + " leads the crew " + crew + ".");
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO crew_member (sheet_id, crew_id, person_id, by_user) VALUES (?, ?, ?, ?)")) {
++                    "INSERT INTO crew_member (sheet_id, crew_id, person_id, by_user, added_on) VALUES (?, ?, ?, ?, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, crewId);
+                 ps.setLong(3, body.personId());
+                 ps.setString(4, by);
++                ps.setObject(5, today);
+                 ps.executeUpdate();
+             } catch (SQLException e) {
+                 if ("23505".equals(e.getSQLState())) {
+@@ -144,25 +146,25 @@ public final class CrewController {
+     static List<Crew> list(Connection c, String sheet) throws SQLException {
+         Map<Long, Crew> crews = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT k.id, k.name, k.lead_id, p.name FROM crew k LEFT JOIN person p ON p.id = k.lead_id"
++                "SELECT k.id, k.name, k.lead_id, p.name, k.added_on FROM crew k LEFT JOIN person p ON p.id = k.lead_id"
+                         + " WHERE k.sheet_id = ? ORDER BY k.id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     crews.put(rs.getLong(1), new Crew(rs.getLong(1), rs.getString(2), rs.getObject(3, Long.class),
+-                            rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>()));
++                            rs.getString(4) == null ? "" : rs.getString(4), new ArrayList<>(), text(rs.getDate(5))));
+                 }
+             }
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id"
++                "SELECT m.crew_id, m.person_id, p.name, m.added_on FROM crew_member m JOIN person p ON p.id = m.person_id"
+                         + " WHERE m.sheet_id = ? ORDER BY m.id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Crew crew = crews.get(rs.getLong(1));
+                     if (crew != null) {
+-                        crew.members().add(new Member(rs.getLong(2), rs.getString(3)));
++                        crew.members().add(new Member(rs.getLong(2), rs.getString(3), text(rs.getDate(4))));
+                     }
+                 }
+             }
+@@ -176,9 +178,15 @@ public final class CrewController {
+     public record MemberRequest(Long personId) {
+     }
+ 
+-    public record Crew(long id, String name, Long leadId, String lead, List<Member> members) {
++    private static String text(java.sql.Date date) {
++        return date == null ? null : date.toLocalDate().toString();
++    }
++
++    /** A crew; {@code addedOn} is the sheet's today it was added on (null when not recorded). */
++    public record Crew(long id, String name, Long leadId, String lead, List<Member> members, String addedOn) {
+     }
+ 
+-    public record Member(long personId, String name) {
++    /** A crew member; {@code addedOn} is the sheet's today they were added on (null when not recorded). */
++    public record Member(long personId, String name, String addedOn) {
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 921c2bab..cb095ce8 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -43,15 +43,16 @@ public final class PoolController {
+             throw new BadRequestResponse("Enter the pool's name.");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+-            SheetController.today(c, sheet); // 404 when the sheet does not exist
++            LocalDate today = SheetController.today(c, sheet); // 404 when the sheet does not exist
+             if (CrewController.named(c, sheet, name)) {
+                 throw new BadRequestResponse("There is already a crew named " + name + ".");
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO pool (sheet_id, name, by_user) VALUES (?, ?, ?)")) {
++                    "INSERT INTO pool (sheet_id, name, by_user, added_on) VALUES (?, ?, ?, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, name);
+                 ps.setString(3, by);
++                ps.setObject(4, today);
+                 ps.executeUpdate();
+             } catch (SQLException e) {
+                 if ("23505".equals(e.getSQLState())) {
+@@ -98,7 +99,7 @@ public final class PoolController {
+             throw new BadRequestResponse("The to-date cannot be before the from-date.");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+-            SheetController.today(c, sheet);
++            LocalDate today = SheetController.today(c, sheet);
+             String pool = name(c, "SELECT name FROM pool WHERE id = ? AND sheet_id = ?", poolId, sheet, "pool");
+             String member;
+             if (body.personId() != null) {
+@@ -108,8 +109,8 @@ public final class PoolController {
+                 checkNesting(c, sheet, poolId, pool, body.poolId(), member);
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, by_user, from_date, to_date)"
+-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
++                    "INSERT INTO pool_member (sheet_id, pool_id, person_id, member_pool_id, share, by_user, from_date, to_date, added_on)"
++                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, poolId);
+                 ps.setObject(3, body.personId());
+@@ -118,6 +119,7 @@ public final class PoolController {
+                 ps.setString(6, by);
+                 ps.setObject(7, from);
+                 ps.setObject(8, to);
++                ps.setObject(9, today);
+                 ps.executeUpdate();
+             } catch (SQLException e) {
+                 if ("23505".equals(e.getSQLState())) {
+@@ -230,16 +232,16 @@ public final class PoolController {
+     static List<Pool> list(Connection c, String sheet) throws SQLException {
+         Map<Long, Pool> pools = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id")) {
++                "SELECT id, name, added_on FROM pool WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    pools.put(rs.getLong(1), new Pool(rs.getLong(1), rs.getString(2), new ArrayList<>()));
++                    pools.put(rs.getLong(1), new Pool(rs.getLong(1), rs.getString(2), new ArrayList<>(), text(rs.getDate(3))));
+                 }
+             }
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share, m.from_date, m.to_date FROM pool_member m"
++                "SELECT m.pool_id, m.person_id, m.member_pool_id, COALESCE(p.name, q.name), m.share, m.from_date, m.to_date, m.added_on FROM pool_member m"
+                         + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool q ON q.id = m.member_pool_id"
+                         + " WHERE m.sheet_id = ? ORDER BY m.id")) {
+             ps.setString(1, sheet);
+@@ -249,7 +251,7 @@ public final class PoolController {
+                     if (pool != null) {
+                         pool.members().add(new Member(rs.getObject(2, Long.class), rs.getObject(3, Long.class),
+                                 rs.getString(4), rs.getBigDecimal(5).setScale(2).toPlainString(),
+-                                text(rs.getDate(6)), text(rs.getDate(7))));
++                                text(rs.getDate(6)), text(rs.getDate(7)), text(rs.getDate(8))));
+                     }
+                 }
+             }
+@@ -267,11 +269,13 @@ public final class PoolController {
+     public record MemberRequest(Long personId, Long poolId, String share, String from, String to) {
+     }
+ 
+-    public record Pool(long id, String name, List<Member> members) {
++    /** A pool; {@code addedOn} is the sheet's today it was added on (null when not recorded). */
++    public record Pool(long id, String name, List<Member> members, String addedOn) {
+     }
+ 
+     /** A member: a person ({@code personId}) or another pool ({@code poolId}), the other null; its
+-     *  from- and to-date (inclusive) are null when not given. */
+-    public record Member(Long personId, Long poolId, String name, String share, String from, String to) {
++     *  from- and to-date (inclusive) are null when not given; {@code addedOn} is the sheet's today it
++     *  was added on (null when not recorded). */
++    public record Member(Long personId, Long poolId, String name, String share, String from, String to, String addedOn) {
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index efb7ed51..7a670f48 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -457,6 +457,15 @@ public final class SettingsController {
+                     ps.setString(2, sheet);
+                     ps.executeUpdate();
+                 }
++                // The pot as it stood on each day is kept too (from the sheet's today), for the cut history.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "MERGE INTO setting_dated (sheet_id, setting_key, from_date, setting_value) KEY (sheet_id, setting_key, from_date)"
++                                + " VALUES (?, 'pot', ?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setDate(2, java.sql.Date.valueOf(SheetController.today(c, sheet)));
++                    ps.setString(3, pot == null ? null : pot.toPlainString());
++                    ps.executeUpdate();
++                }
+                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=pot",
+                         "value=" + (pot == null ? "" : pot.toPlainString()));
+             }
+diff --git a/src/main/resources/db/migration/V102__cut_history.sql b/src/main/resources/db/migration/V102__cut_history.sql
+new file mode 100644
+index 00000000..dd57d219
+--- /dev/null
++++ b/src/main/resources/db/migration/V102__cut_history.sql
+@@ -0,0 +1,10 @@
++-- Cut history: each pool, pool membership, crew and crew membership records the sheet's today on
++-- which it was added (NULL for those added before this was kept: always there), and the pot is
++-- recorded in setting_dated under the key 'pot' from the sheet's today on which it was set, so a
++-- member's cut can be worked out as it stood at the end of a past period.
++ALTER TABLE pool ADD COLUMN added_on DATE;
++ALTER TABLE pool_member ADD COLUMN added_on DATE;
++ALTER TABLE crew ADD COLUMN added_on DATE;
++ALTER TABLE crew_member ADD COLUMN added_on DATE;
++INSERT INTO setting_dated (sheet_id, setting_key, from_date, setting_value)
++    SELECT id, 'pot', DATE '0001-01-01', CAST(pot AS VARCHAR) FROM sheet WHERE pot IS NOT NULL;
