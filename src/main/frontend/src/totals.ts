@@ -4,7 +4,7 @@ import type { ClaimStatus, Person } from './people.svelte';
 import { personDue, overdueCents } from './rates.svelte';
 
 /** Every claim status, in the order the screen lists them. */
-export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
 /**
  * The figures added up, trimmed: with three or more, the single highest and the single lowest

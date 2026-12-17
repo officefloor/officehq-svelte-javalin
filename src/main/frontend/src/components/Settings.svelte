@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, noteThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
+    clerkLimitOn, capOn, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
   import { loadInheritedRates } from '../rates.svelte';
@@ -53,12 +53,14 @@
   let proofThresholdChanged = $state(false);
   let noteThreshold = $state(noteThresholdOn(session.today));
   let noteThresholdChanged = $state(false);
+  let reviewThreshold = $state(reviewThresholdOn(session.today));
+  let reviewThresholdChanged = $state(false);
   const noChanges = (): Record<PermissionAction, boolean> =>
     ({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
   let perms = $state<Record<PermissionAction, string>>({ ...settings.permissions });
   let permsChanged = $state<Record<PermissionAction, boolean>>(noChanges());
   const noFroms = (): Record<DatedKey, string> =>
-    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', rounding: '' });
+    ({ 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', rounding: '', 'review-threshold': '' });
   let froms = $state<Record<DatedKey, string>>(noFroms());
   let error = $state('');
   let saving = $state(false);
@@ -88,6 +90,7 @@
         entryDate: entryDateChanged ? entryDate : undefined,
         proofThreshold: proofThresholdChanged ? proofThreshold : undefined,
         noteThreshold: noteThresholdChanged ? noteThreshold : undefined,
+        reviewThreshold: reviewThresholdChanged ? reviewThreshold : undefined,
         permissions: Object.fromEntries(PERMISSION_ACTIONS.map((a) => [a, permsChanged[a] ? perms[a] : undefined])),
         latePct: latePctChanged && latePct.trim() !== '' ? latePct : undefined,
       }, froms);
@@ -106,6 +109,7 @@
       entryDateChanged = false;
       proofThresholdChanged = false;
       noteThresholdChanged = false;
+      reviewThresholdChanged = false;
       policyDateChanged = false;
       numberingFromChanged = false;
       limitChanged = false;
@@ -274,6 +278,14 @@
       from
       <input data-testid="setting-note-threshold-from" placeholder="blank: the sheet's today" bind:value={froms['note-threshold']} oninput={() => (error = '')} />
     </label>
+    <label>
+      Review threshold
+      <input data-testid="setting-review-threshold" inputmode="decimal" placeholder="blank: none" bind:value={reviewThreshold} oninput={() => { error = ''; reviewThresholdChanged = true; }} onkeydown={() => { error = ''; reviewThresholdChanged = true; }} />
+    </label>
+    <label>
+      from
+      <input data-testid="setting-review-threshold-from" placeholder="blank: the sheet's today" bind:value={froms['review-threshold']} oninput={() => (error = '')} />
+    </label>
     <fieldset>
       <legend>Permissions (roles that may, comma separated; blank: the standing rule)</legend>
       {#each PERMISSION_ACTIONS as a (a)}
@@ -321,6 +333,8 @@
   {/each}
 
   <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{noteThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a note to be opened)</p>
+
+  <p>Review threshold in force: <span data-testid="setting-review-threshold-current">{reviewThresholdOn(session.today)}</span> (blank: none; a claim due above it goes to review when opened, for a steward to review)</p>
 
   <h3>Permissions in force</h3>
   {#each PERMISSION_ACTIONS as a (a)}

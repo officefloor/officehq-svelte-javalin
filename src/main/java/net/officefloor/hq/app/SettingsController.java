@@ -63,7 +63,7 @@ public final class SettingsController {
     /** The settings that carry a figure, each recorded from a from-date. */
     static final List<String> DATED_KEYS = List.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C",
             "late-pct", "cap", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C",
-            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding");
+            "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold");
     /** The actions of the permission matrix, in order, each with the roles the standing rule allows. */
     static final Map<String, String> PERMISSION_DEFAULTS = permissionDefaults();
     /** The rounding modes a sheet may set (dated, key rounding; blank is none). */
@@ -298,6 +298,14 @@ public final class SettingsController {
             }
             noteThreshold = new BigDecimal(rawNoteThreshold).setScale(2);
         }
+        String rawReviewThreshold = body == null || body.reviewThreshold() == null ? null : body.reviewThreshold().trim();
+        BigDecimal reviewThreshold = null;
+        if (rawReviewThreshold != null && !rawReviewThreshold.isEmpty()) {
+            if (!MONEY.matcher(rawReviewThreshold).matches()) {
+                throw new BadRequestResponse("Enter the review threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.");
+            }
+            reviewThreshold = new BigDecimal(rawReviewThreshold).setScale(2);
+        }
         // The permission matrix: each entry a comma separated list of roles; blank keeps the standing rule.
         Map<String, String> perms = new java.util.LinkedHashMap<>();
         if (body != null && body.permissions() != null) {
@@ -455,6 +463,10 @@ public final class SettingsController {
             if (rawNoteThreshold != null) {
                 recordDated(ctx, c, sheet, "note-threshold", noteThreshold == null ? null : noteThreshold.toPlainString(),
                         froms, today);
+            }
+            if (rawReviewThreshold != null) {
+                recordDated(ctx, c, sheet, "review-threshold",
+                        reviewThreshold == null ? null : reviewThreshold.toPlainString(), froms, today);
             }
             for (Map.Entry<String, String> e : perms.entrySet()) {
                 if (e.getValue().isEmpty()) {
@@ -728,6 +740,15 @@ public final class SettingsController {
     }
 
     /**
+     * The review threshold in force on the date: a claim whose due is above it goes to REVIEW when
+     * opened, for a steward to review into OPEN; null when there is none.
+     */
+    static BigDecimal reviewThresholdOn(Connection c, String sheet, java.time.LocalDate date) throws SQLException {
+        String v = valueOn(c, sheet, "review-threshold", date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /**
      * The rounding mode in force on the date, from the history read by {@link #history}; null when
      * none (the claim then rounds by the policy date).
      */
@@ -972,7 +993,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, Map<String, String> from,
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
-            String fiscalStartMonth, String alertThreshold, String rounding) {
+            String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
     }
 
     public record RoleRequest(String user, String role) {

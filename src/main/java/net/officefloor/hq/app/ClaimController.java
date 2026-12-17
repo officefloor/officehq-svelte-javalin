@@ -46,7 +46,8 @@ public final class ClaimController {
         SETTLE("settle", List.of("OPEN"), "SETTLED", "CLAIM_SETTLED", "Only an open claim can be settled."),
         APPROVE("approve", List.of("PENDING"), "SETTLED", "CLAIM_APPROVED", "Only a pending claim can be approved."),
         REJECT("reject", List.of("PENDING"), "OPEN", "CLAIM_REJECTED", "Only a pending claim can be rejected."),
-        VOID("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED", "Only a draft, open, pending or settled claim can be voided."),
+        REVIEW("review", List.of("REVIEW"), "OPEN", "CLAIM_REVIEWED", "Only a claim in review can be reviewed."),
+        VOID("void", List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW"), "VOID", "CLAIM_VOIDED", "Only a draft, open, pending, settled or in-review claim can be voided."),
         DELETE("delete", List.of("DRAFT"), "DELETED", "CLAIM_DELETED", "Only a draft claim can be deleted."),
         RESTORE("restore", List.of("DELETED"), "DRAFT", "CLAIM_RESTORED", "Only a deleted claim can be restored.");
 
@@ -550,6 +551,11 @@ public final class ClaimController {
         if (!t.from.contains(status)) {
             throw new ConflictResponse(t.refusal);
         }
+        // Reviewing a claim in review (making it OPEN) is a steward's.
+        if (t == Transition.REVIEW
+                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ConflictResponse("Only a steward can review a claim.");
+        }
         // A SETTLED claim is voided only by a steward, within 7 days of its settling (the status
         // log's last SETTLED date) by the sheet's today; it keeps its frozen figure, which leaves every total.
         boolean voidsSettled = t == Transition.VOID && "SETTLED".equals(status);
@@ -622,14 +628,30 @@ public final class ClaimController {
             }
         }
         // A period with a cap takes no more of a person's OPEN or PENDING claims than it allows.
-        if (t == Transition.OPEN) {
+        if (t == Transition.OPEN || t == Transition.REVIEW) {
             PeriodController.refuseIfCapped(c, sheet, personIdOf(c, claimId), dueBy);
+        }
+        // A claim whose live due is above the review threshold in force on its date goes to
+        // REVIEW when opened, with no number yet; a steward's review makes it OPEN.
+        boolean toReview = false;
+        if (t == Transition.OPEN) {
+            BigDecimal reviewThreshold = SettingsController.reviewThresholdOn(c, sheet, claimDate);
+            if (reviewThreshold != null) {
+                BigDecimal figure = figure(c, sheet, claimId);
+                BigDecimal live = correction ? figure : withLate(c, figure, late(c, sheet), claimId, status, claimDate, dueBy);
+                toReview = live != null && live.compareTo(reviewThreshold) > 0;
+            }
         }
         String audited = number;
         if (t == Transition.OPEN) {
-            number = nextNumber(c, sheet, dueBy);
-            audited = number;
+            if (!toReview) {
+                number = nextNumber(c, sheet, dueBy);
+                audited = number;
+            }
             openedBy = user;
+        }
+        if (t == Transition.REVIEW) {
+            number = nextNumber(c, sheet, dueBy);
         }
         // Settling fixes the claim's due at the figure it has then: the one a statement bound it
         // to, else the rate its person's grade has for the claim's date (none when no rate applies).
@@ -653,8 +675,8 @@ public final class ClaimController {
         // A clerk settles only a claim whose due is at or below the sheet's clerk limit (a due of
         // n/a is within any limit); one above it goes to PENDING, for a steward to approve. A
         // steward settles any.
-        String to = t.to;
-        String event = t.event;
+        String to = toReview ? "REVIEW" : t.to;
+        String event = toReview ? "CLAIM_REVIEW" : t.event;
         if (t == Transition.SETTLE && due != null) {
             BigDecimal limit = SettingsController.clerkLimit(c, sheet);
             if (limit != null && due.compareTo(limit) > 0
@@ -701,6 +723,9 @@ public final class ClaimController {
                     audit(event, sheet, user, rs.getString(2), v, audited, extra.toArray(String[]::new));
                 } else if (t == Transition.VOID && voidReason != null) {
                     audit(event, sheet, user, rs.getString(2), v, audited, "reason=" + voidReason);
+                } else if (t == Transition.REVIEW) {
+                    audit(event, sheet, user, rs.getString(2), v, null);
+                    audit("CLAIM_OPENED", sheet, user, rs.getString(2), v, number);
                 } else if (t == Transition.REJECT) {
                     audit(event, sheet, user, rs.getString(2), v, audited, "reason=" + reason);
                 } else {

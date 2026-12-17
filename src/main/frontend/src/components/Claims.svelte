@@ -371,6 +371,7 @@
         <button type="button" data-testid="claim-cancel" onclick={cancel}>Cancel</button>
       {/if}
       <button type="button" data-testid="claim-open" disabled={acting === c.id} onclick={() => act(c, 'open')}>Open</button>
+      <button type="button" data-testid="claim-review" disabled={acting === c.id} onclick={() => act(c, 'review')}>Review</button>
       <button type="button" data-testid="claim-settle" disabled={acting === c.id} onclick={() => act(c, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-approve" disabled={acting === c.id} onclick={() => act(c, 'approve')}>Approve</button>
       <label>Reason <input data-testid="claim-reject-reason" bind:value={rejectReasons[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
