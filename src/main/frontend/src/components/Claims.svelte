@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, addClaimProof, remindClaim, waiveClaim, assignClaimReview, commentClaim, addClaimLine, splitClaim, settlePartClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, setClaimDueBy, addClaimProof, remindClaim, waiveClaim, assignClaimReview, commentClaim, addClaimLine, splitClaim, settlePartClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue, pendingLate, reviewLate } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { getJson } from '../api/http';
@@ -122,6 +122,23 @@
     try {
       await redateClaim(sheet, c.id, redateTo[c.id] ?? '');
       delete redateTo[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  // The due-by typed to set on each claim.
+  let dueByTo = $state<Record<number, string>>({});
+
+  async function setDueBy(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await setClaimDueBy(sheet, c.id, dueByTo[c.id] ?? '');
+      delete dueByTo[c.id];
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -511,6 +528,8 @@
       <button type="button" data-testid="claim-defer" disabled={acting === c.id} onclick={() => defer(c)}>Defer</button>
       <label>New date <input data-testid="claim-date-new" placeholder="YYYY-MM-DD" bind:value={redateTo[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-redate" disabled={acting === c.id} onclick={() => redate(c)}>Re-date</button>
+      <label>Due by <input data-testid="claim-due-by-new" placeholder="YYYY-MM-DD" bind:value={dueByTo[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
+      <button type="button" data-testid="claim-set-due-by" disabled={acting === c.id} onclick={() => setDueBy(c)}>Set due-by</button>
       <label>Split off <input data-testid="claim-split-amount" inputmode="decimal" bind:value={splitAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-split" disabled={acting === c.id} onclick={() => split(c)}>Split</button>
       <label>Settle part <input data-testid="claim-settle-part-amount" inputmode="decimal" bind:value={settlePartAmounts[c.id]} oninput={() => delete claimErrors[c.id]} /></label>

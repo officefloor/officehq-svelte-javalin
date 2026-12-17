@@ -2078,6 +2078,84 @@ public final class ClaimController {
         return out;
     }
 
+    /** The body of setting a claim's due-by: the new due-by (YYYY-MM-DD; blank takes the sheet's today). */
+    public record DueByRequest(String dueBy) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/due-by — body {@code {"dueBy": "YYYY-MM-DD"}}: a steward
+     * sets the due-by of a DRAFT, OPEN or PENDING claim directly. It stays as set: a holiday added
+     * later does not move it; overdue, the late charge, grace and the claim's period follow it.
+     * Anyone but a steward, a claim of any other status, or a claim whose due-by now or as set is in
+     * a closed period, is refused (409) and writes nothing. Writes CLAIM_DUE_BY_SET.
+     */
+    public static void setDueBy(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        DueByRequest body = ctx.body().isBlank() ? null : ctx.bodyAsClass(DueByRequest.class);
+        String raw = body == null || body.dueBy() == null ? "" : body.dueBy().trim();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ConflictResponse("Only a steward can set a claim's due-by.");
+                }
+                LocalDate dueBy;
+                if (raw.isEmpty()) {
+                    dueBy = SheetController.today(c, sheet);
+                } else {
+                    try {
+                        dueBy = LocalDate.parse(raw);
+                    } catch (DateTimeParseException e) {
+                        throw new BadRequestResponse("Enter the due-by as YYYY-MM-DD.");
+                    }
+                }
+                long personId;
+                String status;
+                String number;
+                LocalDate old;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, status, number, due_by FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such claim");
+                        }
+                        personId = rs.getLong(1);
+                        status = rs.getString(2);
+                        number = rs.getString(3);
+                        old = rs.getDate(4).toLocalDate();
+                    }
+                }
+                if (!"DRAFT".equals(status) && !"OPEN".equals(status) && !"PENDING".equals(status)) {
+                    throw new ConflictResponse("Only a draft, open or pending claim can have its due-by set.");
+                }
+                PeriodController.refuseIfClosed(c, sheet, old);
+                PeriodController.refuseIfClosed(c, sheet, dueBy);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ?")) {
+                    ps.setDate(1, Date.valueOf(dueBy));
+                    ps.setLong(2, claimId);
+                    ps.executeUpdate();
+                }
+                Claim out = claimById(c, claimId);
+                String person = nameOf(c, sheet, personId);
+                c.commit();
+                audit("CLAIM_DUE_BY_SET", sheet, user, person,
+                        new Valid(new BigDecimal(out.amount()), LocalDate.parse(out.date()), out.note(), out.corrects()),
+                        number, "old=" + old, "new=" + dueBy);
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The body of a bulk re-dating: the ticked claims and their new date (blank: the sheet's today). */
     public record BulkRedateRequest(List<Long> claimIds, String date) {
     }

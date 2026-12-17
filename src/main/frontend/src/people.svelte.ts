@@ -688,6 +688,17 @@ export async function redateClaim(sheet: string, claimId: number, date: string):
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }
 
+/** Set the due-by of a DRAFT, OPEN or PENDING claim directly (blank takes the sheet's today); the
+ *  server refuses anyone but a steward, any other status, and a due-by in a closed period. A due-by
+ *  set this way stays as set: a holiday added later does not move it. */
+export async function setClaimDueBy(sheet: string, claimId: number, dueBy: string): Promise<void> {
+  const d = dueBy.trim();
+  if (d && !DATE.test(d)) throw new Error('Enter the due-by as YYYY-MM-DD.');
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/due-by`, { dueBy: d });
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
 /** Split an amount (more than 0.00, less than the claim's) off an OPEN claim: the claim keeps the
  *  rest and loses any figure a statement bound it to; the new OPEN claim is listed as its person's
  *  newest. The server refuses a claim not OPEN, deferred or in a closed period, and a user whose role

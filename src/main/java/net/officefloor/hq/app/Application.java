@@ -149,6 +149,7 @@ public class Application {
             // Not Rollup.tracked: it takes the lock and records the split's figures, then the settle's.
             config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", change(ClaimController::settlePart));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", change(Rollup.tracked(ClaimController::redate)));
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/due-by", change(Rollup.tracked(ClaimController::setDueBy)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", change(Rollup.tracked(ClaimController::reassign)));
             // Not Rollup.tracked: a claim's lock moves no figure and writes no audit line.
             config.routes.post("/api/sheets/{id}/claims/{claimId}/edit", change(ClaimController::lock));
