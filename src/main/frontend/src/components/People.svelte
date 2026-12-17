@@ -308,6 +308,24 @@
     downloadCsv(lines, `statement-${sheet}-${p.id}.csv`);
   }
 
+  // Download the person's row: a line per cell, in a fixed order, each value as the row shows it.
+  function exportPerson(p: Person): void {
+    const cells: [string, string][] = [
+      ['person-name', shownName(p)],
+      ['person-grade', gradeOn(p, session.today)],
+      ['person-claimed', fig(money(claimedCents(p)))],
+      ['person-due-total', fig(shownDue(personDue(p, session.today)))],
+      ['person-statement-count', String(p.statementCount)],
+      ['person-overdue-total', fig(money(overdueCents(p, session.today)))],
+      ['person-hold', p.held ? 'yes' : 'no'],
+      ['person-retired', retired(p) ? 'yes' : 'no'],
+      ['person-aliases', p.aliases.join(', ')],
+      ['person-score', String(personScore(p, session.today))],
+    ];
+    const lines = ['cell,value', ...cells.map(([k, v]) => [k, v].map(csvValue).join(','))];
+    downloadCsv(lines, `person-${sheet}-${p.id}.csv`);
+  }
+
   // A refused action on a person, shown on that person's row until their next action is taken.
   let personErrors = $state<Record<number, string>>({});
   let stating = $state<number | null>(null);
@@ -1030,6 +1048,7 @@
         <button type="button" data-testid="person-statement" disabled={stating === p.id} onclick={() => statement(p)}>Statement</button>
         <button type="button" data-testid="person-unstate" disabled={stating === p.id} onclick={() => unstate(p)}>Cancel statement</button>
         <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(p)}>Export statement CSV</button>
+        <button type="button" data-testid="person-export" onclick={() => exportPerson(p)}>Export row CSV</button>
         <label>
           Retire from
           <input data-testid="person-retire-date" placeholder="YYYY-MM-DD" bind:value={retireDates[p.id]}
