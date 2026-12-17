@@ -13,6 +13,7 @@
     listOrder: number; // its place in the list: the highest is listed first (a moved claim takes a new one)
     dueBy: string; // the date it is due by (yyyy-mm-dd), fixed when it was created from its grade's terms
     log: string[]; // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
+    deferredUntil: string | null; // the date it is deferred until (yyyy-mm-dd); null when never deferred
   };
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
@@ -107,9 +108,17 @@
     return dueCents(figure, `${pct.slice(0, -2)}.${pct.slice(-2)}`, halfUp);
   }
 
-  /** A claim is overdue when it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
+  /**
+   * A claim is deferred while it is OPEN and the date it is deferred until is after the sheet's today:
+   * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+   */
+  export function deferred(claim: Claim, today: string): boolean {
+    return claim.status === 'OPEN' && claim.deferredUntil !== null && claim.deferredUntil > today;
+  }
+
+  /** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by is before the sheet's today. */
   export function overdue(claim: Claim, today: string): boolean {
-    return isOpen(claim) && claim.dueBy < today;
+    return isOpen(claim) && !deferred(claim, today) && claim.dueBy < today;
   }
 </script>
 
@@ -162,6 +171,8 @@
   let actionErrors = $state<Record<number, string>>({});
   // The reason typed for rejecting a pending claim, by claim id.
   let rejectReasons = $state<Record<number, string>>({});
+  // The date typed to defer each claim until, by claim id.
+  let deferDates = $state<Record<number, string>>({});
   // The person chosen to move each claim to, by claim id.
   let reassignTo = $state<Record<number, string>>({});
   const others = $derived(people.filter((p) => p.id !== personId));
@@ -233,9 +244,43 @@
             ? `Only a steward can ${action} a pending claim.`
             : e instanceof HttpError && e.status === 423
             ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(claim, today)
+            ? `The claim is deferred until ${claim.deferredUntil}; it cannot be settled before then.`
             : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim cannot be ${DONE[action]}.`
             : 'The claim could not be changed.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // Defer an OPEN claim until a date after the sheet's today; the server refuses any other.
+  async function defer(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const until = (deferDates[claim.id] ?? '').trim();
+    if (!until) {
+      actionErrors[claim.id] = 'Type the date to defer it until.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/defer`, { until });
+      if (path === base) {
+        delete deferDates[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim cannot be deferred.`
+            : e instanceof HttpError && (e.status === 422 || e.status === 400)
+            ? 'A claim can only be deferred to a date after today.'
+            : 'The claim could not be deferred.';
     } finally {
       changing.delete(claim.id);
     }
@@ -371,6 +416,8 @@
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{claim.status}</span>
+      <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-deferred-until">{deferred(claim, today) ? claim.deferredUntil : ''}</span>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-approve" onclick={() => changeStatus(claim, 'approve')}>Approve</button>
@@ -379,6 +426,9 @@
       <button type="button" data-testid="claim-reject" onclick={() => changeStatus(claim, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" onclick={() => changeStatus(claim, 'void')}>Void</button>
       <button type="button" data-testid="claim-resettle" onclick={() => changeStatus(claim, 'resettle')}>Re-settle</button>
+      <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="yyyy-mm-dd"
+        bind:value={deferDates[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>
       <select data-testid="claim-reassign-to" aria-label="Move to" bind:value={reassignTo[claim.id]}
         onchange={() => delete actionErrors[claim.id]}>
         <option value="">Move to…</option>

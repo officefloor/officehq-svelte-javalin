@@ -82,6 +82,10 @@ import java.util.regex.Pattern;
  *
  * <p>Reassigning: a steward can move a DRAFT, OPEN or PENDING claim to another person ({@link #reassign}).
  *
+ * <p>Deferring: an OPEN claim can be deferred to a date after the sheet's today ({@link #defer}).
+ * Until the sheet's today reaches that date it counts in no total, is not overdue, cannot be settled
+ * (409) and is left unbound by a statement; from that day on it is an OPEN claim like any other.
+ *
  * <p>A claim dated inside a closed period cannot be added, edited, opened, settled or voided, nor
  * edited into one — that is refused (423) and writes nothing.
  */
@@ -101,19 +105,20 @@ public final class ClaimController {
             String corrects, // the number of the claim it corrects; null for an ordinary claim
             long listOrder, // its place in the list: the highest is listed first
             String dueBy, // the date it is due by, fixed when it was created
-            List<String> log) { // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
+            List<String> log, // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
+            String deferredUntil) { // the date it is deferred until (it counts from that day on); null when never deferred
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of());
+                    listOrder, dueBy, List.of(), null);
         }
 
-        Claim withLog(List<String> log) {
+        Claim withLog(List<String> log, String deferredUntil) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                    corrects, listOrder, dueBy, List.copyOf(log));
+                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil);
         }
     }
 
@@ -134,8 +139,18 @@ public final class ClaimController {
         }
     }
 
-    /** The claims with their status logs loaded. */
+    /** The claims with their status logs (and the dates they are deferred until) loaded. */
     static List<Claim> withLogs(Connection c, String sheet, List<Claim> claims) throws SQLException {
+        Map<Long, String> deferred = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, deferred_until FROM claim WHERE sheet_id = ? AND deferred_until IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    deferred.put(rs.getLong(1), rs.getDate(2).toLocalDate().toString());
+                }
+            }
+        }
         Map<Long, List<String>> logs = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT claim_id, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id")) {
@@ -149,7 +164,7 @@ public final class ClaimController {
         }
         List<Claim> loaded = new ArrayList<>();
         for (Claim claim : claims) {
-            loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of())));
+            loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id())));
         }
         return loaded;
     }
@@ -464,6 +479,10 @@ public final class ClaimController {
             if (!t.from.contains(current.status())) {
                 throw new ConflictResponse("a " + current.status() + " claim cannot be changed to " + t.to);
             }
+            // A deferred claim cannot be settled until the sheet's today reaches the date it is deferred until.
+            if (t == Transition.SETTLE && isDeferred(c, sheet, claimId)) {
+                throw new ConflictResponse("a deferred claim cannot be settled before the date it is deferred until");
+            }
             // Four eyes: whoever opened a claim cannot also settle or approve it.
             if (t == Transition.SETTLE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
@@ -542,6 +561,80 @@ public final class ClaimController {
             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return changed;
         });
+    }
+
+    /** Whether the claim is an OPEN claim deferred to a date after the sheet's today. */
+    private static boolean isDeferred(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + PersonController.deferred("c") + " FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/defer {until} — defer an OPEN claim to a date after the
+     * sheet's today. Until the sheet's today reaches that date the claim counts in no total, is not
+     * overdue, cannot be settled and is left unbound by a statement; from that day on it is an OPEN
+     * claim like any other. Refused when the date is not a date after today (422), the claim is not
+     * OPEN (409) or it is dated inside a closed period (423). Writes CLAIM_DEFERRED ending
+     * {@code until=<date>}, and the rollup lines.
+     */
+    public static void defer(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Object raw = ctx.body().isBlank() ? null : ctx.bodyAsClass(Map.class).get("until");
+        LocalDate until;
+        try {
+            until = LocalDate.parse(raw == null ? "" : raw.toString().trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("until must be a date (yyyy-mm-dd)");
+        }
+        Claim deferred = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Claim current;
+            String person;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    current = claim(rs);
+                    person = rs.getString(16);
+                }
+            }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
+            if (!"OPEN".equals(current.status())) {
+                throw new ConflictResponse("a " + current.status() + " claim cannot be deferred");
+            }
+            if (!until.isAfter(SheetController.today(c, sheet))) {
+                throw new HttpResponseException(422, "a claim can only be deferred to a date after the sheet's today");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
+                ps.setDate(1, Date.valueOf(until));
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            String line = withNumber(Audit.change("CLAIM_DEFERRED", sheet, user,
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
+                    + " until=" + until;
+            Claim changed = withLog(c, sheet, current);
+            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+            return changed;
+        });
+        ctx.json(deferred);
     }
 
     /**

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { byListOrder, claimDueCents, counts, isOpen, overdue, roundOn, type Claim, type Dated } from './Claims.svelte';
+  import Claims, { byListOrder, claimDueCents, counts, deferred, isOpen, overdue, roundOn, type Claim, type Dated } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -95,9 +95,9 @@
     return (holdsOf.get(c.personId) ?? []).some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
   }
   // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim dated
-  // within a hold of its person, unless a statement binds it.
+  // within a hold of its person, unless a statement binds it; nor a deferred one.
   function live(c: Claim): boolean {
-    if (!counts(c)) return false;
+    if (!counts(c) || deferred(c, session.today)) return false;
     if (!isOpen(c) || (c.stated && c.status === 'OPEN')) return true;
     return !heldOn(c);
   }

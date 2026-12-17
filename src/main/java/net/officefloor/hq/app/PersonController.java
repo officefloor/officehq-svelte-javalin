@@ -87,11 +87,22 @@ public final class PersonController {
 
     /**
      * SQL true when the claim {@code claim} (its alias) counts in the live totals: SETTLED, or open
-     * (OPEN or PENDING) and either bound by a statement or dated within none of its person's holds.
+     * (OPEN or PENDING) and either bound by a statement or dated within none of its person's holds;
+     * and not deferred ({@link #deferred}).
      */
     static String countsLive(String claim) {
-        return "(" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("
-                + claim + ".stated AND " + claim + ".status = 'OPEN') OR NOT " + heldOn(claim) + ")))";
+        return "((" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("
+                + claim + ".stated AND " + claim + ".status = 'OPEN') OR NOT " + heldOn(claim) + ")))"
+                + " AND NOT " + deferred(claim) + ")";
+    }
+
+    /**
+     * SQL true when the claim {@code claim} (its alias) is an OPEN claim deferred to a date after the
+     * sheet's today: it counts in no total, is not overdue and is left unbound by a statement.
+     */
+    static String deferred(String claim) {
+        return "(" + claim + ".status = 'OPEN' AND " + claim + ".deferred_until IS NOT NULL AND " + claim
+                + ".deferred_until > (SELECT s.today FROM sheet s WHERE s.id = " + claim + ".sheet_id))";
     }
 
     /** Every hold on the sheet's people, by person, each list by from-date. */
