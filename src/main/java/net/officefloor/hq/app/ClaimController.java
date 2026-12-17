@@ -1666,7 +1666,8 @@ public final class ClaimController {
      * transaction ends, so claims opened at the same moment get consecutive numbers; a refused
      * change rolls it back. While period numbering is on (its from-date set, and the sheet's today
      * on or after it) the number is the next in the claim's period, {@code <period>-<n>}, or
-     * {@code X-<n>} for a claim in no period; otherwise it is the next sheet-wide number.
+     * {@code X-<n>} for a claim in no period; otherwise it is the next sheet-wide number, shared by
+     * every sheet of the tree (see {@link #treeOf}): one after the last given anywhere in the tree.
      */
     static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         int last;
@@ -1720,12 +1721,52 @@ public final class ClaimController {
             }
             return prefix + "-" + (n + 1);
         }
+        // The sheets of a tree share one sheet-wide sequence: the next number follows the last one
+        // given anywhere in the tree. Every sheet of the tree is locked, in id order.
+        List<String> tree = treeOf(c, sheet);
+        for (String s : tree) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, s);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getInt(1));
+                    }
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
             ps.setInt(1, last + 1);
             ps.setString(2, sheet);
             ps.executeUpdate();
         }
         return Integer.toString(last + 1);
+    }
+
+    /** Every sheet of the tree the sheet is in (its root and all the root's descendants), in id order. */
+    static List<String> treeOf(Connection c, String sheet) throws SQLException {
+        List<String> up = Rates.ancestors(c, sheet, 1000);
+        String root = up.isEmpty() ? sheet : up.get(up.size() - 1);
+        java.util.TreeSet<String> seen = new java.util.TreeSet<>();
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>();
+        seen.add(root);
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            String at = todo.poll();
+            try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM sheet_parent WHERE parent_id = ?")) {
+                ps.setString(1, at);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String child = rs.getString(1);
+                        if (seen.add(child)) {
+                            todo.add(child);
+                        }
+                    }
+                }
+            }
+        }
+        seen.add(sheet);
+        return new ArrayList<>(seen);
     }
 
     /**
