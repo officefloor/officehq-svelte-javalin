@@ -1,0 +1,64 @@
+{
+  "checkpoint": 202,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Two snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTwo snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a0ccc2512eb893864aec09a8845884f391b9ef1a",
+  "reset_sha": "",
+  "preagent_sha": "9de0ba110cdace627604e7103fe0e50a0fe34b3e",
+  "prev_sha": "9de0ba110cdace627604e7103fe0e50a0fe34b3e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5364762000000001,
+    "input_tokens": 34,
+    "output_tokens": 5393,
+    "cache_read_tokens": 613561,
+    "cache_creation_tokens": 38221,
+    "num_turns": 17,
+    "duration_ms": 419959,
+    "duration_api_ms": 72630,
+    "model": "claude-opus-5-5",
+    "session_id": "4cb92c71-24c8-4eac-9085-0b4fd4670c20",
+    "stop_reason": "success",
+    "result_text": "Snapshot comparison is in, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does:** there's a new row next to the people export with a from-date (`snapshot-from`), a to-date (`snapshot-to`) and a Compare button (`snapshot-compare`). Pressing it shows one `snapshot-line` per person, in list order (the same order the people CSV export uses), as `<name> <then> <now>`:\n- `then` is the person's due-total from the SNAPSHOT written when the sheet's today was changed away from the from-date. It's empty if there wasn't one.\n- `now` works the same way for the to-date. If the to-date is blank, it's the person's due-total right now.\n- Each line is trimmed, so a missing figure leaves no trailing space (e.g. just `Ada`).\n\n**How:** the change is only in `src/main/frontend/src/components/People.svelte`. No database, server or audit changes were needed, because the app already stores each person's SNAPSHOT due-totals by the date that was left and sends them to the front end. If the sheet left the same date more than once, the latest snapshot is used. The request didn't cover that case, so that was my call.\n\n**A fix along the way:** my first version used the people data already in the browser. That data isn't reloaded when the sheet's today changes, so a person with no action since (Ben, in the test) showed no snapshot figures. Compare now reloads the people from the store before building the lines.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5364762000000001,
+        "num_turns": 17,
+        "duration_ms": 419959,
+        "duration_api_ms": 72630,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp202.agent.jsonl",
+  "agent_diff_file": "cp202.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

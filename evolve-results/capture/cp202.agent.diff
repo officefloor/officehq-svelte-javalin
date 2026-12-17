@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 226aea58..01de35d4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -199,6 +199,34 @@
+     }
+   }
+ 
++  // Compare two snapshot dates: per person in list order, "<name> <then> <now>", where each figure
++  // is the due-total of the SNAPSHOT written when the sheet's today left that date (the latest one
++  // when it left it more than once; empty when none), and a blank to-date stands for the due-total now.
++  let snapshotFrom = $state('');
++  let snapshotTo = $state('');
++  let snapshotLines: string[] = $state([]);
++
++  function snapshotDue(p: Person, day: string): string {
++    let due = '';
++    for (const line of p.snapshotLines ?? []) {
++      const at = line.indexOf(' ');
++      if (line.slice(0, at) === day) due = line.slice(at + 1);
++    }
++    return due;
++  }
++
++  async function compareSnapshots(): Promise<void> {
++    const from = snapshotFrom.trim(), to = snapshotTo.trim();
++    snapshotLines = [];
++    // The snapshots as the store holds them now: a change of today writes them without reloading people.
++    await loadPeople(sheet);
++    snapshotLines = people.list.map((p) => {
++      const then = from ? snapshotDue(p, from) : '';
++      const now = to ? snapshotDue(p, to) : shownDue(personDue(p, session.today));
++      return [p.name, then, now].join(' ').trimEnd();
++    });
++  }
++
+   function shownDue(due: number | null): string {
+     return due === null ? 'n/a' : money(due);
+   }
+@@ -690,6 +718,14 @@
+   </label>
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
++  <div>
++    <label>Snapshot from <input type="date" data-testid="snapshot-from" bind:value={snapshotFrom} /></label>
++    <label>to <input type="date" data-testid="snapshot-to" bind:value={snapshotTo} /></label>
++    <button type="button" data-testid="snapshot-compare" onclick={compareSnapshots}>Compare</button>
++    <ul>
++      {#each snapshotLines as line, i (i)}<li data-testid="snapshot-line">{line}</li>{/each}
++    </ul>
++  </div>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+ 
+   <div>
