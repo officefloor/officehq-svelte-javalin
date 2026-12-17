@@ -192,6 +192,8 @@ export type Person = { id: number; name: string;
   statementLines: string[];
   /** The reason of the person's flag while it is in force on the sheet's today; null otherwise. */
   flag: string | null;
+  /** The user who may approve or reject the person's PENDING claims as a steward may; null for none. */
+  approver: string | null;
   /** Whether the name or an alias is used on another sheet of the sheet's tree (its ancestors and descendants). */
   clashing: boolean;
   /** The person's own terms in force on the sheet's today, in days, used in place of their grade's and the sheet's when a claim's
@@ -390,6 +392,12 @@ export async function flagPerson(sheet: string, id: number, reason: string, unti
   if (r === '') throw new Error('Enter the reason for the flag.');
   if (u && !DATE.test(u)) throw new Error("Enter the flag's until-date as YYYY-MM-DD.");
   const saved = await postJson<Person>(`${base(sheet)}/${id}/flag`, { reason: r, until: u });
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Name the user who may approve or reject the person's PENDING claims (blank: none). */
+export async function setApprover(sheet: string, id: number, user: string): Promise<void> {
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/approver`, { user: user.trim() });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 

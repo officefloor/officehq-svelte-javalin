@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
@@ -406,6 +406,25 @@
       personErrors[p.id] = (e as Error).message;
     } finally {
       flagging = null;
+    }
+  }
+
+  // The approver typed on each row.
+  let approverInputs = $state<Record<number, string>>({});
+  let approving = $state<number | null>(null);
+
+  async function saveApprover(p: Person): Promise<void> {
+    if (approving === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    approving = p.id;
+    try {
+      await setApprover(sheet, p.id, approverInputs[p.id] ?? '');
+      delete approverInputs[p.id];
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      approving = null;
     }
   }
 
@@ -871,6 +890,13 @@
             oninput={() => delete personErrors[p.id]} />
         </label>
         <button type="button" data-testid="person-flag" disabled={flagging === p.id} onclick={() => addFlag(p)}>Flag</button>
+        <span>Approver <strong data-testid="person-approver">{p.approver ?? ''}</strong></span>
+        <label>
+          Approver
+          <input data-testid="person-approver-input" placeholder="user name" bind:value={approverInputs[p.id]}
+            oninput={() => delete personErrors[p.id]} />
+        </label>
+        <button type="button" data-testid="person-approver-save" disabled={approving === p.id} onclick={() => saveApprover(p)}>Set approver</button>
         <span>Watched <strong data-testid="person-watched">{watchedBy(p, session.user) ? 'yes' : 'no'}</strong></span>
         <button type="button" data-testid="person-watch" disabled={watching === p.id} onclick={() => watch(p)}>
           {watchedBy(p, session.user) ? 'Unwatch' : 'Watch'}</button>

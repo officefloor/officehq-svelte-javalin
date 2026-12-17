@@ -1299,6 +1299,48 @@ public final class PersonController {
     public record FlagRequest(String reason, String until) {
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/approver — body {@code {"user": ...}} names the user who
+     * may approve or reject the person's PENDING claims as a steward may (the opener and the last
+     * editor still may not approve their own); blank clears it.
+     */
+    public static void setApprover(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        ApproverRequest body = ctx.bodyAsClass(ApproverRequest.class);
+        String approver = body == null || body.user() == null ? "" : body.user().trim();
+        if (approver.length() > 100) {
+            throw new BadRequestResponse("An approver's user name is at most 100 characters.");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            String name = nameOf(c, sheet, personId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, approver.isEmpty() ? null : approver);
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Audit.change("APPROVER_SET", sheet, Audit.user(ctx), "name=" + name, "user=" + approver);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    /** The user named as the person's approver; null when none is. */
+    static String approverOf(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT approver FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    public record ApproverRequest(String user) {
+    }
+
     private static LocalDate parseDate(String raw, String message) {
         try {
             return LocalDate.parse(raw);
@@ -2051,7 +2093,8 @@ public final class PersonController {
             "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                     + termsOnSql("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
                     + ", contact, origin_sheet, tags,"
-                    + " CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) THEN flag_reason END"
+                    + " CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) THEN flag_reason END,"
+                    + " approver"
                     + " FROM person p";
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
@@ -2127,7 +2170,7 @@ public final class PersonController {
                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
                 rs.getString(11), retirements.getOrDefault(id, List.of()), ClaimController.tagList(rs.getString(12)),
                 snapshotLines.getOrDefault(id, List.of()), statementLines.getOrDefault(id, List.of()),
-                rs.getString(13));
+                rs.getString(13), rs.getString(14));
     }
 
     /** {@code tags}: as typed (comma separated); once checked, as stored (sorted, comma separated; null: none). */
@@ -2184,13 +2227,14 @@ public final class PersonController {
      * {@code statementLines}: one per statement still standing (a cancelled one is gone), including
      * those a merge or transfer brought over, in the order taken, as "<statement date> <due-total>".
      * {@code flag}: the reason of the person's flag while it is in force on the sheet's today; null otherwise.
+     * {@code approver}: the user who may approve or reject the person's PENDING claims as a steward may; null for none.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
             Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
             List<Retirement> retirements, List<String> tags, List<String> snapshotLines,
-            List<String> statementLines, String flag) {
+            List<String> statementLines, String flag, String approver) {
     }
 
     public record AliasRequest(String alias) {

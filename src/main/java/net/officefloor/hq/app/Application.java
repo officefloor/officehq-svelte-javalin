@@ -99,6 +99,7 @@ public class Application {
             // Not Rollup.tracked: a move changes no figure, only the order the people are listed in.
             config.routes.post("/api/sheets/{id}/people/{personId}/move", change(PersonController::move));
             config.routes.post("/api/sheets/{id}/people/{personId}/flag", change(PersonController::flag));
+            config.routes.post("/api/sheets/{id}/people/{personId}/approver", change(PersonController::setApprover));
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", change(Rollup.tracked(PersonController::hold)));
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", change(Rollup.tracked(PersonController::watch)));
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", change(Rollup.tracked(PersonController::addPatron)));

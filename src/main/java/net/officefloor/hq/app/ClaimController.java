@@ -696,9 +696,11 @@ public final class ClaimController {
         if (t == Transition.SETTLE && !judgedElsewhere) {
             refuseSettleByOwnEyes(openedBy, editedBy, user);
         }
-        // Approving and rejecting are a steward's; the opener cannot approve their own claim.
+        // Approving and rejecting are a steward's, or the person's approver's; the opener cannot
+        // approve their own claim.
         if ((t == Transition.APPROVE || t == Transition.REJECT)
-                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))
+                && !user.equals(PersonController.approverOf(c, sheet, personIdOf(c, claimId)))) {
             throw new ConflictResponse("Only a steward can " + t.action + " a pending claim.");
         }
         if (t == Transition.APPROVE && user.equals(openedBy)) {
