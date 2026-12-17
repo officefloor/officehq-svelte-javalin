@@ -1,0 +1,198 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index a098be5e..e9673e3f 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -107,6 +107,7 @@
+     latePct,
+     policyDate,
+     periods,
++    selected = $bindable(),
+     onsaved,
+   }: {
+     sheetId: string;
+@@ -120,6 +121,7 @@
+     latePct: string; // the sheet's late percent: charged on an overdue claim for every full 30 days
+     policyDate: string; // the sheet's policy date in force (its today when none is set)
+     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
++    selected: Record<number, boolean>; // the claims ticked for a bulk action, by claim id
+     onsaved: (claim: Claim) => void;
+   } = $props();
+ 
+@@ -272,6 +274,7 @@
+ <ul data-testid="claims-list">
+   {#each claims as claim (claim.id)}
+     <li data-testid="claim-row-{claim.id}">
++      <input type="checkbox" data-testid="claim-select" aria-label="Select claim" bind:checked={selected[claim.id]} />
+       <span data-testid="claim-amount">{claim.amount}</span>
+       <span data-testid="claim-date">{claim.date}</span>
+       <span data-testid="claim-note">{claim.note}</span>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a69d4a8a..6b9c061c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -60,6 +60,12 @@
+   let patronChoice = $state<Record<number, string>>({});
+   let patronErrors = $state<Record<number, string>>({});
+   const patronAdding = new Set<number>();
++  // The claims ticked for a bulk action, by claim id.
++  let selectedClaims = $state<Record<number, boolean>>({});
++  // The last bulk open's result; cleared while the next one runs.
++  let bulkResult = $state<{ opened: number; refused: number } | null>(null);
++  let bulkError = $state('');
++  let bulkOpening = $state(false);
+   // Retired people are kept (their claims count in every total) but listed only when asked for.
+   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
+ 
+@@ -219,6 +225,28 @@
+     else claims = [saved, ...claims];
+   }
+ 
++  // Opens every ticked claim; the server numbers them in list order and refuses those it cannot open.
++  async function bulkOpen(): Promise<void> {
++    if (bulkOpening) return;
++    bulkResult = null;
++    bulkError = '';
++    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
++    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-open`;
++    const sheetPath = base;
++    bulkOpening = true;
++    try {
++      const result = await postJson<{ opened: number; refused: number; claims: Claim[] }>(path, { ids });
++      if (sheetPath !== base) return;
++      for (const c of result.claims) claimSaved(c);
++      selectedClaims = {};
++      bulkResult = { opened: result.opened, refused: result.refused };
++    } catch {
++      if (sheetPath === base) bulkError = 'The claims could not be opened.';
++    } finally {
++      bulkOpening = false;
++    }
++  }
++
+   async function quickAdd(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (quickSaving) return; // a second submit before the first has answered
+@@ -369,6 +397,9 @@
+     patronErrors = {};
+     retireDates = {};
+     quickError = '';
++    selectedClaims = {};
++    bulkResult = null;
++    bulkError = '';
+     resetForm();
+     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath)])
+       .then(([list, claimList, rateRows, periodRows, patronRows]) => {
+@@ -528,6 +559,15 @@
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+ 
++  <div data-testid="bulk-claims">
++    <button type="button" data-testid="bulk-open" onclick={bulkOpen} disabled={bulkOpening}>Open selected claims</button>
++    {#if bulkResult}
++      <span>Opened <strong data-testid="bulk-opened">{bulkResult.opened}</strong>,
++        refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
++    {/if}
++    {#if bulkError}<p data-testid="bulk-open-error">{bulkError}</p>{/if}
++  </div>
++
+   <table data-testid="people-list">
+     <thead>
+       <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Hold</th><th>Patrons</th><th>Backing</th><th></th><th>Claims</th></tr>
+@@ -579,7 +619,7 @@
+             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
+           </td>
+           <td>
+-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} policyDate={late.policyDate} {periods} onsaved={claimSaved} />
++            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} policyDate={late.policyDate} {periods} bind:selected={selectedClaims} onsaved={claimSaved} />
+           </td>
+         </tr>
+       {/each}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index d92c93d0..4bdcb283 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -49,6 +49,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
++            config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", RateController::set);
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index b237fa15..b0640ac6 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -250,7 +250,63 @@ public final class ClaimController {
+         } catch (IllegalArgumentException e) {
+             throw new NotFoundResponse("no such claim action");
+         }
+-        Claim claim = Database.transaction(c -> {
++        ctx.json(changeStatus(sheet, user, claimId, t));
++    }
++
++    record BulkResult(int opened, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/bulk-open {ids} — open the chosen claims together. Each that can be
++     * opened is opened, numbered in list order (people in list order, newest claim first within a
++     * person), each in its own change with its own audit lines; each that cannot is left as it is.
++     * Answers how many were opened and refused, and the claims as they now are.
++     */
++    public static void bulkOpen(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        if (!(body.get("ids") instanceof List<?> raw)) {
++            throw new BadRequestResponse("ids must be a list of claim ids");
++        }
++        java.util.Set<Long> chosen = new java.util.HashSet<>();
++        for (Object o : raw) {
++            try {
++                chosen.add(Long.valueOf(String.valueOf(o).trim()));
++            } catch (NumberFormatException e) {
++                throw new BadRequestResponse("ids must be a list of claim ids");
++            }
++        }
++        // The chosen claims of this sheet in list order; any not on it is refused.
++        List<Long> ordered = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id "
++                             + "WHERE c.sheet_id = ? ORDER BY p.id, c.id DESC")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (chosen.contains(rs.getLong(1))) {
++                        ordered.add(rs.getLong(1));
++                    }
++                }
++            }
++        }
++        int refused = chosen.size() - ordered.size();
++        List<Claim> opened = new ArrayList<>();
++        for (long claimId : ordered) {
++            try {
++                opened.add(changeStatus(sheet, user, claimId, Transition.OPEN));
++            } catch (HttpResponseException e) {
++                refused++;
++            }
++        }
++        ctx.json(new BulkResult(opened.size(), refused, opened));
++    }
++
++    /** Change one claim's status in its own transaction; a refusal throws and writes nothing. */
++    private static Claim changeStatus(String sheet, String user, long claimId, Transition t) throws SQLException {
++        return Database.transaction(c -> {
+             Rollup.Snapshot before = Rollup.before(c, sheet);
+             Claim current;
+             String person;
+@@ -334,7 +390,6 @@ public final class ClaimController {
+             return new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), t.to, number,
+                     money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects());
+         });
+-        ctx.json(claim);
+     }
+ 
+     /**
