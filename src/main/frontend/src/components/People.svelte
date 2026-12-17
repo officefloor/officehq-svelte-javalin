@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { people, view, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -587,8 +588,8 @@
       Open selected ({selection.claims.length})
     </button>
     {#if bulkResult}
-      <span>opened <span data-testid="bulk-opened">{bulkResult.opened}</span></span>
-      <span>refused <span data-testid="bulk-refused">{bulkResult.refused}</span></span>
+      <span>opened <span data-testid="bulk-opened">{fig(bulkResult.opened)}</span></span>
+      <span>refused <span data-testid="bulk-refused">{fig(bulkResult.refused)}</span></span>
     {/if}
     {#if bulkError}<p role="alert" data-testid="bulk-open-error">{bulkError}</p>{/if}
   </div>
@@ -599,8 +600,8 @@
     </button>
     <span>last batch <span data-testid="bulk-settle-batch">{lastBatch(people.list) ?? ''}</span></span>
     {#if settleResult}
-      <span>settled <span data-testid="bulk-settled">{settleResult.settled}</span></span>
-      <span>refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></span>
+      <span>settled <span data-testid="bulk-settled">{fig(settleResult.settled)}</span></span>
+      <span>refused <span data-testid="bulk-settle-refused">{fig(settleResult.refused)}</span></span>
     {/if}
     {#if settleError}<p role="alert" data-testid="bulk-settle-error">{settleError}</p>{/if}
   </div>
@@ -617,8 +618,8 @@
       Move selected ({selection.claims.length})
     </button>
     {#if reassignResult}
-      <span>moved <span data-testid="bulk-reassigned">{reassignResult.reassigned}</span></span>
-      <span>refused <span data-testid="bulk-reassign-refused">{reassignResult.refused}</span></span>
+      <span>moved <span data-testid="bulk-reassigned">{fig(reassignResult.reassigned)}</span></span>
+      <span>refused <span data-testid="bulk-reassign-refused">{fig(reassignResult.refused)}</span></span>
     {/if}
     {#if reassignError}<p role="alert" data-testid="bulk-reassign-error">{reassignError}</p>{/if}
   </div>
@@ -633,8 +634,8 @@
       Re-date selected ({selection.claims.length})
     </button>
     {#if redateResult}
-      <span>re-dated <span data-testid="bulk-redated">{redateResult.redated}</span></span>
-      <span>refused <span data-testid="bulk-redate-refused">{redateResult.refused}</span></span>
+      <span>re-dated <span data-testid="bulk-redated">{fig(redateResult.redated)}</span></span>
+      <span>refused <span data-testid="bulk-redate-refused">{fig(redateResult.refused)}</span></span>
     {/if}
     {#if redateError}<p role="alert" data-testid="bulk-redate-error">{redateError}</p>{/if}
   </div>
@@ -654,7 +655,7 @@
     <button type="button" data-testid="bulk-grade-apply" disabled={bulkGrading} onclick={gradeSelected}>
       Grade selected ({selection.people.length})
     </button>
-    {#if gradedCount !== null}<span>changed <span data-testid="bulk-graded">{gradedCount}</span></span>{/if}
+    {#if gradedCount !== null}<span>changed <span data-testid="bulk-graded">{fig(gradedCount)}</span></span>{/if}
     {#if bulkGradeError}<p role="alert" data-testid="person-error">{bulkGradeError}</p>{/if}
   </div>
 
@@ -703,23 +704,23 @@
         <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
         <span>tags <span data-testid="person-tags">{(p.tags ?? []).join(', ')}</span></span>
         <span>from sheet <span data-testid="person-origin">{p.origin ?? ''}</span></span>
-        <span>claimed <span data-testid="person-claimed">{money(claimedCents(p))}</span></span>
-        <span>due <span data-testid="person-due-total">{shownDue(personDue(p, session.today))}</span></span>
+        <span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(p)))}</span></span>
+        <span>due <span data-testid="person-due-total">{fig(shownDue(personDue(p, session.today)))}</span></span>
         <span>snapshots {#each p.snapshotLines ?? [] as line, i (i)}<span data-testid="person-snapshot-line">{line}</span>{#if i < (p.snapshotLines ?? []).length - 1}; {/if}{/each}</span>
-        <span>settled <span data-testid="person-settled-total">{money(settledCents(p))}</span></span>
-        <span>open <span data-testid="person-open-total">{money(openCents(p))}</span></span>
-        <span>cut <span data-testid="person-cut-total">{personCutTotal(p.id)}</span></span>
+        <span>settled <span data-testid="person-settled-total">{fig(money(settledCents(p)))}</span></span>
+        <span>open <span data-testid="person-open-total">{fig(money(openCents(p)))}</span></span>
+        <span>cut <span data-testid="person-cut-total">{fig(personCutTotal(p.id))}</span></span>
         {#each periods.list as pd (pd.id)}
-          <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDue(pd, p))}</span></span>
+          <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{fig(money(personPeriodDue(pd, p)))}</span></span>
         {/each}
-        <span>aged 0-30 <span data-testid="person-aged-0-30">{money(aged.upTo30)}</span></span>
-        <span>31-60 <span data-testid="person-aged-31-60">{money(aged.upTo60)}</span></span>
-        <span>61+ <span data-testid="person-aged-61">{money(aged.over60)}</span></span>
-        <span>excess <span data-testid="person-excess">{money(personExcess(p, session.today))}</span></span>
+        <span>aged 0-30 <span data-testid="person-aged-0-30">{fig(money(aged.upTo30))}</span></span>
+        <span>31-60 <span data-testid="person-aged-31-60">{fig(money(aged.upTo60))}</span></span>
+        <span>61+ <span data-testid="person-aged-61">{fig(money(aged.over60))}</span></span>
+        <span>excess <span data-testid="person-excess">{fig(money(personExcess(p, session.today)))}</span></span>
         <span>overdue <span data-testid="person-overdue-count">{overdueClaims(p, session.today).length}</span></span>
-        <span>overdue due <span data-testid="person-overdue-total">{money(overdueCents(p, session.today))}</span></span>
+        <span>overdue due <span data-testid="person-overdue-total">{fig(money(overdueCents(p, session.today)))}</span></span>
         <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
-        <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
+        <span>last stated <span data-testid="person-stated-total">{fig(p.statedTotal ?? '')}</span></span>
         <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
         <span>retired <span data-testid="person-retired">{retired(p) ? 'yes' : 'no'}</span></span>
         <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
@@ -767,7 +768,7 @@
         <button type="button" data-testid="person-retire" disabled={retiring === p.id} onclick={() => retire(p)}>Retire</button>
         <button type="button" data-testid="person-unretire" disabled={retiring === p.id} onclick={() => unretire(p)}>Unretire</button>
         <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
-        <span>backing <span data-testid="person-backing">{backing(p)}</span></span>
+        <span>backing <span data-testid="person-backing">{fig(backing(p))}</span></span>
         <label>
           Patron
           <select data-testid="person-patron-select" bind:value={patronChoices[p.id]}
@@ -799,11 +800,11 @@
       </li>
     {/each}
   </ul>
-  <p>Claimed total <strong data-testid="rollup-claimed-total">{claimedTotal}</strong></p>
-  <p>Due total <strong data-testid="rollup-due-total">{dueTotal}</strong></p>
-  <p>Settled total <strong data-testid="rollup-settled-total">{settledTotal}</strong></p>
-  <p>Open total <strong data-testid="rollup-open-total">{openTotal}</strong></p>
-  <p>Cut total <strong data-testid="rollup-cut-total">{cutTotal}</strong></p>
+  <p>Claimed total <strong data-testid="rollup-claimed-total">{fig(claimedTotal)}</strong></p>
+  <p>Due total <strong data-testid="rollup-due-total">{fig(dueTotal)}</strong></p>
+  <p>Settled total <strong data-testid="rollup-settled-total">{fig(settledTotal)}</strong></p>
+  <p>Open total <strong data-testid="rollup-open-total">{fig(openTotal)}</strong></p>
+  <p>Cut total <strong data-testid="rollup-cut-total">{fig(cutTotal)}</strong></p>
   <p>Overdue <strong data-testid="rollup-overdue-count">{overdueCount}</strong>
-    totalling <strong data-testid="rollup-overdue-total">{overdueTotal}</strong></p>
+    totalling <strong data-testid="rollup-overdue-total">{fig(overdueTotal)}</strong></p>
 </section>

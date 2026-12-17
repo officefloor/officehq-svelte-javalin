@@ -41,6 +41,9 @@ public class Application {
             // While a screen shows the sheet as of a date (AsOf), every read is answered as it stood
             // then (AsOf.view) and every change is refused (AsOf.guard).
             // A change made under a delegation of the steward role names whom it was made for.
+            // The acting user's own locale: not a sheet's, and not audited.
+            config.routes.get("/api/me/locale", LocaleController::get);
+            config.routes.post("/api/me/locale", LocaleController::set);
             config.routes.before("/api/sheets/{id}/*", DelegationController.BEFORE);
             config.routes.after("/api/sheets/{id}/*", DelegationController.AFTER);
             // Reads the audit file as it stands: not a record of its own, and not shown as of a date.
@@ -68,7 +71,8 @@ public class Application {
             config.routes.get("/api/sheets/{id}/plans", AsOf.view(PlanController::list));
             // Not Rollup.tracked: a plan moves no figure until its claims are generated.
             config.routes.post("/api/sheets/{id}/people/{personId}/plans", change(PlanController::create));
-            config.routes.post("/api/sheets/{id}/plans/generate", change(Rollup.tracked(PlanController::generate)));
+            // Like a bulk action, a viewer's generate goes through and makes nothing (PlanController.generate).
+            config.routes.post("/api/sheets/{id}/plans/generate", AsOf.guard(Archive.guard(Rollup.tracked(PlanController::generate))));
             config.routes.get("/api/sheets/{id}/people", AsOf.view(PersonController::list));
             config.routes.post("/api/sheets/{id}/people", change(Rollup.tracked(PersonController::create)));
             // Not Rollup.tracked: it takes the lock and records each person's figures itself.

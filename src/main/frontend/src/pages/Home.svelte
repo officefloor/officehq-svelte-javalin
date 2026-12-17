@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { locale, saveLocale, LOCALES } from '../locale.svelte';
   import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, clearAsOf } from '../session.svelte';
   import People from '../components/People.svelte';
   import Rates from '../components/Rates.svelte';
@@ -28,6 +29,28 @@
   let asOfInput = $state('');
   let asOfError = $state('');
   let showingAsOf = $state(false);
+  let localeInput = $state('en');
+  let localeError = $state('');
+  let savingLocale = $state(false);
+
+  // The select follows the saved locale until the user picks another.
+  $effect(() => {
+    localeInput = locale.current;
+  });
+
+  async function submitLocale(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (savingLocale) return; // a second submit before the first has answered
+    localeError = '';
+    savingLocale = true;
+    try {
+      await saveLocale(localeInput);
+    } catch (e) {
+      localeError = (e as Error).message;
+    } finally {
+      savingLocale = false;
+    }
+  }
 
   async function asOf(date: string | null): Promise<void> {
     if (showingAsOf) return; // a second press before the first has answered
@@ -124,6 +147,17 @@
   </form>
 {:else}
   <p>Signed in as <strong data-testid="current-user">{session.user}</strong></p>
+  <form data-testid="user-locale-form" onsubmit={submitLocale}>
+    <label>
+      Locale
+      <select data-testid="user-locale" bind:value={localeInput} onchange={() => (localeError = '')}>
+        {#each LOCALES as l (l)}<option value={l}>{l}</option>{/each}
+      </select>
+    </label>
+    <button type="submit" data-testid="user-locale-save" disabled={savingLocale}>Save locale</button>
+    <span>Locale <strong data-testid="user-locale-current">{locale.current}</strong></span>
+    {#if localeError}<p role="alert" data-testid="user-locale-error">{localeError}</p>{/if}
+  </form>
 
   <form data-testid="sheet-form" onsubmit={submitSheet}>
     <label>Sheet <input data-testid="sheet-id-input" bind:value={sheetInput} oninput={() => (sheetError = '')} /></label>

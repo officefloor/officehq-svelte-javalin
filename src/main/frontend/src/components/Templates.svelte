@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { templates, saveTemplate } from '../templates.svelte';
 
   let { sheet }: { sheet: string } = $props();
@@ -40,7 +41,7 @@
     {#each templates.list as t (t.name)}
       <li data-testid="template-row-{t.name}">
         <span data-testid="template-name">{t.name}</span>
-        <span data-testid="template-amount">{t.amount}</span>
+        <span data-testid="template-amount">{fig(t.amount)}</span>
         <span data-testid="template-note">{t.note}</span>
       </li>
     {/each}

@@ -157,6 +157,10 @@ public final class PlanController {
     public static void generate(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String user = Audit.user(ctx);
+        if (Viewer.is(ctx)) { // a viewer changes nothing: every plan claim is left unmade
+            ctx.json(Map.of("made", 0));
+            return;
+        }
         record Made(String person, ClaimController.Valid claim, boolean lateEntry) {
         }
         List<Made> made = new ArrayList<>();

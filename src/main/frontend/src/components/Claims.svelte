@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, addClaimLine, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -344,7 +345,7 @@
       <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
         checked={selection.claims.includes(c.id)} onchange={(e) => toggleSelected(c.id, e.currentTarget.checked)} />
       <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
-      <span data-testid="claim-amount">{c.amount}</span>
+      <span data-testid="claim-amount">{fig(c.amount)}</span>
       <span data-testid="claim-date">{c.date}</span>
       <span data-testid="claim-note">{c.note}</span>
       <span>ref <span data-testid="claim-ref">{c.ref ?? ''}</span></span>
@@ -353,9 +354,9 @@
       <span data-testid="claim-status">{c.status}</span>
       <span>batch <span data-testid="claim-batch">{c.batch ?? ''}</span></span>
       <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
-      <span>due <span data-testid="claim-due">{due === null ? 'n/a' : money(due)}</span></span>
+      <span>due <span data-testid="claim-due">{fig(due === null ? 'n/a' : money(due))}</span></span>
       <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
-      <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
+      <span>overdue <span data-testid="claim-overdue">{fig(overdue(c, session.today) ? 'yes' : 'no')}</span></span>
       <span>period <span data-testid="claim-period">{periodOf(dueBy(c))?.name ?? ''}</span></span>
       <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
       <span>deferred <span data-testid="claim-deferred">{isDeferred ? 'yes' : 'no'}</span></span>

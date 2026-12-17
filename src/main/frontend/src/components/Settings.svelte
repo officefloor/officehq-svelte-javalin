@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
     clerkLimitOn, capOn, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { GRADES, type Grade } from '../people.svelte';
@@ -298,43 +299,43 @@
     <button type="submit" data-testid="settings-save" disabled={saving}>Save</button>
     {#if error}<p role="alert" data-testid="settings-error">{error}</p>{/if}
   </form>
-  <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{clerkLimitOn(session.today)}</span></p>
-  <p>Floor in force: <span data-testid="setting-floor-current">{floorOn(session.today)}</span></p>
-  <p>Terms in force: <span data-testid="setting-terms-current">{sheetTermsOn(session.today)}</span> business days</p>
+  <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{fig(clerkLimitOn(session.today))}</span></p>
+  <p>Floor in force: <span data-testid="setting-floor-current">{fig(floorOn(session.today))}</span></p>
+  <p>Terms in force: <span data-testid="setting-terms-current">{fig(sheetTermsOn(session.today))}</span> business days</p>
   {#each GRADES as g (g)}
-    <p>Terms in force for grade {g}: <span data-testid="setting-terms-{g}-current">{termsOn(g, session.today)}</span> business days{ownTermsOn(g, session.today) === undefined ? " (the sheet's)" : ''}</p>
+    <p>Terms in force for grade {g}: <span data-testid="setting-terms-{g}-current">{fig(termsOn(g, session.today))}</span> business days{ownTermsOn(g, session.today) === undefined ? " (the sheet's)" : ''}</p>
   {/each}
   {#each GRADES as g (g)}
-    <p>Grace in force for grade {g}: <span data-testid="setting-grace-{g}-current">{graceOn(g, session.today) ?? ''}</span> days (blank: none; a claim is overdue only once its due-by plus them is past)</p>
+    <p>Grace in force for grade {g}: <span data-testid="setting-grace-{g}-current">{fig(graceOn(g, session.today) ?? '')}</span> days (blank: none; a claim is overdue only once its due-by plus them is past)</p>
   {/each}
-  <p>Late percent in force: <span data-testid="setting-late-pct-current">{latePctOn(session.today)}</span>% per 30 days overdue</p>
+  <p>Late percent in force: <span data-testid="setting-late-pct-current">{fig(latePctOn(session.today))}</span>% per 30 days overdue</p>
   <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate}</span> (blank: the sheet's today; a claim dated before it rounds half up, on or after it half to even)</p>
 
   <p>Period numbering from: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom}</span> (blank: off; on or after it, a claim opened is numbered within its period, or X-n in no period)</p>
 
-  <p>Grace days: <span data-testid="setting-grace-days-current">{settings.graceDays}</span> (blank: off; when today is changed, an open period whose to-date plus them is before the new today is closed)</p>
+  <p>Grace days: <span data-testid="setting-grace-days-current">{fig(settings.graceDays)}</span> (blank: off; when today is changed, an open period whose to-date plus them is before the new today is closed)</p>
 
-  <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</span> (1 to 12; a fiscal year is named FY&lt;yyyy&gt; by the calendar year its first day falls in)</p>
+  <p>Fiscal year start month: <span data-testid="setting-fiscal-start-month-current">{fig(settings.fiscalStartMonth)}</span> (1 to 12; a fiscal year is named FY&lt;yyyy&gt; by the calendar year its first day falls in)</p>
 
-  <p>Pot: <span data-testid="setting-pot-current">{settings.pot}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
-  <p>Alert threshold: <span data-testid="setting-alert-threshold-current">{settings.alertThreshold}</span> (blank: off; a person whose due-total goes above it is alerted in the audit)</p>
+  <p>Pot: <span data-testid="setting-pot-current">{fig(settings.pot)}</span> (blank: none; each member of a balanced pool is shown a cut of it)</p>
+  <p>Alert threshold: <span data-testid="setting-alert-threshold-current">{fig(settings.alertThreshold)}</span> (blank: off; a person whose due-total goes above it is alerted in the audit)</p>
 
   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
 
   <p>Entry date: <span data-testid="setting-entry-date-current">{settings.entryDate}</span> (blank: off; while set, a new claim with no date takes it in place of the sheet's today)</p>
 
-  <p>Rounding mode in force: <span data-testid="setting-rounding-current">{roundingOn(session.today)}</span> (blank: none; a claim dated with one in force rounds by it, else by the policy date)</p>
+  <p>Rounding mode in force: <span data-testid="setting-rounding-current">{fig(roundingOn(session.today))}</span> (blank: none; a claim dated with one in force rounds by it, else by the policy date)</p>
 
-  <p>Cap in force: <span data-testid="setting-cap-current">{capOn(session.today)}</span> (blank: none; a person's due-total is at most it)</p>
+  <p>Cap in force: <span data-testid="setting-cap-current">{fig(capOn(session.today))}</span> (blank: none; a person's due-total is at most it)</p>
 
-  <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{proofThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a proof to be settled or approved)</p>
+  <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{fig(proofThresholdOn(session.today))}</span> (blank: none; a claim due above it needs a proof to be settled or approved)</p>
   {#each GRADES as g (g)}
-    <p>Proof threshold in force for grade {g}: <span data-testid="setting-proof-threshold-{g}-current">{ownProofThresholdOn(g, session.today)}</span> (blank: the sheet's)</p>
+    <p>Proof threshold in force for grade {g}: <span data-testid="setting-proof-threshold-{g}-current">{fig(ownProofThresholdOn(g, session.today))}</span> (blank: the sheet's)</p>
   {/each}
 
-  <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{noteThresholdOn(session.today)}</span> (blank: none; a claim due above it needs a note to be opened)</p>
+  <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{fig(noteThresholdOn(session.today))}</span> (blank: none; a claim due above it needs a note to be opened)</p>
 
-  <p>Review threshold in force: <span data-testid="setting-review-threshold-current">{reviewThresholdOn(session.today)}</span> (blank: none; a claim due above it goes to review when opened, for a steward to review)</p>
+  <p>Review threshold in force: <span data-testid="setting-review-threshold-current">{fig(reviewThresholdOn(session.today))}</span> (blank: none; a claim due above it goes to review when opened, for a steward to review)</p>
 
   <h3>Permissions in force</h3>
   {#each PERMISSION_ACTIONS as a (a)}

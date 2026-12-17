@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { people, GRADES, gradeOn, retired, active, money } from '../people.svelte';
   import { periods, periodDue, periodClassicDue } from '../periods.svelte';
   import { personDue } from '../rates.svelte';
@@ -57,7 +58,7 @@
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
-          <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
+          <td data-testid="summary-grade-{g.grade}-due-total">{fig(money(g.due))}</td>
           <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
         </tr>
       {/each}
@@ -67,7 +68,7 @@
     <thead><tr><th>Period</th><th>Due</th><th>Change</th></tr></thead>
     <tbody>
       {#each byPeriod as p (p.name)}
-        <tr><td>{p.name}</td><td data-testid="summary-period-{p.name}-due-total">{money(p.due)}</td><td data-testid="summary-period-{p.name}-change">{p.change === null ? '' : money(p.change)}</td></tr>
+        <tr><td>{p.name}</td><td data-testid="summary-period-{p.name}-due-total">{fig(money(p.due))}</td><td data-testid="summary-period-{p.name}-change">{fig(p.change === null ? '' : money(p.change))}</td></tr>
       {/each}
     </tbody>
   </table>
@@ -75,10 +76,10 @@
     <thead><tr><th>Classic period</th><th>Due</th></tr></thead>
     <tbody>
       {#each classicByPeriod as p (p.name)}
-        <tr><td>{p.name}</td><td data-testid="classic-period-{p.name}-due-total">{money(p.due)}</td></tr>
+        <tr><td>{p.name}</td><td data-testid="classic-period-{p.name}-due-total">{fig(money(p.due))}</td></tr>
       {/each}
     </tbody>
-    <tfoot><tr><td>Sheet (untrimmed)</td><td data-testid="classic-due-total">{money(classicDue)}</td></tr></tfoot>
+    <tfoot><tr><td>Sheet (untrimmed)</td><td data-testid="classic-due-total">{fig(money(classicDue))}</td></tr></tfoot>
   </table>
   <table>
     <thead><tr><th>Status</th><th>Claims</th></tr></thead>
@@ -92,7 +93,7 @@
     <thead><tr><th>Tag</th><th>Due</th></tr></thead>
     <tbody>
       {#each byTag as t (t.tag)}
-        <tr><td>{t.tag}</td><td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td></tr>
+        <tr><td>{t.tag}</td><td data-testid="tag-{t.tag}-due-total">{fig(money(t.due))}</td></tr>
       {/each}
     </tbody>
   </table>
@@ -100,7 +101,7 @@
     <thead><tr><th>Month</th><th>Due</th></tr></thead>
     <tbody>
       {#each byMonth as m (m.month)}
-        <tr><td>{m.month}</td><td data-testid="month-{m.month}-due-total">{money(m.due)}</td></tr>
+        <tr><td>{m.month}</td><td data-testid="month-{m.month}-due-total">{fig(money(m.due))}</td></tr>
       {/each}
     </tbody>
   </table>

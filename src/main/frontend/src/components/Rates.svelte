@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { GRADES, money } from '../people.svelte';
   import { rates, rateOn, setRate, previewRate, importRates } from '../rates.svelte';
   import { session } from '../session.svelte';
@@ -100,7 +101,7 @@
       <textarea data-testid="import-rates" rows="4" bind:value={importText} oninput={() => (importError = '')}></textarea>
     </label>
     <button type="submit" data-testid="import-rates-submit" disabled={importing}>Import rates</button>
-    {#if importSet !== null}<span>Set <strong data-testid="import-rates-set">{importSet}</strong></span>{/if}
+    {#if importSet !== null}<span>Set <strong data-testid="import-rates-set">{fig(importSet)}</strong></span>{/if}
     {#if importError}<p role="alert" data-testid="import-rates-error">{importError}</p>{/if}
   </form>
 
@@ -116,7 +117,7 @@
     {#if preview}
       <p>
         <span data-testid="rate-preview-count">{preview.count}</span> claims would change, by
-        <span data-testid="rate-preview-diff">{preview.diff}</span>
+        <span data-testid="rate-preview-diff">{fig(preview.diff)}</span>
       </p>
     {/if}
     {#if previewError}<p role="alert" data-testid="rate-preview-error">{previewError}</p>{/if}
@@ -126,11 +127,11 @@
     {#each GRADES as g (g)}
       {@const current = rateOn(g, session.today)}
       <li>
-        Grade {g}: <span data-testid="rate-current-{g}">{current ?? 'n/a'}</span>
+        Grade {g}: <span data-testid="rate-current-{g}">{fig(current ?? 'n/a')}</span>
         <ul>
           {#each rates.list.filter((r) => r.grade === g) as r (r.from ?? 'start')}
             <li data-testid="rate-row-{g}-{r.from ?? 'start'}">
-              <span data-testid="rate-pct">{r.pct}</span>%
+              <span data-testid="rate-pct">{fig(r.pct)}</span>%
               from <span data-testid="rate-from">{r.from ?? 'the start'}</span>
               {#if r.to !== null}through <span data-testid="rate-to">{r.to}</span>{/if}
               (version <span data-testid="rate-version">{r.version}</span>)

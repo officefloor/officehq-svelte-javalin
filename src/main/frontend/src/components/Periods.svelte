@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { money, people } from '../people.svelte';
   import { fiscalYearOf } from '../settings.svelte';
   import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDue, periods, type Period } from '../periods.svelte';
@@ -137,8 +138,8 @@
         <span data-testid="period-name">{p.name}</span>
         <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
         <span data-testid="period-fy">{fiscalYearOf(p.from)}</span>
-        <span>due <span data-testid="period-due-total">{money(periodDue(p, people.list))}</span></span>
-        <span>cap <span data-testid="period-cap">{p.cap ?? ''}</span></span>
+        <span>due <span data-testid="period-due-total">{fig(money(periodDue(p, people.list)))}</span></span>
+        <span>cap <span data-testid="period-cap">{fig(p.cap ?? '')}</span></span>
         <span>closed <span data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</span></span>
         <button type="button" data-testid="period-close" disabled={closing[p.id]} onclick={() => close(p)}>Close</button>
         <button type="button" data-testid="period-soft-close" disabled={closing[p.id]} onclick={() => softClose(p)}>Soft close</button>

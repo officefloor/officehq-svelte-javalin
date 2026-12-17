@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../locale.svelte';
   import { addPlan, plansOf } from '../plans.svelte';
   import type { Person } from '../people.svelte';
 
@@ -38,7 +39,7 @@
   <ul>
     {#each list as pl (pl.id)}
       <li data-testid="plan-row-{pl.id}">
-        plan <span data-testid="plan-amount-shown">{pl.amount}</span>
+        plan <span data-testid="plan-amount-shown">{fig(pl.amount)}</span>
         from <span data-testid="plan-start">{pl.start}</span>
         {#if pl.day !== null}
           monthly on day <span data-testid="plan-day">{pl.day}</span>
