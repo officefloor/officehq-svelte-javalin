@@ -9,11 +9,15 @@
     statusCounts,
     dueTotal,
     overdueTotal,
+    myDue,
+    myOverdue,
   }: {
     peopleCount: number; // every person on the sheet, retired included
     statusCounts: Map<string, number>; // claims by status, as the summary counts them
     dueTotal: number; // the sheet's due-total, in cents
     overdueTotal: number; // the sheet's overdue-total, in cents
+    myDue: string; // the signed-in user's own person's due-total, shown; '' with no such person
+    myOverdue: string; // the signed-in user's own person's overdue-total, shown; '' with no such person
   } = $props();
 </script>
 
@@ -24,6 +28,8 @@
   {/each}
   <span>Due: <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
   <span>Overdue: <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
+  <span>My due: <strong data-testid="my-due-total">{myDue}</strong></span>
+  <span>My overdue: <strong data-testid="my-overdue-total">{myOverdue}</strong></span>
 </header>
 
 <style>
