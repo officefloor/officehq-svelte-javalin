@@ -1,0 +1,394 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 96fd88ed..f750cb66 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -4,7 +4,7 @@
+ 
+ <script lang="ts">
+   import { postJson } from '../api/http';
+-  import { AMOUNT } from '../money';
++  import { AMOUNT, cents, dueCents, formatCents } from '../money';
+ 
+   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
+   // claim the server stored back to the owner of the list.
+@@ -12,8 +12,15 @@
+     sheetId,
+     personId,
+     claims,
++    rate,
+     onsaved,
+-  }: { sheetId: string; personId: number; claims: Claim[]; onsaved: (claim: Claim) => void } = $props();
++  }: {
++    sheetId: string;
++    personId: number;
++    claims: Claim[];
++    rate: string | undefined; // the person's grade's rate; undefined when it has none
++    onsaved: (claim: Claim) => void;
++  } = $props();
+ 
+   let editingId = $state<number | null>(null);
+   let formAmount = $state('');
+@@ -99,6 +106,7 @@
+       <span data-testid="claim-amount">{claim.amount}</span>
+       <span data-testid="claim-date">{claim.date}</span>
+       <span data-testid="claim-note">{claim.note}</span>
++      <span data-testid="claim-due">{rate === undefined ? 'n/a' : formatCents(dueCents(cents(claim.amount), rate))}</span>
+       {#if editingId === claim.id}
+         <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
+       {:else}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 99aa565a..97e83e51 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,18 +1,18 @@
+ <script lang="ts">
+   import { getJson, postJson, HttpError } from '../api/http';
+-  import { cents, formatCents } from '../money';
++  import { cents, dueCents, formatCents } from '../money';
+   import Claims, { type Claim } from './Claims.svelte';
++  import Rates, { grades, type Grade, type Rate } from './Rates.svelte';
+ 
+   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
+   // again re-reads the list from the store.
+   let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
+ 
+-  type Grade = 'A' | 'B' | 'C';
+   type Person = { id: number; name: string; grade: Grade };
+-  const grades: Grade[] = ['A', 'B', 'C'];
+ 
+   let people = $state<Person[]>([]);
+   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
++  let rateList = $state<Rate[]>([]);
+   let listError = $state('');
+   let editingId = $state<number | null>(null);
+   let formName = $state('');
+@@ -38,6 +38,25 @@
+     return by;
+   });
+   const claimedTotal = $derived(claims.reduce((sum, c) => sum + cents(c.amount), 0));
++  const rates = $derived(new Map(rateList.map((r) => [r.grade, r.pct])));
++  // A person's due-total: their claimed at their grade's rate; null (n/a) when the grade has none.
++  const dueByPerson = $derived.by(() => {
++    const by = new Map<number, number | null>();
++    for (const p of people) {
++      const pct = rates.get(p.grade);
++      by.set(p.id, pct === undefined ? null : dueCents(claimedByPerson.get(p.id) ?? 0, pct));
++    }
++    return by;
++  });
++  const dueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
++
++  function showDue(due: number | null | undefined): string {
++    return due == null ? 'n/a' : formatCents(due);
++  }
++
++  function rateSet(saved: Rate): void {
++    rateList = [...rateList.filter((r) => r.grade !== saved.grade), saved];
++  }
+ 
+   function claimSaved(saved: Claim): void {
+     if (claims.some((c) => c.id === saved.id)) claims = claims.map((c) => (c.id === saved.id ? saved : c));
+@@ -47,17 +66,20 @@
+   $effect(() => {
+     const path = base;
+     const claimsPath = claimsBase;
++    const ratesPath = `/api/sheets/${encodeURIComponent(sheetId)}/rates`;
+     void loaded;
+     let current = true;
+     people = [];
+     claims = [];
++    rateList = [];
+     listError = '';
+     resetForm();
+-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath)])
+-      .then(([list, claimList]) => {
++    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath)])
++      .then(([list, claimList, rateRows]) => {
+         if (current) {
+           people = list;
+           claims = claimList;
++          rateList = rateRows;
+         }
+       })
+       .catch(() => {
+@@ -118,6 +140,8 @@
+   }
+ </script>
+ 
++<Rates {sheetId} {rates} onset={rateSet} />
++
+ <section data-testid="people">
+   <h2>People</h2>
+ 
+@@ -146,10 +170,11 @@
+   {#if listError}<p data-testid="people-error">{listError}</p>{/if}
+ 
+   <p>Claimed in total: <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
++  <p>Due in total: <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
+ 
+   <table data-testid="people-list">
+     <thead>
+-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th></th><th>Claims</th></tr>
++      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+       {#each people as person (person.id)}
+@@ -157,11 +182,12 @@
+           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
+           <td data-testid="person-grade">{person.grade}</td>
+           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
++          <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
+           <td>
+             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
+           </td>
+           <td>
+-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} onsaved={claimSaved} />
++            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rate={rates.get(person.grade)} onsaved={claimSaved} />
+           </td>
+         </tr>
+       {/each}
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+new file mode 100644
+index 00000000..ae111cb6
+--- /dev/null
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -0,0 +1,93 @@
++<script lang="ts" module>
++  export type Grade = 'A' | 'B' | 'C';
++  export type Rate = { grade: Grade; pct: string };
++  export const grades: Grade[] = ['A', 'B', 'C'];
++</script>
++
++<script lang="ts">
++  import { postJson } from '../api/http';
++  import { PERCENT } from '../money';
++
++  // The sheet's rate for each grade and the form that sets one. `onset` hands a rate the server
++  // stored back to the owner of the rates.
++  let {
++    sheetId,
++    rates,
++    onset,
++  }: { sheetId: string; rates: Map<Grade, string>; onset: (rate: Rate) => void } = $props();
++
++  let formGrade = $state<Grade>('A');
++  let formPct = $state('');
++  let formError = $state('');
++  let saving = $state(false);
++
++  const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/rates`);
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    formError = '';
++    const pct = formPct.trim();
++    if (!PERCENT.test(pct) || Number(pct) > 100) {
++      formError = 'Type a percent from 0.00 to 100.00, with up to two decimals.';
++      return;
++    }
++    const path = base;
++    saving = true;
++    try {
++      const saved = await postJson<Rate>(path, { grade: formGrade, pct });
++      if (path === base) {
++        onset(saved);
++        formPct = '';
++      }
++    } catch {
++      if (path === base) formError = 'The rate could not be set.';
++    } finally {
++      saving = false;
++    }
++  }
++</script>
++
++<section data-testid="rates">
++  <h2>Rates</h2>
++
++  <form data-testid="rate-form" onsubmit={submit}>
++    <label>
++      Grade
++      <select data-testid="rate-form-grade" bind:value={formGrade} onchange={() => (formError = '')}>
++        {#each grades as g (g)}
++          <option value={g}>{g}</option>
++        {/each}
++      </select>
++    </label>
++    <label>
++      Percent
++      <input data-testid="rate-form-pct" inputmode="decimal" bind:value={formPct} oninput={() => (formError = '')} />
++    </label>
++    <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
++    {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}
++  </form>
++
++  <table data-testid="rates-list">
++    <thead>
++      <tr><th>Grade</th><th>Rate (%)</th></tr>
++    </thead>
++    <tbody>
++      {#each grades as g (g)}
++        <tr>
++          <td>{g}</td>
++          <td data-testid="rate-current-{g}">{rates.get(g) ?? 'n/a'}</td>
++        </tr>
++      {/each}
++    </tbody>
++  </table>
++
++  <ul data-testid="rate-rows">
++    {#each grades as g (g)}
++      {#if rates.has(g)}
++        <li data-testid="rate-row-{g}-start">
++          <span>{g}</span> from the start: <span data-testid="rate-pct">{rates.get(g)}</span>%
++        </li>
++      {/if}
++    {/each}
++  </ul>
++</section>
+diff --git a/src/main/frontend/src/money.ts b/src/main/frontend/src/money.ts
+index facefe73..81fa94b2 100644
+--- a/src/main/frontend/src/money.ts
++++ b/src/main/frontend/src/money.ts
+@@ -16,3 +16,17 @@ export function formatCents(total: number): string {
+   const frac = String(total % 100).padStart(2, '0');
+   return `${whole}.${frac}`;
+ }
++
++/** A rate the user may type: a percent from 0.00 to 100.00 with up to two decimals. */
++export const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
++
++/**
++ * Whole cents due on `amountCents` at `pct` (a percent string with up to two decimals): the amount
++ * times the rate divided by 100, rounded half up to whole cents. Done in BigInt so large amounts
++ * stay exact.
++ */
++export function dueCents(amountCents: number, pct: string): number {
++  const basisPoints = BigInt(cents(pct)); // the percent in hundredths
++  const product = BigInt(amountCents) * basisPoints; // in 1/10000 of a cent
++  return Number((product + 5000n) / 10000n);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b08182f9..65e897d3 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -42,6 +42,8 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
++            config.routes.get("/api/sheets/{id}/rates", RateController::list);
++            config.routes.post("/api/sheets/{id}/rates", RateController::set);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+new file mode 100644
+index 00000000..7a0d600c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -0,0 +1,92 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.regex.Pattern;
++
++/**
++ * The rate for each grade on a sheet: a percent from 0.00 to 100.00 with up to two decimals,
++ * travelling as a string with two decimals. Setting a grade's rate replaces any rate it had.
++ */
++public final class RateController {
++
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
++    private static final Pattern PCT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
++    private static final BigDecimal MAX = new BigDecimal("100");
++
++    private RateController() {
++    }
++
++    record Rate(String grade, String pct) {
++    }
++
++    /** GET /api/sheets/{id}/rates — every rate set on the sheet, by grade. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        List<Rate> rates = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT grade, pct FROM rate WHERE sheet_id = ? ORDER BY grade")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    rates.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString()));
++                }
++            }
++        }
++        ctx.json(rates);
++    }
++
++    /** POST /api/sheets/{id}/rates {grade, pct} — set a grade's rate. */
++    public static void set(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        Object rawGrade = body.get("grade");
++        String grade = rawGrade == null ? "" : rawGrade.toString().trim();
++        if (!GRADES.contains(grade)) {
++            throw new BadRequestResponse("grade must be A, B or C");
++        }
++        Object rawPct = body.get("pct");
++        String text = rawPct == null ? "" : rawPct.toString().trim();
++        if (!PCT.matcher(text).matches()) {
++            throw new BadRequestResponse("rate must be a percent with up to two decimals");
++        }
++        BigDecimal pct = new BigDecimal(text).setScale(2);
++        if (pct.compareTo(MAX) > 0) {
++            throw new BadRequestResponse("rate must be 100.00 or less");
++        }
++        Rate rate = Database.transaction(c -> {
++            SheetController.today(c, sheet); // the sheet must exist
++            try (PreparedStatement ps = c.prepareStatement(
++                    "MERGE INTO rate (sheet_id, grade, pct) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setString(2, grade);
++                ps.setBigDecimal(3, pct);
++                ps.executeUpdate();
++            }
++            String shown = pct.toPlainString();
++            Audit.recordAndCommit(c, Audit.change("RATE_SET", sheet, user, "grade=" + grade, "rate=" + shown));
++            return new Rate(grade, shown);
++        });
++        ctx.json(rate);
++    }
++
++    private static String sheetId(Context ctx) {
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("sheet id required");
++        }
++        return id;
++    }
++}
+diff --git a/src/main/resources/db/migration/V6__rate.sql b/src/main/resources/db/migration/V6__rate.sql
+new file mode 100644
+index 00000000..d9e36c94
+--- /dev/null
++++ b/src/main/resources/db/migration/V6__rate.sql
+@@ -0,0 +1,7 @@
++-- The rate for each grade on a sheet: a percent with two decimals. A grade with no row has no rate.
++CREATE TABLE rate (
++    sheet_id VARCHAR(200)  NOT NULL REFERENCES sheet (id),
++    grade    CHAR(1)       NOT NULL CHECK (grade IN ('A', 'B', 'C')),
++    pct      DECIMAL(5, 2) NOT NULL CHECK (pct >= 0 AND pct <= 100),
++    PRIMARY KEY (sheet_id, grade)
++);
