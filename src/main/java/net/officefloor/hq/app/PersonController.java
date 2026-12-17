@@ -175,7 +175,7 @@ public final class PersonController {
         }
         PersonRequest form = valid(new PersonRequest("-", body.grade(), null, body.gradeFrom(), "", null, null, null));
         LocalDate gradeFrom = form.gradeFrom().isEmpty() ? null : LocalDate.parse(form.gradeFrom());
-        int graded = 0;
+        int graded;
         if (Viewer.is(ctx) || Archive.is(ctx)) {
             ctx.json(Map.of("graded", 0)); // a viewer's, or an archived sheet's, bulk action does nothing
             return;
@@ -205,49 +205,82 @@ public final class PersonController {
                     }
                 }
             }
-            for (long personId : ordered) {
-                Rollup.Snapshot before = Rollup.snapshot(sheet);
-                String name;
-                String shownGrade;
-                try (Connection c = Database.dataSource().getConnection()) {
-                    c.setAutoCommit(false);
-                    try {
-                        LocalDate today = SheetController.today(c, sheet);
-                        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
-                            ps.setLong(1, personId);
-                            ps.setString(2, sheet);
-                            try (ResultSet rs = ps.executeQuery()) {
-                                if (!rs.next()) {
-                                    c.rollback();
-                                    continue;
-                                }
-                                name = rs.getString(1);
-                            }
-                        }
-                        try (PreparedStatement ps = c.prepareStatement(
-                                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
-                            ps.setLong(1, personId);
-                            ps.setString(2, sheet);
-                            ps.executeUpdate();
-                        }
-                        if (gradeFrom != null || !form.grade().equals(gradeOn(c, personId, today))) {
-                            recordGrade(c, personId, form.grade(), gradeFrom == null ? today : gradeFrom);
-                        }
-                        shownGrade = gradeOn(c, personId, today);
-                        c.commit();
-                        graded++;
-                    } catch (RuntimeException | SQLException e) {
-                        c.rollback();
-                        throw e;
-                    } finally {
-                        c.setAutoCommit(true);
-                    }
-                }
-                Audit.change("PERSON_EDITED", sheet, user, "name=" + name, "grade=" + shownGrade);
-                Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
-            }
+            graded = gradeEach(ctx, sheet, user, ordered, form.grade(), gradeFrom);
         }
         ctx.json(Map.of("graded", graded));
+    }
+
+    /**
+     * Gives each person, in the order given, the grade from the from-date (null: the sheet's today)
+     * exactly as the person form would, keeping their name and terms: each is its own change
+     * (PERSON_EDITED), followed by the figures it moved. The caller holds the sheet's lock and has
+     * already checked the grade. Answers how many were changed.
+     */
+    static int gradeEach(Context ctx, String sheet, String user, List<Long> ordered, String grade, LocalDate gradeFrom)
+            throws SQLException {
+        int graded = 0;
+        for (long personId : ordered) {
+            Rollup.Snapshot before = Rollup.snapshot(sheet);
+            String name;
+            String shownGrade;
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    LocalDate today = SheetController.today(c, sheet);
+                    try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, personId);
+                        ps.setString(2, sheet);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next()) {
+                                c.rollback();
+                                continue;
+                            }
+                            name = rs.getString(1);
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, personId);
+                        ps.setString(2, sheet);
+                        ps.executeUpdate();
+                    }
+                    if (gradeFrom != null || !grade.equals(gradeOn(c, personId, today))) {
+                        recordGrade(c, personId, grade, gradeFrom == null ? today : gradeFrom);
+                    }
+                    shownGrade = gradeOn(c, personId, today);
+                    c.commit();
+                    graded++;
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+            }
+            Audit.change("PERSON_EDITED", sheet, user, "name=" + name, "grade=" + shownGrade);
+            Rollup.record(ctx, sheet, before, Rollup.snapshot(sheet));
+        }
+        return graded;
+    }
+
+    /** The ids of the sheet's people, in list order, whose grade in force on the date is the grade. */
+    static List<Long> onGrade(Connection c, String sheet, String grade, LocalDate on) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY COALESCE(list_pos, id)")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        List<Long> matching = new ArrayList<>();
+        for (long id : out) {
+            if (grade.equals(gradeOn(c, id, on))) {
+                matching.add(id);
+            }
+        }
+        return matching;
     }
 
     /**

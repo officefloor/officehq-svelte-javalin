@@ -363,12 +363,12 @@ export function personDue(p: Person, today: string | null): number | null {
   return sum === null || cap === null ? sum : Math.min(sum, Math.max(cap - Number(personCutCents(p.id)), 0));
 }
 
-/** A person's excess, in cents: how far the sum of their figures and their cut total is above the
- *  cap; 0 otherwise. */
+/** A person's excess, in cents: how much of the sum of their figures the cap held back (the cap
+ *  less their cut total, not below 0, as in their due-total); 0 otherwise. */
 export function personExcess(p: Person, today: string | null): number {
   const sum = figuresDue(p, today);
   const cap = capCents();
-  return sum === null || cap === null ? 0 : Math.max(sum + Number(personCutCents(p.id)) - cap, 0);
+  return sum === null || cap === null ? 0 : Math.max(sum - Math.max(cap - Number(personCutCents(p.id)), 0), 0);
 }
 
 /**

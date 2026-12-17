@@ -1,6 +1,6 @@
 <script lang="ts">
   import { GRADES } from '../people.svelte';
-  import { grades, retireGrade } from '../grades.svelte';
+  import { grades, retireGrade, mergeGrade } from '../grades.svelte';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -20,6 +20,26 @@
       saving = false;
     }
   }
+
+  // Merging a grade into another, and how many people the last press moved (cleared while the next runs).
+  let mergeFrom = $state<string>('A');
+  let mergeInto = $state<string>('B');
+  let merged = $state<number | null>(null);
+  let merging = $state(false);
+
+  async function merge(): Promise<void> {
+    if (merging) return; // a second press before the first has answered
+    error = '';
+    merged = null;
+    merging = true;
+    try {
+      merged = await mergeGrade(sheet, mergeFrom, mergeInto);
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      merging = false;
+    }
+  }
 </script>
 
 <section data-testid="grades">
@@ -35,5 +55,17 @@
     </select>
   </label>
   <button type="button" data-testid="grade-retire" disabled={saving} onclick={retire}>Retire grade</button>
+  <label>Merge
+    <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
+      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+    </select>
+  </label>
+  <label>into
+    <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
+      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+    </select>
+  </label>
+  <button type="button" data-testid="grade-merge" disabled={merging} onclick={merge}>Merge grade</button>
+  {#if merged !== null}<span>moved <span data-testid="grade-merged">{merged}</span></span>{/if}
   {#if error}<p role="alert" data-testid="grade-error">{error}</p>{/if}
 </section>

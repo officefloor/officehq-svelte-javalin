@@ -2,12 +2,15 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -49,6 +52,44 @@ public final class GradeController {
             }
             Audit.change("GRADE_RETIRED", sheet, by, "grade=" + grade);
             ctx.json(list(c, sheet));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades/merge — body {@code {"from", "into"}}; only a steward. Writes
+     * GRADE_MERGED, then gives every person whose grade in force on the sheet's today is the merged
+     * grade the other from the sheet's today, each exactly as the person form would (PERSON_EDITED and
+     * the figures it moved), in list order. The same grade twice, or a retired grade to merge into, is
+     * refused. Answers how many people were moved.
+     */
+    public static void merge(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String by = Audit.user(ctx);
+        MergeRequest body = ctx.bodyAsClass(MergeRequest.class);
+        String from = body == null || body.from() == null ? "" : body.from().trim();
+        String into = body == null || body.into() == null ? "" : body.into().trim();
+        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+            throw new BadRequestResponse("Choose the grades to merge: A, B or C.");
+        }
+        if (from.equals(into)) {
+            throw new BadRequestResponse("Choose two different grades to merge.");
+        }
+        // Its own lock and snapshots (not Rollup.tracked), so each person's figures follow them.
+        synchronized (Rollup.lock(sheet)) {
+            List<Long> moving;
+            try (Connection c = Database.dataSource().getConnection()) {
+                LocalDate today = SheetController.today(c, sheet); // 404 when the sheet does not exist
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, by))) {
+                    throw new ForbiddenResponse("Only a steward can merge grades.");
+                }
+                moving = PersonController.onGrade(c, sheet, from, today);
+                if (!moving.isEmpty()) {
+                    refuseRetired(c, sheet, into);
+                }
+            }
+            Audit.change("GRADE_MERGED", sheet, by, "from=" + from, "into=" + into);
+            int merged = PersonController.gradeEach(ctx, sheet, by, moving, into, null);
+            ctx.json(Map.of("merged", merged));
         }
     }
 
@@ -96,6 +137,9 @@ public final class GradeController {
     }
 
     public record GradeRequest(String grade) {
+    }
+
+    public record MergeRequest(String from, String into) {
     }
 
     public record GradeRow(String grade, boolean retired) {
