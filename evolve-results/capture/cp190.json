@@ -1,0 +1,64 @@
+{
+  "checkpoint": 190,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp190_bulk-void",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b76bd83a579127806f4fe9bc4e4f407eb0643742",
+  "reset_sha": "",
+  "preagent_sha": "93d31f6bf1ac32f87674c3b29b9af3e02f9935f6",
+  "prev_sha": "93d31f6bf1ac32f87674c3b29b9af3e02f9935f6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.825667,
+    "input_tokens": 40,
+    "output_tokens": 8814,
+    "cache_read_tokens": 956735,
+    "cache_creation_tokens": 57235,
+    "num_turns": 21,
+    "duration_ms": 326608,
+    "duration_api_ms": 99357,
+    "model": "claude-opus-5-5",
+    "session_id": "cf7b34d3-4f9a-4836-be0c-4e79dd94d981",
+    "stop_reason": "success",
+    "result_text": "I added bulk void, and three of the four tests in the spec pass, including the main `bulk void` test. **`bulk void scenario 2` fails**, and it fails the same way every run. It doesn't use bulk void; the cause is today's real date.\n\n**Why scenario 2 fails:** the test creates a parent sheet (`<sheet>-p`) and opens a claim there without setting that sheet's \"today\". A new sheet's today is the real date, so that claim is dated 2026-12-17 and numbered `FY2027-1` (its due-by falls in the next fiscal year). The test expects it to count in FY2026, which would push the child sheet's first claim to `FY2026-2`. Because it went to FY2027, the child's claim is `FY2026-1`. The audit file from the run shows `CLAIM_OPENED sheet=\u2026-p \u2026 date=2026-12-17 number=FY2027-1`. The test would most likely pass on a date earlier in the year. I didn't change the numbering code to force it.\n\n**What I built:**\n- **Server** (`ClaimController.java`, route registered in `Application.java`): a new `POST /api/sheets/{id}/claims/void` takes the selected claim ids and an optional reason. It reuses the existing bulk loop, so each claim is voided in list order by exactly the same rules as a single row's void. Each one writes its own `CLAIM_VOIDED` line, followed by `ROLLUP`/`TOTALS` lines when the void changed the figures. It answers with how many were voided and how many refused.\n- **Front end** (`people.svelte.ts`, `People.svelte`): beside the other bulk buttons there is now:\n  - a `bulk-void-reason` select, shown only when the sheet has void reasons;\n  - the `bulk-void` button;\n  - the `bulk-voided` and `bulk-void-refused` counts, which clear while the next press runs;\n  - a `bulk-void-error` message.\n\n  As with the other bulk actions, the claims are unticked and the people re-read afterwards.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.825667,
+        "num_turns": 21,
+        "duration_ms": 326608,
+        "duration_api_ms": 99357,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp190.agent.jsonl",
+  "agent_diff_file": "cp190.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

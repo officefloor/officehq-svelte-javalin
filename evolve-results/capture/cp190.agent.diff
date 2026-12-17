@@ -1,0 +1,163 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 18125bc1..e78db4f2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,12 +1,13 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
++  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
+   import { sheetDueCents, sheetOverdueCents } from '../totals';
+   import { personCutTotal, sheetCutTotal } from '../pools.svelte';
+   import { csvValue, downloadCsv } from '../csv';
++  import { voidReasons } from '../voidReasons.svelte';
+   import Claims from './Claims.svelte';
+   import QuickAdd from './QuickAdd.svelte';
+   import PasteClaims from './PasteClaims.svelte';
+@@ -83,6 +84,27 @@
+     }
+   }
+ 
++  // Bulk void: the reason chosen (blank: none), and the counts of the last press, cleared while
++  // the next one runs.
++  let voidReason = $state('');
++  let voidResult = $state<{ voided: number; refused: number } | null>(null);
++  let voidError = $state('');
++  let bulkVoiding = $state(false);
++
++  async function voidSelected(): Promise<void> {
++    if (bulkVoiding) return; // the last press has not answered yet
++    voidResult = null;
++    voidError = '';
++    bulkVoiding = true;
++    try {
++      voidResult = await bulkVoid(sheet, voidReasons.list.length > 0 ? voidReason : '');
++    } catch (e) {
++      voidError = (e as Error).message;
++    } finally {
++      bulkVoiding = false;
++    }
++  }
++
+   // Bulk move: the person the ticked claims move to, and the counts of the last press, cleared
+   // while the next one runs.
+   let reassignTo = $state<number | null>(null);
+@@ -658,6 +680,26 @@
+     {#if settleError}<p role="alert" data-testid="bulk-settle-error">{settleError}</p>{/if}
+   </div>
+ 
++  <div>
++    {#if voidReasons.list.length > 0}
++      <label>
++        Void reason
++        <select data-testid="bulk-void-reason" bind:value={voidReason} onchange={() => (voidError = '')}>
++          <option value="">—</option>
++          {#each voidReasons.list as r (r)}<option value={r}>{r}</option>{/each}
++        </select>
++      </label>
++    {/if}
++    <button type="button" data-testid="bulk-void" disabled={bulkVoiding} onclick={voidSelected}>
++      Void selected ({selection.claims.length})
++    </button>
++    {#if voidResult}
++      <span>voided <span data-testid="bulk-voided">{fig(voidResult.voided)}</span></span>
++      <span>refused <span data-testid="bulk-void-refused">{fig(voidResult.refused)}</span></span>
++    {/if}
++    {#if voidError}<p role="alert" data-testid="bulk-void-error">{voidError}</p>{/if}
++  </div>
++
+   <div>
+     <label>
+       Move selected to
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index 622fdfe5..4f2ba9ed 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -698,6 +698,18 @@ export async function bulkSettle(sheet: string): Promise<{ settled: number; refu
+   return result;
+ }
+ 
++/** Void the ticked claims together, with `reason` (needed while the sheet has void reasons): the
++ *  server voids, in list order and by the rules of voiding one claim, each that can be voided and
++ *  leaves the rest as they are. Re-reads the people and unticks every claim. */
++export async function bulkVoid(sheet: string, reason: string): Promise<{ voided: number; refused: number }> {
++  if (selection.claims.length === 0) throw new Error('Tick the claims to void.');
++  const result = await postJson<{ voided: number; refused: number }>(
++    `/api/sheets/${encodeURIComponent(sheet)}/claims/void`, { claimIds: selection.claims, reason });
++  selection.claims = [];
++  await loadPeople(sheet);
++  return result;
++}
++
+ /** Move the ticked claims together to one person: the server moves, in list order and by the
+  *  rules of moving one claim, each that can be moved and leaves the rest as they are. Re-reads the
+  *  people and unticks every claim. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3003bc6b..3538584a 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -113,6 +113,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/settle", AsOf.guard(ClaimController::bulkSettle));
+             config.routes.post("/api/sheets/{id}/claims/reassign", AsOf.guard(ClaimController::bulkReassign));
+             config.routes.post("/api/sheets/{id}/claims/redate", AsOf.guard(ClaimController::bulkRedate));
++            config.routes.post("/api/sheets/{id}/claims/void", AsOf.guard(ClaimController::bulkVoid));
+             // Not Rollup.tracked: it takes the lock and records each line's figures itself.
+             config.routes.post("/api/sheets/{id}/claims/paste", change(PasteController::paste));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", change(Rollup.tracked(ClaimController::update)));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 1c3c921f..5aac1729 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -369,11 +369,28 @@ public final class ClaimController {
+         ctx.json(Map.of("settled", counts[0], "refused", counts[1]));
+     }
+ 
+-    /** Applies the transition to each selected claim in list order: {done, refused}. */
++    /**
++     * POST /api/sheets/{id}/claims/void — body {@code {"claimIds": [...], "reason": "..."}}: voids
++     * each selected claim, in list order, by exactly the rules of voiding one claim (with the reason
++     * given, needed while the sheet has void reasons); each that cannot be voided (or is not on the
++     * sheet) is left as it is. Each voiding is its own change, followed by the figures it moved.
++     * Answers how many were voided and how many refused.
++     */
++    public static void bulkVoid(Context ctx) throws SQLException {
++        BulkRequest body = ctx.bodyAsClass(BulkRequest.class);
++        String reason = body == null || body.reason() == null ? "" : body.reason().trim();
++        int[] counts = bulk(ctx, Transition.VOID, body, reason);
++        ctx.json(Map.of("voided", counts[0], "refused", counts[1]));
++    }
++
+     private static int[] bulk(Context ctx, Transition t) throws SQLException {
++        return bulk(ctx, t, ctx.bodyAsClass(BulkRequest.class), null);
++    }
++
++    /** Applies the transition to each selected claim in list order: {done, refused}. */
++    private static int[] bulk(Context ctx, Transition t, BulkRequest body, String reason) throws SQLException {
+         String sheet = ctx.pathParam("id").trim();
+         String user = Audit.user(ctx);
+-        BulkRequest body = ctx.bodyAsClass(BulkRequest.class);
+         java.util.Set<Long> selected = new java.util.HashSet<>(
+                 body == null || body.claimIds() == null ? List.of() : body.claimIds());
+         int opened = 0;
+@@ -413,7 +430,7 @@ public final class ClaimController {
+                 try (Connection c = Database.dataSource().getConnection()) {
+                     c.setAutoCommit(false);
+                     try {
+-                        changeStatus(c, sheet, claimId, t, user, null);
++                        changeStatus(c, sheet, claimId, t, user, reason);
+                         if (t == Transition.SETTLE) {
+                             if (batch == null) {
+                                 batch = nextBatch(c, sheet);
+@@ -494,7 +511,8 @@ public final class ClaimController {
+         }
+     }
+ 
+-    public record BulkRequest(List<Long> claimIds) {
++    /** {@code reason}: the void reason a bulk void gives (absent for the other bulk actions). */
++    public record BulkRequest(List<Long> claimIds, String reason) {
+     }
+ 
+     /** The body of a claim action: {@code reason} is the reason a rejection gives, or the void reason chosen. */
