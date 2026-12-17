@@ -149,7 +149,6 @@ public final class Rollup {
             }
             ClaimController.Late late = ClaimController.late(c, sheet);
             Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, today);
-            BigDecimal cap = SettingsController.cap(c, sheet);
             // Per person: their cut total in cents (across every pool showing cuts); the cap covers it.
             Map<String, Long> cutTotals = new java.util.HashMap<>();
             for (Map<String, Long> cuts : PoolCuts.now(c, sheet).values()) {
@@ -230,6 +229,8 @@ public final class Rollup {
                         BigDecimal openTotal = openParts.getOrDefault(id, BigDecimal.ZERO.setScale(2));
                         int overdueCount = 0;
                         boolean fixed = false;
+                        // The cap is the one in force on the date of their latest claim that counts.
+                        LocalDate latest = null;
                         for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                             if (claim.corrects() == null && ClaimController.countsClaimed(claim, held)) {
                                 // A correction does not count toward claimed; its due still counts.
@@ -238,6 +239,10 @@ public final class Rollup {
                             }
                             if (!ClaimController.counts(claim, held)) {
                                 continue;
+                            }
+                            LocalDate dated = LocalDate.parse(claim.date());
+                            if (latest == null || dated.isAfter(latest)) {
+                                latest = dated;
                             }
                             // The due-total counts the figure less any holders' parts; overdue and
                             // the score count the whole figure.
@@ -271,6 +276,7 @@ public final class Rollup {
                         // today and no counted claim has a figure.
                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
                         BigDecimal cutTotal = BigDecimal.valueOf(cutTotals.getOrDefault(String.valueOf(id), 0L), 2);
+                        BigDecimal cap = SettingsController.capOn(c, sheet, latest == null ? today : latest);
                         due = SettingsController.capped(due, cap == null ? null
                                 : cap.subtract(BigDecimal.valueOf(cutTotals.getOrDefault(String.valueOf(id), 0L), 2))
                                         .max(BigDecimal.ZERO.setScale(2)));

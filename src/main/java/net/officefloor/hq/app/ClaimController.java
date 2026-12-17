@@ -846,15 +846,15 @@ public final class ClaimController {
                         t == Transition.SETTLE ? "settled." : "approved.");
             }
         }
-        // A clerk settles only a claim whose due is at or below the clerk limit in force (its person's
-        // grade's on the sheet's today when set, else the sheet's; a due of
+        // A clerk settles only a claim whose due is at or below the clerk limit in force on the claim's
+        // own date (its person's grade's limit when set, else the sheet's; a due of
         // n/a is within any limit); one above it goes to PENDING, for a steward to approve. A
         // steward settles any.
         String to = toReview ? "REVIEW" : t.to;
         String event = toReview ? "CLAIM_REVIEW" : t.event;
         if (t == Transition.SETTLE && due != null) {
-            BigDecimal limit = SettingsController.clerkLimit(c, sheet,
-                    PersonController.gradeOn(c, personIdOf(c, claimId), SheetController.today(c, sheet)));
+            BigDecimal limit = SettingsController.clerkLimitOn(c, sheet,
+                    PersonController.gradeOn(c, personIdOf(c, claimId), SheetController.today(c, sheet)), claimDate);
             if (limit != null && due.compareTo(limit) > 0
                     && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
                 to = "PENDING";

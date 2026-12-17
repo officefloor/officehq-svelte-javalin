@@ -36,8 +36,13 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
   periodNumberingFrom: string;
   /** The grades' own terms (whole days), by grade; a grade not listed uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, number>>;
-  /** The cap (two decimals): a person's due-total is at most it; '' when blank (none). */
+  /** The cap (two decimals): a person's due-total is at most the cap in force on the date of their
+   *  latest claim that counts; '' when blank (none). */
   cap: string;
+  /** The from-date of each policy version, in the order made ('' when it has none). The policy
+   *  settings (rounding, floor, cap, terms, late percent, clerk limit) are versioned together: every
+   *  change to one of them is a new version, numbered from 1. */
+  policyVersions?: string[];
   /** Every value recorded for the dated settings, by key, oldest from-date first. */
   history: Partial<Record<DatedKey, Dated[]>>;
   /** The roles set for each action (comma separated); '' when blank (the standing rule). */
@@ -101,7 +106,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', maxOpen: '', reviewSla: '', pendingSla: '', proofKinds: '', defaultGrade: '' });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', maxOpen: '', reviewSla: '', pendingSla: '', proofKinds: '', defaultGrade: '', policyVersions: [] });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -122,6 +127,7 @@ function apply(s: Settings): void {
   settings.periodNumberingFrom = s.periodNumberingFrom ?? '';
   settings.gradeTerms = s.gradeTerms ?? {};
   settings.cap = s.cap ?? '';
+  settings.policyVersions = s.policyVersions ?? [];
   settings.history = s.history ?? {};
   settings.permissions = { ...noPermissions(), ...(s.permissions ?? {}) };
   settings.graceDays = s.graceDays ?? '';
@@ -204,6 +210,17 @@ export function roundingOn(date: string | null): string {
   return valueOn('rounding', date);
 }
 
+/** The current policy version: how many policy versions have been made (0: none). */
+export function policyVersion(): number {
+  return settings.policyVersions?.length ?? 0;
+}
+
+/** The policy version in force on the date: the number of versions whose from-date is on or before
+ *  it (a version with no from-date counts always). */
+export function policyVersionOn(date: string): number {
+  return (settings.policyVersions ?? []).filter((from) => from === '' || from <= date).length;
+}
+
 /** The cap in force on the date; '' when none. */
 export function capOn(date: string | null): string {
   return valueOn('cap', date);
@@ -249,7 +266,7 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', maxOpen: '', reviewSla: '', pendingSla: '', proofKinds: '', defaultGrade: '' });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', scoreMid: '', scoreHigh: '', scoreLog: '', maxOpen: '', reviewSla: '', pendingSla: '', proofKinds: '', defaultGrade: '', policyVersions: [] });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes

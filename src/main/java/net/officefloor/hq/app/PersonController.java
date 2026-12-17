@@ -871,9 +871,15 @@ public final class PersonController {
         Map<Long, BigDecimal> figures = new java.util.LinkedHashMap<>();
         ClaimController.Late late = ClaimController.late(c, sheet);
         Map<Long, List<ShareController.Share>> shares = ShareController.bySheet(c, sheet);
+        // The cap is the one in force on the date of their latest claim that counts.
+        java.time.LocalDate latest = null;
         for (ClaimController.Claim claim : claims) {
             if (!ClaimController.counts(claim, holds)) {
                 continue;
+            }
+            java.time.LocalDate dated = java.time.LocalDate.parse(claim.date());
+            if (latest == null || dated.isAfter(latest)) {
+                latest = dated;
             }
             BigDecimal figure;
             if (claim.due() != null) {
@@ -938,7 +944,8 @@ public final class PersonController {
         // As the screen shows it: n/a when the grade in force today has no rate today and no
         // counting claim has a figure.
         String shown = !fixed && !RateController.hasRate(c, sheet, grade, today)
-                ? "n/a" : ClaimController.money(SettingsController.capped(total, SettingsController.cap(c, sheet)));
+                ? "n/a" : ClaimController.money(SettingsController.capped(total, SettingsController.capOn(c, sheet,
+                        latest == null ? today : latest)));
         return new Stated(shown, figures);
     }
 

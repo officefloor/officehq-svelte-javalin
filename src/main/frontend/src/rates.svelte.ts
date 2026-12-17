@@ -383,20 +383,22 @@ export function heldParts(p: Person): { claim: Claim; part: number }[] {
   return out;
 }
 
-/** The sheet's cap in force on its today, in cents; null when there is none. */
-function capCents(): number | null {
-  const cap = capOn(session.today);
+/** The cap that holds the person's due-total, in cents: the one in force on the date of their latest
+ *  claim that counts (none counting: on the sheet's today); null when there is none. */
+function capCents(p: Person): number | null {
+  const latest = counted(p).reduce<string | null>((max, c) => (max === null || c.date > max ? c.date : max), null);
+  const cap = capOn(latest ?? session.today);
   return cap === '' ? null : cents(cap);
 }
 
 /**
  * A person's due-total, in cents, as shown and as every total adds it up: the sum of their
- * figures (see above), held to the sheet's cap less their cut total (not below 0). Null (n/a) is
+ * figures (see above), held to the cap in force on the date of their latest counting claim less their cut total (not below 0). Null (n/a) is
  * not capped.
  */
 export function personDue(p: Person, today: string | null): number | null {
   const sum = figuresDue(p, today);
-  const cap = capCents();
+  const cap = capCents(p);
   return sum === null || cap === null ? sum : Math.min(sum, Math.max(cap - Number(personCutCents(p.id)), 0));
 }
 
@@ -404,7 +406,7 @@ export function personDue(p: Person, today: string | null): number | null {
  *  less their cut total, not below 0, as in their due-total); 0 otherwise. */
 export function personExcess(p: Person, today: string | null): number {
   const sum = figuresDue(p, today);
-  const cap = capCents();
+  const cap = capCents(p);
   return sum === null || cap === null ? 0 : Math.max(sum - Math.max(cap - Number(personCutCents(p.id)), 0), 0);
 }
 

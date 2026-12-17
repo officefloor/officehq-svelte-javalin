@@ -7,7 +7,7 @@
   import { periodOf } from '../periods.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, addClaimFromTemplate } from '../templates.svelte';
-  import { PROOF_KINDS, type ProofKind } from '../settings.svelte';
+  import { PROOF_KINDS, policyVersionOn, type ProofKind } from '../settings.svelte';
   import { shareClaim, sharesOf } from '../shares.svelte';
 
   let { sheet, person }: { sheet: string; person: Person } = $props();
@@ -474,6 +474,7 @@
       <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
       <span data-testid="claim-amount">{fig(c.amount)}</span>
       <span data-testid="claim-date">{c.date}</span>
+      <span>policy v<span data-testid="claim-policy">{policyVersionOn(c.date)}</span></span>
       <span data-testid="claim-note">{c.note}</span>
       <span>ref <span data-testid="claim-ref">{c.ref ?? ''}</span></span>
       <span>tags <span data-testid="claim-tags">{(c.tags ?? []).join(', ')}</span></span>
