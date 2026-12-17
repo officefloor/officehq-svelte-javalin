@@ -39,13 +39,18 @@ import java.util.regex.Pattern;
  * {@link ClaimController.Rounding}): a date (yyyy-mm-dd), or blank for the sheet's today. Period
  * numbering ({@code period-numbering-from}) numbers claims opened within their period from a date
  * (yyyy-mm-dd) on, or is off when blank. A role is assigned to a user name: {@code clerk} (the default for any
- * name) or {@code steward}. Stewards settle any claim.
+ * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
+ * nothing (see {@link #refuseViewer}).
  */
 public final class SettingsController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
+    static final String VIEWER = "viewer";
+    /** The roles the permission matrix may list. */
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    /** The roles a user name may be assigned: a viewer sees everything and can change nothing. */
+    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
@@ -403,8 +408,8 @@ public final class SettingsController {
         }
         Object rawRole = body.get("role");
         String role = rawRole == null ? "" : rawRole.toString().trim();
-        if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("role must be clerk or steward");
+        if (!ASSIGNABLE.contains(role)) {
+            throw new BadRequestResponse("role must be clerk, steward or viewer");
         }
         Database.transaction(c -> {
             Rollup.before(c, sheet);
@@ -476,6 +481,38 @@ public final class SettingsController {
                 java.sql.Date d = rs.getDate(1);
                 return d == null ? null : d.toLocalDate();
             }
+        }
+    }
+
+    /** Whether the user is a viewer on the sheet. */
+    static boolean isViewer(Connection c, String sheet, String user) throws SQLException {
+        return VIEWER.equals(role(c, sheet, user));
+    }
+
+    /**
+     * Before every change to a sheet (any POST under /api/sheets/{id}/ but the load and the bulk
+     * actions): refuse (403) a viewer, before anything is read or written. A bulk action by a viewer
+     * goes through with every chosen claim refused instead.
+     */
+    public static void refuseViewer(Context ctx) throws SQLException {
+        if (!ctx.method().name().equals("POST")) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
+            return;
+        }
+        String user = ctx.header("X-User");
+        if (user == null || user.isBlank()) {
+            return; // the handler refuses it: sign in first
+        }
+        String sheet = ctx.pathParam("id").trim();
+        boolean viewer;
+        try (Connection c = Database.dataSource().getConnection()) {
+            viewer = isViewer(c, sheet, user.trim());
+        }
+        if (viewer) {
+            throw new io.javalin.http.ForbiddenResponse("a viewer can change nothing");
         }
     }
 

@@ -443,6 +443,14 @@ public final class ClaimController {
         }
         int refused = chosen.size() - ordered.size();
         List<Claim> changed = new ArrayList<>();
+        // A viewer's bulk action goes through with nothing done: every chosen claim is refused.
+        boolean viewer;
+        try (Connection c = Database.dataSource().getConnection()) {
+            viewer = SettingsController.isViewer(c, sheet, user);
+        }
+        if (viewer) {
+            return new BulkOutcome(chosen.size(), changed);
+        }
         for (long claimId : ordered) {
             try {
                 changed.add(changeStatus(sheet, user, claimId, t, null));
