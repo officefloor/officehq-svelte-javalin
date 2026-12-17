@@ -1,0 +1,436 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index bc29e423..60833de4 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -16,10 +16,20 @@ export function setAsOfDate(date: string | null): void {
+   asOfDate = date;
+ }
+ 
++// The preview date this screen shows its figures at (as if it were the sheet's today): sent with
++// every request while it is set, so the figures the server works out (other sheets') use it too.
++// A change ignores it: it always uses the sheet's real today.
++let previewDate: string | null = null;
++
++export function setPreviewDate(date: string | null): void {
++  previewDate = date;
++}
++
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const headers = new Headers(init?.headers);
+   if (actingUser !== null) headers.set('X-User', encodeURIComponent(actingUser));
+   if (asOfDate !== null) headers.set('X-As-Of', asOfDate);
++  if (previewDate !== null) headers.set('X-Preview', previewDate);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     throw new Error((await message(res)) || `${init?.method ?? 'GET'} ${path} -> ${res.status}`);
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 23e04d94..4147d1c3 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { locale, saveLocale, LOCALES } from '../locale.svelte';
+-  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, clearAsOf } from '../session.svelte';
++  import { session, signIn, loadSheet, setToday, archiveSheet, cloneSheet, setAsOf, clearAsOf, setPreview, clearPreview } from '../session.svelte';
+   import People from '../components/People.svelte';
+   import Rates from '../components/Rates.svelte';
+   import Periods from '../components/Periods.svelte';
+@@ -37,6 +37,9 @@
+   let asOfInput = $state('');
+   let asOfError = $state('');
+   let showingAsOf = $state(false);
++  let previewInput = $state('');
++  let previewError = $state('');
++  let showingPreview = $state(false);
+   let localeInput = $state('en');
+   let localeError = $state('');
+   let savingLocale = $state(false);
+@@ -79,6 +82,25 @@
+     void asOf(asOfInput);
+   }
+ 
++  async function preview(date: string | null): Promise<void> {
++    if (showingPreview) return; // a second press before the first has answered
++    previewError = '';
++    showingPreview = true;
++    try {
++      if (date === null) await clearPreview();
++      else await setPreview(date);
++    } catch (e) {
++      previewError = (e as Error).message;
++    } finally {
++      showingPreview = false;
++    }
++  }
++
++  function submitPreview(event: SubmitEvent): void {
++    event.preventDefault();
++    void preview(previewInput);
++  }
++
+   async function archive(): Promise<void> {
+     if (archiving) return; // a second press before the first has answered
+     sheetError = '';
+@@ -177,7 +199,7 @@
+     <p data-testid="home-empty">No sheet loaded.</p>
+   {:else}
+     <p>Sheet <strong data-testid="sheet-current-id">{session.sheet}</strong></p>
+-    <p>Today <strong data-testid="sheet-today">{session.today}</strong></p>
++    <p>Today <strong data-testid="sheet-today">{session.sheetToday}</strong></p>
+     <p>
+       Archived <strong data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</strong>
+       <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
+@@ -209,6 +231,16 @@
+       <span>Showing as of <strong data-testid="sheet-asof">{session.asOf ?? ''}</strong></span>
+       {#if asOfError}<p role="alert" data-testid="asof-error">{asOfError}</p>{/if}
+     </form>
++    <form data-testid="preview-form" onsubmit={submitPreview}>
++      <label>
++        Preview as if today were
++        <input data-testid="preview-date" placeholder="YYYY-MM-DD" bind:value={previewInput} oninput={() => (previewError = '')} />
++      </label>
++      <button type="submit" data-testid="preview-set" disabled={showingPreview}>Preview</button>
++      <button type="button" data-testid="preview-clear" disabled={showingPreview} onclick={() => preview(null)}>Clear</button>
++      <span>Previewing <strong data-testid="sheet-preview">{session.preview ?? ''}</strong></span>
++      {#if previewError}<p role="alert" data-testid="preview-error">{previewError}</p>{/if}
++    </form>
+ 
+     {#key session.sheet}
+       <Rates sheet={session.sheet} />
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 43c8b7c8..e0b7665b 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -1,5 +1,5 @@
+ // Who is signed in and which sheet is active, shared by every component.
+-import { postJson, setActingUser, setAsOfDate } from './api/http';
++import { postJson, setActingUser, setAsOfDate, setPreviewDate } from './api/http';
+ import { people, loadPeople, releaseClaimLocks } from './people.svelte';
+ import { rates, loadRates } from './rates.svelte';
+ import { periods, loadPeriods } from './periods.svelte';
+@@ -18,11 +18,16 @@ import { locale, loadLocale } from './locale.svelte';
+ 
+ // `today` is the date every figure is worked out at: the sheet's today, or the as-of date while one
+ // is set (`asOf`, this screen's own: the sheet is shown as it stood at the end of that date).
++// `sheetToday` is the sheet's today as the sheet shows it (the as-of date under one), the date every
++// change uses; `preview` is this screen's own preview date: while it is set (and no as-of date is),
++// `today` is it, and every figure is worked out as if the sheet's today were that date.
+ // `parent` is the sheet's parent sheet id ('' when none).
+-export const session = $state<{ user: string | null; sheet: string | null; today: string | null; archived: boolean; asOf: string | null; parent: string; descendants: Descendants }>({
++export const session = $state<{ user: string | null; sheet: string | null; today: string | null; sheetToday: string | null; preview: string | null; archived: boolean; asOf: string | null; parent: string; descendants: Descendants }>({
+   user: null,
+   sheet: null,
+   today: null,
++  sheetToday: null,
++  preview: null,
+   archived: false,
+   asOf: null,
+   parent: '',
+@@ -57,11 +62,14 @@ export function signIn(name: string): void {
+   setActingUser(user);
+   session.sheet = null;
+   session.today = null;
++  session.sheetToday = null;
++  session.preview = null;
+   session.archived = false;
+   session.asOf = null;
+   session.parent = '';
+   session.descendants = noDescendants();
+   setAsOfDate(null);
++  setPreviewDate(null);
+   people.list = [];
+   rates.list = [];
+   rates.inherited = [];
+@@ -88,7 +96,8 @@ export async function loadSheet(id: string): Promise<void> {
+   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(sheet)}/load`, {});
+   await Promise.all([loadPeople(res.id), loadRates(res.id), loadPeriods(res.id), loadSettings(res.id), loadDelegations(res.id), loadHolidays(res.id), loadGrades(res.id), loadNotes(res.id), loadVoidReasons(res.id), loadTemplates(res.id), loadPools(res.id), loadCrews(res.id), loadPlans(res.id), loadTags(res.id), loadLocale()]);
+   session.sheet = res.id;
+-  session.today = res.today;
++  session.sheetToday = res.today;
++  session.today = figuresDay();
+   session.archived = res.archived;
+   session.parent = res.parent ?? '';
+   session.descendants = res.descendants ?? noDescendants();
+@@ -102,8 +111,14 @@ export async function setToday(date: string): Promise<void> {
+   const res = await postJson<SheetResponse>(`/api/sheets/${encodeURIComponent(session.sheet)}/today`, { date: value });
+   // A new today may have auto closed periods past their grace days, and moves the plans' next dates.
+   await Promise.all([loadPeriods(session.sheet), loadPlans(session.sheet)]);
+-  if (res.today !== session.today) releaseClaimLocks();
+-  session.today = res.today;
++  if (res.today !== session.sheetToday) releaseClaimLocks();
++  session.sheetToday = res.today;
++  session.today = figuresDay();
++}
++
++/** The date the screen's figures are worked out at: the preview date, else the sheet's today. */
++function figuresDay(): string | null {
++  return session.preview !== null && session.asOf === null ? session.preview : session.sheetToday;
+ }
+ 
+ /** Archive the active sheet (a steward only): everything stays visible and every change is refused. */
+@@ -149,3 +164,34 @@ async function showAsOf(date: string | null): Promise<void> {
+   }
+   session.asOf = date;
+ }
++
++/** Show every figure on this screen as if the sheet's today were a date, over the sheet's current
++ *  records (this screen only); every change still uses the sheet's real today. */
++export async function setPreview(date: string): Promise<void> {
++  if (session.sheet === null) throw new Error('Load a sheet first.');
++  const value = date.trim();
++  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) {
++    throw new Error('Enter the preview date as a date (YYYY-MM-DD).');
++  }
++  await showPreview(value);
++}
++
++/** Show the figures at the sheet's real today again. */
++export async function clearPreview(): Promise<void> {
++  if (session.sheet === null) throw new Error('Load a sheet first.');
++  await showPreview(null);
++}
++
++async function showPreview(date: string | null): Promise<void> {
++  const was = session.preview;
++  setPreviewDate(date);
++  session.preview = date;
++  try {
++    await loadSheet(session.sheet!);
++  } catch (e) {
++    setPreviewDate(was);
++    session.preview = was;
++    session.today = figuresDay();
++    throw e;
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index e3d3c36f..a3e1fc45 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -30,6 +30,8 @@ import java.util.concurrent.atomic.AtomicLong;
+ public final class AsOf {
+ 
+     static final String HEADER = "X-As-Of";
++    /** The preview date a screen shows its figures at: a read's figures as if it were the sheet's today. */
++    static final String PREVIEW_HEADER = "X-Preview";
+     static final String REFUSAL = "The sheet is shown as of a date: clear the as-of date to change anything.";
+ 
+     private static final AtomicLong NEXT = new AtomicLong();
+@@ -53,6 +55,48 @@ public final class AsOf {
+         }
+     }
+ 
++    /**
++     * The preview date the screen sent (null when none, and while it shows the sheet as of a date):
++     * its figures are worked out as if the sheet's today were that date, over the sheet's current
++     * records. A change ignores it: it always uses the sheet's real today.
++     */
++    static LocalDate preview(Context ctx) {
++        if (requested(ctx) != null) {
++            return null;
++        }
++        String raw = ctx.header(PREVIEW_HEADER);
++        if (raw == null || raw.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(raw.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("Enter the preview date as YYYY-MM-DD.");
++        }
++    }
++
++    /**
++     * The sheet's figures over its current records, worked out as if its today were {@code date}, on
++     * a copy made for the call and dropped after it: nothing a change of today does happens.
++     */
++    static Rollup.Snapshot previewSnapshot(String sheet, LocalDate date) throws SQLException {
++        String schema;
++        synchronized (DDL) {
++            schema = copy(sheet, date, true);
++        }
++        Rollup.Snapshot[] out = new Rollup.Snapshot[1];
++        try {
++            Database.within(schema, () -> out[0] = Rollup.snapshot(sheet));
++        } catch (SQLException | RuntimeException e) {
++            throw e;
++        } catch (Exception e) {
++            throw new IllegalStateException(e);
++        } finally {
++            drop(schema);
++        }
++        return out[0];
++    }
++
+     /** Wraps a change: refused while the screen shows the sheet as of a date. */
+     public static Handler guard(Handler handler) {
+         return ctx -> {
+@@ -134,11 +178,12 @@ public final class AsOf {
+     /** Copies the sheet as it stood at the end of {@code date} into a new schema; returns its name. */
+     private static String build(String sheet, LocalDate date) throws SQLException {
+         synchronized (DDL) {
+-            return copy(sheet, date);
++            return copy(sheet, date, false);
+         }
+     }
+ 
+-    private static String copy(String sheet, LocalDate date) throws SQLException {
++    /** {@code current}: the sheet's records as they are now, whatever the date (a preview). */
++    private static String copy(String sheet, LocalDate date, boolean current) throws SQLException {
+         String schema = "ASOF_" + NEXT.incrementAndGet();
+         String literal = "'" + sheet.replace("'", "''") + "'";
+         try (Connection c = Database.dataSource().getConnection()) {
+@@ -152,7 +197,7 @@ public final class AsOf {
+                 }
+             }
+             // Where the sheet as of the date is: now, a snapshot, or nowhere (an empty sheet).
+-            String source = today != null && !date.isBefore(today) ? "PUBLIC" : Snapshot.asOf(c, sheet, date);
++            String source = current || (today != null && !date.isBefore(today)) ? "PUBLIC" : Snapshot.asOf(c, sheet, date);
+             try (Statement st = c.createStatement()) {
+                 st.execute("CREATE SCHEMA " + schema);
+                 for (String[] t : Snapshot.tables(c)) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 00d9dfbb..47372654 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -836,6 +836,7 @@ public final class PersonController {
+         boolean fixed = false;
+         Map<Long, BigDecimal> figures = new java.util.LinkedHashMap<>();
+         ClaimController.Late late = ClaimController.late(c, sheet);
++        Map<Long, List<ShareController.Share>> shares = ShareController.bySheet(c, sheet);
+         for (ClaimController.Claim claim : claims) {
+             if (!ClaimController.counts(claim, holds)) {
+                 continue;
+@@ -852,11 +853,50 @@ public final class PersonController {
+             // earlier statement bound stays as it is): it no longer follows the sheet's today.
+             figure = ClaimController.withLate(figure, late, claim);
+             if (figure != null) {
+-                total = total.add(figure);
++                // As the rollup counts it: the figure less the parts others hold of it.
++                BigDecimal own = figure;
++                for (ShareController.Share share : shares.getOrDefault(claim.id(), List.of())) {
++                    if (share.personId() != personId) {
++                        own = own.subtract(ShareController.part(figure, share.share()));
++                    }
++                }
++                total = total.add(own);
+                 fixed = true;
+             }
+             figures.put(claim.id(), figure);
+         }
++        // Their parts of other people's counting claims shared with them, as the rollup counts them.
++        Map<Long, List<Hold>> allHolds = countingHoldsBySheet(c, sheet, today);
++        for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.claimsBySheet(c, sheet).entrySet()) {
++            if (e.getKey() == personId) {
++                continue;
++            }
++            for (ClaimController.Claim claim : e.getValue()) {
++                List<ShareController.Share> held = shares.getOrDefault(claim.id(), List.of());
++                if (held.stream().noneMatch(sh -> sh.personId() == personId)
++                        || !ClaimController.counts(claim, allHolds.getOrDefault(e.getKey(), List.of()))) {
++                    continue;
++                }
++                BigDecimal figure;
++                if (claim.due() != null) {
++                    figure = new BigDecimal(claim.due());
++                } else if (ClaimController.bound(claim)) {
++                    figure = claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
++                } else {
++                    figure = ClaimController.currentDue(c, sheet, claim.id());
++                }
++                figure = ClaimController.withLate(figure, late, claim);
++                if (figure == null) {
++                    continue;
++                }
++                for (ShareController.Share share : held) {
++                    if (share.personId() == personId) {
++                        total = total.add(ShareController.part(figure, share.share()));
++                        fixed = true;
++                    }
++                }
++            }
++        }
+         // As the screen shows it: n/a when the grade in force today has no rate today and no
+         // counting claim has a figure.
+         String shown = !fixed && !RateController.hasRate(c, sheet, grade, today)
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 4ec99bbf..d4bc7eb0 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -33,7 +33,7 @@ public final class SheetController {
+             }
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+-            ctx.json(view(c, id));
++            ctx.json(view(c, id, AsOf.preview(ctx)));
+         }
+     }
+ 
+@@ -109,13 +109,19 @@ public final class SheetController {
+     /** The sheet as the screen shows it: its id, its today, whether it is archived and its parent sheet
+      *  ("" when none; as it is now, even as of a date). */
+     static Map<String, Object> view(Connection c, String id) throws SQLException {
++        return view(c, id, null);
++    }
++
++    /** As {@link #view(Connection, String)}; with a {@code preview} date the descendants' figures are
++     *  worked out as if their today were that date, over their current records. */
++    static Map<String, Object> view(Connection c, String id, LocalDate preview) throws SQLException {
+         String parent;
+         try (Connection p = Database.primary().getConnection()) {
+             parent = SettingsController.parent(p, id);
+         }
+         return Map.of("id", id, "today", today(c, id).toString(), "archived", Archive.is(c, id),
+                 "parent", parent == null ? "" : parent, "descendants",
+-                descendants(id, Database.isAsOf() ? today(c, id) : null));
++                Database.isAsOf() ? descendants(id, today(c, id)) : descendants(id, null, preview));
+     }
+ 
+     /**
+@@ -130,10 +136,16 @@ public final class SheetController {
+      * sheet's own as of the date too (the screen's own are then left out).
+      */
+     static Map<String, Object> descendants(String id, LocalDate asOf) throws SQLException {
+-        return Database.now(() -> familyFigures(id, asOf));
++        return descendants(id, asOf, null);
++    }
++
++    /** As {@link #descendants(String, LocalDate)}; with a {@code preview} date (and no as-of date) each
++     *  descendant's figures are worked out over its current records as if its today were that date. */
++    static Map<String, Object> descendants(String id, LocalDate asOf, LocalDate preview) throws SQLException {
++        return Database.now(() -> familyFigures(id, asOf, preview));
+     }
+ 
+-    private static Map<String, Object> familyFigures(String id, LocalDate asOf) throws SQLException {
++    private static Map<String, Object> familyFigures(String id, LocalDate asOf, LocalDate preview) throws SQLException {
+         boolean withOwn = asOf != null;
+         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+         seen.add(id);
+@@ -163,7 +175,8 @@ public final class SheetController {
+         Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+         Map<String, Integer> statuses = new java.util.TreeMap<>();
+         for (String child : found) {
+-            Rollup.Snapshot s = asOf == null ? Rollup.snapshot(child) : AsOf.snapshot(child, asOf);
++            Rollup.Snapshot s = asOf != null ? AsOf.snapshot(child, asOf)
++                    : preview != null ? AsOf.previewSnapshot(child, preview) : Rollup.snapshot(child);
+             for (Rollup.Figures f : s.people().values()) {
+                 members.add(Map.of("due", f.due(), "overdue", ClaimController.money(f.overdue()),
+                         "keys", java.util.List.copyOf(f.keys()), "overdueCount", f.overdueCount()));
+@@ -197,6 +210,7 @@ public final class SheetController {
+             }
+         }
+         LocalDate date = asOf;
++        LocalDate preview = AsOf.preview(ctx);
+         ctx.json(Database.now(() -> {
+             boolean exists;
+             try (Connection p = Database.primary().getConnection();
+@@ -208,7 +222,8 @@ public final class SheetController {
+             }
+             Map<String, String> gradeDue = new java.util.TreeMap<>();
+             if (exists) {
+-                Rollup.Snapshot s = date == null ? Rollup.snapshot(other) : AsOf.snapshot(other, date);
++                Rollup.Snapshot s = date != null ? AsOf.snapshot(other, date)
++                        : preview != null ? AsOf.previewSnapshot(other, preview) : Rollup.snapshot(other);
+                 Map<String, java.math.BigDecimal> grades = new java.util.TreeMap<>();
+                 for (Rollup.Figures f : s.people().values()) {
+                     if (!f.retired() && f.grade() != null) {
