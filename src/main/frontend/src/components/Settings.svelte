@@ -50,6 +50,8 @@
   let reviewSlaChanged = $state(false);
   let proofKinds = $state(settings.proofKinds);
   let proofKindsChanged = $state(false);
+  let defaultGrade = $state(settings.defaultGrade);
+  let defaultGradeChanged = $state(false);
   let parent = $state(settings.parent);
   let parentChanged = $state(false);
   let cap = $state(capOn(session.today));
@@ -95,6 +97,7 @@
         escalateAfter: escalateAfterChanged ? escalateAfter : undefined,
         reviewSla: reviewSlaChanged ? reviewSla : undefined,
         proofKinds: proofKindsChanged ? proofKinds : undefined,
+        defaultGrade: defaultGradeChanged ? defaultGrade : undefined,
         fiscalStartMonth: fiscalStartMonthChanged ? fiscalStartMonth : undefined,
         parent: parentChanged ? parent : undefined,
         entryDate: entryDateChanged ? entryDate : undefined,
@@ -117,6 +120,7 @@
       escalateAfterChanged = false;
       reviewSlaChanged = false;
       proofKindsChanged = false;
+      defaultGradeChanged = false;
       fiscalStartMonthChanged = false;
       parentChanged = false;
       entryDateChanged = false;
@@ -258,6 +262,10 @@
       <input data-testid="setting-proof-kinds" placeholder="blank: none (e.g. receipt,photo)" bind:value={proofKinds} oninput={() => { error = ''; proofKindsChanged = true; }} onkeydown={() => { error = ''; proofKindsChanged = true; }} />
     </label>
     <label>
+      Default grade
+      <input data-testid="setting-default-grade" placeholder="blank: A" bind:value={defaultGrade} oninput={() => { error = ''; defaultGradeChanged = true; }} onkeydown={() => { error = ''; defaultGradeChanged = true; }} />
+    </label>
+    <label>
       Parent sheet
       <input data-testid="setting-parent" placeholder="blank: none" bind:value={parent} oninput={() => { error = ''; parentChanged = true; }} onkeydown={() => { error = ''; parentChanged = true; }} />
     </label>
@@ -346,6 +354,7 @@
 
   <p>Review SLA: <span data-testid="setting-review-sla-current">{fig(settings.reviewSla)}</span> (blank: none; a claim in review whose review day plus that many days is before today is review-late)</p>
   <p>Proof kinds: <span data-testid="setting-proof-kinds-current">{settings.proofKinds}</span> (blank: none; a claim due above the proof threshold needs a proof of each kind listed to be settled or approved)</p>
+  <p>Default grade: <span data-testid="setting-default-grade-current">{settings.defaultGrade}</span> (blank: A; the quick-add bar gives a new person it, and an import line with a blank grade takes it)</p>
   <p>Escalate after: <span data-testid="setting-escalate-after-current">{fig(settings.escalateAfter)}</span> (blank: off; reminding a claim whose previous reminder was at least that many days before today escalates it, once per claim)</p>
 
   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>

@@ -42,7 +42,9 @@ import java.util.regex.Pattern;
  * every open period whose to-date plus the grace days is before the new today is closed. The pot (two
  * decimals; blank is none; not dated): each member of a balanced pool is shown a cut of it. The fiscal
  * year start month (1 to 12; 1 unless set; not dated; audited as key=fiscal-start-month): a fiscal year
- * runs twelve months from it and is named FY&lt;yyyy&gt; by the calendar year its first day falls in. The permission matrix (not dated): for each of open, settle, void, reassign, close and
+ * runs twelve months from it and is named FY&lt;yyyy&gt; by the calendar year its first day falls in. The default grade (one of the grades; blank is A; not dated; audited as
+ * key=default-grade): the grade the quick-add bar gives a new person and an import line with a blank grade
+ * takes; changing it changes no one. The permission matrix (not dated): for each of open, settle, void, reassign, close and
  * reopen, the roles that may take it, as a comma separated list (body {@code "permissions"}; audited
  * as key=perm-&lt;action&gt;); a blank entry keeps the standing rule (open, settle, void and close by
  * clerk and steward; reassign and reopen by steward).
@@ -303,6 +305,10 @@ public final class SettingsController {
             }
             proofKinds = String.join(",", kinds);
         }
+        String rawDefaultGrade = body == null || body.defaultGrade() == null ? null : body.defaultGrade().trim();
+        if (rawDefaultGrade != null && !rawDefaultGrade.isEmpty() && !GRADES.contains(rawDefaultGrade)) {
+            throw new BadRequestResponse("Enter the default grade as A, B or C, or leave it blank for A.");
+        }
         String rawParent = body == null || body.parent() == null ? null : body.parent().trim();
         String rawCap = body == null || body.cap() == null ? null : body.cap().trim();
         BigDecimal cap = null;
@@ -504,6 +510,14 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=proof-kinds",
                         "value=" + (proofKinds == null ? "" : proofKinds));
+            }
+            if (rawDefaultGrade != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
+                    ps.setString(1, rawDefaultGrade.isEmpty() ? null : rawDefaultGrade);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=default-grade", "value=" + rawDefaultGrade);
             }
             if (rawParent != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
@@ -927,6 +941,21 @@ public final class SettingsController {
         return v.isEmpty() ? List.of() : List.of(v.split(","));
     }
 
+    /** The grade a new person takes when none is given: the sheet's default grade, A when blank. */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        String set = defaultGradeString(c, sheet);
+        return set.isEmpty() ? "A" : set;
+    }
+
+    private static String defaultGradeString(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Objects.requireNonNullElse(rs.getString(1), "") : "";
+            }
+        }
+    }
+
     private static String proofKindsString(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
@@ -1074,7 +1103,7 @@ public final class SettingsController {
                 dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
                 potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet), alertThresholdString(c, sheet),
                 Objects.toString(escalateAfter(c, sheet), ""), Objects.toString(reviewSla(c, sheet), ""),
-                proofKindsString(c, sheet));
+                proofKindsString(c, sheet), defaultGradeString(c, sheet));
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
@@ -1112,7 +1141,7 @@ public final class SettingsController {
             String proofThreshold, Map<String, String> permissions, String graceDays, String noteThreshold,
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
-            String escalateAfter, String reviewSla, String proofKinds) {
+            String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -1126,7 +1155,7 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
             String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold,
-            String escalateAfter, String reviewSla, String proofKinds) {
+            String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
     }
 
     /** A value recorded from a date; a blank value is "". */

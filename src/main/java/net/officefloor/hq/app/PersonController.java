@@ -237,7 +237,7 @@ public final class PersonController {
 
     /**
      * POST /api/sheets/{id}/people/import — body {@code {"text": ...}}: lines of
-     * {@code name,grade,terms,contact} (the last two may be absent or blank; blank lines skipped).
+     * {@code name,grade,terms,contact} (the last two may be absent or blank; a blank grade is the sheet's default grade; blank lines skipped).
      * Every line is checked first with the person form's rules, and a name or contact repeated within
      * the paste is refused too; one failing line refuses the whole import, which then adds and writes
      * nothing. A line whose name matches a person on the sheet (by name or alias) updates them as the
@@ -254,6 +254,7 @@ public final class PersonController {
             List<Long> matched = new ArrayList<>(); // per line: the person it updates, null when it adds
             try (Connection c = Database.dataSource().getConnection()) {
                 SheetController.today(c, sheet); // 404 when the sheet does not exist
+                String defaultGrade = SettingsController.defaultGrade(c, sheet);
                 Set<String> names = new java.util.HashSet<>();
                 Set<Long> updating = new java.util.HashSet<>();
                 Set<String> contacts = new java.util.HashSet<>();
@@ -268,7 +269,8 @@ public final class PersonController {
                         if (parts.length < 2) {
                             throw new BadRequestResponse("Enter the line as name,grade,terms,contact.");
                         }
-                        PersonRequest p = valid(new PersonRequest(parts[0], parts[1], null, "",
+                        String grade = parts[1].isBlank() ? defaultGrade : parts[1];
+                        PersonRequest p = valid(new PersonRequest(parts[0], grade, null, "",
                                 parts.length > 2 ? parts[2] : "", parts.length > 3 ? parts[3] : "", null, null));
                         Object[] found = findByNameOrAlias(c, sheet, p.name());
                         Long personId = found == null ? null : (Long) found[0];

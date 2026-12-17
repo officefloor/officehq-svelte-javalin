@@ -6,7 +6,7 @@
 // (clerk, the default for any name, steward, or viewer, who can change nothing). The policy date (blank: the sheet's today)
 // decides how a claim's live figures round: before it half up, on or after it half to even.
 import { getJson, postJson } from './api/http';
-import type { Grade } from './people.svelte';
+import { GRADES, type Grade } from './people.svelte';
 
 // The settings that carry a figure are dated: each value is recorded from a from-date, and the
 // value in force on a date is the one with the latest from-date on or before it; before every
@@ -69,7 +69,10 @@ export type Settings = { clerkLimit: string | null; floor: string; terms: number
   /** The proof kinds (a comma separated list of receipt and photo, not dated); '' when blank (none).
    *  While set, a claim due above the proof threshold needs a proof of each listed kind to be
    *  settled or approved. */
-  proofKinds: string };
+  proofKinds: string;
+  /** The default grade (one of the grades, not dated); '' when blank (A). The quick-add bar gives a
+   *  new person it, and an import line with a blank grade takes it; changing it changes no one. */
+  defaultGrade: string };
 
 /** The kinds a proof can be; a proof added with none chosen is a receipt. */
 export const PROOF_KINDS = ['receipt', 'photo'] as const;
@@ -85,7 +88,7 @@ export const DEFAULT_TERMS = 14;
 
 export const DEFAULT_LATE_PCT = '0.00';
 
-export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', reviewSla: '', proofKinds: '' });
+export const settings = $state<Settings>({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', reviewSla: '', proofKinds: '', defaultGrade: '' });
 
 const MONEY = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const DAYS = /^\d{1,5}$/;
@@ -116,6 +119,7 @@ function apply(s: Settings): void {
   settings.escalateAfter = s.escalateAfter ?? '';
   settings.reviewSla = s.reviewSla ?? '';
   settings.proofKinds = s.proofKinds ?? '';
+  settings.defaultGrade = s.defaultGrade ?? '';
 }
 
 /** The fiscal year (FY<yyyy>) the date (YYYY-MM-DD) falls in, by the sheet's fiscal year start month. */
@@ -221,14 +225,14 @@ export async function loadSettings(sheet: string): Promise<void> {
 
 /** Forget the settings shown (no sheet loaded). */
 export function clearSettings(): void {
-  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', reviewSla: '', proofKinds: '' });
+  apply({ clerkLimit: null, floor: DEFAULT_FLOOR, terms: DEFAULT_TERMS, latePct: DEFAULT_LATE_PCT, roles: [], policyDate: '', periodNumberingFrom: '', gradeTerms: {}, cap: '', history: {}, permissions: noPermissions(), graceDays: '', entryDate: '', pot: '', parent: '', fiscalStartMonth: 1, alertThreshold: '', escalateAfter: '', reviewSla: '', proofKinds: '', defaultGrade: '' });
 }
 
 /** Save the settings given (a key left undefined is left as it is): a blank clerk limit removes
  *  it; the floor must be an amount; the terms a whole number of days. */
-export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string },
+export async function saveSettings(sheet: string, changed: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; parent?: string; fiscalStartMonth?: string },
   from: Partial<Record<DatedKey, string>> = {}): Promise<void> {
-  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; parent?: string; fiscalStartMonth?: string; from?: Partial<Record<DatedKey, string>> } = {};
+  const body: { gradeGrace?: Partial<Record<Grade, string>>; clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Partial<Record<Grade, string>>; cap?: string; rounding?: string; proofThreshold?: string; gradeProofThreshold?: Partial<Record<Grade, string>>; noteThreshold?: string; reviewThreshold?: string; permissions?: Partial<Record<PermissionAction, string>>; graceDays?: string; entryDate?: string; pot?: string; alertThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; parent?: string; fiscalStartMonth?: string; from?: Partial<Record<DatedKey, string>> } = {};
   if (changed.clerkLimit !== undefined) {
     const v = changed.clerkLimit.trim();
     if (v && !MONEY.test(v)) throw new Error('Enter the clerk limit as an amount of 0.00 or more, with up to two decimals.');
@@ -355,6 +359,11 @@ export async function saveSettings(sheet: string, changed: { gradeGrace?: Partia
       throw new Error('Enter the proof kinds as a comma separated list of receipt and photo, or leave it blank for none.');
     }
     body.proofKinds = v;
+  }
+  if (changed.defaultGrade !== undefined) {
+    const v = changed.defaultGrade.trim();
+    if (v && !(GRADES as readonly string[]).includes(v)) throw new Error('Enter the default grade as A, B or C, or leave it blank for A.');
+    body.defaultGrade = v;
   }
   if (changed.parent !== undefined) {
     const v = changed.parent.trim();

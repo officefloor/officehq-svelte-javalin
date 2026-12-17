@@ -13,12 +13,10 @@ import io.javalin.http.Context;
 /**
  * The quick-add bar: a name and an amount make a DRAFT claim for the named person (matched as
  * names are, trimmed and without regard to case, by their name or an alias), dated the sheet's entry date (while set) or else its today, with an empty note. A
- * name not on the sheet adds the person first, with grade A. The person and claim rules all apply,
+ * name not on the sheet adds the person first, with the sheet's default grade (A when blank). The person and claim rules all apply,
  * and the whole quick-add is one change: a refusal adds no person and writes nothing.
  */
 public final class QuickAddController {
-
-    private static final String NEW_GRADE = "A";
 
     private QuickAddController() {
     }
@@ -31,8 +29,12 @@ public final class QuickAddController {
         String sheet = ctx.pathParam("id").trim();
         String user = Audit.user(ctx);
         QuickAddRequest body = ctx.bodyAsClass(QuickAddRequest.class);
+        String newGrade;
+        try (Connection c = Database.dataSource().getConnection()) {
+            newGrade = SettingsController.defaultGrade(c, sheet);
+        }
         PersonController.PersonRequest who = PersonController.valid(
-                new PersonController.PersonRequest(body == null ? null : body.name(), NEW_GRADE, null, null, null, null, null, null));
+                new PersonController.PersonRequest(body == null ? null : body.name(), newGrade, null, null, null, null, null, null));
         // Its own lock and snapshots (not Rollup.tracked), so a new person's ROLLUP line falls
         // between PERSON_ADDED and CLAIM_ADDED, as it would for the two forms used one after the other.
         synchronized (Rollup.lock(sheet)) {
@@ -104,7 +106,7 @@ public final class QuickAddController {
                 }
             }
             if (added) {
-                Audit.change("PERSON_ADDED", sheet, user, "name=" + personName, "grade=" + NEW_GRADE);
+                Audit.change("PERSON_ADDED", sheet, user, "name=" + personName, "grade=" + who.grade());
                 // A draft claim moves no figure, so the figures now are those the new person made.
                 Rollup.Snapshot afterPerson = Rollup.snapshot(sheet);
                 Rollup.record(ctx, sheet, before, afterPerson);
