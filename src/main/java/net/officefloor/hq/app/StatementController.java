@@ -1,0 +1,149 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * A person's statement. Taking one records their due-total at that moment and binds each of their
+ * claims that counts (OPEN or SETTLED) to the figure it has then: a settled claim's frozen due, a
+ * claim already bound its bound figure, otherwise its amount at the rate of the person's grade in
+ * force on the claim's date. From then on the claim shows and totals that figure, whatever later
+ * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
+ * does not count is left unbound (live again).
+ *
+ * <p>The due-total is the sum of the counting claims' figures; n/a when the person's grade has no
+ * rate on the sheet's today and no claim keeps a frozen or bound figure. The STATEMENT line is
+ * {@code name=<name> due-total=<due-total> claims=<count of counting claims>}.
+ */
+public final class StatementController {
+
+    private StatementController() {
+    }
+
+    /** POST /api/sheets/{id}/people/{personId}/statement — take the person's statement. */
+    public static void take(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("sheet id required");
+        }
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Map<String, Object> result = Database.transaction(c -> {
+            LocalDate today = SheetController.today(c, sheet);
+            String name;
+            String grade;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such person on this sheet");
+                    }
+                    name = rs.getString(1);
+                    grade = rs.getString(2);
+                }
+            }
+            record Bind(long id, boolean stated, BigDecimal figure) {
+            }
+            List<Bind> binds = new ArrayList<>();
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            boolean kept = false; // a claim keeps a frozen or bound figure
+            int counting = 0;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct FROM claim c "
+                            + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = ? AND r.from_key = ("
+                            + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = ? "
+                            + "AND r2.from_key <= c.claim_date) "
+                            + "WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.id FOR UPDATE")) {
+                ps.setString(1, grade);
+                ps.setString(2, grade);
+                ps.setString(3, sheet);
+                ps.setLong(4, personId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String status = rs.getString(2);
+                        if (!status.equals("OPEN") && !status.equals("SETTLED")) {
+                            binds.add(new Bind(rs.getLong(1), false, null));
+                            continue;
+                        }
+                        BigDecimal settled = rs.getBigDecimal(4);
+                        BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
+                        BigDecimal figure = settled != null ? settled
+                                : bound != null ? bound
+                                : ClaimController.due(rs.getBigDecimal(3), rs.getBigDecimal(7));
+                        if (settled != null || bound != null) {
+                            kept = true;
+                        }
+                        if (figure != null) {
+                            total = total.add(figure);
+                        }
+                        counting++;
+                        binds.add(new Bind(rs.getLong(1), true, figure));
+                    }
+                }
+            }
+            String dueTotal = kept || hasRate(c, sheet, grade, today) ? total.toPlainString() : "n/a";
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
+                for (Bind b : binds) {
+                    ps.setBoolean(1, b.stated());
+                    ps.setBigDecimal(2, b.figure());
+                    ps.setLong(3, b.id());
+                    ps.setString(4, sheet);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ? "
+                            + "WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, dueTotal);
+                ps.setDate(2, Date.valueOf(today));
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            PersonController.Person person = PersonController.find(c, sheet, personId);
+            List<ClaimController.Claim> claims = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        claims.add(ClaimController.claim(rs));
+                    }
+                }
+            }
+            Audit.recordAndCommit(c, Audit.change("STATEMENT", sheet, user,
+                    "name=" + name, "due-total=" + dueTotal, "claims=" + counting));
+            return Map.of("person", person, "claims", claims);
+        });
+        ctx.json(result);
+    }
+
+    /** Whether the grade has a rate in force on the date. */
+    private static boolean hasRate(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM rate WHERE sheet_id = ? AND grade = ? AND from_key <= ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+}

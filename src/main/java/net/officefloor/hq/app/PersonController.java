@@ -27,7 +27,34 @@ public final class PersonController {
     private PersonController() {
     }
 
-    record Person(long id, String name, String grade, int version) {
+    record Person(long id, String name, String grade, int version,
+            int statementCount, // how many statements have been taken
+            String statedTotal, // the last statement's due-total; null before the first
+            String statementDate) { // the sheet's today when the last statement was taken
+    }
+
+    private static final String COLUMNS =
+            "id, name, grade, version, statement_count, stated_total, statement_date FROM person";
+
+    private static Person person(ResultSet rs) throws SQLException {
+        java.sql.Date date = rs.getDate(7);
+        return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5),
+                rs.getString(6), date == null ? null : date.toLocalDate().toString());
+    }
+
+    /** The person as the store holds them now; refused when there is no such person. */
+    static Person find(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COLUMNS + " WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such person on this sheet");
+                }
+                return person(rs);
+            }
+        }
     }
 
     /** GET /api/sheets/{id}/people — every person on the sheet, in the order added. */
@@ -37,11 +64,11 @@ public final class PersonController {
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
+                     "SELECT " + COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    people.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)));
+                    people.add(person(rs));
                 }
             }
         }
@@ -70,7 +97,7 @@ public final class PersonController {
                 }
                 Audit.recordAndCommit(c, Audit.change("PERSON_ADDED", sheet, user,
                         "name=" + f.name(), "grade=" + f.grade()));
-                return new Person(id, f.name(), f.grade(), 1);
+                return new Person(id, f.name(), f.grade(), 1, 0, null, null);
             }
         });
         ctx.status(201).json(person);
@@ -116,9 +143,10 @@ public final class PersonController {
                     throw new HttpResponseException(412, STALE);
                 }
             }
+            Person after = find(c, sheet, personId);
             Audit.recordAndCommit(c, Audit.change("PERSON_EDITED", sheet, user,
                     "name=" + f.name(), "grade=" + f.grade()));
-            return new Person(personId, f.name(), f.grade(), version + 1);
+            return after;
         });
         ctx.json(saved);
     }

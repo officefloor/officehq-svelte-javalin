@@ -9,7 +9,11 @@
   // again re-reads the list from the store.
   let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
 
-  type Person = { id: number; name: string; grade: Grade; version: number };
+  type Person = { id: number; name: string; grade: Grade; version: number;
+    statementCount: number; // how many statements have been taken
+    statedTotal: string | null; // the last statement's due-total; null before the first
+    statementDate: string | null; // the sheet's today when the last statement was taken
+  };
 
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
@@ -21,6 +25,10 @@
   let formGrade = $state<Grade>('A');
   let formError = $state('');
   let saving = $state(false);
+  // The error of the last statement taken on a person, by person id.
+  let personErrors = $state<Record<number, string>>({});
+  // People with a statement still waiting for its answer; a second press meanwhile is ignored.
+  const stating = new Set<number>();
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
   const claimsBase = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
@@ -53,7 +61,7 @@
       let frozen = false;
       for (const c of claimsByPerson.get(p.id) ?? []) {
         if (!counts(c)) continue;
-        if (c.status === 'SETTLED' && c.due !== null) frozen = true;
+        if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;
         sum += claimDueCents(c, gradeRates) ?? 0;
       }
       by.set(p.id, rates.get(p.grade) === undefined && !frozen ? null : sum);
@@ -75,6 +83,28 @@
     else claims = [saved, ...claims];
   }
 
+  async function takeStatement(person: Person): Promise<void> {
+    if (stating.has(person.id)) return;
+    stating.add(person.id);
+    const path = base;
+    delete personErrors[person.id];
+    try {
+      const result = await postJson<{ person: Person; claims: Claim[] }>(`${path}/${person.id}/statement`, {});
+      if (path !== base) return;
+      // The statement does not change the person's version, so an open editor stays valid.
+      people = people.map((p) => (p.id === result.person.id ? result.person : p));
+      const fresh = new Map(result.claims.map((c) => [c.id, c]));
+      claims = [
+        ...result.claims.filter((c) => !claims.some((k) => k.id === c.id)),
+        ...claims.map((c) => fresh.get(c.id) ?? c),
+      ].sort((a, b) => b.id - a.id);
+    } catch {
+      if (path === base) personErrors[person.id] = 'The statement could not be taken.';
+    } finally {
+      stating.delete(person.id);
+    }
+  }
+
   $effect(() => {
     const path = base;
     const claimsPath = claimsBase;
@@ -85,6 +115,7 @@
     claims = [];
     rateList = [];
     listError = '';
+    personErrors = {};
     resetForm();
     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath)])
       .then(([list, claimList, rateRows]) => {
@@ -208,7 +239,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each people as person (person.id)}
@@ -217,8 +248,13 @@
           <td data-testid="person-grade">{person.grade}</td>
           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
+          <td data-testid="person-statement-count">{person.statementCount}</td>
+          <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+          <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
+            <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
+            {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
             <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} onsaved={claimSaved} />

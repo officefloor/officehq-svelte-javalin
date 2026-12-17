@@ -7,6 +7,8 @@
     number: number | null; // given when opened; none for a draft or a voided claim
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
     openedBy: string | null; // the user who opened it; none for a draft; a voided claim keeps it
+    stated: boolean; // bound to a figure by its person's last statement
+    statedDue: string | null; // the figure it was bound to; null when unbound or it had none
   };
 
   /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
@@ -15,12 +17,13 @@
   }
 
   /**
-   * A claim's due in cents: the one frozen when it was settled, otherwise its amount at the rate of
-   * the person's grade in force on the claim's date (`rates` are that grade's rates); null (n/a)
-   * when neither is there.
+   * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
+   * last statement bound it to, otherwise its amount at the rate of the person's grade in force on
+   * the claim's date (`rates` are that grade's rates); null (n/a) when none is there.
    */
   export function claimDueCents(claim: Claim, rates: Rate[]): number | null {
     if (claim.due !== null) return cents(claim.due);
+    if (claim.stated && claim.statedDue !== null) return cents(claim.statedDue);
     const rate = rates.length === 0 ? undefined : rateOn(rates, rates[0].grade, claim.date);
     return rate === undefined ? null : dueCents(cents(claim.amount), rate);
   }
@@ -165,6 +168,7 @@
       <span data-testid="claim-due">{dueOf(claim)}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>
+      <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
