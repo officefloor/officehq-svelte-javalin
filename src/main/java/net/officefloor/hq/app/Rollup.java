@@ -167,7 +167,7 @@ public final class Rollup {
     static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
         Map<Long, BigDecimal> byPerson = new LinkedHashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -348,7 +348,7 @@ public final class Rollup {
         Map<Long, Acc> people = new LinkedHashMap<>();
         Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

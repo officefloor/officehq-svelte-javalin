@@ -21,8 +21,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * People on a sheet: each has a name and a grade (A, B or C). They are listed in the order they
- * were added.
+ * People on a sheet: each has a name and a grade (A, B or C). They are listed by their position
+ * ({@code list_position}): a new person goes to the end, and moving a person up or down swaps them
+ * with the one above or below ({@link #move}).
  *
  * <p>A person's grade is dated ({@code person_grade}): the first grade they were given applies from
  * the beginning of time, and each save records the form's grade from its from-date (the sheet's
@@ -291,14 +292,14 @@ public final class PersonController {
         }
     }
 
-    /** GET /api/sheets/{id}/people — every person on the sheet, in the order added. */
+    /** GET /api/sheets/{id}/people — every person on the sheet, in list order (by position). */
     public static void list(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
         List<Person> people = new ArrayList<>();
         try (Connection c = Database.read(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT " + COLUMNS + " WHERE sheet_id = ? ORDER BY id")) {
+                     "SELECT " + COLUMNS + " WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -345,7 +346,8 @@ public final class PersonController {
         requireNameFree(c, sheet, name, null);
         requireContactFree(c, sheet, contact, null);
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, added_on, contact) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO person (sheet_id, name, grade, terms, added_on, contact, list_position) VALUES (?, ?, ?, ?, ?, ?, "
+                        + "(SELECT COALESCE(MAX(q.list_position), 0) + 1 FROM person q WHERE q.sheet_id = ?))",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setString(2, name);
@@ -353,6 +355,7 @@ public final class PersonController {
             ps.setObject(4, terms, java.sql.Types.INTEGER);
             ps.setDate(5, java.sql.Date.valueOf(SheetController.today(c, sheet)));
             ps.setString(6, contact);
+            ps.setString(7, sheet); // a new person goes to the end of the list
             executeUnique(ps);
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -628,7 +631,7 @@ public final class PersonController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             List<Long> ordered = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id FROM person WHERE sheet_id = ? ORDER BY id FOR UPDATE")) {
+                    "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -704,6 +707,68 @@ public final class PersonController {
             return after;
         });
         ctx.json(retired);
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/move {direction: up|down} — swap the person with the one
+     * above or below in the list (PERSON_MOVED name=... position=..., their new position counting
+     * from 1). The top person cannot move up nor the bottom one down (422). Answers the list as it now
+     * is. It does not change the person's version: an open editor stays valid.
+     */
+    public static void move(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Object raw = ctx.bodyAsClass(Map.class).get("direction");
+        String direction = raw == null ? "" : raw.toString().trim();
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("direction must be up or down");
+        }
+        Database.transaction(c -> {
+            List<long[]> order = new ArrayList<>(); // {id, list_position}, in list order
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, list_position FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        order.add(new long[] {rs.getLong(1), rs.getLong(2)});
+                    }
+                }
+            }
+            int at = -1;
+            for (int i = 0; i < order.size(); i++) {
+                if (order.get(i)[0] == personId) {
+                    at = i;
+                }
+            }
+            if (at < 0) {
+                throw new NotFoundResponse("no such person on this sheet");
+            }
+            int to = direction.equals("up") ? at - 1 : at + 1;
+            if (to < 0 || to >= order.size()) {
+                throw new HttpResponseException(422, direction.equals("up")
+                        ? "the top person cannot move up" : "the bottom person cannot move down");
+            }
+            Person person = find(c, sheet, personId);
+            // Renumber the whole list 1..n with the two swapped, so ties and gaps cannot confuse the swap.
+            long[] moving = order.get(at);
+            order.set(at, order.get(to));
+            order.set(to, moving);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET list_position = ? WHERE id = ? AND sheet_id = ? AND list_position <> ?")) {
+                for (int i = 0; i < order.size(); i++) {
+                    ps.setLong(1, i + 1);
+                    ps.setLong(2, order.get(i)[0]);
+                    ps.setString(3, sheet);
+                    ps.setLong(4, i + 1);
+                    ps.executeUpdate();
+                }
+            }
+            Audit.recordAndCommit(c, List.of(Audit.change("PERSON_MOVED", sheet, user,
+                    "name=" + person.name(), "position=" + (to + 1))));
+            return null;
+        });
+        list(ctx);
     }
 
     /**

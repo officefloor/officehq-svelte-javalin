@@ -179,13 +179,16 @@ public final class TransferController {
     /** The person on the other sheet: added there on its today, statements starting at 0. */
     private static long copyPerson(Connection c, String sheet, String to, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact, added_on) "
-                        + "SELECT ?, name, grade, terms, contact, ? FROM person WHERE id = ? AND sheet_id = ?",
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, added_on, list_position) "
+                        + "SELECT ?, name, grade, terms, contact, ?, "
+                        + "(SELECT COALESCE(MAX(q.list_position), 0) + 1 FROM person q WHERE q.sheet_id = ?) "
+                        + "FROM person WHERE id = ? AND sheet_id = ?",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, to);
             ps.setDate(2, Date.valueOf(SheetController.today(c, to)));
-            ps.setLong(3, personId);
-            ps.setString(4, sheet);
+            ps.setString(3, to); // the person goes to the end of the other sheet's list
+            ps.setLong(4, personId);
+            ps.setString(5, sheet);
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

@@ -91,6 +91,8 @@
   // The retire-from date typed on each person's row (blank: the sheet's today), by person id.
   let retireDates = $state<Record<number, string>>({});
   const retiring = new Set<number>();
+  // People with a move up or down under way, by person id.
+  const moving = new Set<number>();
   // The people the signed-in user watches, by id (re-read on every load).
   let watched = $state<Set<number>>(new Set());
   const watchToggling = new Set<number>();
@@ -568,6 +570,8 @@
     bulkGraded = null;
     bulkGradeError = '';
     const ids = shownPeople.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    // Grading a person is the next action on their row: an error left there is gone.
+    for (const id of ids) delete personErrors[id];
     const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-grade`;
     const sheetPath = base;
     bulkGrading = true;
@@ -805,6 +809,28 @@
       if (path === base) personErrors[person.id] = 'The person could not be retired.';
     } finally {
       retiring.delete(person.id);
+    }
+  }
+
+  // Swap the person with the one above or below; the store answers the list in its new order.
+  // The top person cannot move up nor the bottom one down: refused with an error on the row.
+  async function move(person: Person, direction: 'up' | 'down'): Promise<void> {
+    if (moving.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    moving.add(person.id);
+    const path = base;
+    try {
+      const list = await postJson<Person[]>(`${path}/${person.id}/move`, { direction });
+      if (path !== base) return;
+      people = list;
+    } catch (e) {
+      if (path !== base) return;
+      if (e instanceof HttpError && e.status === 422)
+        personErrors[person.id] = direction === 'up' ? 'The top person cannot move up.' : 'The bottom person cannot move down.';
+      else personErrors[person.id] = 'The person could not be moved.';
+    } finally {
+      moving.delete(person.id);
     }
   }
 
@@ -1303,6 +1329,8 @@
           {/each}
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
+            <button type="button" data-testid="person-move-up" aria-label="Move {person.name} up" onclick={() => move(person, 'up')}>↑</button>
+            <button type="button" data-testid="person-move-down" aria-label="Move {person.name} down" onclick={() => move(person, 'down')}>↓</button>
             <input
               data-testid="person-statement-asof"
               placeholder="yyyy-mm-dd"
