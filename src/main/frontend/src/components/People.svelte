@@ -1042,7 +1042,7 @@
       if (path !== base) return;
       if (e instanceof HttpError && e.status === 403) personErrors[person.id] = 'Only a steward may transfer a person.';
       else if (e instanceof HttpError && e.status === 422) personErrors[person.id] = 'This person cannot be transferred there.';
-      else if (e instanceof HttpError && e.status === 409) personErrors[person.id] = 'Their name, an alias or their contact is already on that sheet.';
+      else if (e instanceof HttpError && e.status === 409) personErrors[person.id] = 'Their contact is already on that sheet, or their names match more than one person there.';
       else if (e instanceof HttpError && e.status === 404) personErrors[person.id] = 'No sheet has that id.';
       else personErrors[person.id] = 'The person could not be transferred.';
     } finally {

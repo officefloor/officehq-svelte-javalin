@@ -21,8 +21,16 @@ import java.util.Map;
 /**
  * Transferring a person to another sheet, named by id. A steward only (403); a retired person, or
  * this sheet's own id, is refused (422); another sheet that is archived (423) too — one whose id
- * was never used starts empty, as loading it would. A name, alias or contact of theirs already on the other sheet (as a name or an alias,
- * compared without regard to case; a contact exactly) refuses it (409).
+ * was never used starts empty, as loading it would. A contact of theirs already on the other sheet
+ * (exactly, someone other than the person they merge into) refuses it (409), as does a name or alias
+ * of theirs matching two different people there.
+ *
+ * <p>When their name or an alias is already on the other sheet (as a name or an alias, compared
+ * without regard to case), they are merged into that person exactly as a merge does: their claims
+ * come after the other's, their name and aliases become the other's aliases, bound figures are lost,
+ * and their grades, terms and contact are dropped (a retired person there refuses it, 422). The other
+ * sheet then writes PERSON_TRANSFERRED {@code name=<name> from=<sheet>} and PERSON_MERGED
+ * {@code from=<name> into=<name>} before its rollup lines.
  *
  * <p>The person arrives on the other sheet with every grade they were given (and its from-date),
  * their terms, contact, aliases and their claims' tags; their claims come with their status, dates,
@@ -80,7 +88,35 @@ public final class TransferController {
                 throw new HttpResponseException(423, "the other sheet is archived");
             }
             List<String> aliases = aliases(c, personId);
-            requireFree(c, to, person, aliases);
+            PersonController.Person match = match(c, to, person, aliases);
+            requireContactFree(c, to, person, match);
+
+            if (match != null) {
+                if (match.retired()) {
+                    throw new HttpResponseException(422, "a retired person cannot be merged");
+                }
+                copyClaims(c, sheet, to, personId, match.id());
+                List<String> names = new ArrayList<>(aliases);
+                names.add(person.name());
+                for (String alias : names) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+                        ps.setString(1, to);
+                        ps.setLong(2, match.id());
+                        ps.setString(3, alias);
+                        ps.executeUpdate();
+                    }
+                }
+                drop(c, personId);
+                List<String> lines = new ArrayList<>(Rollup.withLines(Audit.change("PERSON_TRANSFERRED", sheet, user,
+                        "name=" + person.name(), "to=" + to), c, sheet, user, beforeHere));
+                lines.addAll(Rollup.withLines(List.of(
+                        Audit.change("PERSON_TRANSFERRED", to, user, "name=" + person.name(), "from=" + sheet),
+                        Audit.change("PERSON_MERGED", to, user, "from=" + person.name(), "into=" + match.name())),
+                        c, to, user, beforeThere));
+                Audit.recordAndCommit(c, lines);
+                return match.id();
+            }
 
             long arrived = copyPerson(c, sheet, to, personId);
             copyGrades(c, to, personId, arrived);
@@ -143,30 +179,37 @@ public final class TransferController {
         return out;
     }
 
-    /** Refuse when the person's name, an alias or their contact is already on the other sheet. */
-    private static void requireFree(Connection c, String to, PersonController.Person person, List<String> aliases)
-            throws SQLException {
+    /**
+     * The person on the other sheet whose name or an alias is the person's name or an alias (as names
+     * are compared); null for none. Matching two different people there refuses it (409).
+     */
+    private static PersonController.Person match(Connection c, String to, PersonController.Person person,
+            List<String> aliases) throws SQLException {
         List<String> names = new ArrayList<>(aliases);
         names.add(0, person.name());
+        PersonController.Person match = null;
         for (String name : names) {
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?)"
-                            + " UNION ALL SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
-                ps.setString(1, to);
-                ps.setString(2, name);
-                ps.setString(3, to);
-                ps.setString(4, name);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        throw new ConflictResponse("the name " + name + " is already in use on the other sheet");
-                    }
-                }
+            PersonController.Person found = PersonController.findByName(c, to, name);
+            if (found == null) {
+                continue;
             }
+            if (match != null && match.id() != found.id()) {
+                throw new ConflictResponse("their names match more than one person on the other sheet");
+            }
+            match = found;
         }
+        return match;
+    }
+
+    /** Refuse when the person's contact is already on the other sheet, but for the person they merge into. */
+    private static void requireContactFree(Connection c, String to, PersonController.Person person,
+            PersonController.Person match) throws SQLException {
         if (person.contact() != null) {
-            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE sheet_id = ? AND contact = ?")) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT 1 FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?")) {
                 ps.setString(1, to);
                 ps.setString(2, person.contact());
+                ps.setLong(3, match == null ? -1 : match.id());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         throw new ConflictResponse("that contact is already in use on the other sheet");
