@@ -271,6 +271,12 @@
             ? 'You opened this claim, so another steward must approve it.'
             : e instanceof HttpError && e.status === 403 && action === 'resettle'
             ? 'Only a steward can re-settle a claim.'
+            : e instanceof HttpError && e.status === 403 && action === 'void' && claim.status === 'SETTLED'
+            ? 'Only a steward can void a settled claim.'
+            : e instanceof HttpError && e.status === 422 && action === 'void'
+            ? 'A settled claim can be voided only within 7 days of its settlement.'
+            : e instanceof HttpError && e.status === 403 && action === 'void'
+            ? 'Your role may not void a claim on this sheet.'
             : e instanceof HttpError && e.status === 403
             ? `Only a steward can ${action} a pending claim.`
             : e instanceof HttpError && e.status === 423

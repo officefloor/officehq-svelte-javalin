@@ -27,7 +27,9 @@ import java.util.regex.Pattern;
  * empty). Claims are listed newest first (a moved claim counts as its new person's newest). Amounts travel as strings with two decimals.
  *
  * <p>A claim has a status: it starts as DRAFT, can be opened (OPEN) and then settled (SETTLED);
- * a DRAFT, OPEN or PENDING claim can be voided (VOID). SETTLED and VOID are final. A status change that is
+ * a DRAFT, OPEN or PENDING claim can be voided (VOID); a steward may also void a SETTLED claim within 7 days of its
+ * settlement (its status log's SETTLED date) by the sheet's today — anyone else is refused (403), a later day (422) —
+ * its frozen figure leaves every total, it keeps its number and CLAIM_VOIDED ends {@code reversed=<frozen>}. VOID is final. A status change that is
  * not allowed is refused (409) and writes nothing.
  *
  * <p>Only a DRAFT claim can be edited; editing any other is refused (409) and writes nothing. To
@@ -343,7 +345,7 @@ public final class ClaimController {
         APPROVE(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
         REJECT(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
         RESETTLE(List.of("SETTLED"), "SETTLED", "CLAIM_RESETTLED"), // a steward re-freezes a settled claim
-        VOID(List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED");
+        VOID(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"); // SETTLED: a steward, within 7 days of settling
 
         final List<String> from;
         final String to;
@@ -523,6 +525,20 @@ public final class ClaimController {
             if (t == Transition.RESETTLE && !steward) {
                 throw new ForbiddenResponse("only a steward can re-settle a claim");
             }
+            // Voiding a settled claim: only a steward, and only within 7 days of its settlement
+            // (the date of its last SETTLED status log line) by the sheet's today.
+            boolean voidsSettled = t == Transition.VOID && "SETTLED".equals(current.status());
+            if (voidsSettled && !steward) {
+                throw new ForbiddenResponse("only a steward can void a settled claim");
+            }
+            if (voidsSettled) {
+                LocalDate settledOn = lastSettledOn(c, sheet, claimId);
+                LocalDate today = SheetController.today(c, sheet);
+                if (settledOn == null || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
+                    throw new HttpResponseException(422, "a settled claim can be voided only within "
+                            + VOID_SETTLED_DAYS + " days of its settlement");
+                }
+            }
             if (t == Transition.APPROVE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("the user who opened a claim cannot approve it");
             }
@@ -591,6 +607,9 @@ public final class ClaimController {
             if (t == Transition.RESETTLE) {
                 line += " old=" + (current.due() == null ? NA : current.due()) + " new=" + (frozen == null ? NA : frozen.toPlainString());
             }
+            if (voidsSettled) {
+                line += " reversed=" + (current.due() == null ? NA : current.due());
+            }
             if (t == Transition.REJECT) {
                 line += " reason=" + reason;
             }
@@ -607,6 +626,21 @@ public final class ClaimController {
             Audit.recordAndCommit(c, lines);
             return changed;
         });
+    }
+
+    /** How many days after its settlement a steward may still void a settled claim. */
+    private static final int VOID_SETTLED_DAYS = 7;
+
+    /** The date of a claim's last SETTLED status log line; null when it has none. */
+    private static LocalDate lastSettledOn(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED' ORDER BY id DESC LIMIT 1")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
+            }
+        }
     }
 
     /** The claim's proofs count. */
