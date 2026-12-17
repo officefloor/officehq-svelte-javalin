@@ -1,7 +1,9 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.Date;
@@ -39,7 +41,7 @@ public final class SheetController {
                 ps.setString(4, id);
                 ps.executeUpdate();
             }
-            ctx.json(view(id, today(c, id)));
+            ctx.json(view(id, today(c, id), archived(c, id)));
         }
     }
 
@@ -70,7 +72,70 @@ public final class SheetController {
             Audit.recordAndCommit(c, lines);
             return null;
         });
-        ctx.json(view(id, today));
+        boolean archived;
+        try (Connection c = Database.dataSource().getConnection()) {
+            archived = archived(c, id);
+        }
+        ctx.json(view(id, today, archived));
+    }
+
+    /**
+     * POST /api/sheets/{id}/archive — a steward archives the sheet: from then on everything stays
+     * visible and every change to it is refused ({@link #refuseArchived}). Anyone else is refused
+     * (403), and so is archiving a sheet already archived (409).
+     */
+    public static void archive(Context ctx) throws SQLException {
+        String id = sheetId(ctx);
+        String user = user(ctx);
+        LocalDate today = Database.transaction(c -> {
+            LocalDate t = today(c, id);
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, id, user))) {
+                throw new ForbiddenResponse("only a steward can archive the sheet");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE")) {
+                ps.setString(1, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("the sheet is archived");
+                }
+            }
+            Audit.recordAndCommit(c, Audit.change("SHEET_ARCHIVED", id, user));
+            return t;
+        });
+        ctx.json(view(id, today, true));
+    }
+
+    /**
+     * Before every change to a sheet (any POST under /api/sheets/{id}/ but the load and the bulk
+     * actions): refuse (409) a change to an archived sheet, before anything is read or written. A
+     * bulk action on an archived sheet goes through with every chosen claim refused instead.
+     */
+    public static void refuseArchived(Context ctx) throws SQLException {
+        if (!ctx.method().name().equals("POST")) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
+            return;
+        }
+        String id = ctx.pathParam("id").trim();
+        boolean archived;
+        try (Connection c = Database.dataSource().getConnection()) {
+            archived = archived(c, id);
+        }
+        if (archived) {
+            throw new ConflictResponse("the sheet is archived: nothing on it can be changed");
+        }
+    }
+
+    /** Whether the sheet is archived; false for a sheet not yet loaded. */
+    static boolean archived(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
     }
 
     /** The sheet's today: the date every date-dependent rule and default date uses. */
@@ -86,8 +151,8 @@ public final class SheetController {
         }
     }
 
-    private static Map<String, Object> view(String id, LocalDate today) {
-        return Map.of("id", id, "today", today.toString());
+    private static Map<String, Object> view(String id, LocalDate today, boolean archived) {
+        return Map.of("id", id, "today", today.toString(), "archived", archived);
     }
 
     private static String sheetId(Context ctx) {

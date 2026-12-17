@@ -13,7 +13,9 @@
   // Off when the screen is first opened; loading a sheet leaves it as it is.
   let showRetired = $state(false);
 
-  type Sheet = { id: string; today: string };
+  type Sheet = { id: string; today: string; archived: boolean };
+  // Whether the loaded sheet is archived: everything stays visible, every change is refused.
+  let archived = $state(false);
 
   function submitSignIn(event: SubmitEvent): void {
     event.preventDefault();
@@ -39,6 +41,7 @@
       if (ticket === loading) {
         session.sheetId = sheet.id;
         session.today = sheet.today;
+        archived = sheet.archived;
         todayInput = sheet.today;
         loaded++;
       }
@@ -58,9 +61,24 @@
     const ticket = ++loading;
     try {
       const sheet = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(session.sheetId)}/today`, { today });
-      if (ticket === loading && sheet.id === session.sheetId) session.today = sheet.today;
+      if (ticket === loading && sheet.id === session.sheetId) {
+        session.today = sheet.today;
+        archived = sheet.archived;
+      }
     } catch {
       if (ticket === loading) sheetError = "The sheet's today could not be changed.";
+    }
+  }
+
+  async function archiveSheet(): Promise<void> {
+    sheetError = '';
+    const id = session.sheetId;
+    const ticket = ++loading;
+    try {
+      const sheet = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/archive`, {});
+      if (ticket === loading && sheet.id === session.sheetId) archived = sheet.archived;
+    } catch {
+      if (ticket === loading) sheetError = 'The sheet could not be archived.';
     }
   }
 </script>
@@ -101,6 +119,10 @@
       </label>
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
+    <p>
+      Archived: <strong data-testid="sheet-archived">{archived ? 'yes' : 'no'}</strong>
+      <button type="button" data-testid="sheet-archive" onclick={archiveSheet}>Archive sheet</button>
+    </p>
 
     <label>
       <input type="checkbox" data-testid="show-retired" bind:checked={showRetired} />

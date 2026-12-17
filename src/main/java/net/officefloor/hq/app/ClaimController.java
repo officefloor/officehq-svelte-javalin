@@ -449,10 +449,11 @@ public final class ClaimController {
         }
         int refused = chosen.size() - ordered.size();
         List<Claim> changed = new ArrayList<>();
-        // A viewer's bulk action goes through with nothing done: every chosen claim is refused.
+        // A viewer's bulk action, or one on an archived sheet, goes through with nothing done:
+        // every chosen claim is refused.
         boolean viewer;
         try (Connection c = Database.dataSource().getConnection()) {
-            viewer = SettingsController.isViewer(c, sheet, user);
+            viewer = SettingsController.isViewer(c, sheet, user) || SheetController.archived(c, sheet);
         }
         if (viewer) {
             return new BulkOutcome(chosen.size(), changed);
