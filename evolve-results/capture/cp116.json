@@ -1,0 +1,72 @@
+{
+  "checkpoint": 116,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp116_import-upserts",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    113,
+    115
+  ],
+  "replaced_tests": [
+    "cp113_import-people.spec.ts::import people",
+    "cp113_import-people.spec.ts::import people scenario 1",
+    "cp113_import-people.spec.ts::import people scenario 3",
+    "cp115_nested-pools.spec.ts::nested pools scenario 1"
+  ],
+  "request": {
+    "spec": "An import line whose name matches a person on the sheet (by name or alias, as names are compared)\nnow updates that person instead of being refused: their grade is recorded from the sheet's today\nas the form would, and their terms and contact are set when the line gives them, writing\nPERSON_EDITED exactly as the form does. Other lines still add. An error on any line still means\nnothing is imported. Show how many were added and how many updated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn import line whose name matches a person on the sheet (by name or alias, as names are compared)\nnow updates that person instead of being refused: their grade is recorded from the sheet's today\nas the form would, and their terms and contact are set when the line gives them, writing\nPERSON_EDITED exactly as the form does. Other lines still add. An error on any line still means\nnothing is imported. Show how many were added and how many updated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "eaa44e5867ee0f144eb19a425fb5f794c3b35e3c",
+  "reset_sha": "",
+  "preagent_sha": "28ef54c4dba121f9b1dd9d31971b35b9038f9d3b",
+  "prev_sha": "28ef54c4dba121f9b1dd9d31971b35b9038f9d3b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0012742,
+    "input_tokens": 68,
+    "output_tokens": 12233,
+    "cache_read_tokens": 1546151,
+    "cache_creation_tokens": 55889,
+    "num_turns": 36,
+    "duration_ms": 493637,
+    "duration_api_ms": 157539,
+    "model": "claude-opus-5-5",
+    "session_id": "60fd4bb6-023d-4077-ae9b-58c655d873cb",
+    "stop_reason": "success",
+    "result_text": "Importing people now updates anyone already on the sheet instead of refusing the line, and all 4 Playwright scenarios pass under `bin/e2e`.\n\n**Server (`PersonController.importPeople`)**\n- Every line is still checked before anything is stored. If any line is refused (bad field, a name or contact given twice in the paste, a contact belonging to someone else), nothing is imported.\n- Lines are handled in paste order. A line whose name matches a person by name or alias (ignoring case) updates that person:\n  - **Grade:** recorded from the sheet's today, only if it differs from the grade currently in force, as the form does.\n  - **Terms and contact:** set only when the line gives them; a blank value keeps what's there.\n  - **Name:** stays as stored, so `ada` updates \"Ada\" and \"Ada\" is kept.\n  - **Audit:** writes `PERSON_EDITED name=\u2026 grade=\u2026`, adding `terms=` and `contact=` only when they changed, followed by the usual rollup lines.\n- Any other line adds a person as before. The response now carries `added`, `updated` and the people affected.\n\n**Front end (`People.svelte`)**\n- Next to \"Added\" there is now an \"Updated\" count (`data-testid=\"import-updated\"`). Both are cleared when the import is pressed again or the sheet changes.\n- Updated people replace their existing rows; new people are appended.\n\n**A second change you should know about:** scenario 3 transfers a person to `<sheet>-t`, a sheet nobody has loaded. The app refused that with a 404 (\"no sheet has that id\"), and the class comment described that refusal as intended. Since the spec expects the transfer to work, and AGENTS.md says an id never used is an empty sheet, `TransferController` now creates the target sheet the way loading it would. I updated the class comment to match. This is outside the import change, so check it's the behaviour you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0012742,
+        "num_turns": 36,
+        "duration_ms": 493637,
+        "duration_api_ms": 157539,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp116.agent.jsonl",
+  "agent_diff_file": "cp116.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

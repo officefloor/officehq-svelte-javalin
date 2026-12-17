@@ -1,0 +1,215 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index fa3572b1..e4c5ed7e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -80,6 +80,7 @@
+   let importText = $state('');
+   let importError = $state('');
+   let importAdded = $state<number | null>(null);
++  let importUpdated = $state<number | null>(null);
+   let importing = $state(false);
+   // The error of the last statement taken on a person, by person id.
+   let personErrors = $state<Record<number, string>>({});
+@@ -658,6 +659,7 @@
+     if (importing) return; // a second submit before the first has answered
+     importError = '';
+     importAdded = null;
++    importUpdated = null;
+     if (!importText.trim()) {
+       importError = 'Paste at least one line of name,grade,terms,contact.';
+       return;
+@@ -666,11 +668,16 @@
+     const sheetPath = base;
+     importing = true;
+     try {
+-      const result = await postJson<{ added: number; people: Person[] }>(path, { text: importText });
++      const result = await postJson<{ added: number; updated: number; people: Person[] }>(path, { text: importText });
+       if (sheetPath !== base) return;
+-      for (const p of result.people) if (!people.some((q) => q.id === p.id)) people.push(p);
++      for (const p of result.people) {
++        const i = people.findIndex((q) => q.id === p.id);
++        if (i >= 0) people[i] = p;
++        else people.push(p);
++      }
+       importText = '';
+       importAdded = result.added;
++      importUpdated = result.updated;
+     } catch (e) {
+       if (sheetPath !== base) return;
+       if (e instanceof HttpError && e.status === 409)
+@@ -985,6 +992,7 @@
+     pasteAdded = null;
+     importError = '';
+     importAdded = null;
++    importUpdated = null;
+     selectedClaims = {};
+     bulkResult = null;
+     bulkError = '';
+@@ -1201,6 +1209,7 @@
+     </label>
+     <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
+     {#if importAdded !== null}<span>Added <strong data-testid="import-added">{importAdded}</strong></span>{/if}
++    {#if importUpdated !== null}<span>Updated <strong data-testid="import-updated">{importUpdated}</strong></span>{/if}
+     {#if importError}<p data-testid="import-error">{importError}</p>{/if}
+   </form>
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 3f88c493..6faaffe3 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -394,14 +394,18 @@ public final class PersonController {
+         }
+     }
+ 
+-    record Imported(int added, List<Person> people) {
++    record Imported(int added, int updated, List<Person> people) {
+     }
+ 
+     /**
+      * POST /api/sheets/{id}/import-people {text} — lines of {@code name,grade,terms,contact} (the
+      * last two may be absent or blank; blank lines are skipped). Every line is checked with the
+      * person form's rules, and a name or contact given twice in the paste is refused; when any line
+-     * is refused nothing is stored. Otherwise each person is added in order, as the form adds them.
++     * is refused nothing is stored. Otherwise each line is taken in order: a line whose name matches
++     * a person on the sheet (by name or alias) updates that person as saving their form would —
++     * the grade recorded from the sheet's today, the terms and contact set when the line gives
++     * them, the name kept — with its PERSON_EDITED line; any other line adds a person, as the form
++     * adds them. Answers how many were added and how many updated, and those people.
+      */
+     public static void importPeople(Context ctx) throws SQLException {
+         String sheet = sheetId(ctx);
+@@ -438,19 +442,70 @@ public final class PersonController {
+         Imported result = Database.transaction(c -> {
+             Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
+             List<String> audit = new ArrayList<>();
+-            List<Person> added = new ArrayList<>();
++            List<Person> touched = new ArrayList<>();
++            int added = 0;
++            int updated = 0;
+             for (Fields f : lines) {
+-                Person p = insert(c, sheet, f.name(), f.grade(), f.terms(), f.contact());
+-                added.add(p);
+-                audit.addAll(Rollup.withLines(addedLine(sheet, user, p), c, sheet, user, before));
++                Person existing = findByName(c, sheet, f.name());
++                String line;
++                if (existing == null) {
++                    Person p = insert(c, sheet, f.name(), f.grade(), f.terms(), f.contact());
++                    touched.add(p);
++                    line = addedLine(sheet, user, p);
++                    added++;
++                } else {
++                    Person p = importUpdate(c, sheet, user, existing, f);
++                    touched.removeIf(q -> q.id() == p.id());
++                    touched.add(p);
++                    line = editedLine(sheet, user, existing, p);
++                    updated++;
++                }
++                audit.addAll(Rollup.withLines(line, c, sheet, user, before));
+                 before = Rollup.now(c, sheet);
+             }
+             Audit.recordAndCommit(c, audit);
+-            return new Imported(added.size(), added);
++            return new Imported(added, updated, touched);
+         });
+         ctx.status(201).json(result);
+     }
+ 
++    /**
++     * Update a person from an import line, as saving their form with the line's grade (from-date
++     * blank) would: their name is kept, their terms and contact are set only when the line gives
++     * them. Refused (409) when the contact is another person's on the sheet.
++     */
++    private static Person importUpdate(Connection c, String sheet, String user, Person stored, Fields f)
++            throws SQLException {
++        Integer terms = f.terms() != null ? f.terms() : stored.terms();
++        String contact = f.contact() != null ? f.contact() : stored.contact();
++        requireContactFree(c, sheet, contact, stored.id());
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person SET terms = ?, contact = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++            ps.setObject(1, terms, java.sql.Types.INTEGER);
++            ps.setString(2, contact);
++            ps.setLong(3, stored.id());
++            ps.setString(4, sheet);
++            ps.executeUpdate();
++        }
++        LocalDate today = SheetController.today(c, sheet);
++        if (!f.grade().equals(gradeOn(grades(c, stored.id()), today))) {
++            recordGrade(c, stored.id(), today, f.grade());
++        }
++        return find(c, sheet, stored.id());
++    }
++
++    /** The PERSON_EDITED record of a person saved: terms and contact only when they changed. */
++    private static String editedLine(String sheet, String user, Person before, Person after) {
++        List<String> fields = new ArrayList<>(List.of("name=" + after.name(), "grade=" + after.grade()));
++        if (!java.util.Objects.equals(before.terms(), after.terms())) {
++            fields.add("terms=" + (after.terms() == null ? "" : after.terms()));
++        }
++        if (!java.util.Objects.equals(before.contact(), after.contact())) {
++            fields.add("contact=" + (after.contact() == null ? "" : after.contact()));
++        }
++        return Audit.change("PERSON_EDITED", sheet, user, fields.toArray(String[]::new));
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId} {name, grade, gradeFrom, terms, version} — edit a person
+      * (terms: blank for none). The
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 0bcec0a8..8d89a4a7 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -5,7 +5,6 @@ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.HttpResponseException;
+-import io.javalin.http.NotFoundResponse;
+ import java.sql.Connection;
+ import java.sql.Date;
+ import java.sql.PreparedStatement;
+@@ -21,8 +20,8 @@ import java.util.Map;
+ 
+ /**
+  * Transferring a person to another sheet, named by id. A steward only (403); a retired person, or
+- * this sheet's own id, is refused (422); another sheet that was never loaded (404) or is archived
+- * (423) too. A name, alias or contact of theirs already on the other sheet (as a name or an alias,
++ * this sheet's own id, is refused (422); another sheet that is archived (423) too — one whose id
++ * was never used starts empty, as loading it would. A name, alias or contact of theirs already on the other sheet (as a name or an alias,
+  * compared without regard to case; a contact exactly) refuses it (409).
+  *
+  * <p>The person arrives on the other sheet with every grade they were given (and its from-date),
+@@ -72,9 +71,9 @@ public final class TransferController {
+             Rollup.Snapshot beforeThere;
+             if (sheet.compareTo(to) < 0) {
+                 beforeHere = Rollup.before(c, sheet);
+-                beforeThere = before(c, to);
++                beforeThere = before(c, to, user);
+             } else {
+-                beforeThere = before(c, to);
++                beforeThere = before(c, to, user);
+                 beforeHere = Rollup.before(c, sheet);
+             }
+             if (archived(c, to)) {
+@@ -107,12 +106,18 @@ public final class TransferController {
+         ctx.json(Map.of("transferred", personId, "to", to, "personId", newId));
+     }
+ 
+-    private static Rollup.Snapshot before(Connection c, String to) throws SQLException {
+-        try {
+-            return Rollup.before(c, to);
+-        } catch (NotFoundResponse e) {
+-            throw new NotFoundResponse("no sheet has that id");
++    /** The other sheet's snapshot, starting it empty (as loading it would) when its id was never used. */
++    private static Rollup.Snapshot before(Connection c, String to, String user) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "MERGE INTO sheet (id, created_by, today) KEY (id) "
++                        + "SELECT ?, ?, ? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
++            ps.setString(1, to);
++            ps.setString(2, user);
++            ps.setDate(3, java.sql.Date.valueOf(LocalDate.now()));
++            ps.setString(4, to);
++            ps.executeUpdate();
+         }
++        return Rollup.before(c, to);
+     }
+ 
+     private static boolean archived(Connection c, String sheet) throws SQLException {
