@@ -58,6 +58,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/clone", change(CloneController::cloneSheet));
             config.routes.post("/api/sheets/{id}/today", change(Rollup.tracked(SheetController::setToday)));
             config.routes.get("/api/sheets/{id}/search", AsOf.view(SearchController::search));
+            config.routes.get("/api/sheets/{id}/tree-people", AsOf.view(SearchController::treePeople));
             config.routes.get("/api/sheets/{id}/compare", AsOf.view(SheetController::compare));
             config.routes.get("/api/sheets/{id}/holidays", AsOf.view(HolidayController::get));
             config.routes.get("/api/sheets/{id}/grades", AsOf.view(GradeController::get));

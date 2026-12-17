@@ -36,9 +36,7 @@ public final class SearchController {
         }
         String q = ctx.queryParam("q");
         String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
-        List<String> sheets = new ArrayList<>();
-        sheets.add(sheet);
-        sheets.addAll(PersonController.treeOf(sheet).stream().filter(s -> !s.equals(sheet)).sorted().toList());
+        List<String> sheets = treeSheets(sheet);
         List<Hit> out = new ArrayList<>();
         for (String s : sheets) {
             Map<Long, List<String>> aliases = aliases(s);
@@ -51,6 +49,37 @@ public final class SearchController {
             }
         }
         ctx.json(out);
+    }
+
+    /** One line of the tree export. */
+    public record TreePerson(String sheet, String name, String grade, String dueTotal) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/tree-people — every person of the sheet's tree: the sheet's own first in
+     * list order, then the other sheets' by sheet id, with their grade and due-total as their sheet
+     * shows them.
+     */
+    public static void treePeople(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("A sheet id is required");
+        }
+        List<TreePerson> out = new ArrayList<>();
+        for (String s : treeSheets(sheet)) {
+            for (Rollup.Figures f : Rollup.snapshot(s).people().values()) {
+                out.add(new TreePerson(s, f.name(), f.grade(), f.due()));
+            }
+        }
+        ctx.json(out);
+    }
+
+    /** The sheet, then the other sheets of its tree by sheet id. */
+    private static List<String> treeSheets(String sheet) throws SQLException {
+        List<String> sheets = new ArrayList<>();
+        sheets.add(sheet);
+        sheets.addAll(PersonController.treeOf(sheet).stream().filter(s -> !s.equals(sheet)).sorted().toList());
+        return sheets;
     }
 
     private static boolean matches(String text, String needle) {

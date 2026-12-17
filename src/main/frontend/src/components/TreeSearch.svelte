@@ -1,7 +1,26 @@
 <script lang="ts">
   import { getJson } from '../api/http';
+  import { csvValue, downloadCsv } from '../csv';
 
   let { sheet }: { sheet: string } = $props();
+
+  type TreePerson = { sheet: string; name: string; grade: string; dueTotal: string };
+
+  let exportError = $state('');
+
+  // Download every person of the tree: this sheet's first in list order, then the other sheets'
+  // by sheet id.
+  async function exportTree(): Promise<void> {
+    exportError = '';
+    try {
+      const rows = await getJson<TreePerson[]>(`/api/sheets/${encodeURIComponent(sheet)}/tree-people`);
+      const lines = ['sheet,name,grade,due-total'];
+      for (const r of rows) lines.push([r.sheet, r.name, r.grade, r.dueTotal].map(csvValue).join(','));
+      downloadCsv(lines, `tree-${sheet}.csv`);
+    } catch (e) {
+      exportError = (e as Error).message;
+    }
+  }
 
   type Hit = { sheet: string; personId: number; name: string; dueTotal: string };
 
@@ -36,6 +55,8 @@
     <span>Found <strong data-testid="search-count">{hits === null ? '' : hits.length}</strong></span>
     {#if error}<p role="alert" data-testid="search-error">{error}</p>{/if}
   </form>
+  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree CSV</button>
+  {#if exportError}<p role="alert" data-testid="export-tree-error">{exportError}</p>{/if}
   {#if hits !== null}
     <ul>
       {#each hits as hit (`${hit.sheet}/${hit.personId}`)}
