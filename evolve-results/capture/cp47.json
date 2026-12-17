@@ -1,0 +1,64 @@
+{
+  "checkpoint": 47,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp47_person-period-figures",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3f659f3197c2f050de9474606ab7cdbb5594de71",
+  "reset_sha": "",
+  "preagent_sha": "b9d02bb0fe118a971f379ddcf9159cbb17aeecef",
+  "prev_sha": "b9d02bb0fe118a971f379ddcf9159cbb17aeecef",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7870796000000001,
+    "input_tokens": 36,
+    "output_tokens": 9256,
+    "cache_read_tokens": 782718,
+    "cache_creation_tokens": 55659,
+    "num_turns": 19,
+    "duration_ms": 224594,
+    "duration_api_ms": 101291,
+    "model": "claude-opus-5-5",
+    "session_id": "19a7ff77-eaff-439a-b5dd-862f520eee49",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a due-total for every period on the sheet. All 4 tests in `bin/e2e` pass.\n\n**How it works:**\n- **Open period:** a person's figure is worked out live from their counting claims dated in the period.\n- **Closing:** the server works out every current person's figure, stores it in a new table, and records the period's total as their sum. A person with no stored figure for a closed period (someone added later) shows `0.00`.\n- **Reopening:** the stored figures are deleted, so the period goes back to live figures.\n- **Period's own total:** the period row and the summary both now show the sum of the people's figures, so they always agree with the people rows.\n\n**What changed:**\n- **Database:** new migration `V34__period_person_total.sql`, a table of period id, person id and figure.\n- **`Rollup.java`:** the method that totalled a date range for the whole sheet is replaced by `dueBetweenByPerson`, which returns each person's figure (`0.00` for anyone with no claims in the range).\n- **`PeriodController.java`:** closing stores the people's figures, reopening deletes them, and the period list sends them back to the front end as `personTotals`. The `PERIOD_CLOSED` audit line is unchanged.\n- **Front end:** `People.svelte` adds a column per period with `data-testid=\"person-period-<name>-due-total\"`, and `Periods.svelte` has the new `personTotals` field on its period type.\n\nA person's period figures are not held to the sheet's cap, so for someone above the cap they can add up to more than their capped due-total. The request didn't mention the cap, so I left it that way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7870796000000001,
+        "num_turns": 19,
+        "duration_ms": 224594,
+        "duration_api_ms": 101291,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp47.agent.jsonl",
+  "agent_diff_file": "cp47.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
