@@ -23,6 +23,8 @@ import java.util.Map;
  * A pool is balanced when its members' shares total exactly 100.00, a retired
  * member's share counting as given. A membership may carry a from-date and a to-date (optional,
  * inclusive); a member whose dates do not include the sheet's today is left out entirely.
+ * A crew is also a pool under its name (worked out where the pools are shown), so a pool cannot
+ * take a crew's name.
  */
 public final class PoolController {
 
@@ -42,6 +44,9 @@ public final class PoolController {
         }
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // 404 when the sheet does not exist
+            if (CrewController.named(c, sheet, name)) {
+                throw new BadRequestResponse("There is already a crew named " + name + ".");
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO pool (sheet_id, name, by_user) VALUES (?, ?, ?)")) {
                 ps.setString(1, sheet);
@@ -56,6 +61,17 @@ public final class PoolController {
             }
             Audit.change("POOL_ADDED", sheet, by, "name=" + name);
             ctx.json(list(c, sheet));
+        }
+    }
+
+    /** Whether the sheet has a pool with the name. */
+    static boolean named(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM pool WHERE sheet_id = ? AND name = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 

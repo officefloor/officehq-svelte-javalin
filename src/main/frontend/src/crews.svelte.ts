@@ -1,9 +1,11 @@
 // The active sheet's crews: each has a unique name, a lead chosen from the people, and members,
 // other people of the sheet. A crew's due-total is the lead's and the members' due-totals added
-// up, a due-total of n/a skipped.
+// up, a due-total of n/a skipped. A crew is also a pool (see crewPool in pools.svelte.ts); a crew
+// and a pool never share a name.
 import { getJson, postJson } from './api/http';
 import { people, type Person } from './people.svelte';
 import { personDue } from './rates.svelte';
+import { pools } from './pools.svelte';
 
 export type CrewMember = { personId: number; name: string };
 export type Crew = { id: number; name: string; leadId: number; lead: string; members: CrewMember[] };
@@ -27,6 +29,7 @@ export async function addCrew(sheet: string, name: string, leadId: number | null
   const value = name.trim();
   if (!value) throw new Error("Enter the crew's name.");
   if (crews.list.some((c) => c.name === value)) throw new Error(`There is already a crew named ${value}.`);
+  if (pools.list.some((p) => p.name === value)) throw new Error(`There is already a pool named ${value}.`);
   if (leadId === null) throw new Error("Choose the crew's lead.");
   crews.list = await postJson<Crew[]>(base(sheet), { name: value, leadId });
 }

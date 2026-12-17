@@ -3,8 +3,10 @@
 // retired member's share counting as given. Each member of a balanced pool is shown a cut of the
 // pool's pot: the sheet's pot for a pool that is a member of none, otherwise its cut in the pool
 // above. A pool is a member of at most one pool, never contains itself, and a chain of pools is at
-// most three deep.
+// most three deep. A crew is also a pool (see {@link crewPool}), listed after the pools; a pool and
+// a crew never share a name.
 import { getJson, postJson } from './api/http';
+import { crews, personName, type Crew } from './crews.svelte';
 import { people, retired, covers } from './people.svelte';
 import { session } from './session.svelte';
 import { settings } from './settings.svelte';
@@ -37,9 +39,38 @@ export function memberKey(m: PoolMember): string {
 }
 
 const MAX_DEPTH = 3;
-export type Pool = { id: number; name: string; members: PoolMember[] };
+/** A pool; crewId is set on the pool a crew is (its id then is the crew's id negated). */
+export type Pool = { id: number; name: string; members: PoolMember[]; crewId?: number };
 
 export const pools = $state<{ list: Pool[] }>({ list: [] });
+
+/** The pool a crew is: under the crew's name, the lead and the members as its members (in that
+ *  order) at equal shares, 100.00 split as patrons' shares are: each rounded half to even to two
+ *  decimals, the remainder on the lead. */
+export function crewPool(crew: Crew): Pool {
+  const ids = [{ personId: crew.leadId, name: crew.lead }, ...crew.members];
+  const each = Number(divHalfEven(10000n, BigInt(ids.length)));
+  const shares = ids.map(() => each);
+  shares[0] += 10000 - each * ids.length;
+  return {
+    id: -crew.id,
+    crewId: crew.id,
+    name: crew.name,
+    members: ids.map((m, i) => ({
+      personId: m.personId,
+      poolId: null,
+      name: personName(m.personId, m.name),
+      share: formatCents(shares[i]),
+      from: null,
+      to: null
+    }))
+  };
+}
+
+/** Every pool of the sheet: the pools in the order added, then the crews' pools in the order added. */
+export function allPools(): Pool[] {
+  return [...pools.list, ...crews.list.map(crewPool)];
+}
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/pools`;
@@ -58,6 +89,7 @@ export async function addPool(sheet: string, name: string): Promise<void> {
   const value = name.trim();
   if (!value) throw new Error("Enter the pool's name.");
   if (pools.list.some((p) => p.name === value)) throw new Error(`There is already a pool named ${value}.`);
+  if (crews.list.some((c) => c.name === value)) throw new Error(`There is already a crew named ${value}.`);
   pools.list = await postJson<Pool[]>(base(sheet), { name: value });
 }
 
@@ -95,7 +127,7 @@ export async function addPoolMember(
 
 /** The pool that has pool `id` as a member, if any. */
 function parentOf(id: number): Pool | undefined {
-  return pools.list.find((p) => p.members.some((m) => m.poolId === id));
+  return allPools().find((p) => p.members.some((m) => m.poolId === id));
 }
 
 /** How many pools deep the chain below pool `id` goes, the pool itself counting one. */
@@ -225,7 +257,7 @@ export function formatCents(cents: number): string {
  *  a pool that shows no cuts (not balanced, or no pot) adds nothing. */
 export function personCutCents(personId: number): bigint {
   let sum = 0n;
-  for (const pool of pools.list) {
+  for (const pool of allPools()) {
     if (!pool.members.some((m) => m.personId === personId)) continue;
     sum += cutCents(pool)?.get(String(personId)) ?? 0n;
   }

@@ -53,6 +53,7 @@
       </li>
     {/each}
   </ul>
+  {#if pool.crewId === undefined}
   <form onsubmit={submit}>
     <label>
       Member
@@ -72,4 +73,7 @@
     <button type="submit" data-testid="pool-member-add" disabled={saving}>Add member</button>
     {#if error}<p role="alert" data-testid="pool-error">{error}</p>{/if}
   </form>
+  {:else}
+    <p>The crew {pool.name}: its lead and members at equal shares.</p>
+  {/if}
 </li>

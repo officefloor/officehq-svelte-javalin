@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { pools, addPool, cuts, memberKey } from '../pools.svelte';
+  import { allPools, addPool, cuts, memberKey } from '../pools.svelte';
   import { csvValue, downloadCsv } from '../csv';
   import PoolRow from './PoolRow.svelte';
 
@@ -13,7 +13,7 @@
   // member as pool:<name>, the cut as shown (empty when none).
   function exportPools(): void {
     const lines = ['pool,member,share,cut'];
-    for (const pool of pools.list) {
+    for (const pool of allPools()) {
       const cutOf = cuts(pool);
       for (const m of pool.members) {
         const member = m.poolId !== null ? `pool:${m.name}` : m.name;
@@ -48,7 +48,7 @@
   </form>
   <button type="button" data-testid="export-pools" onclick={exportPools}>Export pools CSV</button>
   <ul data-testid="pool-list">
-    {#each pools.list as pool (pool.id)}
+    {#each allPools() as pool (pool.id)}
       <PoolRow {sheet} {pool} />
     {/each}
   </ul>

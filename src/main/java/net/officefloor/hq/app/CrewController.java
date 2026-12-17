@@ -16,6 +16,8 @@ import java.util.Map;
  * The sheet's crews. A crew has a unique, non-blank name and a lead, a person of the sheet; its
  * members are other people of the sheet, each at most once, never the lead. A crew's due-total is
  * the lead's and the members' due-totals added up (worked out where the due-totals are shown).
+ * A crew is also a pool under its name, its lead and members at equal shares (worked out where the
+ * pools are shown), so a crew cannot take a pool's name.
  */
 public final class CrewController {
 
@@ -37,6 +39,9 @@ public final class CrewController {
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // 404 when the sheet does not exist
             String lead = personName(c, body.leadId(), sheet);
+            if (PoolController.named(c, sheet, name)) {
+                throw new BadRequestResponse("There is already a pool named " + name + ".");
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO crew (sheet_id, name, lead_id, by_user) VALUES (?, ?, ?, ?)")) {
                 ps.setString(1, sheet);
@@ -109,6 +114,17 @@ public final class CrewController {
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet);
             ctx.json(list(c, sheet));
+        }
+    }
+
+    /** Whether the sheet has a crew with the name. */
+    static boolean named(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM crew WHERE sheet_id = ? AND name = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 
