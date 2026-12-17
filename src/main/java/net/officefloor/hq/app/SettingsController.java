@@ -50,7 +50,9 @@ import java.util.regex.Pattern;
  * ({@link PeriodController#autoClose}). The entry date ({@code entry-date}: a date, blank for off, not dated) is,
  * while set, the default date of a new claim in place of the sheet's today ({@link #entryDefault}). The pot
  * ({@code pot}: an amount with up to two decimals, blank for none, not dated) is shared out as cuts among
- * the members of each balanced pool (worked out by the screen). The fiscal year start month ({@code fiscal-start-month}: 1 to 12, 1 unless set,
+ * the members of each balanced pool (worked out by the screen). The alert threshold ({@code alert-threshold}: an amount
+ * with up to two decimals, blank for off, not dated): a change that takes a person's due-total above it writes an ALERT
+ * line ({@link Rollup#lines}). The fiscal year start month ({@code fiscal-start-month}: 1 to 12, 1 unless set,
  * not dated) starts each fiscal year, named FY&lt;yyyy&gt; by the calendar year its first day falls in. The parent ({@code parent}: a sheet id, blank for
  * none, not dated) is the sheet whose rates a grade goes by on a date it has none in force on here ({@link Rates}). A role is assigned to a user name: {@code clerk} (the default for any
  * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
@@ -87,7 +89,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth) { // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold) { // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -173,6 +175,7 @@ public final class SettingsController {
             String numberingFrom = numbering == null ? "" : numbering.toString();
             Integer grace = graceDays(c, sheet);
             BigDecimal potValue = pot(c, sheet);
+            BigDecimal alert = alertThreshold(c, sheet);
             LocalDate entry = entryDate(c, sheet);
             List<Role> roles = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
@@ -200,7 +203,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet)));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert)));
         }
     }
 
@@ -223,6 +226,10 @@ public final class SettingsController {
         }
         if (key.equals("pot")) {
             setPot(ctx, sheet, user, text);
+            return;
+        }
+        if (key.equals("alert-threshold")) {
+            setAlertThreshold(ctx, sheet, user, text);
             return;
         }
         if (key.equals("fiscal-start-month")) {
@@ -445,6 +452,44 @@ public final class SettingsController {
     static String parentOf(Connection c, String sheet) throws SQLException {
         String p = Rates.parent(c, sheet);
         return p == null ? "" : p;
+    }
+
+    /** Save the alert threshold: an amount with up to two decimals, or blank for off. Not dated. */
+    private static void setAlertThreshold(Context ctx, String sheet, String user, String text) throws SQLException {
+        BigDecimal value;
+        if (text.isEmpty()) {
+            value = null;
+        } else if (LIMIT.matcher(text).matches()) {
+            value = new BigDecimal(text).setScale(2);
+        } else {
+            throw new BadRequestResponse("the alert threshold must be a number with up to two decimals, or blank for off");
+        }
+        String shown = value == null ? "" : ClaimController.money(value);
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, value);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=alert-threshold", "value=" + shown));
+            return null;
+        });
+        ctx.json(Map.of("key", "alert-threshold", "value", shown));
+    }
+
+    /** The sheet's alert threshold; null when blank (off). */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                BigDecimal v = rs.getBigDecimal(1);
+                return v == null ? null : v.setScale(2);
+            }
+        }
     }
 
     /** The sheet's pot; null when blank (none). */

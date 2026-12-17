@@ -34,7 +34,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -106,6 +106,10 @@
   // The pot ('' when none; bound by the owner): shared out as cuts among each balanced pool's members.
   let potInput = $state('');
   let potTouched = false;
+  // The alert threshold ('' when off): a change taking a person's due-total above it writes an ALERT line.
+  let alertThreshold = $state('');
+  let alertInput = $state('');
+  let alertTouched = false;
   // The parent sheet ('' when none; bound by the owner): a grade with no rate in force on a date here goes by its rates.
   let parentInput = $state('');
   let parentTouched = false;
@@ -172,6 +176,9 @@
     pot = '';
     potInput = '';
     potTouched = false;
+    alertThreshold = '';
+    alertInput = '';
+    alertTouched = false;
     parent = '';
     parentInput = '';
     parentTouched = false;
@@ -231,6 +238,8 @@
           if (!entryTouched) entryInput = entryDate;
           pot = s.pot ?? '';
           if (!potTouched) potInput = pot;
+          alertThreshold = s.alertThreshold ?? '';
+          if (!alertTouched) alertInput = alertThreshold;
           parent = s.parent ?? '';
           if (!parentTouched) parentInput = parent;
           permissions = { ...(s.permissions ?? {}) };
@@ -327,6 +336,11 @@
       settingsError = 'Type the pot as a number with up to two decimals, or leave it blank for none.';
       return;
     }
+    const alertValue = alertInput.trim();
+    if (alertValue !== '' && !LIMIT.test(alertValue)) {
+      settingsError = 'Type the alert threshold as a number with up to two decimals, or leave it blank for off.';
+      return;
+    }
     for (const a of ACTIONS) {
       const v = (permInput[a] ?? '').trim();
       if (v !== '' && !v.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
@@ -368,6 +382,7 @@
     if (fiscalValue !== '' && (fiscalTouched || Number(fiscalValue) !== fiscalStartMonth)) changes.push({ key: 'fiscal-start-month', value: fiscalValue });
     if (entryTouched || entryValue !== entryDate) changes.push({ key: 'entry-date', value: entryValue });
     if (potTouched || potValue !== pot) changes.push({ key: 'pot', value: potValue });
+    if (alertTouched || alertValue !== alertThreshold) changes.push({ key: 'alert-threshold', value: alertValue });
     const parentValue = parentInput.trim();
     if (parentTouched || parentValue !== parent) changes.push({ key: 'parent', value: parentValue });
     for (const a of ACTIONS) {
@@ -442,6 +457,10 @@
           parent = saved.value;
           parentInput = saved.value;
           parentTouched = false;
+        } else if (saved.key === 'alert-threshold') {
+          alertThreshold = saved.value;
+          alertInput = saved.value;
+          alertTouched = false;
         } else if (saved.key === 'pot') {
           pot = saved.value;
           potInput = saved.value;
@@ -838,6 +857,25 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-pot-current">{pot}</strong>{pot === '' ? 'none' : ''}</span>
+    <label>
+      Alert threshold
+      <input
+        data-testid="setting-alert-threshold"
+        inputmode="decimal"
+        placeholder="blank: off"
+        bind:value={alertInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          alertTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          alertTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-alert-threshold-current">{alertThreshold}</strong>{alertThreshold === '' ? 'off' : ''}</span>
     <label>
       Parent sheet
       <input

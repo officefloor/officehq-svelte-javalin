@@ -39,7 +39,8 @@ import java.util.Objects;
  * <p>A change takes a {@link #before} snapshot first (which locks the sheet, so changes to one sheet
  * happen one at a time), makes its change, and then appends {@link #lines} to its own audit record:
  * a ROLLUP line per person whose figures moved (or who is new), in the order they were added, then a
- * TOTALS line when the sheet's totals moved. A person's overdue-total is the sum of the figures of their
+ * TOTALS line when the sheet's totals moved, then an ALERT line per person (in the same order) whose due-total went
+ * from at or below the sheet's alert threshold (or none) to above it. A person's overdue-total is the sum of the figures of their
  * counting open (OPEN or PENDING) claims whose due-by is before the sheet's today (uncapped), and the
  * sheet's overdue-total the sum over everyone. Both sheet totals (due and overdue) leave out the single
  * highest and single lowest person's figure when three or more people have one (n/a is no figure); a change that moves one is followed by the lines too.
@@ -89,7 +90,26 @@ public final class Rollup {
                     "claimed-total=" + after.claimedTotal(), "due-total=" + after.dueTotal(),
                     "overdue-total=" + after.overdueTotal()));
         }
+        BigDecimal threshold = SettingsController.alertThreshold(c, sheet);
+        if (threshold != null) {
+            for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+                Figures now = e.getValue();
+                Figures was = before.people().get(e.getKey());
+                if (above(now.dueTotal(), threshold) && (was == null || !above(was.dueTotal(), threshold))) {
+                    lines.add(Audit.change("ALERT", sheet, user, "name=" + now.name(), "due-total=" + now.dueTotal()));
+                }
+            }
+        }
         return lines;
+    }
+
+    /** Whether a due-total (n/a is none) is above the threshold. */
+    private static boolean above(String dueTotal, BigDecimal threshold) {
+        try {
+            return new BigDecimal(dueTotal).compareTo(threshold) > 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     /** The sheet's rollup as it stands now, within a change that already took {@link #before}. */
