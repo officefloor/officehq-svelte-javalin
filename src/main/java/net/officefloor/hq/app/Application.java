@@ -35,6 +35,7 @@ public class Application {
 
             // REST endpoints.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+            config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
         }).start(port);
     }
 

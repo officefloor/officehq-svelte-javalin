@@ -2,14 +2,23 @@ package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 
 /**
  * Sheets: a sheet is chosen by id. Loading an id that was never used starts an empty sheet.
  * The signed-in user is sent in the {@code X-User} header.
+ *
+ * <p>Each sheet has its own "today" ({@link #today(Connection, String)}). Every decision that
+ * depends on the date, and every default date, uses it and never the real clock; the real date
+ * is read only once, when the sheet is created.
  */
 public final class SheetController {
 
@@ -18,21 +27,67 @@ public final class SheetController {
 
     /** POST /api/sheets/{id}/load — load (creating on first use) the sheet with this id. */
     public static void load(Context ctx) throws SQLException {
-        String id = ctx.pathParam("id").trim();
+        String id = sheetId(ctx);
         String user = user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "MERGE INTO sheet (id, created_by, today) KEY (id) "
+                            + "SELECT ?, ?, ? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
+                ps.setString(1, id);
+                ps.setString(2, user);
+                ps.setDate(3, Date.valueOf(LocalDate.now()));
+                ps.setString(4, id);
+                ps.executeUpdate();
+            }
+            ctx.json(view(id, today(c, id)));
+        }
+    }
+
+    /** POST /api/sheets/{id}/today {today: "yyyy-mm-dd"} — change the sheet's today. */
+    public static void setToday(Context ctx) throws SQLException {
+        String id = sheetId(ctx);
+        user(ctx);
+        Object raw = ctx.bodyAsClass(Map.class).get("today");
+        LocalDate today;
+        try {
+            today = LocalDate.parse(raw == null ? "" : raw.toString().trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("today must be a date (yyyy-mm-dd)");
+        }
+        try (Connection c = Database.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+            ps.setDate(1, Date.valueOf(today));
+            ps.setString(2, id);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("load the sheet first");
+            }
+        }
+        ctx.json(view(id, today));
+    }
+
+    /** The sheet's today: the date every date-dependent rule and default date uses. */
+    static LocalDate today(Connection c, String sheetId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheetId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                return rs.getDate(1).toLocalDate();
+            }
+        }
+    }
+
+    private static Map<String, Object> view(String id, LocalDate today) {
+        return Map.of("id", id, "today", today.toString());
+    }
+
+    private static String sheetId(Context ctx) {
+        String id = ctx.pathParam("id").trim();
         if (id.isEmpty()) {
             throw new BadRequestResponse("sheet id required");
         }
-        try (Connection c = Database.dataSource().getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "MERGE INTO sheet (id, created_by) KEY (id) "
-                             + "SELECT ?, ? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
-            ps.setString(1, id);
-            ps.setString(2, user);
-            ps.setString(3, id);
-            ps.executeUpdate();
-        }
-        ctx.json(Map.of("id", id));
+        return id;
     }
 
     /** The signed-in user's name, from the X-User header; refused when missing. */
