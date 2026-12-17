@@ -2,7 +2,7 @@
   import { cents, dueCents } from '../money';
   import { gradeOn, rateOn, type DatedGrade, type Rate } from './Rates.svelte';
 
-  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED'; // DELETED: a deleted draft, counted nowhere
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     number: string | null; // given when opened ("7", or "P2-1"/"X-1" while period numbering is on); none for a draft
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
@@ -373,9 +373,9 @@
     }
   }
 
-  type Action = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle';
+  type Action = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle' | 'delete' | 'restore';
   const DONE: Record<Action, string> = {
-    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided', resettle: 're-settled',
+    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided', resettle: 're-settled', delete: 'deleted', restore: 'restored',
   };
 
   async function changeStatus(claim: Claim, action: Action): Promise<void> {
@@ -421,6 +421,8 @@
             ? 'Your role may not void a claim on this sheet.'
             : e instanceof HttpError && e.status === 403
             ? `Only a steward can ${action} a pending claim.`
+            : e instanceof HttpError && e.status === 422 && action === 'restore'
+            ? 'A deleted claim can be restored only on the day it was deleted.'
             : e instanceof HttpError && e.status === 423
             ? "The claim's period is closed."
             : e instanceof HttpError && e.status === 422 && (action === 'settle' || action === 'approve')
@@ -882,6 +884,8 @@
       {/if}
       <button type="button" data-testid="claim-void" onclick={() => changeStatus(claim, 'void')}>Void</button>
       <button type="button" data-testid="claim-resettle" onclick={() => changeStatus(claim, 'resettle')}>Re-settle</button>
+      <button type="button" data-testid="claim-delete" onclick={() => changeStatus(claim, 'delete')}>Delete</button>
+      <button type="button" data-testid="claim-restore" onclick={() => changeStatus(claim, 'restore')}>Restore</button>
       <input data-testid="claim-defer-date" aria-label="Defer until" placeholder="yyyy-mm-dd"
         bind:value={deferDates[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-defer" onclick={() => defer(claim)}>Defer</button>

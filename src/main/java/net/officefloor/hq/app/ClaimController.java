@@ -27,7 +27,9 @@ import java.util.regex.Pattern;
  * empty). Claims are listed newest first (a moved claim counts as its new person's newest). Amounts travel as strings with two decimals.
  *
  * <p>A claim has a status: it starts as DRAFT, can be opened (OPEN) and then settled (SETTLED);
- * a DRAFT, OPEN or PENDING claim can be voided (VOID); a steward may also void a SETTLED claim within 7 days of its
+ * a DRAFT, OPEN or PENDING claim can be voided (VOID); a DRAFT claim can be deleted (DELETED, CLAIM_DELETED: it
+ * counts nowhere and cannot be edited, opened or voided) and, on the sheet-today it was deleted, restored to DRAFT
+ * (CLAIM_RESTORED; a later day is refused, 422); a steward may also void a SETTLED claim within 7 days of its
  * settlement (its status log's SETTLED date) by the sheet's today — anyone else is refused (403), a later day (422) —
  * its frozen figure leaves every total, it keeps its number and CLAIM_VOIDED ends {@code reversed=<frozen>}. VOID is final. A status change that is
  * not allowed is refused (409) and writes nothing.
@@ -604,7 +606,9 @@ public final class ClaimController {
         APPROVE(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
         REJECT(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
         RESETTLE(List.of("SETTLED"), "SETTLED", "CLAIM_RESETTLED"), // a steward re-freezes a settled claim
-        VOID(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"); // SETTLED: a steward, within 7 days of settling
+        VOID(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"), // SETTLED: a steward, within 7 days of settling
+        DELETE(List.of("DRAFT"), "DELETED", "CLAIM_DELETED"), // a deleted claim counts nowhere
+        RESTORE(List.of("DELETED"), "DRAFT", "CLAIM_RESTORED"); // only on the sheet-today it was deleted
 
         final List<String> from;
         final String to;
@@ -950,6 +954,13 @@ public final class ClaimController {
                             + VOID_SETTLED_DAYS + " days of its settlement");
                 }
             }
+            // Restoring: only on the sheet-today the claim was deleted (its last DELETED log line's date).
+            if (t == Transition.RESTORE) {
+                LocalDate deletedOn = lastLoggedOn(c, sheet, claimId, "DELETED");
+                if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
+                    throw new HttpResponseException(422, "a deleted claim can be restored only on the day it was deleted");
+                }
+            }
             if (t == Transition.APPROVE && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("the user who opened a claim cannot approve it");
             }
@@ -1076,10 +1087,16 @@ public final class ClaimController {
 
     /** The date of a claim's last SETTLED status log line; null when it has none. */
     private static LocalDate lastSettledOn(Connection c, String sheet, long claimId) throws SQLException {
+        return lastLoggedOn(c, sheet, claimId, "SETTLED");
+    }
+
+    /** The date of a claim's last status log line with {@code status}; null when it has none. */
+    private static LocalDate lastLoggedOn(Connection c, String sheet, long claimId, String status) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED' ORDER BY id DESC LIMIT 1")) {
+                "SELECT on_date FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ? ORDER BY id DESC LIMIT 1")) {
             ps.setString(1, sheet);
             ps.setLong(2, claimId);
+            ps.setString(3, status);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
             }
@@ -1123,7 +1140,7 @@ public final class ClaimController {
                     person = rs.getString(16);
                 }
             }
-            if ("SETTLED".equals(current.status()) || "VOID".equals(current.status())) {
+            if ("SETTLED".equals(current.status()) || "VOID".equals(current.status()) || "DELETED".equals(current.status())) {
                 throw new ConflictResponse("a " + current.status() + " claim cannot gain a proof");
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.dueBy()));
