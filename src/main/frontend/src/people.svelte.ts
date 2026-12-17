@@ -164,7 +164,7 @@ export type Person = { id: number; name: string;
   statementLines: string[];
   /** Whether the name or an alias is used on another sheet of the sheet's tree (its ancestors and descendants). */
   clashing: boolean;
-  /** The person's own terms in days, used in place of their grade's and the sheet's when a claim's
+  /** The person's own terms in force on the sheet's today, in days, used in place of their grade's and the sheet's when a claim's
    *  due-by is fixed; null when they have none. */
   terms: number | null;
   /** The person's contact, trimmed and lower-cased, unique on the sheet; null when they have none. */
@@ -277,8 +277,11 @@ export async function loadPeople(sheet: string): Promise<void> {
 
 /** Add a person; `terms` blank: they have no terms of their own; `contact` blank: no contact;
  *  `tags` comma separated (blank: none). */
-export async function addPerson(sheet: string, name: string, grade: string, terms: string, contact: string, tags: string): Promise<void> {
-  const created = await postJson<Person>(base(sheet), checked(name, grade, terms, contact, tags));
+export async function addPerson(sheet: string, name: string, grade: string, terms: string, contact: string, tags: string,
+    termsFrom = ''): Promise<void> {
+  const tFrom = termsFrom.trim();
+  if (tFrom && !DATE.test(tFrom)) throw new Error("Enter the terms' from-date as YYYY-MM-DD.");
+  const created = await postJson<Person>(base(sheet), { ...checked(name, grade, terms, contact, tags), termsFrom: tFrom });
   people.list.push(created);
   notePersonTags(created);
 }
@@ -286,11 +289,14 @@ export async function addPerson(sheet: string, name: string, grade: string, term
 /** Save an edit of the person as loaded at `version`, recording the grade from `gradeFrom` (blank:
  *  the sheet's today; nothing when the grade is left as it is in force today); the server refuses
  *  it when someone else has saved the person since. */
-export async function updatePerson(sheet: string, id: number, version: number, name: string, grade: string, gradeFrom: string, terms: string, contact: string, tags: string): Promise<void> {
+export async function updatePerson(sheet: string, id: number, version: number, name: string, grade: string, gradeFrom: string, terms: string, contact: string, tags: string,
+    termsFrom = ''): Promise<void> {
   const from = gradeFrom.trim();
+  const tFrom = termsFrom.trim();
   const body = checked(name, grade, terms, contact, tags);
   if (from && !DATE.test(from)) throw new Error("Enter the grade's from-date as YYYY-MM-DD.");
-  const saved = await postJson<Person>(`${base(sheet)}/${id}`, { ...body, version, gradeFrom: from });
+  if (tFrom && !DATE.test(tFrom)) throw new Error("Enter the terms' from-date as YYYY-MM-DD.");
+  const saved = await postJson<Person>(`${base(sheet)}/${id}`, { ...body, version, gradeFrom: from, termsFrom: tFrom });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
   notePersonTags(saved);
 }

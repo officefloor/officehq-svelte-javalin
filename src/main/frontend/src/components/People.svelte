@@ -25,6 +25,8 @@
   let gradeFrom = $state('');
   // The person's own terms in days (blank: none).
   let terms = $state('');
+  // The date the terms apply from (blank: from the beginning of time).
+  let termsFrom = $state('');
   // The person's contact (blank: none).
   let contact = $state('');
   // The person's tags, comma separated (blank: none).
@@ -464,6 +466,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    termsFrom = '';
     contact = '';
     tags = '';
     error = '';
@@ -478,6 +481,7 @@
     grade = gradeOn(p, session.today);
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
+    termsFrom = '';
     contact = p.contact ?? '';
     tags = (p.tags ?? []).join(', ');
     error = '';
@@ -499,6 +503,7 @@
       grade = gradeOn(current, session.today);
       gradeFrom = '';
       terms = current.terms === null ? '' : String(current.terms);
+      termsFrom = '';
       contact = current.contact ?? '';
       tags = (current.tags ?? []).join(', ');
       return true;
@@ -513,8 +518,8 @@
     saving = true;
     const id = editingId;
     try {
-      if (id === null) await addPerson(sheet, name, grade, terms, contact, tags);
-      else await updatePerson(sheet, id, editingVersion, name, grade, gradeFrom, terms, contact, tags);
+      if (id === null) await addPerson(sheet, name, grade, terms, contact, tags, termsFrom);
+      else await updatePerson(sheet, id, editingVersion, name, grade, gradeFrom, terms, contact, tags, termsFrom);
       reset();
     } catch (e) {
       const message = (e as Error).message;
@@ -547,6 +552,11 @@
       Terms (days)
       <input data-testid="person-form-terms" bind:value={terms} inputmode="numeric" placeholder="blank: none"
         oninput={() => (error = '')} />
+    </label>
+    <label>
+      Terms from
+      <input data-testid="person-form-terms-from" bind:value={termsFrom}
+        placeholder="YYYY-MM-DD (blank: from the beginning)" oninput={() => (error = '')} />
     </label>
     <label>
       Contact

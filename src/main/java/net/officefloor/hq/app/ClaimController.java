@@ -1823,7 +1823,7 @@ public final class ClaimController {
 
     /** The terms a claim of the person on the date is fixed with: the person's own, else their grade's then. */
     static int termsFor(Connection c, String sheet, long personId, LocalDate claimDate) throws SQLException {
-        Integer own = PersonController.termsOf(c, sheet, personId);
+        Integer own = PersonController.termsOn(c, personId, claimDate);
         return own != null ? own
                 : SettingsController.termsFor(c, sheet, PersonController.gradeOn(c, personId, claimDate), claimDate);
     }

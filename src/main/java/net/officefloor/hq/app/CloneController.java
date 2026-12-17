@@ -162,7 +162,7 @@ public final class CloneController {
                 "STATEMENT_DATE", r -> null), Set.of());
         Function<Map<String, Object>, Object> person = r -> people.get(asLong(r.get("PERSON_ID")));
         String ofPeople = "person_id IN (SELECT id FROM person WHERE sheet_id = ?)";
-        for (String table : List.of("person_grade", "person_hold", "person_retirement")) {
+        for (String table : List.of("person_grade", "person_terms", "person_hold", "person_retirement")) {
             copyRows(c, table, ofPeople, source, "ORDER BY id", Map.of("PERSON_ID", person), Set.of());
         }
         copyRows(c, "person_alias", "sheet_id = ?", source, "ORDER BY id",
