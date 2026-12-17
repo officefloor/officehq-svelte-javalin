@@ -1,7 +1,8 @@
 <script lang="ts" module>
-  // A person's plan: an amount every N days from a start date to an end date; `generated` is how
-  // many claims it has made so far.
-  export type Plan = { id: number; personId: number; amount: string; start: string; every: number; end: string; generated: number };
+  // A person's plan: an amount every N days, or monthly on a day of the month (exactly one of
+  // `every` and `day` is set), from a start date to an end date; `generated` is how many claims it
+  // has made so far.
+  export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
 </script>
 
 <script lang="ts">
@@ -14,6 +15,7 @@
   let amount = $state('');
   let start = $state('');
   let every = $state('');
+  let day = $state('');
   let end = $state('');
   let error = $state('');
   let saving = false;
@@ -24,7 +26,7 @@
     event.preventDefault();
     if (saving) return;
     error = '';
-    const f = { amount: amount.trim(), start: start.trim(), every: every.trim(), end: end.trim() };
+    const f = { amount: amount.trim(), start: start.trim(), every: every.trim(), day: day.trim(), end: end.trim() };
     if (!AMOUNT.test(f.amount)) {
       error = 'The amount must be a number of 0.00 or more with up to two decimals.';
       return;
@@ -33,8 +35,16 @@
       error = 'The start and end must be dates (yyyy-mm-dd).';
       return;
     }
-    if (!/^\d+$/.test(f.every) || Number(f.every) < 1) {
+    if ((f.every === '') === (f.day === '')) {
+      error = 'Give either every N days or a day of the month.';
+      return;
+    }
+    if (f.every !== '' && (!/^\d+$/.test(f.every) || Number(f.every) < 1)) {
       error = 'Every must be a whole number of days, at least 1.';
+      return;
+    }
+    if (f.day !== '' && (!/^\d{1,2}$/.test(f.day) || Number(f.day) < 1 || Number(f.day) > 31)) {
+      error = 'The day of the month must be 1 to 31.';
       return;
     }
     if (f.end < f.start) {
@@ -46,10 +56,10 @@
     try {
       const added = await postJson<Plan>(path, f);
       onadded(added);
-      amount = start = every = end = '';
+      amount = start = every = day = end = '';
     } catch (e) {
       if (e instanceof HttpError && e.status === 422) error = 'The end date is before the start date.';
-      else if (e instanceof HttpError && e.status === 400) error = 'The plan is not valid: check the amount, dates and interval.';
+      else if (e instanceof HttpError && e.status === 400) error = 'The plan is not valid: check the amount, dates and interval or day.';
       else error = 'The plan could not be added.';
     } finally {
       saving = false;
@@ -61,7 +71,8 @@
   <ul>
     {#each plans as p (p.id)}
       <li data-testid="plan-row-{p.id}">
-        <span data-testid="plan-amount-shown">{p.amount}</span> every <span data-testid="plan-every">{p.every}</span> days,
+        <span data-testid="plan-amount-shown">{p.amount}</span>
+        {#if p.day !== null}monthly on day <span data-testid="plan-day">{p.day}</span>,{:else}every <span data-testid="plan-every">{p.every}</span> days,{/if}
         <span data-testid="plan-start">{p.start}</span> to <span data-testid="plan-end">{p.end}</span>;
         made <span data-testid="plan-generated">{p.generated}</span>
       </li>
@@ -71,6 +82,7 @@
     <input data-testid="plan-form-amount" aria-label="Plan amount" placeholder="Amount" inputmode="decimal" bind:value={amount} />
     <input data-testid="plan-form-start" aria-label="Plan start" placeholder="Start yyyy-mm-dd" bind:value={start} />
     <input data-testid="plan-form-every" aria-label="Plan every N days" placeholder="Every N days" inputmode="numeric" bind:value={every} />
+    <input data-testid="plan-form-day" aria-label="Plan day of the month" placeholder="Or day of month 1–31" inputmode="numeric" bind:value={day} />
     <input data-testid="plan-form-end" aria-label="Plan end" placeholder="End yyyy-mm-dd" bind:value={end} />
     <button type="submit" data-testid="plan-form-submit">Add plan</button>
     {#if error}<p data-testid="plan-error">{error}</p>{/if}
