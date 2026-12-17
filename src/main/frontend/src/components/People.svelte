@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { claimDueCents, counts, isOpen, overdue, roundOn, type Claim } from './Claims.svelte';
+  import Claims, { byListOrder, claimDueCents, counts, isOpen, overdue, roundOn, type Claim } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -221,8 +221,8 @@
   }
 
   function claimSaved(saved: Claim): void {
-    if (claims.some((c) => c.id === saved.id)) claims = claims.map((c) => (c.id === saved.id ? saved : c));
-    else claims = [saved, ...claims];
+    if (claims.some((c) => c.id === saved.id)) claims = claims.map((c) => (c.id === saved.id ? saved : c)).sort(byListOrder);
+    else claims = [saved, ...claims].sort(byListOrder);
   }
 
   // Opens every ticked claim; the server numbers them in list order and refuses those it cannot open.
@@ -296,7 +296,7 @@
       claims = [
         ...result.claims.filter((c) => !claims.some((k) => k.id === c.id)),
         ...claims.map((c) => fresh.get(c.id) ?? c),
-      ].sort((a, b) => b.id - a.id);
+      ].sort(byListOrder);
     } catch {
       if (path === base) personErrors[person.id] = 'The statement could not be taken.';
     } finally {
@@ -619,7 +619,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} policyDate={late.policyDate} {periods} bind:selected={selectedClaims} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} policyDate={late.policyDate} {periods} {people} bind:selected={selectedClaims} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

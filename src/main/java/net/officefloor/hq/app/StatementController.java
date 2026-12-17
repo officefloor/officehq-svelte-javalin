@@ -130,7 +130,7 @@ public final class StatementController {
             PersonController.Person person = PersonController.find(c, sheet, personId);
             List<ClaimController.Claim> claims = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC")) {
+                    "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC")) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
                 try (ResultSet rs = ps.executeQuery()) {

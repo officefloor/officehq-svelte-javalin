@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 /**
  * Claims a person on a sheet has made. A claim has an amount (required; a number with up to two
  * decimals; below 0.00 only for a correction, see below), a date (the sheet's today when none is given) and a note (may be
- * empty). Claims are listed newest first. Amounts travel as strings with two decimals.
+ * empty). Claims are listed newest first (a moved claim counts as its new person's newest). Amounts travel as strings with two decimals.
  *
  * <p>A claim has a status: it starts as DRAFT, can be opened (OPEN) and then settled (SETTLED);
  * a DRAFT, OPEN or PENDING claim can be voided (VOID). SETTLED and VOID are final. A status change that is
@@ -71,6 +71,8 @@ import java.util.regex.Pattern;
  * rounded like any claim, with no floor and no late charge. It is numbered, opened and settled like
  * any claim and counts in every total.
  *
+ * <p>Reassigning: a steward can move a DRAFT, OPEN or PENDING claim to another person ({@link #reassign}).
+ *
  * <p>A claim dated inside a closed period cannot be added, edited, opened, settled or voided, nor
  * edited into one — that is refused (423) and writes nothing.
  */
@@ -87,7 +89,8 @@ public final class ClaimController {
             String openedBy, // the user who opened it; null for a draft or a voided claim
             boolean stated, // bound to a figure by its person's last statement
             String statedDue, // the figure it was bound to; null when unbound or it had none
-            String corrects) { // the number of the claim it corrects; null for an ordinary claim
+            String corrects, // the number of the claim it corrects; null for an ordinary claim
+            long listOrder) { // its place in the list: the highest is listed first
     }
 
     /** GET /api/sheets/{id}/claims — every claim on the sheet, newest first. */
@@ -97,7 +100,7 @@ public final class ClaimController {
         List<Claim> claims = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                     "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY list_order DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -109,14 +112,14 @@ public final class ClaimController {
     }
 
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects";
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, list_order";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim claim(ResultSet rs) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
-                rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12));
+                rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13));
     }
 
     /** POST /api/sheets/{id}/people/{personId}/claims {amount, date, note} — add a claim. */
@@ -156,7 +159,8 @@ public final class ClaimController {
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                return f.toClaim(keys.getLong(1), personId, "DRAFT", null, null, null, false, null);
+                long id = keys.getLong(1);
+                return f.toClaim(id, personId, "DRAFT", null, null, null, false, null, listOrder(c, id));
             }
         }
     }
@@ -223,7 +227,7 @@ public final class ClaimController {
             }
             Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
                     c, sheet, user, before));
-            return f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue);
+            return f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId));
         });
         ctx.json(claim);
     }
@@ -304,7 +308,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(
                      "SELECT c.id FROM claim c JOIN person p ON p.id = c.person_id "
-                             + "WHERE c.sheet_id = ? ORDER BY p.id, c.id DESC")) {
+                             + "WHERE c.sheet_id = ? ORDER BY p.id, c.list_order DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -336,7 +340,7 @@ public final class ClaimController {
             BigDecimal pct;
             LocalDate roundOn;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + " "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order "
                             + "FROM claim c JOIN person p ON p.id = c.person_id "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
@@ -351,7 +355,7 @@ public final class ClaimController {
                     current = new Claim(claimId, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                             rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
                             rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(10),
-                            rs.getBoolean(11), money(rs.getBigDecimal(12)), rs.getString(13));
+                            rs.getBoolean(11), money(rs.getBigDecimal(12)), rs.getString(13), rs.getLong(15));
                     person = rs.getString(6);
                     pct = rs.getBigDecimal(9);
                     roundOn = rs.getDate(14).toLocalDate();
@@ -423,8 +427,100 @@ public final class ClaimController {
             }
             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), to, number,
-                    money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects());
+                    money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects(), current.listOrder());
         });
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} — a steward moves a DRAFT, OPEN or
+     * PENDING claim to another person on the sheet. It keeps its number and date, loses any figure a
+     * statement bound it to (live again until its new person's next statement) and is listed as its
+     * new person's newest claim. Refused when the user is no steward (403), the claim is SETTLED or
+     * VOID or already the person's (409), it is a correction or dated after the new person retired
+     * (422), or its date is inside a closed period (423). Writes CLAIM_REASSIGNED ending
+     * {@code from=<old name> to=<new name>}, and the rollup lines.
+     */
+    public static void reassign(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Object rawPerson = ctx.body().isBlank() ? null : ctx.bodyAsClass(Map.class).get("personId");
+        long toId;
+        try {
+            toId = Long.parseLong(String.valueOf(rawPerson).trim());
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("personId must name a person on the sheet");
+        }
+        Claim moved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward can move a claim to another person");
+            }
+            Claim current;
+            String from;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    current = claim(rs);
+                    from = rs.getString(14);
+                }
+            }
+            String to = personName(c, sheet, toId);
+            if (!List.of("DRAFT", "OPEN", "PENDING").contains(current.status())) {
+                throw new ConflictResponse("a " + current.status() + " claim cannot be moved");
+            }
+            if (current.personId() == toId) {
+                throw new ConflictResponse("the claim is already this person's");
+            }
+            if (current.corrects() != null) {
+                throw new HttpResponseException(422, "a correction stays with the person whose claim it corrects");
+            }
+            LocalDate date = LocalDate.parse(current.date());
+            PeriodController.refuseIfClosed(c, sheet, date);
+            PersonController.refuseIfRetired(c, sheet, toId, date);
+            long listOrder;
+            try (PreparedStatement ps = c.prepareStatement("SELECT NEXT VALUE FOR claim_list_seq");
+                 ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                listOrder = rs.getLong(1);
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, list_order = ? "
+                            + "WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setLong(1, toId);
+                ps.setLong(2, listOrder);
+                ps.setLong(3, claimId);
+                ps.setString(4, sheet);
+                ps.setString(5, current.status());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            String line = withNumber(Audit.change("CLAIM_REASSIGNED", sheet, user,
+                    "person=" + to, "amount=" + current.amount(), "date=" + current.date()), current.number())
+                    + " from=" + from + " to=" + to;
+            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+            return new Claim(claimId, toId, current.amount(), current.date(), current.note(), current.status(),
+                    current.number(), current.due(), current.openedBy(), false, null, current.corrects(), listOrder);
+        });
+        ctx.json(moved);
+    }
+
+    /** A claim's place in the list. */
+    private static long listOrder(Connection c, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT list_order FROM claim WHERE id = ?")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
     }
 
     /**
@@ -598,9 +694,9 @@ public final class ClaimController {
         }
 
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
-                boolean stated, String statedDue) {
+                boolean stated, String statedDue, long listOrder) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects);
+                    stated, statedDue, corrects, listOrder);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

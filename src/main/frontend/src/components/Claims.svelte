@@ -10,7 +10,13 @@
     stated: boolean; // bound to a figure by its person's last statement
     statedDue: string | null; // the figure it was bound to; null when unbound or it had none
     corrects: string | null; // a correction (a negative amount): the number of the settled claim it corrects
+    listOrder: number; // its place in the list: the highest is listed first (a moved claim takes a new one)
   };
+
+  /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
+  export function byListOrder(a: Claim, b: Claim): number {
+    return b.listOrder - a.listOrder;
+  }
 
   /** Only open (OPEN or PENDING) and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
   export function counts(claim: Claim): boolean {
@@ -114,6 +120,7 @@
     latePct,
     policyDate,
     periods,
+    people,
     selected = $bindable(),
     onsaved,
   }: {
@@ -128,6 +135,7 @@
     latePct: string; // the sheet's late percent: charged on an overdue claim for every full 30 days
     policyDate: string; // the sheet's policy date in force (its today when none is set)
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
+    people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
     selected: Record<number, boolean>; // the claims ticked for a bulk action, by claim id
     onsaved: (claim: Claim) => void;
   } = $props();
@@ -143,6 +151,9 @@
   let actionErrors = $state<Record<number, string>>({});
   // The reason typed for rejecting a pending claim, by claim id.
   let rejectReasons = $state<Record<number, string>>({});
+  // The person chosen to move each claim to, by claim id.
+  let reassignTo = $state<Record<number, string>>({});
+  const others = $derived(people.filter((p) => p.id !== personId));
   // Claims with a status action still waiting for its answer; a second press meanwhile is ignored.
   const changing = new Set<number>();
 
@@ -212,6 +223,42 @@
             : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim cannot be ${DONE[action]}.`
             : 'The claim could not be changed.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // A steward moves the claim to the chosen person; the server refuses anyone else, and a SETTLED or VOID claim.
+  async function reassign(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const to = Number(reassignTo[claim.id] ?? '');
+    if (!to) {
+      actionErrors[claim.id] = 'Choose the person to move it to.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/reassign`, { personId: to });
+      if (path === base) {
+        delete reassignTo[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'Only a steward can move a claim to another person.'
+            : e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim cannot be moved.`
+            : e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 422
+            ? claim.corrects !== null
+              ? 'A correction cannot be moved.'
+              : 'That person retired before the claim\'s date.'
+            : 'The claim could not be moved.';
     } finally {
       changing.delete(claim.id);
     }
@@ -318,6 +365,12 @@
         bind:value={rejectReasons[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-reject" onclick={() => changeStatus(claim, 'reject')}>Reject</button>
       <button type="button" data-testid="claim-void" onclick={() => changeStatus(claim, 'void')}>Void</button>
+      <select data-testid="claim-reassign-to" aria-label="Move to" bind:value={reassignTo[claim.id]}
+        onchange={() => delete actionErrors[claim.id]}>
+        <option value="">Move to…</option>
+        {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+      </select>
+      <button type="button" data-testid="claim-reassign" onclick={() => reassign(claim)}>Move</button>
       {#if editingId === claim.id}
         <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
       {:else}
