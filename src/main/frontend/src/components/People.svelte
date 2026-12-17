@@ -3,6 +3,8 @@
   import { people, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
+  import { settings } from '../settings.svelte';
+  import { crewmateIds } from '../crews.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
   import { sheetDueCents, sheetOverdueCents } from '../totals';
   import { personCutTotal, sheetCutTotal } from '../pools.svelte';
@@ -329,7 +331,11 @@
   let retireDates = $state<Record<number, string>>({});
   let retiring = $state<number | null>(null);
   // Retired people are left out of the list unless show retired is on; their claims still count.
-  let visible = $derived(people.list.filter((p) => view.showRetired || !retired(p)));
+  // A restricted user sees only the people of their crews and themselves (see crewmateIds); every
+  // other figure on the screen is still over everyone on the sheet.
+  let restricted = $derived(settings.roles.some((r) => r.user === session.user && r.role === 'restricted'));
+  let seen = $derived(restricted ? crewmateIds(session.user) : null);
+  let visible = $derived(people.list.filter((p) => (view.showRetired || !retired(p)) && (seen === null || seen.has(p.id))));
   // The list as this screen sorts it; a stable sort, so equal keys keep list order. Only what is
   // shown is reordered: positions, rollups and actions in list order use people.list.
   let shown = $derived.by(() => {

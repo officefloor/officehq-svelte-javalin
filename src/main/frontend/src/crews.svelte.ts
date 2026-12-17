@@ -64,3 +64,17 @@ export function crewDueCents(crew: Crew, today: string | null): number {
     .filter((p): p is Person => p !== undefined)
     .reduce((sum, p) => sum + (personDue(p, today) ?? 0), 0);
 }
+
+/**
+ * The ids of the people a restricted user may see on the people list: each person with the user's
+ * name, and the lead and members of every crew such a person leads or belongs to.
+ */
+export function crewmateIds(user: string | null): Set<number> {
+  const own = people.list.filter((p) => p.name === user).map((p) => p.id);
+  const ids = new Set<number>(own);
+  for (const crew of crews.list) {
+    const crewIds = [crew.leadId, ...crew.members.map((m) => m.personId)].filter((id): id is number => id !== null);
+    if (crewIds.some((id) => own.includes(id))) crewIds.forEach((id) => ids.add(id));
+  }
+  return ids;
+}

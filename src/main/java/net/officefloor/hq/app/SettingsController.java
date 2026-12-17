@@ -56,9 +56,11 @@ public final class SettingsController {
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
     public static final String VIEWER = "viewer";
+    /** A restricted user acts as a clerk; the people list shows them only their crews' people. */
+    public static final String RESTRICTED = "restricted";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     /** The roles a user name can be given; a viewer sees everything and changes nothing. */
-    private static final Set<String> ASSIGNABLE_ROLES = Set.of(CLERK, STEWARD, VIEWER);
+    private static final Set<String> ASSIGNABLE_ROLES = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     private static final List<String> GRADES_ORDERED = List.of("A", "B", "C");
     private static final Set<String> GRADES = Set.copyOf(GRADES_ORDERED);
     private static final Pattern MONEY = Pattern.compile("\\d+(\\.\\d{1,2})?|\\.\\d{1,2}");
@@ -661,10 +663,14 @@ public final class SettingsController {
         if (roles == null || roles.isBlank()) {
             roles = PERMISSION_DEFAULTS.get(action);
         }
-        return List.of(roles.split(",")).contains(roleOf(c, sheet, user));
+        String role = roleOf(c, sheet, user);
+        if (RESTRICTED.equals(role)) {
+            role = CLERK; // a restricted user takes actions as a clerk
+        }
+        return List.of(roles.split(",")).contains(role);
     }
 
-    /** POST /api/sheets/{id}/roles — body {@code {"user": ..., "role": "clerk"|"steward"|"viewer"}}. */
+    /** POST /api/sheets/{id}/roles — body {@code {"user": ..., "role": "clerk"|"steward"|"viewer"|"restricted"}}. */
     public static void setRole(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         RoleRequest body = ctx.bodyAsClass(RoleRequest.class);
@@ -674,7 +680,7 @@ public final class SettingsController {
             throw new BadRequestResponse("Enter a user name.");
         }
         if (!ASSIGNABLE_ROLES.contains(role)) {
-            throw new BadRequestResponse("Choose a role: clerk, steward or viewer.");
+            throw new BadRequestResponse("Choose a role: clerk, steward, viewer or restricted.");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {

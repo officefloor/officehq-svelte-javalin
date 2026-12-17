@@ -79,8 +79,9 @@ export const PROOF_KINDS = ['receipt', 'photo'] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];
 
 export const ROLES = ['clerk', 'steward'] as const;
-/** The roles a user name can be given: a viewer sees everything and can change nothing. */
-export const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'] as const;
+/** The roles a user name can be given: a viewer sees everything and can change nothing; a
+ *  restricted user acts as a clerk but sees on the people list only their crews' people. */
+export const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer', 'restricted'] as const;
 
 export const DEFAULT_FLOOR = '1.00';
 
@@ -429,6 +430,6 @@ export async function setRole(sheet: string, user: string, role: string): Promis
   const u = user.trim();
   const r = role.trim();
   if (!u) throw new Error('Enter a user name.');
-  if (!(ASSIGNABLE_ROLES as readonly string[]).includes(r)) throw new Error('Choose a role: clerk, steward or viewer.');
+  if (!(ASSIGNABLE_ROLES as readonly string[]).includes(r)) throw new Error('Choose a role: clerk, steward, viewer or restricted.');
   apply(await postJson<Settings>(`${base(sheet)}/roles`, { user: u, role: r }));
 }
