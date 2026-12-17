@@ -638,6 +638,44 @@ public final class PersonController {
         ctx.json(saved);
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/grade {grade} — the row's grade select: record the
+     * grade from the sheet's today exactly as saving the person form with that grade (from-date
+     * blank) would, with its PERSON_EDITED line and its rollup lines. The person's version moves on,
+     * so an editor opened before it is stale. An unknown grade, or a person not on the sheet, is
+     * refused and changes nothing.
+     */
+    public static void setGrade(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Object rawGrade = ctx.bodyAsClass(Map.class).get("grade");
+        String grade = rawGrade == null ? "" : rawGrade.toString().trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        Person saved = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("no such person on this sheet");
+                }
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            if (!grade.equals(gradeOn(grades(c, personId), today))) {
+                recordGrade(c, personId, today, grade);
+            }
+            Person after = find(c, sheet, personId);
+            String edited = Audit.change("PERSON_EDITED", sheet, user, "name=" + after.name(), "grade=" + after.grade());
+            Audit.recordAndCommit(c, Rollup.withLines(edited, c, sheet, user, before));
+            return after;
+        });
+        ctx.json(saved);
+    }
+
     record BulkGradeResult(int graded, List<Person> people) {
     }
 

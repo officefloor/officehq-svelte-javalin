@@ -169,6 +169,10 @@
   let bulkGraded = $state<number | null>(null);
   let bulkGradeError = $state('');
   let bulkGrading = $state(false);
+  // Each row's grade select (by person id; unset: the grade in force on the sheet's today) and
+  // the rows whose grade is being saved.
+  let inlineGrades = $state<Record<number, Grade>>({});
+  const inlineGrading = new Set<number>();
   let bulkRetireFrom = $state('');
   let bulkRetired = $state<number | null>(null);
   let bulkRetireError = $state('');
@@ -931,6 +935,26 @@
     }
   }
 
+  // Records the row's chosen grade from the sheet's today, as saving the person form would.
+  async function saveInlineGrade(person: Person): Promise<void> {
+    if (inlineGrading.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const grade = inlineGrades[person.id] ?? gradeNow(person) ?? 'A';
+    inlineGrading.add(person.id);
+    const path = base;
+    try {
+      const saved = await postJson<Person>(`${path}/${person.id}/grade`, { grade });
+      if (path !== base) return;
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete inlineGrades[person.id];
+    } catch {
+      if (path === base) personErrors[person.id] = 'The grade could not be saved.';
+    } finally {
+      inlineGrading.delete(person.id);
+    }
+  }
+
   async function retire(person: Person): Promise<void> {
     if (retiring.has(person.id)) return;
     const from = (retireDates[person.id] ?? '').trim();
@@ -1555,6 +1579,17 @@
               oninput={() => delete personErrors[person.id]}
             />
             <button type="button" data-testid="person-watch" onclick={() => toggleWatch(person)}>{watched.has(person.id) ? 'Unwatch' : 'Watch'}</button>
+            <select
+              data-testid="person-inline-grade"
+              aria-label="Grade for {person.name}"
+              value={inlineGrades[person.id] ?? gradeNow(person) ?? 'A'}
+              onchange={(e) => { inlineGrades[person.id] = e.currentTarget.value as Grade; delete personErrors[person.id]; }}
+            >
+              {#each grades as g (g)}
+                <option value={g}>{g}</option>
+              {/each}
+            </select>
+            <button type="button" data-testid="person-inline-grade-save" onclick={() => saveInlineGrade(person)}>Save grade</button>
             <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
             <button type="button" data-testid="person-unretire" onclick={() => unretire(person)}>Unretire</button>
             <ul data-testid="person-retirements">
