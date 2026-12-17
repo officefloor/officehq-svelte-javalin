@@ -340,7 +340,8 @@ public final class PeriodController {
      * {@link #generateFiscalYear(Context)} does, and adds each person's open figure at the end of the
      * old year's last period (the due of their claims that count, belonging to a period of the old
      * year, OPEN or PENDING at that period's end) to their opening for the new year's first period
-     * (OPENING_SET), then writes ROLLOVER. Only a steward (403); a year that is not four digits, or
+     * (OPENING_SET) when this rollover generated that period, then writes ROLLOVER (recording the
+     * rollover so {@link #undoRollover(Context)} can take it back). Only a steward (403); a year that is not four digits, or
      * one with no periods (a period belongs to the fiscal year its from-date falls in), is refused
      * (400). Answers {@code {"made": n, "periods": [...]}}.
      */
@@ -444,10 +445,36 @@ public final class PeriodController {
                         }
                     }
                 }
+                long rolloverId;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO rollover (sheet_id, fy, by_user, made_on) VALUES (?, ?, ?, ?)",
+                        Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, sheet);
+                    ps.setInt(2, year);
+                    ps.setString(3, user);
+                    ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        keys.next();
+                        rolloverId = keys.getLong(1);
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO rollover_period (rollover_id, period_id) VALUES (?, ?)")) {
+                    for (Period p : made) {
+                        ps.setLong(1, rolloverId);
+                        ps.setLong(2, p.id());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
                 List<Long> opened = new ArrayList<>();
-                if (firstId != null) {
+                // Openings go only into a first period this rollover generated: a rollover that made
+                // nothing (the new year is already there) carries nothing again.
+                final Long first = firstId;
+                if (first != null && made.stream().anyMatch(p -> p.id() == first)) {
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO period_opening (sheet_id, period_id, person_id, amount, by_user) VALUES (?, ?, ?, ?, ?)")) {
+                            "INSERT INTO period_opening (sheet_id, period_id, person_id, amount, by_user, rollover_id) VALUES (?, ?, ?, ?, ?, ?)")) {
                         for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
                             if (e.getValue().signum() == 0) {
                                 continue;
@@ -457,6 +484,7 @@ public final class PeriodController {
                             ps.setLong(3, e.getKey());
                             ps.setBigDecimal(4, e.getValue());
                             ps.setString(5, user);
+                            ps.setLong(6, rolloverId);
                             ps.addBatch();
                             opened.add(e.getKey());
                         }
@@ -473,6 +501,116 @@ public final class PeriodController {
                 }
                 Audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made.size());
                 ctx.json(new Generated(made.size(), made));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/rollover/undo — undoes the sheet's last rollover: removes the
+     * periods it generated and the opening balances it set, marks it undone and writes
+     * ROLLOVER_UNDONE. Refused when there is no rollover to undo or the last one is already undone
+     * (409), when the user is not a steward or not the one who made it (403), when the sheet's today
+     * is not the day it was made (409), and when a claim belongs to (has its due-by in) one of the
+     * periods it generated (409).
+     */
+    public static void undoRollover(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such sheet");
+                        }
+                    }
+                }
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("Only a steward may undo a rollover.");
+                }
+                long rolloverId;
+                int year;
+                String by;
+                LocalDate madeOn;
+                boolean undone;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, fy, by_user, made_on, undone FROM rollover WHERE sheet_id = ? ORDER BY id DESC LIMIT 1")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new ConflictResponse("There is no rollover to undo.");
+                        }
+                        rolloverId = rs.getLong(1);
+                        year = rs.getInt(2);
+                        by = rs.getString(3);
+                        madeOn = rs.getDate(4).toLocalDate();
+                        undone = rs.getBoolean(5);
+                    }
+                }
+                if (undone) {
+                    throw new ConflictResponse("The last rollover has already been undone.");
+                }
+                if (!by.equals(user)) {
+                    throw new ForbiddenResponse("Only " + by + ", who made the last rollover, may undo it.");
+                }
+                if (!madeOn.equals(SheetController.today(c, sheet))) {
+                    throw new ConflictResponse("A rollover can only be undone on the day it was made (" + madeOn + ").");
+                }
+                List<Long> periodIds = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT period_id FROM rollover_period WHERE rollover_id = ?")) {
+                    ps.setLong(1, rolloverId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            periodIds.add(rs.getLong(1));
+                        }
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT p.name FROM period p JOIN claim cl ON cl.sheet_id = p.sheet_id"
+                                + " AND cl.due_by >= p.from_date AND cl.due_by <= p.to_date"
+                                + " WHERE p.id = ? LIMIT 1")) {
+                    for (Long id : periodIds) {
+                        ps.setLong(1, id);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (rs.next()) {
+                                throw new ConflictResponse("A claim belongs to period " + rs.getString(1)
+                                        + ", which the rollover generated.");
+                            }
+                        }
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_opening WHERE rollover_id = ?")) {
+                    ps.setLong(1, rolloverId);
+                    ps.executeUpdate();
+                }
+                for (String sql : new String[] {
+                        "DELETE FROM period_opening WHERE period_id = ?",
+                        "DELETE FROM period_person_total WHERE period_id = ?",
+                        "DELETE FROM period_pool_cut WHERE period_id = ?",
+                        "DELETE FROM period WHERE id = ?"}) {
+                    try (PreparedStatement ps = c.prepareStatement(sql)) {
+                        for (Long id : periodIds) {
+                            ps.setLong(1, id);
+                            ps.addBatch();
+                        }
+                        ps.executeBatch();
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement("UPDATE rollover SET undone = TRUE WHERE id = ?")) {
+                    ps.setLong(1, rolloverId);
+                    ps.executeUpdate();
+                }
+                c.commit();
+                Audit.change("ROLLOVER_UNDONE", sheet, user, "fy=FY" + year);
+                ctx.json(Map.of("removed", periodIds.size()));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;

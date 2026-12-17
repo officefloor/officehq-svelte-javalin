@@ -152,6 +152,15 @@ export async function rollover(sheet: string, year: string): Promise<number> {
   return made;
 }
 
+/**
+ * Undoes the sheet's last rollover (only its steward, on the sheet-today it was made, while no claim
+ * belongs to a period it generated): its periods are removed and its openings taken back.
+ */
+export async function undoRollover(sheet: string): Promise<void> {
+  await postJson<{ removed: number }>(`${base(sheet)}/rollover/undo`, {});
+  await loadPeriods(sheet);
+}
+
 /** The period whose dates contain the date (for a claim, pass its due-by), or undefined with none. */
 export function periodOf(date: string): Period | undefined {
   return periods.list.find((p) => p.from <= date && date <= p.to);
