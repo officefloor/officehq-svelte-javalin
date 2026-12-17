@@ -395,6 +395,15 @@ export function previewRate(grade: string, pct: string): { count: number; diffCe
 
 /** A person's score: their settled-total divided by 100, minus 5 for each of their counted overdue
  *  claims, rounded half to even to a whole number. Worked in cents (10000 cents is 1 point). */
+/** A person's score band while both score thresholds are set: HIGH at or above the high one, MID at
+ *  or above the mid one, else LOW; '' while either is blank. */
+export function scoreBand(score: number, mid: string, high: string): '' | 'HIGH' | 'MID' | 'LOW' {
+  if (mid.trim() === '' || high.trim() === '') return '';
+  if (score >= Number(high)) return 'HIGH';
+  if (score >= Number(mid)) return 'MID';
+  return 'LOW';
+}
+
 export function personScore(p: Person, today: string | null): number {
   return divHalfEven(settledCents(p) - 50000 * overdueClaims(p, today).length, 10000) + 0;
 }

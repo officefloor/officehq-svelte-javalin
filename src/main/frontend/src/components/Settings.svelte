@@ -49,6 +49,10 @@
   let alertThresholdChanged = $state(false);
   let escalateAfter = $state(settings.escalateAfter);
   let escalateAfterChanged = $state(false);
+  let scoreMid = $state(settings.scoreMid);
+  let scoreMidChanged = $state(false);
+  let scoreHigh = $state(settings.scoreHigh);
+  let scoreHighChanged = $state(false);
   let reviewSla = $state(settings.reviewSla);
   let reviewSlaChanged = $state(false);
   let proofKinds = $state(settings.proofKinds);
@@ -99,6 +103,8 @@
         pot: potChanged ? pot : undefined,
         alertThreshold: alertThresholdChanged ? alertThreshold : undefined,
         escalateAfter: escalateAfterChanged ? escalateAfter : undefined,
+        scoreMid: scoreMidChanged ? scoreMid : undefined,
+        scoreHigh: scoreHighChanged ? scoreHigh : undefined,
         reviewSla: reviewSlaChanged ? reviewSla : undefined,
         proofKinds: proofKindsChanged ? proofKinds : undefined,
         defaultGrade: defaultGradeChanged ? defaultGrade : undefined,
@@ -122,6 +128,8 @@
       potChanged = false;
       alertThresholdChanged = false;
       escalateAfterChanged = false;
+      scoreMidChanged = false;
+      scoreHighChanged = false;
       reviewSlaChanged = false;
       proofKindsChanged = false;
       defaultGradeChanged = false;
@@ -269,6 +277,14 @@
       <input data-testid="setting-escalate-after" inputmode="numeric" placeholder="blank: off" bind:value={escalateAfter} oninput={() => { error = ''; escalateAfterChanged = true; }} onkeydown={() => { error = ''; escalateAfterChanged = true; }} />
     </label>
     <label>
+      Score mid threshold
+      <input data-testid="setting-score-mid" inputmode="numeric" placeholder="blank: none" bind:value={scoreMid} oninput={() => { error = ''; scoreMidChanged = true; }} onkeydown={() => { error = ''; scoreMidChanged = true; }} />
+    </label>
+    <label>
+      Score high threshold
+      <input data-testid="setting-score-high" inputmode="numeric" placeholder="blank: none" bind:value={scoreHigh} oninput={() => { error = ''; scoreHighChanged = true; }} onkeydown={() => { error = ''; scoreHighChanged = true; }} />
+    </label>
+    <label>
       Review SLA (days)
       <input data-testid="setting-review-sla" inputmode="numeric" placeholder="blank: none" bind:value={reviewSla} oninput={() => { error = ''; reviewSlaChanged = true; }} onkeydown={() => { error = ''; reviewSlaChanged = true; }} />
     </label>
@@ -374,6 +390,7 @@
   <p>Proof kinds: <span data-testid="setting-proof-kinds-current">{settings.proofKinds}</span> (blank: none; a claim due above the proof threshold needs a proof of each kind listed to be settled or approved)</p>
   <p>Default grade: <span data-testid="setting-default-grade-current">{settings.defaultGrade}</span> (blank: A; the quick-add bar gives a new person it, and an import line with a blank grade takes it)</p>
   <p>Escalate after: <span data-testid="setting-escalate-after-current">{fig(settings.escalateAfter)}</span> (blank: off; reminding a claim whose previous reminder was at least that many days before today escalates it, once per claim)</p>
+  <p>Score thresholds: mid <span data-testid="setting-score-mid-current">{fig(settings.scoreMid)}</span>, high <span data-testid="setting-score-high-current">{fig(settings.scoreHigh)}</span> (blank: none; while both are set each person shows a band: HIGH at or above the high one, MID at or above the mid one, else LOW)</p>
 
   <p>Parent sheet: <span data-testid="setting-parent-current">{settings.parent}</span> (blank: none; a grade with no rate in force takes the parent's, up to three levels up)</p>
 

@@ -66,6 +66,7 @@ public final class SettingsController {
     private static final Pattern MONEY = Pattern.compile("\\d+(\\.\\d{1,2})?|\\.\\d{1,2}");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+    private static final Pattern WHOLE = Pattern.compile("-?\\d{1,9}");
     /** The settings that carry a figure, each recorded from a from-date. */
     static final List<String> DATED_KEYS = List.of("clerk-limit", "floor", "terms", "terms-A", "terms-B", "terms-C",
             "late-pct", "cap", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C",
@@ -309,6 +310,22 @@ public final class SettingsController {
             }
             escalateAfter = Integer.parseInt(rawEscalate);
         }
+        String rawScoreMid = body == null || body.scoreMid() == null ? null : body.scoreMid().trim();
+        Integer scoreMid = null;
+        if (rawScoreMid != null && !rawScoreMid.isEmpty()) {
+            if (!WHOLE.matcher(rawScoreMid).matches()) {
+                throw new BadRequestResponse("Enter the mid score threshold as a whole number, or leave it blank for none.");
+            }
+            scoreMid = Integer.parseInt(rawScoreMid);
+        }
+        String rawScoreHigh = body == null || body.scoreHigh() == null ? null : body.scoreHigh().trim();
+        Integer scoreHigh = null;
+        if (rawScoreHigh != null && !rawScoreHigh.isEmpty()) {
+            if (!WHOLE.matcher(rawScoreHigh).matches()) {
+                throw new BadRequestResponse("Enter the high score threshold as a whole number, or leave it blank for none.");
+            }
+            scoreHigh = Integer.parseInt(rawScoreHigh);
+        }
         String rawSla = body == null || body.reviewSla() == null ? null : body.reviewSla().trim();
         Integer reviewSla = null;
         if (rawSla != null && !rawSla.isEmpty()) {
@@ -527,6 +544,24 @@ public final class SettingsController {
                 }
                 Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=escalate-after",
                         "value=" + (escalateAfter == null ? "" : escalateAfter.toString()));
+            }
+            if (rawScoreMid != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_mid = ? WHERE id = ?")) {
+                    ps.setObject(1, scoreMid, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=score-mid",
+                        "value=" + (scoreMid == null ? "" : scoreMid.toString()));
+            }
+            if (rawScoreHigh != null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_high = ? WHERE id = ?")) {
+                    ps.setObject(1, scoreHigh, java.sql.Types.INTEGER);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=score-high",
+                        "value=" + (scoreHigh == null ? "" : scoreHigh.toString()));
             }
             if (rawSla != null) {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
@@ -1032,6 +1067,20 @@ public final class SettingsController {
         }
     }
 
+    /** A whole-number column of the sheet (a score threshold); null when blank. */
+    private static Integer sheetInt(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
     /** The sheet's escalation gap in days; null when blank (off). */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
@@ -1156,7 +1205,8 @@ public final class SettingsController {
                 dated, permissionsSet(c, sheet), graceString(c, sheet), entryDateString(c, sheet),
                 potString(c, sheet), Objects.requireNonNullElse(parent(c, sheet), ""), fiscalStartMonth(c, sheet), alertThresholdString(c, sheet),
                 Objects.toString(escalateAfter(c, sheet), ""), Objects.toString(reviewSla(c, sheet), ""),
-                proofKindsString(c, sheet), defaultGradeString(c, sheet));
+                proofKindsString(c, sheet), defaultGradeString(c, sheet),
+                Objects.toString(sheetInt(c, sheet, "score_mid"), ""), Objects.toString(sheetInt(c, sheet, "score_high"), ""));
     }
 
     private static String potString(Connection c, String sheet) throws SQLException {
@@ -1195,7 +1245,7 @@ public final class SettingsController {
             String entryDate, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold,
             String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit) {
+            Map<String, String> gradeClerkLimit, String scoreMid, String scoreHigh) {
     }
 
     public record RoleRequest(String user, String role) {
@@ -1209,7 +1259,8 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             Map<String, List<Dated>> history, Map<String, String> permissions, String graceDays,
             String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold,
-            String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+            String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+            String scoreMid, String scoreHigh) {
     }
 
     /** A value recorded from a date; a blank value is "". */

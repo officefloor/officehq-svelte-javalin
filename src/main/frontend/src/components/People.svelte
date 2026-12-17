@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { people, quickAdded, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
-  import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, personScore, recentSettledCents, settledCents, openCents } from '../rates.svelte';
+  import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, personScore, scoreBand, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { settings } from '../settings.svelte';
   import { crewmateIds } from '../crews.svelte';
@@ -881,6 +881,7 @@
         <span>statements {#each p.statementLines ?? [] as line, i (i)}<span data-testid="person-statement-line-line">{line}</span>{#if i < (p.statementLines ?? []).length - 1}; {/if}{/each}</span>
         <span>settled <span data-testid="person-settled-total">{fig(money(settledCents(p)))}</span></span>
         <span>score <span data-testid="person-score">{personScore(p, session.today)}</span></span>
+        <span>band <span data-testid="person-band">{scoreBand(personScore(p, session.today), settings.scoreMid, settings.scoreHigh)}</span></span>
         <span>open <span data-testid="person-open-total">{fig(money(openCents(p)))}</span></span>
         <span>cut <span data-testid="person-cut-total">{fig(personCutTotal(p.id))}</span></span>
         {#each periods.list as pd (pd.id)}
