@@ -33,6 +33,7 @@
 <script lang="ts">
   import { HttpError, postJson } from '../api/http';
   import { AMOUNT, formatCents } from '../money';
+  import { periodOf, type Period } from './Periods.svelte';
 
   // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
   // claim the server stored back to the owner of the list.
@@ -41,12 +42,14 @@
     personId,
     claims,
     rates,
+    periods,
     onsaved,
   }: {
     sheetId: string;
     personId: number;
     claims: Claim[];
     rates: Rate[]; // the person's grade's rates, each with its from-date
+    periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
     onsaved: (claim: Claim) => void;
   } = $props();
 
@@ -165,6 +168,7 @@
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
+      <span data-testid="claim-period">{periodOf(periods, claim.date)?.name ?? ''}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>

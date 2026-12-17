@@ -3,6 +3,7 @@
   import { cents, formatCents } from '../money';
   import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
   import Rates, { grades, rateOn, sameKey, type Grade, type Rate } from './Rates.svelte';
+  import Periods, { periodOf, type Period } from './Periods.svelte';
   import { session } from '../session.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
@@ -18,6 +19,7 @@
   let people = $state<Person[]>([]);
   let claims = $state<Claim[]>([]); // every claim on the sheet, newest first
   let rateList = $state<Rate[]>([]);
+  let periods = $state<Period[]>([]); // by from-date
   let listError = $state('');
   let editingId = $state<number | null>(null);
   let editingVersion = 0; // the version of the person the editor loaded
@@ -68,6 +70,20 @@
     }
     return by;
   });
+  // A period's due-total: the figures of the counting claims whose date falls in it (none as 0.00).
+  const dueByPeriod = $derived.by(() => {
+    const by = new Map<number, number>();
+    const gradeOf = new Map(people.map((p) => [p.id, p.grade]));
+    for (const c of claims) {
+      if (!counts(c)) continue;
+      const period = periodOf(periods, c.date);
+      if (!period) continue;
+      const grade = gradeOf.get(c.personId);
+      const due = claimDueCents(c, rateList.filter((r) => r.grade === grade)) ?? 0;
+      by.set(period.id, (by.get(period.id) ?? 0) + due);
+    }
+    return by;
+  });
   const dueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
 
   function showDue(due: number | null | undefined): string {
@@ -76,6 +92,10 @@
 
   function rateSet(saved: Rate): void {
     rateList = [...rateList.filter((r) => !sameKey(r, saved)), saved];
+  }
+
+  function periodAdded(added: Period): void {
+    periods = [...periods.filter((p) => p.id !== added.id), added].sort((a, b) => a.from.localeCompare(b.from));
   }
 
   function claimSaved(saved: Claim): void {
@@ -109,20 +129,23 @@
     const path = base;
     const claimsPath = claimsBase;
     const ratesPath = `/api/sheets/${encodeURIComponent(sheetId)}/rates`;
+    const periodsPath = `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
     void loaded;
     let current = true;
     people = [];
     claims = [];
     rateList = [];
+    periods = [];
     listError = '';
     personErrors = {};
     resetForm();
-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath)])
-      .then(([list, claimList, rateRows]) => {
+    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath)])
+      .then(([list, claimList, rateRows, periodRows]) => {
         if (current) {
           people = list;
           claims = claimList;
           rateList = rateRows;
+          periods = periodRows;
         }
       })
       .catch(() => {
@@ -207,6 +230,8 @@
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
+<Periods {sheetId} {periods} {dueByPeriod} onadded={periodAdded} />
+
 <section data-testid="people">
   <h2>People</h2>
 
@@ -257,7 +282,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} {periods} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}
