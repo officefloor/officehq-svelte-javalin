@@ -1,0 +1,181 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+new file mode 100644
+index 00000000..28be5339
+--- /dev/null
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -0,0 +1,64 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++  import { cents, formatCents } from '../money';
++
++  // Consolidated figures over the sheet and all its descendants (the sheets naming it as their
++  // parent, and theirs in turn): the sheet's own figures as this screen shows them, plus each
++  // descendant's as that sheet shows it, read from the server.
++  let {
++    sheetId,
++    loaded,
++    peopleCount,
++    dueTotal,
++    overdueTotal,
++  }: {
++    sheetId: string;
++    loaded: number; // bumped whenever the sheet is (re-)loaded: the descendants are re-read
++    peopleCount: number; // the sheet's own people, retired included
++    dueTotal: number; // the sheet's own due-total, in cents
++    overdueTotal: number; // the sheet's own overdue-total, in cents
++  } = $props();
++
++  type Figures = { peopleCount: number; dueTotal: string; overdueTotal: string };
++  let below = $state<{ sheetId: string; people: number; due: number; overdue: number } | null>(null);
++  let error = $state('');
++
++  $effect(() => {
++    void loaded;
++    const id = sheetId;
++    below = null;
++    error = '';
++    getJson<Figures>(`/api/sheets/${encodeURIComponent(id)}/consolidated`)
++      .then((f) => {
++        if (id === sheetId) below = { sheetId: id, people: f.peopleCount, due: cents(f.dueTotal), overdue: cents(f.overdueTotal) };
++      })
++      .catch(() => {
++        if (id === sheetId) error = 'The consolidated figures could not be loaded.';
++      });
++  });
++
++  const current = $derived(below && below.sheetId === sheetId ? below : null);
++</script>
++
++<section data-testid="consolidated">
++  <h3>Consolidated (this sheet and its descendants)</h3>
++  {#if current}
++    <span>People: <strong data-testid="consolidated-people-count">{peopleCount + current.people}</strong></span>
++    <span>Due: <strong data-testid="consolidated-due-total">{formatCents(dueTotal + current.due)}</strong></span>
++    <span>Overdue: <strong data-testid="consolidated-overdue-total">{formatCents(overdueTotal + current.overdue)}</strong></span>
++  {/if}
++  {#if error}<p data-testid="consolidated-error">{error}</p>{/if}
++</section>
++
++<style>
++  section {
++    display: flex;
++    flex-wrap: wrap;
++    gap: 1rem;
++    align-items: baseline;
++  }
++  h3 {
++    margin: 0;
++    font-size: 1rem;
++  }
++</style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ef525d7d..3d14e646 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -12,6 +12,7 @@
+   import Pools from './Pools.svelte';
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
++  import Consolidated from './Consolidated.svelte';
+   import { viewToday } from '../session.svelte';
+ 
+   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
+@@ -1031,6 +1032,7 @@
+ </script>
+ 
+ <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} />
++<Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
+ 
+ <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f9059221..7189c139 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -101,6 +101,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
++            config.routes.get("/api/sheets/{id}/consolidated", ConsolidatedController::get);
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", PeriodController::close);
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+new file mode 100644
+index 00000000..0a24d149
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -0,0 +1,73 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.Deque;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Set;
++
++/**
++ * Consolidated figures: a sheet's children are the sheets naming it as their parent, its descendants
++ * their children in turn. The screen shows, over the sheet and all its descendants, the number of
++ * people and the due-total and overdue-total (each sheet's as that sheet shows it, added up). This
++ * endpoint gives the descendants' part; the screen adds the sheet's own figures as it shows them.
++ */
++public final class ConsolidatedController {
++
++    private ConsolidatedController() {
++    }
++
++    /** The descendants' figures, summed: people count, due-total and overdue-total. */
++    record Figures(List<String> sheets, int peopleCount, String dueTotal, String overdueTotal) {
++    }
++
++    /** GET /api/sheets/{id}/consolidated — the figures of the sheet's descendants (itself excluded). */
++    public static void get(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        List<String> descendants;
++        try (Connection c = Database.dataSource().getConnection()) {
++            descendants = descendants(c, sheet);
++        }
++        int people = 0;
++        BigDecimal due = BigDecimal.ZERO.setScale(2);
++        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++        for (String d : descendants) {
++            // Each descendant as it shows itself: read as the screen reads it (as of its date, when set).
++            try (Connection c = Database.read(ctx, d)) {
++                Rollup.Snapshot s = Rollup.now(c, d);
++                people += s.people().size();
++                due = due.add(new BigDecimal(s.dueTotal()));
++                overdue = overdue.add(new BigDecimal(s.overdueTotal()));
++            }
++        }
++        ctx.json(new Figures(descendants, people, ClaimController.money(due), ClaimController.money(overdue)));
++    }
++
++    /** Every sheet below this one (children, their children, ...), each once, never the sheet itself. */
++    static List<String> descendants(Connection c, String sheet) throws SQLException {
++        Set<String> seen = new LinkedHashSet<>();
++        Deque<String> todo = new ArrayDeque<>(List.of(sheet));
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT sp.sheet_id FROM sheet_parent sp JOIN sheet s ON s.id = sp.sheet_id WHERE sp.parent_id = ? ORDER BY sp.sheet_id")) {
++            while (!todo.isEmpty()) {
++                ps.setString(1, todo.pop());
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        String child = rs.getString(1);
++                        if (!child.equals(sheet) && seen.add(child)) {
++                            todo.add(child);
++                        }
++                    }
++                }
++            }
++        }
++        return new ArrayList<>(seen);
++    }
++}
