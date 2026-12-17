@@ -1,0 +1,64 @@
+{
+  "checkpoint": 141,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp141_monthly-plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan may instead run monthly on a day of the month (1 to 31): the plan dates are that day in\nevery month from the start's month, a day beyond the month's length falling on its last day, dates\nbefore the start left out (PLAN_ADDED ends day=<day> end=<date> instead of every=).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan may instead run monthly on a day of the month (1 to 31): the plan dates are that day in\nevery month from the start's month, a day beyond the month's length falling on its last day, dates\nbefore the start left out (PLAN_ADDED ends day=<day> end=<date> instead of every=).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "88bb6f2e12893d5c4457e0dffad9d5d775b01449",
+  "reset_sha": "",
+  "preagent_sha": "775d99e0cb498b12821665eb6ac9b6830d143258",
+  "prev_sha": "775d99e0cb498b12821665eb6ac9b6830d143258",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5376686,
+    "input_tokens": 32,
+    "output_tokens": 6583,
+    "cache_read_tokens": 507323,
+    "cache_creation_tokens": 38052,
+    "num_turns": 16,
+    "duration_ms": 281060,
+    "duration_api_ms": 71289,
+    "model": "claude-opus-5-5",
+    "session_id": "502aa2e8-3085-49a8-9cb1-572c77d60215",
+    "stop_reason": "success",
+    "result_text": "I've added monthly plans, and all 4 tests in `bin/e2e` pass.\n\n**How it works:**\n- A plan now runs either every N days, as before, or monthly on a day of the month from 1 to 31. It must have exactly one of the two; a plan with both or neither is refused.\n- Monthly dates are that day in each month starting from the start date's month. If the month is shorter than the day, the date falls on its last day (day 31 becomes 2026-02-28). Dates before the start are left out. As with interval plans, generating only makes claims up to the end date and the sheet's today.\n- The audit line puts `day=<day>` where `every=` used to be: `PLAN_ADDED ... start=... day=31 end=...`.\n\n**What changed:**\n- **Database:** new migration `V78__plan_month_day.sql`. It makes `every_days` optional and adds a `month_day` column (1\u201331), with a check that exactly one of the two is set.\n- **Server (`PlanController.java`):** it accepts and validates `day`, refusing anything outside 1\u201331 with a 400 and writing nothing. It works out the monthly dates and returns both `every` and `day` in the plan list. Whichever one doesn't apply comes back as null, so anything else reading `every` from the API will now sometimes get null.\n- **Front end (`Plans.svelte`):** a new `plan-form-day` field, with the same checks before submitting. A monthly plan's row reads \"monthly on day N\" and shows the day in a new `plan-day` element; interval plans still show `plan-every`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5376686,
+        "num_turns": 16,
+        "duration_ms": 281060,
+        "duration_api_ms": 71289,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp141.agent.jsonl",
+  "agent_diff_file": "cp141.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
