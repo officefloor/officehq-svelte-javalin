@@ -29,7 +29,8 @@ import java.util.Set;
  * with the from-date blank, records nothing. The grade in force on a date is the one whose
  * from-date is the latest on or before it: a claim's rate is that of the grade in force on its
  * date; the list shows, and PERSON_EDITED carries, the one in force on the sheet's today. A name is required, stored without surrounding spaces, and unique on the sheet
- * compared without regard to case; adding or editing to a name already in use is refused (409).
+ * compared without regard to case; adding or editing to a name already in use, as a name or as an
+ * alias ({@link AliasController}), is refused (409).
  *
  * <p>A person may have terms of their own (a whole number of days; blank for none), undated: a claim
  * of theirs is due that many business days after its date, ahead of their grade's and the sheet's terms.
@@ -366,12 +367,18 @@ public final class PersonController {
         return Audit.change("PERSON_ADDED", sheet, user, fields.toArray(String[]::new));
     }
 
-    /** The person on the sheet with this name (compared without regard to case); null for none. */
+    /**
+     * The person on the sheet with this name or alias (compared without regard to case); null for
+     * none.
+     */
     static Person findByName(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT " + COLUMNS + " WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+                "SELECT " + COLUMNS + " WHERE sheet_id = ? AND (name_key = LOWER(?) OR id IN"
+                        + " (SELECT a.person_id FROM person_alias a WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)))")) {
             ps.setString(1, sheet);
             ps.setString(2, name);
+            ps.setString(3, sheet);
+            ps.setString(4, name);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? person(rs).withGrades(grades(c, rs.getLong(1))) : null;
             }
@@ -650,18 +657,36 @@ public final class PersonController {
 
     private static final String NAME_IN_USE = "that name is already in use on this sheet";
 
-    /** Refuse a name another person on the sheet (other than {@code self}) already has. */
-    private static void requireNameFree(Connection c, String sheet, String name, Long self) throws SQLException {
+    /**
+     * Refuse a name another person on the sheet (other than {@code self}) already has, or that is
+     * anyone's alias on the sheet (their own included).
+     */
+    static void requireNameFree(Connection c, String sheet, String name, Long self) throws SQLException {
+        lockNames(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?"
+                        + " UNION ALL SELECT 1 FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
             ps.setString(1, sheet);
             ps.setString(2, name);
             ps.setLong(3, self == null ? -1 : self);
+            ps.setString(4, sheet);
+            ps.setString(5, name);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     throw new ConflictResponse(NAME_IN_USE);
                 }
             }
+        }
+    }
+
+    /**
+     * Lock the sheet's row for the rest of the transaction, so that names and aliases (kept in two
+     * tables) are checked and written one change at a time.
+     */
+    static void lockNames(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.executeQuery().close();
         }
     }
 

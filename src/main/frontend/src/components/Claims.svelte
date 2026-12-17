@@ -813,7 +813,8 @@
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <span data-testid="claim-batch">{claim.batch ?? ''}</span>
-      <span data-testid="claim-deferred">{deferred(claim, today) ? 'yes' : 'no'}</span>
+      <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
+      <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
       <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
       <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>

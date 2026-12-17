@@ -88,6 +88,11 @@
   let patronChoice = $state<Record<number, string>>({});
   let patronErrors = $state<Record<number, string>>({});
   const patronAdding = new Set<number>();
+  // Each person's aliases (other names they go by), and the alias typed on each person's row, by person id.
+  type Alias = { personId: number; alias: string };
+  let aliasList = $state<Alias[]>([]);
+  let aliasInput = $state<Record<number, string>>({});
+  const aliasAdding = new Set<number>();
   // The claims ticked for a bulk action, by claim id.
   let selectedClaims = $state<Record<number, boolean>>({});
   // The last bulk open's result; cleared while the next one runs.
@@ -306,6 +311,21 @@
   // Each person's patrons, by name in sorted order, and their backing: the patrons' settled figures
   // over their SETTLED claims dated within the 90 days up to and including the sheet's today, each at
   // its frozen figure (0.00 with none).
+  // Each person's aliases, sorted as names are compared (without regard to case).
+  const aliasesByPerson = $derived.by(() => {
+    const by = new Map<number, string[]>();
+    for (const a of aliasList) {
+      const list = by.get(a.personId);
+      if (list) list.push(a.alias);
+      else by.set(a.personId, [a.alias]);
+    }
+    for (const list of by.values()) list.sort((x, y) => {
+      const a = x.toLowerCase(), b = y.toLowerCase();
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+    return by;
+  });
+
   const patronsByPerson = $derived.by(() => {
     const byId = new Map(people.map((p) => [p.id, p]));
     const by = new Map<number, Person[]>();
@@ -658,6 +678,31 @@
     }
   }
 
+  async function addAlias(person: Person): Promise<void> {
+    if (aliasAdding.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const alias = (aliasInput[person.id] ?? '').trim();
+    if (!alias) {
+      personErrors[person.id] = 'Type an alias.';
+      return;
+    }
+    aliasAdding.add(person.id);
+    const path = base;
+    try {
+      const added = await postJson<Alias>(`${path}/${person.id}/aliases`, { alias });
+      if (path !== base) return;
+      aliasList = [...aliasList, added];
+      delete aliasInput[person.id];
+    } catch (e) {
+      if (path !== base) return;
+      if (e instanceof HttpError && e.status === 409) personErrors[person.id] = 'That name is already in use on this sheet.';
+      else personErrors[person.id] = 'The alias could not be added.';
+    } finally {
+      aliasAdding.delete(person.id);
+    }
+  }
+
   async function retire(person: Person): Promise<void> {
     if (retiring.has(person.id)) return;
     const from = (retireDates[person.id] ?? '').trim();
@@ -729,6 +774,7 @@
     const ratesPath = `/api/sheets/${encodeURIComponent(sheetId)}/rates`;
     const periodsPath = `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
     const patronsPath = `/api/sheets/${encodeURIComponent(sheetId)}/patrons`;
+    const aliasesPath = `/api/sheets/${encodeURIComponent(sheetId)}/aliases`;
     const watchesPath = `/api/sheets/${encodeURIComponent(sheetId)}/watches`;
     const tagsPath = `/api/sheets/${encodeURIComponent(sheetId)}/tags`;
     const batchPath = `/api/sheets/${encodeURIComponent(sheetId)}/settle-batch`;
@@ -741,6 +787,8 @@
     rateList = [];
     periods = [];
     patronLinks = [];
+    aliasList = [];
+    aliasInput = {};
     listError = '';
     personErrors = {};
     patronChoice = {};
@@ -762,14 +810,15 @@
     bulkGraded = null;
     bulkGradeError = '';
     resetForm();
-    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath)])
-      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch]) => {
+    Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath), getJson<Alias[]>(aliasesPath)])
+      .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch, aliasRows]) => {
         if (current) {
           people = list;
           claims = claimList;
           rateList = rateRows;
           periods = periodRows;
           patronLinks = patronRows;
+          aliasList = aliasRows;
           watched = new Set(watchIds);
           knownTags = tagList;
           lastBatch = batch.lastBatch;
@@ -1006,7 +1055,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th></th><th>Name</th><th>Aliases</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -1014,6 +1063,7 @@
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
             bind:checked={selectedPeople[person.id]} onchange={() => (bulkGradeError = '')} /></td>
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
+          <td data-testid="person-aliases">{(aliasesByPerson.get(person.id) ?? []).join(', ')}</td>
           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
           <td data-testid="person-contact">{person.contact ?? ''}</td>
@@ -1080,6 +1130,14 @@
               oninput={() => delete personErrors[person.id]}
             />
             <button type="button" data-testid="person-hold-toggle" onclick={() => addHold(person)}>Hold</button>
+            <input
+              data-testid="person-alias-input"
+              placeholder="Alias"
+              aria-label="Alias"
+              bind:value={aliasInput[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
+            <button type="button" data-testid="person-alias-add" onclick={() => addAlias(person)}>Add alias</button>
             <select
               data-testid="person-patron-select"
               aria-label="Patron"

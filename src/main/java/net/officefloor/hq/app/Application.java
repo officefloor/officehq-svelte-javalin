@@ -56,6 +56,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/unstate", StatementController::cancel);
             config.routes.get("/api/sheets/{id}/patrons", PatronController::list);
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PatronController::add);
+            config.routes.get("/api/sheets/{id}/aliases", AliasController::list);
+            config.routes.post("/api/sheets/{id}/people/{personId}/aliases", AliasController::add);
             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
             config.routes.post("/api/sheets/{id}/paste-claims", PasteController::paste);
             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
