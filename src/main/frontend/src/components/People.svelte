@@ -431,7 +431,7 @@
 
 <Settings {sheetId} {loaded} bind:floor bind:terms bind:latePct />
 
-<Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} />
+<Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
 <section data-testid="people">
   <h2>People</h2>

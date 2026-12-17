@@ -23,12 +23,14 @@
     dueByPeriod,
     onadded,
     onclosed,
+    onreopened,
   }: {
     sheetId: string;
     periods: Period[];
     dueByPeriod: Map<number, number>; // cents, by period id
     onadded: (period: Period) => void;
     onclosed: (period: Period) => void;
+    onreopened: (period: Period) => void;
   } = $props();
 
   // The error of the last action taken on a period, by period id.
@@ -50,6 +52,30 @@
           e instanceof HttpError && e.status === 409 ? 'The period is already closed.' : 'The period could not be closed.';
     } finally {
       closing.delete(period.id);
+    }
+  }
+
+  // Periods with a reopen still waiting for its answer.
+  const reopening = new Set<number>();
+
+  async function reopen(period: Period): Promise<void> {
+    if (reopening.has(period.id)) return;
+    reopening.add(period.id);
+    const path = base;
+    delete actionErrors[period.id];
+    try {
+      const saved = await postJson<Period>(`${path}/${period.id}/reopen`, {});
+      if (path === base) onreopened(saved);
+    } catch (e) {
+      if (path === base)
+        actionErrors[period.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'Only a steward can reopen a period.'
+            : e instanceof HttpError && e.status === 409
+              ? 'The period is not closed.'
+              : 'The period could not be reopened.';
+    } finally {
+      reopening.delete(period.id);
     }
   }
 
@@ -147,6 +173,7 @@
             {#if !p.closed}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
             {/if}
+            <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
             {#if actionErrors[p.id]}<p data-testid="period-error">{actionErrors[p.id]}</p>{/if}
           </td>
         </tr>
