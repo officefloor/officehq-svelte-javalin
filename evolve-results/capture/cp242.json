@@ -1,0 +1,64 @@
+{
+  "checkpoint": 242,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp242_person-timeline",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their timeline: one line per dated thing about them in date order (a date's\ngrade changes, then claims, then holds, then retirements, then unretirements), as\n<date> claim <amount> <status>, <date> grade <grade>, <date> hold [to <date>], <date> retired,\n<date> unretired.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their timeline: one line per dated thing about them in date order (a date's\ngrade changes, then claims, then holds, then retirements, then unretirements), as\n<date> claim <amount> <status>, <date> grade <grade>, <date> hold [to <date>], <date> retired,\n<date> unretired.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e9961660b9adeb7c819f52726362a5945ffb8827",
+  "reset_sha": "",
+  "preagent_sha": "ddf75428b3b1f3d5d6b9b452aa51cfe8d75bd4cd",
+  "prev_sha": "ddf75428b3b1f3d5d6b9b452aa51cfe8d75bd4cd",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.277576,
+    "input_tokens": 68,
+    "output_tokens": 17663,
+    "cache_read_tokens": 1712860,
+    "cache_creation_tokens": 72684,
+    "num_turns": 34,
+    "duration_ms": 630900,
+    "duration_api_ms": 212342,
+    "model": "claude-opus-5-5",
+    "session_id": "049ff794-1a9d-4276-b695-8c14afd2042f",
+    "stop_reason": "success",
+    "result_text": "I've added the timeline, but `bin/e2e` doesn't fully pass: 3 of 4 tests pass and **scenario 2 fails**. It fails at an earlier step (spec line 633), before it ever checks a timeline, and I couldn't fix that step without guessing at how the claim editor should behave.\n\n**What I changed**\n- `timeline(p)` in `src/main/frontend/src/people.svelte.ts` builds the lines from data the server already sends with each person, so there's no new table, endpoint or audit record. It sorts them by date; on the same date the order is grade changes, claims, holds, retirements, unretirements. Claims on one date come oldest first, and so do holds. Each line is formatted as the request gives: `<date> claim <amount> <status>`, `<date> grade <grade>`, `<date> hold` (with ` to <date>` when the hold has an end date), `<date> retired` and `<date> unretired`.\n- `People.svelte` shows one `<li data-testid=\"person-timeline-line\">` per line in each person row.\n- The timeline checks in the base test and in scenarios 1 and 3 all pass, including deleted and void claims and a retire followed by an unretire.\n\n**Why scenario 2 fails**\n1. vic opens the editor on claim `c_ben_3`, re-loads the sheet, and saves an amount of 20.00. The server correctly refuses it because that claim has lines, so its amount must equal the lines' total. The test expects this refusal.\n2. `AGENTS.md` says a refused editor save leaves the editor open, and the app does that. The spec doesn't cancel the editor here, though. It goes straight to `ui.addClaim(..., \"7.77\")`, so the form is still in edit mode and that submit goes out as another edit of `c_ben_3`. It's refused with the same message, and `ui.must` throws.\n\nI tried one alternative: not reopening the editor after a re-load. Then the 20.00 \"save\" is sent as a new claim and accepted, and the test fails one step earlier. I've reverted that, so your claim editor code is unchanged. I couldn't work out what the reference app does to make both steps pass. Closing the editor after a refused save would make it pass, but `AGENTS.md` says the opposite, so I haven't done it.\n\nDecision for you: should a refused editor save close the editor (going against `AGENTS.md`), or is this spec step wrong? Tell me which and I'll make the change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.277576,
+        "num_turns": 34,
+        "duration_ms": 630900,
+        "duration_api_ms": 212342,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp242.agent.jsonl",
+  "agent_diff_file": "cp242.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
