@@ -1,6 +1,9 @@
 <script lang="ts" module>
   // A period of the sheet: its dates (yyyy-mm-dd) are both inclusive.
-  export type Period = { id: number; name: string; from: string; to: string };
+  export type Period = { id: number; name: string; from: string; to: string;
+    closed: boolean; // a closed period's due-total is fixed and its claims cannot change
+    closedTotal: string | null; // the due-total fixed when it was closed
+  };
 
   /** The period whose dates contain `date`, if any (periods never overlap). */
   export function periodOf(periods: Period[], date: string): Period | undefined {
@@ -19,12 +22,36 @@
     periods,
     dueByPeriod,
     onadded,
+    onclosed,
   }: {
     sheetId: string;
     periods: Period[];
     dueByPeriod: Map<number, number>; // cents, by period id
     onadded: (period: Period) => void;
+    onclosed: (period: Period) => void;
   } = $props();
+
+  // The error of the last action taken on a period, by period id.
+  let actionErrors = $state<Record<number, string>>({});
+  // Periods with a close still waiting for its answer; a second press meanwhile is ignored.
+  const closing = new Set<number>();
+
+  async function close(period: Period): Promise<void> {
+    if (closing.has(period.id)) return;
+    closing.add(period.id);
+    const path = base;
+    delete actionErrors[period.id];
+    try {
+      const saved = await postJson<Period>(`${path}/${period.id}/close`, {});
+      if (path === base) onclosed(saved);
+    } catch (e) {
+      if (path === base)
+        actionErrors[period.id] =
+          e instanceof HttpError && e.status === 409 ? 'The period is already closed.' : 'The period could not be closed.';
+    } finally {
+      closing.delete(period.id);
+    }
+  }
 
   let formName = $state('');
   let formFrom = $state('');
@@ -106,7 +133,7 @@
 
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due</th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Due</th><th>Closed</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods as p (p.id)}
@@ -115,6 +142,13 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-due-total">{formatCents(dueByPeriod.get(p.id) ?? 0)}</td>
+          <td data-testid="period-closed">{p.closed ? 'yes' : 'no'}</td>
+          <td>
+            {#if !p.closed}
+              <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
+            {/if}
+            {#if actionErrors[p.id]}<p data-testid="period-error">{actionErrors[p.id]}</p>{/if}
+          </td>
         </tr>
       {/each}
     </tbody>

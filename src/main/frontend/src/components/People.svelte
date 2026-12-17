@@ -70,14 +70,16 @@
     }
     return by;
   });
-  // A period's due-total: the figures of the counting claims whose date falls in it (none as 0.00).
+  // A period's due-total: the figures of the counting claims whose date falls in it (none as 0.00);
+  // a closed period's is the one fixed when it was closed.
   const dueByPeriod = $derived.by(() => {
     const by = new Map<number, number>();
+    for (const p of periods) if (p.closed && p.closedTotal !== null) by.set(p.id, cents(p.closedTotal));
     const gradeOf = new Map(people.map((p) => [p.id, p.grade]));
     for (const c of claims) {
       if (!counts(c)) continue;
       const period = periodOf(periods, c.date);
-      if (!period) continue;
+      if (!period || period.closed) continue;
       const grade = gradeOf.get(c.personId);
       const due = claimDueCents(c, rateList.filter((r) => r.grade === grade)) ?? 0;
       by.set(period.id, (by.get(period.id) ?? 0) + due);
@@ -94,7 +96,7 @@
     rateList = [...rateList.filter((r) => !sameKey(r, saved)), saved];
   }
 
-  function periodAdded(added: Period): void {
+  function periodSaved(added: Period): void {
     periods = [...periods.filter((p) => p.id !== added.id), added].sort((a, b) => a.from.localeCompare(b.from));
   }
 
@@ -230,7 +232,7 @@
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
-<Periods {sheetId} {periods} {dueByPeriod} onadded={periodAdded} />
+<Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} />
 
 <section data-testid="people">
   <h2>People</h2>

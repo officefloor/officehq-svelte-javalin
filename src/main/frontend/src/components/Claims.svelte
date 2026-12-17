@@ -100,6 +100,8 @@
         actionErrors[claim.id] =
           e instanceof HttpError && e.status === 403 && action === 'settle'
             ? 'You opened this claim, so someone else must settle it.'
+            : e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
             : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim cannot be ${action === 'open' ? 'opened' : action === 'settle' ? 'settled' : 'voided'}.`
             : 'The claim could not be changed.';
@@ -135,8 +137,9 @@
         onsaved(saved);
         resetForm();
       }
-    } catch {
-      if (path === base) formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+    } catch (e) {
+      if (path === base && e instanceof HttpError && e.status === 423) formError = 'That date is inside a closed period.';
+      else if (path === base) formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;
     }

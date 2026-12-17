@@ -40,6 +40,9 @@ import java.util.regex.Pattern;
  *
  * <p>Opening a claim records who opened it ({@code openedBy}); voiding clears it. Four eyes: the
  * user who opened a claim cannot settle it — that is refused (403) and writes nothing.
+ *
+ * <p>A claim dated inside a closed period cannot be added, edited, opened, settled or voided, nor
+ * edited into one — that is refused (423) and writes nothing.
  */
 public final class ClaimController {
 
@@ -93,6 +96,7 @@ public final class ClaimController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Fields f = fields(ctx, SheetController.today(c, sheet));
             String person = personName(c, sheet, personId);
+            PeriodController.refuseIfClosed(c, sheet, f.date());
             long id;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
@@ -130,8 +134,9 @@ public final class ClaimController {
             String openedBy;
             boolean stated;
             String statedDue;
+            LocalDate was;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.number, c.settled_due, c.opened_by, c.stated, c.stated_due FROM claim c JOIN person p ON p.id = c.person_id "
+                    "SELECT c.person_id, p.name, c.status, c.number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.claim_date FROM claim c JOIN person p ON p.id = c.person_id "
                             + "WHERE c.id = ? AND c.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -147,8 +152,12 @@ public final class ClaimController {
                     openedBy = rs.getString(6);
                     stated = rs.getBoolean(7);
                     statedDue = money(rs.getBigDecimal(8));
+                    was = rs.getDate(9).toLocalDate();
                 }
             }
+            // Neither the date it has nor the date it would get may be inside a closed period.
+            PeriodController.refuseIfClosed(c, sheet, was);
+            PeriodController.refuseIfClosed(c, sheet, f.date());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, f.amount());
@@ -221,6 +230,7 @@ public final class ClaimController {
                     pct = rs.getBigDecimal(9);
                 }
             }
+            PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
             if (!t.from.contains(current.status())) {
                 throw new ConflictResponse("a " + current.status() + " claim cannot be changed to " + t.to);
             }

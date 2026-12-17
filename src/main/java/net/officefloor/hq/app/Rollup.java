@@ -105,8 +105,46 @@ public final class Rollup {
         return best == null ? null : best.pct();
     }
 
-    private static Snapshot snapshot(Connection c, String sheet) throws SQLException {
-        LocalDate today = SheetController.today(c, sheet);
+    /**
+     * The due-total of the sheet's counting claims dated from {@code from} to {@code to} (inclusive):
+     * the sum of their figures, worked out as for a person's due-total (none counting as 0.00).
+     */
+    static BigDecimal dueBetween(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        Map<String, List<Rate>> rates = rates(c, sheet);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.grade, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due FROM claim c "
+                        + "JOIN person p ON p.id = c.person_id "
+                        + "WHERE c.sheet_id = ? AND c.status IN ('OPEN', 'SETTLED') AND c.claim_date >= ? AND c.claim_date <= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, java.sql.Date.valueOf(from));
+            ps.setDate(3, java.sql.Date.valueOf(to));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal figure = figure(rs.getBigDecimal(2), rs.getDate(3).toLocalDate(), rs.getBigDecimal(4),
+                            rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates.getOrDefault(rs.getString(1), List.of()));
+                    if (figure != null) {
+                        total = total.add(figure);
+                    }
+                }
+            }
+        }
+        return total;
+    }
+
+    /** A counting claim's figure: its frozen due, else its bound figure, else its live due; null for none. */
+    private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound,
+            List<Rate> gradeRates) {
+        if (settled != null) {
+            return settled;
+        }
+        if (bound != null) {
+            return bound;
+        }
+        return ClaimController.due(amount, rateOn(gradeRates, date));
+    }
+
+    private static Map<String, List<Rate>> rates(Connection c, String sheet) throws SQLException {
         Map<String, List<Rate>> rates = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT grade, from_date, pct FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
@@ -118,6 +156,12 @@ public final class Rollup {
                 }
             }
         }
+        return rates;
+    }
+
+    private static Snapshot snapshot(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<String, List<Rate>> rates = rates(c, sheet);
         final class Acc {
             String name;
             String grade;
@@ -152,15 +196,8 @@ public final class Rollup {
                     BigDecimal settled = rs.getBigDecimal(4);
                     BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
                     a.claimed = a.claimed.add(amount);
-                    BigDecimal figure;
-                    if (settled != null) {
-                        figure = settled;
-                    } else if (bound != null) {
-                        figure = bound;
-                    } else {
-                        figure = ClaimController.due(amount,
-                                rateOn(rates.getOrDefault(a.grade, List.of()), rs.getDate(3).toLocalDate()));
-                    }
+                    BigDecimal figure = figure(amount, rs.getDate(3).toLocalDate(), settled, bound,
+                            rates.getOrDefault(a.grade, List.of()));
                     if (settled != null || bound != null) {
                         a.kept = true;
                     }
