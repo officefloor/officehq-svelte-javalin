@@ -429,14 +429,23 @@
     }
   }
 
-  async function takeStatement(person: Person): Promise<void> {
+  function takeStatement(person: Person): Promise<void> {
+    return statementAction(person, 'statement', 'The statement could not be taken.');
+  }
+
+  // Cancel the person's last statement (a steward only; refused when they have none).
+  function cancelStatement(person: Person): Promise<void> {
+    return statementAction(person, 'unstate', 'The statement could not be cancelled.');
+  }
+
+  async function statementAction(person: Person, action: 'statement' | 'unstate', refused: string): Promise<void> {
     if (stating.has(person.id)) return;
     stating.add(person.id);
     const path = base;
     delete personErrors[person.id];
     delete patronErrors[person.id];
     try {
-      const result = await postJson<{ person: Person; claims: Claim[] }>(`${path}/${person.id}/statement`, {});
+      const result = await postJson<{ person: Person; claims: Claim[] }>(`${path}/${person.id}/${action}`, {});
       if (path !== base) return;
       // The statement does not change the person's version, so an open editor stays valid.
       people = people.map((p) => (p.id === result.person.id ? result.person : p));
@@ -446,7 +455,7 @@
         ...claims.map((c) => fresh.get(c.id) ?? c),
       ].sort(byListOrder);
     } catch {
-      if (path === base) personErrors[person.id] = 'The statement could not be taken.';
+      if (path === base) personErrors[person.id] = refused;
     } finally {
       stating.delete(person.id);
     }
@@ -812,6 +821,7 @@
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
+            <button type="button" data-testid="person-unstate" onclick={() => cancelStatement(person)}>Cancel statement</button>
             <input
               data-testid="person-retire-date"
               placeholder="yyyy-mm-dd"

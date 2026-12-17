@@ -1,7 +1,9 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -31,6 +33,9 @@ import java.util.Map;
  * charge on top and each unsettled one at least the floor, held to the sheet's cap; n/a (not capped) when the person's grade has no
  * rate on the sheet's today and no counting claim has a figure (frozen, bound or live). The STATEMENT line is
  * {@code name=<name> due-total=<due-total> claims=<count of counting claims>}.
+ *
+ * <p>Each statement is kept in the {@code statement} table, so a steward can cancel the last one
+ * ({@link #cancel}) and the person then shows the one before it.
  */
 public final class StatementController {
 
@@ -139,24 +144,125 @@ public final class StatementController {
                 ps.setString(4, sheet);
                 ps.executeUpdate();
             }
-            PersonController.Person person = PersonController.find(c, sheet, personId);
-            List<ClaimController.Claim> claims = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC")) {
-                ps.setString(1, sheet);
-                ps.setLong(2, personId);
+                    "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
+                            + "SELECT sheet_id, id, statement_count, ?, ? FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, dueTotal);
+                ps.setDate(2, Date.valueOf(today));
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            Map<String, Object> view = view(c, sheet, personId);
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("STATEMENT", sheet, user,
+                    "name=" + name, "due-total=" + dueTotal, "claims=" + counting), c, sheet, user, before));
+            return view;
+        });
+        ctx.json(result);
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/unstate — a steward cancels the person's last
+     * statement. The claims it bound are unbound (live again: a figure an earlier statement bound is
+     * not restored), the statement count goes down by one and the person shows the statement before
+     * it (or none). Anyone but a steward is refused (403), and so is a person with no statement
+     * (409). The line is {@code STATEMENT_CANCELLED name=<name> due-total=<its due-total>}.
+     */
+    public static void cancel(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("sheet id required");
+        }
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Map<String, Object> result = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            String name;
+            int count;
+            String dueTotal;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, statement_count, stated_total FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        claims.add(ClaimController.claim(rs));
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such person on this sheet");
+                    }
+                    name = rs.getString(1);
+                    count = rs.getInt(2);
+                    dueTotal = rs.getString(3);
+                }
+            }
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward can cancel a statement");
+            }
+            if (count <= 0) {
+                throw new ConflictResponse("this person has no statement to cancel");
+            }
+            // The statement before the last one, if its record is kept.
+            String priorTotal = null;
+            Date priorDate = null;
+            if (count > 1) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT due_total, statement_date FROM statement WHERE sheet_id = ? AND person_id = ? AND seq = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setInt(3, count - 1);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            priorTotal = rs.getString(1);
+                            priorDate = rs.getDate(2);
+                        }
                     }
                 }
             }
-            List<ClaimController.Claim> logged = ClaimController.withLogs(c, sheet, claims);
-            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("STATEMENT", sheet, user,
-                    "name=" + name, "due-total=" + dueTotal, "claims=" + counting), c, sheet, user, before));
-            return Map.of("person", person, "claims", logged);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET stated = FALSE, stated_due = NULL, stated_na = FALSE "
+                            + "WHERE sheet_id = ? AND person_id = ? AND stated = TRUE")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ? "
+                            + "WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, priorTotal);
+                ps.setDate(2, priorDate);
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "DELETE FROM statement WHERE sheet_id = ? AND person_id = ? AND seq >= ?")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setInt(3, count);
+                ps.executeUpdate();
+            }
+            Map<String, Object> view = view(c, sheet, personId);
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("STATEMENT_CANCELLED", sheet, user,
+                    "name=" + name, "due-total=" + (dueTotal == null ? "n/a" : dueTotal)), c, sheet, user, before));
+            return view;
         });
         ctx.json(result);
+    }
+
+    /** The person and their claims (newest first), as a statement's answer carries them. */
+    private static Map<String, Object> view(Connection c, String sheet, long personId) throws SQLException {
+        PersonController.Person person = PersonController.find(c, sheet, personId);
+        List<ClaimController.Claim> claims = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + ClaimController.COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order DESC")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    claims.add(ClaimController.claim(rs));
+                }
+            }
+        }
+        List<ClaimController.Claim> logged = ClaimController.withLogs(c, sheet, claims);
+        return Map.of("person", person, "claims", logged);
     }
 
     /** Whether the grade has a rate in force on the date. */
