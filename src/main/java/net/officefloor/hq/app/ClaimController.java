@@ -638,6 +638,21 @@ public final class ClaimController {
             if (t == Transition.OPEN || t == Transition.SETTLE || t == Transition.VOID) {
                 SettingsController.refuseUnlessAllowed(c, sheet, user, t.name().toLowerCase(java.util.Locale.ROOT));
             }
+            // Note threshold: a claim whose due is above the threshold in force on its date cannot be opened with an empty note.
+            if (t == Transition.OPEN && (current.note() == null || current.note().isBlank())) {
+                LocalDate date = LocalDate.parse(current.date());
+                BigDecimal threshold = SettingsController.noteThresholds(c, sheet).moneyOn(date);
+                if (threshold != null && !boundNa(current)) {
+                    RoundingMode noteMode = Rounding.of(c, sheet).mode(roundOn);
+                    BigDecimal liveDue = Late.of(c, sheet).live(current.status(), date, LocalDate.parse(current.dueBy()),
+                            new BigDecimal(current.amount()),
+                            boundFigure(current) != null ? boundFigure(current) : due(new BigDecimal(current.amount()), pct, noteMode),
+                            SettingsController.floors(c, sheet).moneyOn(date), noteMode);
+                    if (liveDue != null && liveDue.compareTo(threshold) > 0) {
+                        throw new HttpResponseException(422, "a claim with a due above the note threshold needs a note to be opened");
+                    }
+                }
+            }
             // A deferred claim cannot be settled until the sheet's today reaches the date it is deferred until.
             if (t == Transition.SETTLE && isDeferred(c, sheet, claimId)) {
                 throw new ConflictResponse("a deferred claim cannot be settled before the date it is deferred until");

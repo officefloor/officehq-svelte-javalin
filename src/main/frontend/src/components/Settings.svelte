@@ -30,7 +30,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -44,7 +44,7 @@
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   // The dated settings, each with a from-date input of its own.
-  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct'];
+  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct'];
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromInput = $state<Record<string, string>>({});
 
@@ -60,6 +60,10 @@
   let proofThreshold = $state('');
   let thresholdInput = $state('');
   let thresholdTouched = false;
+  // The note threshold in force on the sheet's today ('' for none): a claim whose due is above the one in force on its date cannot be opened with an empty note.
+  let noteThreshold = $state('');
+  let noteThresholdInput = $state('');
+  let noteThresholdTouched = false;
   let floorInput = $state('');
   let floorTouched = false;
   let termsInput = $state('');
@@ -106,6 +110,9 @@
     proofThreshold = '';
     thresholdInput = '';
     thresholdTouched = false;
+    noteThreshold = '';
+    noteThresholdInput = '';
+    noteThresholdTouched = false;
     floorTouched = false;
     termsInput = '';
     termsTouched = false;
@@ -155,6 +162,8 @@
           if (!capTouched) capInput = s.cap;
           proofThreshold = s.proofThreshold;
           if (!thresholdTouched) thresholdInput = s.proofThreshold;
+          noteThreshold = s.noteThreshold ?? '';
+          if (!noteThresholdTouched) noteThresholdInput = noteThreshold;
           if (!floorTouched) floorInput = s.floor;
           if (!termsTouched) termsInput = String(s.terms);
           gradeTerms = Object.fromEntries(GRADES.map((g) => [g, s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g])]));
@@ -187,6 +196,11 @@
     const thresholdValue = thresholdInput.trim();
     if (thresholdValue !== '' && !LIMIT.test(thresholdValue)) {
       settingsError = 'Type the proof threshold as a number with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    const noteThresholdValue = noteThresholdInput.trim();
+    if (noteThresholdValue !== '' && !LIMIT.test(noteThresholdValue)) {
+      settingsError = 'Type the note threshold as a number with up to two decimals, or leave it blank for none.';
       return;
     }
     if (!LIMIT.test(floorValue) && (floorTouched || floorValue !== '')) {
@@ -244,6 +258,7 @@
     if (limitTouched || dated('clerk-limit') || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
     if (capTouched || dated('cap') || capValue !== cap) changes.push({ key: 'cap', value: capValue });
     if (thresholdTouched || dated('proof-threshold') || thresholdValue !== proofThreshold) changes.push({ key: 'proof-threshold', value: thresholdValue });
+    if (noteThresholdTouched || dated('note-threshold') || noteThresholdValue !== noteThreshold) changes.push({ key: 'note-threshold', value: noteThresholdValue });
     if (floorValue !== '' && (floorTouched || dated('floor') || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || dated('terms') || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
     for (const g of GRADES) {
@@ -279,6 +294,10 @@
           proofThreshold = saved.value;
           thresholdInput = saved.value;
           thresholdTouched = false;
+        } else if (saved.key === 'note-threshold') {
+          noteThreshold = saved.value;
+          noteThresholdInput = saved.value;
+          noteThresholdTouched = false;
         } else if (saved.key === 'terms') {
           terms = Number(saved.value);
           termsInput = saved.value;
@@ -435,6 +454,26 @@
     </label>
     <span>Now: <strong data-testid="setting-proof-threshold-current">{proofThreshold}</strong>{proofThreshold === '' ? 'none' : ''}</span>
     {@render fromField('proof-threshold')}
+    <label>
+      Note threshold
+      <input
+        data-testid="setting-note-threshold"
+        inputmode="decimal"
+        placeholder="blank: none"
+        bind:value={noteThresholdInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          noteThresholdTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          noteThresholdTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-note-threshold-current">{noteThreshold}</strong>{noteThreshold === '' ? 'none' : ''}</span>
+    {@render fromField('note-threshold')}
     <label>
       Floor
       <input
