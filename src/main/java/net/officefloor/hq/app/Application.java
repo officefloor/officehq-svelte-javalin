@@ -48,6 +48,7 @@ public class Application {
             config.routes.after("/api/sheets/{id}/*", DelegationController.AFTER);
             // Reads the audit file as it stands: not a record of its own, and not shown as of a date.
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+            config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::timeline);
             config.routes.get("/api/sheets/{id}/delegations", AsOf.view(DelegationController::get));
             config.routes.post("/api/sheets/{id}/delegations", change(DelegationController::create));
             config.routes.post("/api/sheets/{id}/load", AsOf.view(SheetController::load));

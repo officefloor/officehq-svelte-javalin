@@ -3,6 +3,7 @@
   import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, commentClaim, addClaimLine, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue } from '../rates.svelte';
   import { session } from '../session.svelte';
+  import { getJson } from '../api/http';
   import { periodOf } from '../periods.svelte';
   import { voidReasons } from '../voidReasons.svelte';
   import { templates, addClaimFromTemplate } from '../templates.svelte';
@@ -28,6 +29,19 @@
   let rejectReasons = $state<Record<number, string>>({});
   // The void reason chosen for each claim, from the sheet's list.
   let voidChoices = $state<Record<number, string>>({});
+  // Each claim's timeline as last shown: its audit lines, newest first, as the file holds them.
+  let timelines = $state<Record<number, string[]>>({});
+
+  async function showTimeline(c: Claim): Promise<void> {
+    delete timelines[c.id];
+    delete claimErrors[c.id];
+    try {
+      const res = await getJson<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${c.id}/timeline`);
+      timelines[c.id] = res.lines;
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    }
+  }
 
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     if (acting === c.id) return; // the last action on this claim has not answered yet
@@ -420,6 +434,12 @@
       <ol data-testid="claim-comments" aria-label="Comments">
         {#each c.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
       </ol>
+      <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
+      {#if timelines[c.id]}
+        <ol aria-label="Timeline">
+          {#each timelines[c.id] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
+        </ol>
+      {/if}
     </li>
   {/each}
 </ul>

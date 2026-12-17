@@ -40,6 +40,60 @@ public final class AuditController {
         ctx.json(Map.of("lines", out));
     }
 
+    /**
+     * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about one claim, newest
+     * first, each as the file holds it: those carrying its number ({@code number=}), or, for a
+     * claim with no number, those naming its person, amount and date together (and no number).
+     */
+    public static void timeline(Context ctx) throws java.sql.SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId;
+        try {
+            claimId = Long.parseLong(ctx.pathParam("claimId").trim());
+        } catch (NumberFormatException e) {
+            throw new io.javalin.http.NotFoundResponse("no such claim");
+        }
+        String number;
+        String person;
+        String amount;
+        String date;
+        try (java.sql.Connection c = Database.dataSource().getConnection();
+             java.sql.PreparedStatement ps = c.prepareStatement(
+                     "SELECT c.number, p.name, c.amount, c.claim_date FROM claim c JOIN person p ON p.id = c.person_id"
+                             + " WHERE c.sheet_id = ? AND c.id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new io.javalin.http.NotFoundResponse("no such claim");
+                }
+                number = rs.getString(1);
+                person = rs.getString(2);
+                amount = rs.getBigDecimal(3).setScale(2).toPlainString();
+                date = rs.getDate(4).toLocalDate().toString();
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (String line : Audit.lines()) {
+            Map<String, List<String>> fields = fields(line);
+            if (!fields.getOrDefault("sheet", List.of()).contains(sheet)) {
+                continue;
+            }
+            List<String> numbers = fields.getOrDefault("number", List.of());
+            boolean about = number != null && !number.isEmpty()
+                    ? numbers.contains(number)
+                    : numbers.isEmpty()
+                            && fields.getOrDefault("person", List.of()).stream().anyMatch(v -> norm(v).equals(norm(person)))
+                            && fields.getOrDefault("amount", List.of()).contains(amount)
+                            && fields.getOrDefault("date", List.of()).contains(date);
+            if (about) {
+                out.add(line);
+            }
+        }
+        Collections.reverse(out);
+        ctx.json(Map.of("lines", out));
+    }
+
     /** Every sheet below this one (its children, their children ...), by id; never the sheet itself. */
     private static List<String> descendants(String sheet) throws java.sql.SQLException {
         java.util.Set<String> found = new java.util.TreeSet<>();
