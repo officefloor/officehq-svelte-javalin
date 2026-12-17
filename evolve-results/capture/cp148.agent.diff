@@ -1,0 +1,33 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index e90509f6..458e82d7 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -426,9 +426,10 @@ export function money(total: number): string {
+   return `${total < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+ }
+ 
+-/** The sum of a person's counted (OPEN, PENDING and SETTLED) claims' amounts, in cents. */
++/** The sum of a person's counted (OPEN, PENDING and SETTLED) claims' amounts, in cents, leaving
++ *  out corrections (claims that correct another). */
+ export function claimedCents(p: Person): number {
+-  return counted(p).reduce((sum, c) => sum + cents(c.amount), 0);
++  return counted(p).filter((c) => !c.corrects).reduce((sum, c) => sum + cents(c.amount), 0);
+ }
+ 
+ export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string, corrects: string, ref: string, tags = ''): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index dd174f4a..78a2fb41 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -149,7 +149,10 @@ public final class Rollup {
+                             if (!ClaimController.counts(claim, held)) {
+                                 continue;
+                             }
+-                            claimed = claimed.add(new BigDecimal(claim.amount()));
++                            if (claim.corrects() == null) {
++                                // A correction does not count toward claimed; its due still counts.
++                                claimed = claimed.add(new BigDecimal(claim.amount()));
++                            }
+                             BigDecimal figure;
+                             if (claim.due() != null) {
+                                 figure = new BigDecimal(claim.due());
