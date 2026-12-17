@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { claimDueCents, counts, overdue, type Claim } from './Claims.svelte';
+  import Claims, { claimDueCents, counts, overdue, roundOn, type Claim } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -30,7 +30,8 @@
   const floorCents = $derived(cents(floor));
   let terms = $state(14); // the sheet's terms in days, read and saved by the settings
   let latePct = $state('0.00'); // the sheet's late percent, read and saved by the settings
-  const late = $derived({ pct: latePct, terms, today: session.today });
+  let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
+  const late = $derived({ pct: latePct, terms, today: session.today, policyDate: policyDate || session.today });
   let listError = $state('');
   let editingId = $state<number | null>(null);
   let editingVersion = 0; // the version of the person the editor loaded
@@ -80,6 +81,10 @@
     }
     return by;
   });
+  // The date a claim rounds by (a correction: the date of the claim it corrects).
+  function roundingOf(c: Claim): string {
+    return roundOn(c, claimsByPerson.get(c.personId) ?? []);
+  }
   const claimedByPerson = $derived.by(() => {
     const by = new Map<number, number>();
     for (const c of claims) if (live(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
@@ -104,7 +109,7 @@
       let frozen = false;
       for (const c of claimsByPerson.get(p.id) ?? []) {
         if (!live(c)) continue;
-        const due = claimDueCents(c, rateList, p.grades, floorCents, late);
+        const due = claimDueCents(c, rateList, p.grades, floorCents, late, roundingOf(c));
         if (due !== null) frozen = true;
         sum += due ?? 0;
       }
@@ -122,7 +127,7 @@
       if (!live(c)) continue;
       const period = periodOf(periods, c.date);
       if (!period || period.closed) continue;
-      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floorCents, late) ?? 0;
+      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floorCents, late, roundingOf(c)) ?? 0;
       by.set(period.id, (by.get(period.id) ?? 0) + due);
     }
     return by;
@@ -132,7 +137,7 @@
     const by = new Map<number, { count: number; total: number }>();
     for (const c of claims) {
       if (!live(c) || !overdue(c, terms, session.today)) continue;
-      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floorCents, late) ?? 0;
+      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floorCents, late, roundingOf(c)) ?? 0;
       const acc = by.get(c.personId) ?? { count: 0, total: 0 };
       by.set(c.personId, { count: acc.count + 1, total: acc.total + due });
     }
@@ -441,7 +446,7 @@
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:floor bind:terms bind:latePct />
+<Settings {sheetId} {loaded} bind:floor bind:terms bind:latePct bind:policyDate />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
@@ -547,7 +552,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} {periods} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} policyDate={late.policyDate} {periods} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

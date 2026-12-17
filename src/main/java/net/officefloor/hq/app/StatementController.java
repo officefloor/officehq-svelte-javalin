@@ -48,6 +48,7 @@ public final class StatementController {
             LocalDate today = SheetController.today(c, sheet);
             BigDecimal floor = SettingsController.floor(c, sheet);
             ClaimController.Late late = ClaimController.Late.of(c, sheet);
+            ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
             String name;
             String grade;
             boolean held;
@@ -70,7 +71,7 @@ public final class StatementController {
             boolean kept = false; // a counting claim has a figure (frozen, bound or live)
             int counting = 0;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date FROM claim c "
+                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + " FROM claim c "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
                             + "AND r2.from_key <= c.claim_date) "
@@ -85,15 +86,16 @@ public final class StatementController {
                             binds.add(new Bind(rs.getLong(1), false, null));
                             continue;
                         }
+                        java.math.RoundingMode mode = rounding.mode(rs.getDate(9).toLocalDate());
                         BigDecimal settled = rs.getBigDecimal(4);
                         BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
                         BigDecimal figure = settled != null ? settled
                                 : bound != null ? bound
-                                : ClaimController.liveDue(rs.getBigDecimal(3), rs.getBigDecimal(7), floor);
+                                : ClaimController.liveDue(rs.getBigDecimal(3), rs.getBigDecimal(7), floor, mode);
                         if (figure != null) {
                             kept = true;
                         }
-                        BigDecimal charged = late.withCharge(status, rs.getDate(8).toLocalDate(), figure);
+                        BigDecimal charged = late.withCharge(status, rs.getDate(8).toLocalDate(), figure, mode);
                         if (charged != null) {
                             total = total.add(charged);
                         }

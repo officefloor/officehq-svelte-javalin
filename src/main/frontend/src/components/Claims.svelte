@@ -17,8 +17,20 @@
     return claim.status === 'OPEN' || claim.status === 'SETTLED';
   }
 
-  /** What the sheet charges on an overdue claim: its late percent, its terms and its today. */
-  export type Late = { pct: string; terms: number; today: string };
+  /**
+   * What the sheet charges on an overdue claim: its late percent, its terms and its today; and its
+   * policy date (the sheet's today when none is set), which decides how a claim rounds.
+   */
+  export type Late = { pct: string; terms: number; today: string; policyDate: string };
+
+  /**
+   * The date a claim rounds by: for a correction, the date of the claim it corrects (found by number
+   * among `personClaims`, its person's claims); otherwise its own date.
+   */
+  export function roundOn(claim: Claim, personClaims: Claim[]): string {
+    if (claim.corrects === null) return claim.date;
+    return personClaims.find((c) => c.number === claim.corrects)?.date ?? claim.date;
+  }
 
   /**
    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
@@ -26,10 +38,12 @@
    * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's), at least the sheet's floor (`floor`, in
    * cents); null (n/a) when none is there. An overdue OPEN claim gains the late percent of that
    * figure for every full 30 days it is overdue, rounded like a due and added on top; a statement
-   * never binds that charge, so it follows the sheet's today.
+   * never binds that charge, so it follows the sheet's today. Both roundings are half up when the
+   * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
    */
-  export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: number, late: Late): number | null {
+  export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: number, late: Late, rounding: string): number | null {
     if (claim.due !== null) return cents(claim.due);
+    const halfUp = rounding < late.policyDate;
     let figure: number;
     if (claim.stated && claim.statedDue !== null) {
       figure = cents(claim.statedDue);
@@ -38,10 +52,10 @@
       const rate = grade === undefined ? undefined : rateOn(rates, grade, claim.date);
       if (rate === undefined) return null;
       const amount = cents(claim.amount);
-      const due = dueCents(amount, rate);
+      const due = dueCents(amount, rate, halfUp);
       figure = amount < 0 ? due : Math.max(due, floor); // a correction has no floor
     }
-    return figure + lateCents(claim, figure, late);
+    return figure + lateCents(claim, figure, late, halfUp);
   }
 
   /** The days from one date (yyyy-mm-dd) to another. */
@@ -54,12 +68,12 @@
   }
 
   /** The late charge in cents on an OPEN claim's figure: the late percent for every full 30 days overdue. */
-  function lateCents(claim: Claim, figure: number, late: Late): number {
+  function lateCents(claim: Claim, figure: number, late: Late, halfUp: boolean): number {
     if (claim.status !== 'OPEN' || figure < 0) return 0; // a correction gains no late charge
     const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
     if (periods <= 0) return 0;
     const pct = (cents(late.pct) * periods).toString().padStart(3, '0');
-    return dueCents(figure, `${pct.slice(0, -2)}.${pct.slice(-2)}`);
+    return dueCents(figure, `${pct.slice(0, -2)}.${pct.slice(-2)}`, halfUp);
   }
 
   /** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms, in days. */
@@ -91,6 +105,7 @@
     terms,
     today,
     latePct,
+    policyDate,
     periods,
     onsaved,
   }: {
@@ -103,6 +118,7 @@
     terms: number; // the sheet's terms: days after a claim's date by which it is due
     today: string; // the sheet's today
     latePct: string; // the sheet's late percent: charged on an overdue claim for every full 30 days
+    policyDate: string; // the sheet's policy date in force (its today when none is set)
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
     onsaved: (claim: Claim) => void;
   } = $props();
@@ -122,7 +138,7 @@
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
   function dueOf(claim: Claim): string {
-    const due = claimDueCents(claim, rates, grades, floor, { pct: latePct, terms, today });
+    const due = claimDueCents(claim, rates, grades, floor, { pct: latePct, terms, today, policyDate }, roundOn(claim, claims));
     return due === null ? 'n/a' : formatCents(due);
   }
 

@@ -29,15 +29,15 @@ export const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
 
 /**
  * Whole cents due on `amountCents` at `pct` (a percent string with up to two decimals): the amount
- * times the rate divided by 100, rounded half to even to whole cents. Done in BigInt so large amounts
- * stay exact.
+ * times the rate divided by 100, rounded to whole cents: half up (away from zero) when `halfUp`,
+ * otherwise half to even. Done in BigInt so large amounts stay exact.
  */
-export function dueCents(amountCents: number, pct: string): number {
-  if (amountCents < 0) return -dueCents(-amountCents, pct); // half to even is symmetric about zero
+export function dueCents(amountCents: number, pct: string, halfUp = false): number {
+  if (amountCents < 0) return -dueCents(-amountCents, pct, halfUp); // both modes are symmetric about zero
   const basisPoints = BigInt(cents(pct)); // the percent in hundredths
   const product = BigInt(amountCents) * basisPoints; // in 1/10000 of a cent
   const whole = product / 10000n;
   const rest = product % 10000n;
-  const up = rest > 5000n || (rest === 5000n && whole % 2n === 1n);
+  const up = rest > 5000n || (rest === 5000n && (halfUp || whole % 2n === 1n));
   return Number(up ? whole + 1n : whole);
 }

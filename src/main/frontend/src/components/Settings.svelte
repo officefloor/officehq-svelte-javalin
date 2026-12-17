@@ -5,22 +5,25 @@
   // name with no role listed is a clerk. `loaded` changes on every sheet load, so the settings are
   // re-read. `floor` is bound by the owner: the least a claim's live due may be. `terms` is bound
   // too: the days after a claim's date by which it is due; and `latePct`: the percent of an overdue
-  // claim's figure charged for every full 30 days it is overdue.
+  // claim's figure charged for every full 30 days it is overdue; and `policyDate`: the date before
+  // which a claim rounds half up ('' when none is set: the sheet's today).
   let {
     sheetId,
     loaded,
     floor = $bindable('1.00'),
     terms = $bindable(14),
     latePct = $bindable('0.00'),
-  }: { sheetId: string; loaded: number; floor?: string; terms?: number; latePct?: string } = $props();
+    policyDate = $bindable(''),
+  }: { sheetId: string; loaded: number; floor?: string; terms?: number; latePct?: string; policyDate?: string } = $props();
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[] };
+  type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; roles: Role[] };
 
   const ROLES = ['clerk', 'steward'];
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const DAYS = /^\d{1,5}$/;
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
   let clerkLimit = $state<string | null>(null);
   let roles = $state<Role[]>([]);
@@ -34,6 +37,8 @@
   let termsTouched = false;
   let lateInput = $state('');
   let lateTouched = false;
+  let policyInput = $state('');
+  let policyTouched = false;
   let settingsError = $state('');
   let settingsSaving = $state(false);
   let roleUser = $state('');
@@ -57,6 +62,8 @@
     termsTouched = false;
     lateInput = '';
     lateTouched = false;
+    policyInput = '';
+    policyTouched = false;
     settingsError = '';
     roleError = '';
     getJson<Settings>(`${path}/settings`)
@@ -66,11 +73,13 @@
           floor = s.floor;
           terms = s.terms;
           latePct = s.latePct;
+          policyDate = s.policyDate;
           roles = s.roles;
           if (!limitTouched) limitInput = s.clerkLimit ?? '';
           if (!floorTouched) floorInput = s.floor;
           if (!termsTouched) termsInput = String(s.terms);
           if (!lateTouched) lateInput = s.latePct;
+          if (!policyTouched) policyInput = s.policyDate;
         }
       })
       .catch(() => {
@@ -105,11 +114,17 @@
       settingsError = 'Type the late percent as a number from 0.00 to 100.00 with up to two decimals.';
       return;
     }
+    const policyValue = policyInput.trim();
+    if (policyValue !== '' && !DATE.test(policyValue)) {
+      settingsError = 'Type the policy date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
+      return;
+    }
     const changes: { key: string; value: string }[] = [];
     if (limitTouched || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
     if (floorValue !== '' && (floorTouched || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
     if (lateValue !== '' && (lateTouched || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
+    if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
     const path = base;
     settingsSaving = true;
     try {
@@ -123,6 +138,10 @@
           terms = Number(saved.value);
           termsInput = saved.value;
           termsTouched = false;
+        } else if (saved.key === 'policy-date') {
+          policyDate = saved.value;
+          policyInput = saved.value;
+          policyTouched = false;
         } else if (saved.key === 'late-pct') {
           latePct = saved.value;
           lateInput = saved.value;
@@ -251,6 +270,24 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-late-pct-current">{latePct}</strong></span>
+    <label>
+      Policy date
+      <input
+        data-testid="setting-policy-date"
+        placeholder="blank: the sheet's today"
+        bind:value={policyInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          policyTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          policyTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-policy-date-current">{policyDate}</strong>{policyDate === '' ? "the sheet's today" : ''}</span>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
   </form>

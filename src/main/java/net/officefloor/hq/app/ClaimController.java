@@ -38,9 +38,13 @@ import java.util.regex.Pattern;
  *
  * <p>Settling a claim freezes its due: its amount at the rate of the grade its person had on the
  * claim's date, in force on that date (the rate whose from-date is the latest on or before it) at that moment,
- * rounded half to even to cents, is stored and later rate changes do not alter it. A claim settled while
+ * rounded to cents by the sheet's rounding policy ({@link Rounding}), is stored and later rate changes do not alter it. A claim settled while
  * its grade has no rate in force on its date has no frozen due (shown n/a, and live from then on). The CLAIM_SETTLED line
  * ends with {@code due=<due>} ({@code due=n/a} when there was no rate).
+ *
+ * <p>Rounding: a claim dated before the sheet's policy date (its today when none is set) rounds half
+ * up; one dated on or after it, half to even. That decides every rounding of its live figures (the
+ * rate step and the late charge). A correction rounds by the date of the claim it corrects.
  *
  * <p>Late charge: an OPEN claim past its due-by (its date plus the sheet's terms) gains the sheet's
  * late percent of its figure (its bound figure, else its live due) for every full 30 days it is
@@ -251,8 +255,9 @@ public final class ClaimController {
             Claim current;
             String person;
             BigDecimal pct;
+            LocalDate roundOn;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + " "
                             + "FROM claim c JOIN person p ON p.id = c.person_id "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
@@ -270,6 +275,7 @@ public final class ClaimController {
                             rs.getBoolean(11), money(rs.getBigDecimal(12)), rs.getObject(13, Integer.class));
                     person = rs.getString(6);
                     pct = rs.getBigDecimal(9);
+                    roundOn = rs.getDate(14).toLocalDate();
                 }
             }
             PeriodController.refuseIfClosed(c, sheet, LocalDate.parse(current.date()));
@@ -289,12 +295,14 @@ public final class ClaimController {
             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
             // A claim bound by a statement freezes the figure it was bound to, the one it shows.
             // The late charge it has run up by today is frozen in with it.
+            RoundingMode mode = Rounding.of(c, sheet).mode(roundOn);
             BigDecimal frozen = t != Transition.SETTLE
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
                     : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.date()),
                             current.stated() && current.statedDue() != null
                                     ? new BigDecimal(current.statedDue())
-                                    : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet)));
+                                    : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet), mode),
+                            mode);
             // Clerk limit: a clerk settles only a claim whose due is at or below it (no due is within any).
             if (t == Transition.SETTLE && frozen != null
                     && !SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
@@ -352,16 +360,39 @@ public final class ClaimController {
         return last + 1;
     }
 
-    /** The due on an amount at a percent, rounded half to even to cents; null without a rate. */
-    static BigDecimal due(BigDecimal amount, BigDecimal pct) {
-        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+    /** The due on an amount at a percent, rounded to cents in the given mode; null without a rate. */
+    static BigDecimal due(BigDecimal amount, BigDecimal pct, RoundingMode mode) {
+        return pct == null ? null : amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 
     /** A claim's live due: its due at the percent, but at least the sheet's floor; null without a rate. */
-    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor) {
-        BigDecimal due = due(amount, pct);
+    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode mode) {
+        BigDecimal due = due(amount, pct, mode);
         // A correction (a negative amount) has no floor.
         return due == null || floor == null || amount.signum() < 0 ? due : due.max(floor.setScale(2));
+    }
+
+    /**
+     * SQL for the date a claim (aliased {@code c}) rounds by: the date of the claim it corrects for a
+     * correction, otherwise its own date.
+     */
+    static final String ROUND_ON = "COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = c.sheet_id "
+            + "AND k.person_id = c.person_id AND k.number = c.corrects), c.claim_date)";
+
+    /**
+     * The sheet's rounding policy: a claim rounding by a date before the policy date (the sheet's
+     * today when none is set) rounds half up; on or after it, half to even.
+     */
+    record Rounding(LocalDate policyDate) {
+
+        static Rounding of(Connection c, String sheet) throws SQLException {
+            LocalDate set = SettingsController.policyDate(c, sheet);
+            return new Rounding(set != null ? set : SheetController.today(c, sheet));
+        }
+
+        RoundingMode mode(LocalDate roundOn) {
+            return roundOn.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
+        }
     }
 
     /** What the sheet charges on an overdue claim: its late percent, its terms and its today. */
@@ -376,7 +407,7 @@ public final class ClaimController {
          * A counting claim's figure with its late charge on top: an OPEN claim whose due-by is before
          * today gains the late percent of its figure for every full 30 days it is overdue. Null stays null.
          */
-        BigDecimal withCharge(String status, LocalDate date, BigDecimal figure) {
+        BigDecimal withCharge(String status, LocalDate date, BigDecimal figure, RoundingMode mode) {
             // A correction's figure (below zero) gains no late charge.
             if (figure == null || !"OPEN".equals(status) || figure.signum() < 0) {
                 return figure;
@@ -385,7 +416,7 @@ public final class ClaimController {
             if (periods <= 0) {
                 return figure;
             }
-            return figure.add(due(figure, pct.multiply(BigDecimal.valueOf(periods))));
+            return figure.add(due(figure, pct.multiply(BigDecimal.valueOf(periods)), mode));
         }
     }
 
