@@ -37,7 +37,8 @@ import java.util.regex.Pattern;
  * <p>Only a DRAFT claim can be edited; editing any other is refused (409) and writes nothing. To
  * change an open claim, void it and add a new one.
  *
- * <p>Opening a claim gives it the sheet's next number (1, 2, ...; no gaps, never reused), or, while
+ * <p>Opening a claim gives it the sheet's next number in its fiscal year ({@code FY2026-1}, {@code FY2026-2}, ...;
+ * no gaps, never reused; numbers given before as 1, 2, ... stay), or, while
  * period numbering is on, the next in its period ({@code P1-1}, ...; {@code X-1}, ... for a claim in
  * no period; see {@link #nextNumber}); a draft has none and a voided claim keeps the one it had. Audit lines about a numbered claim end with {@code number=<n>}.
  *
@@ -1783,24 +1784,24 @@ public final class ClaimController {
      * transaction ends, so claims opened at the same moment get consecutive numbers; a refused
      * change rolls it back. While period numbering is on (its from-date set, and the sheet's today
      * on or after it) the number is the next in the claim's period, {@code <period>-<n>}, or
-     * {@code X-<n>} for a claim in no period; otherwise it is the next sheet-wide number, shared by
-     * every sheet of the tree (see {@link #treeOf}): one after the last given anywhere in the tree.
+     * {@code X-<n>} for a claim in no period; otherwise it is the next sheet-wide number within the
+     * fiscal year (by the sheet's fiscal start month) that {@code date} falls in, {@code FY<yyyy>-<n>},
+     * counting from 1 each fiscal year and shared by every sheet of the tree (see {@link #treeOf}):
+     * one after the last given for that year anywhere in the tree. Numbers given before stay.
      */
     static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
-        int last;
         LocalDate from;
         LocalDate today;
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT last_claim_number, period_numbering_from, today FROM sheet WHERE id = ? FOR UPDATE")) {
+                "SELECT period_numbering_from, today FROM sheet WHERE id = ? FOR UPDATE")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such sheet");
                 }
-                last = rs.getInt(1);
-                java.sql.Date d = rs.getDate(2);
+                java.sql.Date d = rs.getDate(1);
                 from = d == null ? null : d.toLocalDate();
-                today = rs.getDate(3).toLocalDate();
+                today = rs.getDate(2).toLocalDate();
             }
         }
         if (from != null && !today.isBefore(from)) {
@@ -1838,26 +1839,38 @@ public final class ClaimController {
             }
             return prefix + "-" + (n + 1);
         }
-        // The sheets of a tree share one sheet-wide sequence: the next number follows the last one
-        // given anywhere in the tree. Every sheet of the tree is locked, in id order.
+        // Sheet-wide numbering restarts each fiscal year: FY<yyyy>-<n>, the fiscal year being the one
+        // (by this sheet's fiscal start month) that the claim's date falls in. The sheets of a tree
+        // share each year's sequence: the next number follows the last one given for that year
+        // anywhere in the tree. Every sheet of the tree is locked, in id order.
+        int startMonth = SettingsController.fiscalStartMonth(c, sheet);
+        String fy = "FY" + (date.getMonthValue() >= startMonth ? date.getYear() : date.getYear() - 1);
+        int n = 0;
         List<String> tree = treeOf(c, sheet);
         for (String s : tree) {
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ? FOR UPDATE")) {
                 ps.setString(1, s);
+                ps.executeQuery().close();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT last_number FROM claim_sequence WHERE sheet_id = ? AND seq_key = ?")) {
+                ps.setString(1, s);
+                ps.setString(2, fy);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        last = Math.max(last, rs.getInt(1));
+                        n = Math.max(n, rs.getInt(1));
                     }
                 }
             }
         }
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setInt(1, last + 1);
-            ps.setString(2, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO claim_sequence (sheet_id, seq_key, last_number) KEY (sheet_id, seq_key) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, fy);
+            ps.setInt(3, n + 1);
             ps.executeUpdate();
         }
-        return Integer.toString(last + 1);
+        return fy + "-" + (n + 1);
     }
 
     /** Every sheet of the tree the sheet is in (its root and all the root's descendants), in id order. */
