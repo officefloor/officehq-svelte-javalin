@@ -148,6 +148,7 @@
       if (path === base && id !== null && e instanceof HttpError && e.status === 409)
         actionErrors[id] = 'Only a DRAFT claim can be edited; void it and add a new one.';
       else if (path === base && e instanceof HttpError && e.status === 423) formError = 'That date is inside a closed period.';
+      else if (path === base && e instanceof HttpError && e.status === 422) formError = 'That date is after the person retired.';
       else if (path === base) formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
     } finally {
       saving = false;

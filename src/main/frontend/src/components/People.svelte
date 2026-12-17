@@ -8,12 +8,14 @@
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
   // again re-reads the list from the store.
-  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
+  // `showRetired` belongs to the screen: retired people get a row only while it is on.
+  let { sheetId, loaded, showRetired }: { sheetId: string; loaded: number; showRetired: boolean } = $props();
 
   type Person = { id: number; name: string; grade: Grade; version: number;
     statementCount: number; // how many statements have been taken
     statedTotal: string | null; // the last statement's due-total; null before the first
     statementDate: string | null; // the sheet's today when the last statement was taken
+    retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
   };
 
   let people = $state<Person[]>([]);
@@ -36,6 +38,11 @@
   let personErrors = $state<Record<number, string>>({});
   // People with a statement still waiting for its answer; a second press meanwhile is ignored.
   const stating = new Set<number>();
+  // The retire-from date typed on each person's row (blank: the sheet's today), by person id.
+  let retireDates = $state<Record<number, string>>({});
+  const retiring = new Set<number>();
+  // Retired people are kept (their claims count in every total) but listed only when asked for.
+  const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
   const claimsBase = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
@@ -166,6 +173,28 @@
     }
   }
 
+  async function retire(person: Person): Promise<void> {
+    if (retiring.has(person.id)) return;
+    const from = (retireDates[person.id] ?? '').trim();
+    delete personErrors[person.id];
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      personErrors[person.id] = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    retiring.add(person.id);
+    const path = base;
+    try {
+      const saved = await postJson<Person>(`${path}/${person.id}/retire`, { from });
+      if (path !== base) return;
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete retireDates[person.id];
+    } catch {
+      if (path === base) personErrors[person.id] = 'The person could not be retired.';
+    } finally {
+      retiring.delete(person.id);
+    }
+  }
+
   $effect(() => {
     const path = base;
     const claimsPath = claimsBase;
@@ -179,6 +208,7 @@
     periods = [];
     listError = '';
     personErrors = {};
+    retireDates = {};
     quickError = '';
     resetForm();
     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath)])
@@ -319,10 +349,10 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th></th><th>Claims</th></tr>
+      <tr><th>Name</th><th>Grade</th><th>Claimed</th><th>Due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th></th><th>Claims</th></tr>
     </thead>
     <tbody>
-      {#each people as person (person.id)}
+      {#each shownPeople as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
           <td data-testid="person-grade">{person.grade}</td>
@@ -331,9 +361,19 @@
           <td data-testid="person-statement-count">{person.statementCount}</td>
           <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
           <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
+          <td data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</td>
+          <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
+            <input
+              data-testid="person-retire-date"
+              placeholder="yyyy-mm-dd"
+              aria-label="Retire from"
+              bind:value={retireDates[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
+            <button type="button" data-testid="person-retire" onclick={() => retire(person)}>Retire</button>
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>

@@ -10,6 +10,8 @@
   let loading = $state(0);
   let todayInput = $state('');
   let loaded = $state(0);
+  // Off when the screen is first opened; loading a sheet leaves it as it is.
+  let showRetired = $state(false);
 
   type Sheet = { id: string; today: string };
 
@@ -100,7 +102,12 @@
       <button type="submit" data-testid="sheet-today-save">Set today</button>
     </form>
 
-    <People sheetId={session.sheetId} {loaded} />
+    <label>
+      <input type="checkbox" data-testid="show-retired" bind:checked={showRetired} />
+      Show retired
+    </label>
+
+    <People sheetId={session.sheetId} {loaded} {showRetired} />
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}

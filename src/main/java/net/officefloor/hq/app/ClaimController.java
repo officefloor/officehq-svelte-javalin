@@ -108,10 +108,12 @@ public final class ClaimController {
 
     /**
      * Add a DRAFT claim for a person on the sheet; refused (423) when its date is inside a closed
-     * period. The caller records the CLAIM_ADDED line ({@link Fields#audit}) and commits.
+     * period, or (422) when it is dated after the person's retirement date. The caller records the
+     * CLAIM_ADDED line ({@link Fields#audit}) and commits.
      */
     static Claim insert(Connection c, String sheet, long personId, Fields f) throws SQLException {
         PeriodController.refuseIfClosed(c, sheet, f.date());
+        PersonController.refuseIfRetired(c, sheet, personId, f.date());
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
@@ -168,6 +170,10 @@ public final class ClaimController {
             // Neither the date it has nor the date it would get may be inside a closed period.
             PeriodController.refuseIfClosed(c, sheet, was);
             PeriodController.refuseIfClosed(c, sheet, f.date());
+            // A retired person's claim may not be moved to a date after their retirement.
+            if (!f.date().equals(was)) {
+                PersonController.refuseIfRetired(c, sheet, personId, f.date());
+            }
             if (!"DRAFT".equals(status)) {
                 throw new ConflictResponse("only a DRAFT claim can be edited; void it and add a new one");
             }
