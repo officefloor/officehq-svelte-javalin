@@ -1,0 +1,64 @@
+{
+  "checkpoint": 71,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp71_cancel-statement",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5a38123fab80d8d0a0481c70a6e2da8a4a2dc857",
+  "reset_sha": "",
+  "preagent_sha": "c3380a0856dc99d8faa5bfae5ebd4475e9beb717",
+  "prev_sha": "c3380a0856dc99d8faa5bfae5ebd4475e9beb717",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7938078000000001,
+    "input_tokens": 38,
+    "output_tokens": 9526,
+    "cache_read_tokens": 870839,
+    "cache_creation_tokens": 53621,
+    "num_turns": 20,
+    "duration_ms": 232972,
+    "duration_api_ms": 105898,
+    "model": "claude-opus-5-5",
+    "session_id": "ea229702-eb74-4e12-861f-f031276b70b9",
+    "stop_reason": "success",
+    "result_text": "I've added a \"Cancel statement\" button to each person's row, and all 4 tests in the acceptance spec pass with `bin/e2e`.\n\nWhat cancelling does:\n- **Who can do it:** only a steward. That includes someone who is a steward through a delegation in force on the sheet's today. Anyone else is refused, and so is a person with no statement. A refusal shows `person-error` on the row and writes nothing to the store or the audit file.\n- **On success:** every claim the last statement bound becomes live again, so it shows the current rate. A figure an earlier statement had bound is not brought back. The statement count drops by one, and the row shows the previous statement's due-total and date, or blank if none is left. The audit file gets `STATEMENT_CANCELLED name=<name> due-total=<its due-total>`, followed by the ROLLUP/TOTALS lines when the totals change.\n\nShowing the previous statement meant keeping a record of every statement, so there is a new `statement` table (`V48__statement_history.sql`). Taking a statement now adds a row there, and cancelling deletes it. When the migration runs, each person who already has statements gets a record of their last one only. So if such a person's last statement is cancelled, their row shows no previous statement even if they had one.\n\nThe server side is a new `cancel` handler in `StatementController.java`, registered in `Application.java` as `POST /api/sheets/{id}/people/{personId}/unstate`. In `People.svelte`, taking and cancelling share one function, and the new button has `data-testid=\"person-unstate\"`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7938078000000001,
+        "num_turns": 20,
+        "duration_ms": 232972,
+        "duration_api_ms": 105898,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp71.agent.jsonl",
+  "agent_diff_file": "cp71.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
