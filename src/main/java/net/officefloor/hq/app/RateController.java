@@ -142,6 +142,29 @@ public final class RateController {
         ctx.json(rate);
     }
 
+    /** GET /api/sheets/{id}/rates/preview?grade=&pct= — what a candidate rate would change; saves nothing. */
+    public static void preview(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        SheetController.user(ctx);
+        String rawGrade = ctx.queryParam("grade");
+        String grade = rawGrade == null ? "" : rawGrade.trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("grade must be A, B or C");
+        }
+        String rawPct = ctx.queryParam("pct");
+        String text = rawPct == null ? "" : rawPct.trim();
+        if (!PCT.matcher(text).matches()) {
+            throw new BadRequestResponse("rate must be a percent with up to two decimals");
+        }
+        BigDecimal pct = new BigDecimal(text).setScale(2);
+        if (pct.compareTo(MAX) > 0) {
+            throw new BadRequestResponse("rate must be 100.00 or less");
+        }
+        try (Connection c = Database.read(ctx, sheet)) {
+            ctx.json(Rollup.preview(c, sheet, grade, pct));
+        }
+    }
+
     private static String sheetId(Context ctx) {
         String id = ctx.pathParam("id").trim();
         if (id.isEmpty()) {

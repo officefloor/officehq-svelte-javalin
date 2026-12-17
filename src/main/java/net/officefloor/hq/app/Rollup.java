@@ -234,6 +234,58 @@ public final class Rollup {
         }
     }
 
+    record Preview(int count, String diff) {
+    }
+
+    /**
+     * What a candidate rate for a grade would do: over the OPEN and PENDING claims whose person has
+     * that grade on the claim's date, how many would show a different due were the candidate the
+     * grade's rate on every date, and the sum of new due minus current due (n/a counting as 0.00).
+     * A claim bound by a statement keeps its bound figure, so it does not change.
+     */
+    static Preview preview(Connection c, String sheet, String grade, BigDecimal pct) throws SQLException {
+        Map<String, List<Rate>> rates = rates(c, sheet);
+        List<Rate> candidate = List.of(new Rate(null, null, pct));
+        SettingsController.Dated floor = SettingsController.floors(c, sheet);
+        ClaimController.Late late = ClaimController.Late.of(c, sheet);
+        ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
+        Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
+        int count = 0;
+        BigDecimal diff = BigDecimal.ZERO.setScale(2);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
+                        + "WHERE c.sheet_id = ? AND c.status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    LocalDate date = rs.getDate(3).toLocalDate();
+                    if (!grade.equals(PersonController.gradeOn(grades.getOrDefault(rs.getLong(1), List.of()), date))) {
+                        continue;
+                    }
+                    BigDecimal amount = rs.getBigDecimal(2);
+                    BigDecimal settled = rs.getBigDecimal(4);
+                    BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
+                    boolean boundNa = rs.getBoolean(5) && rs.getBoolean(10);
+                    String status = rs.getString(7);
+                    LocalDate dueBy = rs.getDate(9).toLocalDate();
+                    java.math.RoundingMode mode = rounding.mode(rs.getDate(8).toLocalDate());
+                    BigDecimal now = figure(amount, date, settled, bound, boundNa, grade,
+                            rates.getOrDefault(grade, List.of()), floor, status, dueBy, late, mode);
+                    BigDecimal then = figure(amount, date, settled, bound, boundNa, grade,
+                            candidate, floor, status, dueBy, late, mode);
+                    BigDecimal a = now == null ? BigDecimal.ZERO : now;
+                    BigDecimal b = then == null ? BigDecimal.ZERO : then;
+                    if (now == null ? then != null : then == null || now.compareTo(then) != 0) {
+                        count++;
+                        diff = diff.add(b.subtract(a));
+                    }
+                }
+            }
+        }
+        return new Preview(count, ClaimController.money(diff));
+    }
+
     /**
      * A counting claim's figure: its frozen due, else its bound figure, else its rate figure, with the late
      * charge of an overdue OPEN claim on top and then at least the floor; null for none (also when a statement bound it to n/a).

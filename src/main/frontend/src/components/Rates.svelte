@@ -40,7 +40,7 @@
 </script>
 
 <script lang="ts">
-  import { postJson } from '../api/http';
+  import { getJson, postJson } from '../api/http';
   import { PERCENT } from '../money';
 
   // The sheet's rates, the one in force on the sheet's today for each grade, and the form that sets
@@ -63,6 +63,48 @@
     [...rates].sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
   );
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/rates`);
+
+  // The preview: what a candidate rate for a grade would change in the open claims' dues. Nothing is saved.
+  type Preview = { count: number; diff: string };
+  let previewGrade = $state<Grade>('A');
+  let previewPct = $state('');
+  let previewError = $state('');
+  let previewResult = $state<Preview | null>(null);
+  let previewing = $state(false);
+
+  // A result belongs to the sheet it was figured for: loading another sheet clears it.
+  $effect.pre(() => {
+    void sheetId;
+    previewResult = null;
+    previewError = '';
+  });
+
+  function previewChanged(): void {
+    previewError = '';
+  }
+
+  async function preview(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (previewing) return;
+    previewError = '';
+    previewResult = null;
+    const pct = previewPct.trim();
+    if (!PERCENT.test(pct) || Number(pct) > 100) {
+      previewError = 'Type a percent from 0.00 to 100.00, with up to two decimals.';
+      return;
+    }
+    const path = `${base}/preview?grade=${encodeURIComponent(previewGrade)}&pct=${encodeURIComponent(pct)}`;
+    const forBase = base;
+    previewing = true;
+    try {
+      const result = await getJson<Preview>(path);
+      if (forBase === base) previewResult = result;
+    } catch {
+      if (forBase === base) previewError = 'The preview could not be made.';
+    } finally {
+      previewing = false;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -131,6 +173,29 @@
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if formError}<p data-testid="rate-form-error">{formError}</p>{/if}
+  </form>
+
+  <form data-testid="rate-preview-form" onsubmit={preview}>
+    <label>
+      Grade
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={previewChanged}>
+        {#each grades as g (g)}
+          <option value={g}>{g}</option>
+        {/each}
+      </select>
+    </label>
+    <label>
+      Candidate percent
+      <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} oninput={previewChanged} />
+    </label>
+    <button type="submit" data-testid="rate-preview" disabled={previewing}>Preview</button>
+    {#if previewResult}
+      <p>
+        Claims whose due would change: <span data-testid="rate-preview-count">{previewResult.count}</span>;
+        difference: <span data-testid="rate-preview-diff">{previewResult.diff}</span>
+      </p>
+    {/if}
+    {#if previewError}<p data-testid="rate-preview-error">{previewError}</p>{/if}
   </form>
 
   <table data-testid="rates-list">
