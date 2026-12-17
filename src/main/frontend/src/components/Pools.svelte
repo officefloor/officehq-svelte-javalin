@@ -1,11 +1,13 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { cents, formatCents } from '../money';
-  import { keyOf, poolCuts, totalOf as totalWith, type Pool, type PoolMember } from '../pools';
+  import { viewToday } from '../session.svelte';
+  import { heldPeople, keyOf, poolCuts, totalOf as totalWith, type Pool, type PoolMember } from '../pools';
 
   // The sheet's pools, bindable so the people list can add up each person's cuts. `loaded` changes on
   // every sheet load, so the list is re-read then. `people` is every person on the sheet (retired included): the ones a member may be chosen from, and
-  // whether a member is retired (a retired member's share counts as 0.00 toward the total). `pot` is
+  // whether a member is retired (a retired member's share counts as 0.00 toward the total) or held
+  // (a hold in force on the screen's day: no cut, though the share still counts toward the total). `pot` is
   // the sheet's pot ('' for none), shared out as cuts among the members of each balanced pool that is
   // a member of none; a pool that is a member of another shares out its cut in the pool above.
   let {
@@ -17,7 +19,7 @@
   }: {
     sheetId: string;
     loaded: number;
-    people: { id: number; name: string; retiredFrom: string | null }[];
+    people: { id: number; name: string; retiredFrom: string | null; holds: { from: string; to: string | null }[] }[];
     pot?: string;
     pools?: Pool[];
   } = $props();
@@ -40,7 +42,9 @@
     return totalWith(pool, retired);
   }
 
-  const allCuts = $derived(poolCuts(pools, retired, pot));
+  // A person with a hold in force on the screen's day cuts nothing; the others share out their cut.
+  const held = $derived(heldPeople(people, viewToday()));
+  const allCuts = $derived(poolCuts(pools, retired, pot, held));
 
   // Each pool's member form, made when the pool is first shown.
   function withForms(list: Pool[]): Pool[] {

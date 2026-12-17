@@ -10,7 +10,7 @@
   import VoidReasons from './VoidReasons.svelte';
   import Templates, { type Template } from './Templates.svelte';
   import Pools from './Pools.svelte';
-  import { personCutTotals, poolCuts, type Pool } from '../pools';
+  import { heldPeople, personCutTotals, poolCuts, type Pool } from '../pools';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
@@ -262,9 +262,13 @@
   });
   // The sheet's settled- and open-totals: everyone's figures added up (not trimmed).
   const settledTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.settled, 0));
-  // Each person's cuts across every pool they are a member of, added up, and everyone's added up.
+  // Each person's cuts across every pool they are a member of, added up, and everyone's added up. A
+  // person with a hold in force on the screen's day cuts nothing; the others share out their cut.
   const cutByPerson = $derived(
-    personCutTotals(pools, poolCuts(pools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot)),
+    personCutTotals(
+      pools,
+      poolCuts(pools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot, heldPeople(people, viewToday())),
+    ),
   );
   const cutTotal = $derived([...cutByPerson.values()].reduce((sum, c) => sum + c, 0));
   const openTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.open, 0));

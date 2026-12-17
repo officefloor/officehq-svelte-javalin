@@ -20,35 +20,56 @@ export function totalOf(pool: Pool, retired: Set<number>): number {
 }
 
 // Each member's cut of `potCents` in whole cents, by member key; none (an empty map) when the pool
-// is not balanced or there is no pot (null). A member's cut is the pot times their share divided by
-// 100, rounded half to even; a retired member cuts 0.00. The remainder (the pot minus the cuts added
-// up) goes to the member with the largest share, the earliest added on a tie, so the cuts total the pot.
-function cutsOf(pool: Pool, potCents: number | null, retired: Set<number>): Map<string, number> {
+// is not balanced or there is no pot (null). A retired member and a held member (a person with a hold
+// in force on the day the screen is worked out on) cut 0.00; the members left with a cut share out
+// the whole pot in proportion to their shares: a member's cut is the pot times their share divided by
+// the shares of the members with a cut, added up, rounded half to even. The remainder (the pot minus
+// the cuts added up) goes to the member with a cut with the largest share, the earliest added on a
+// tie, so the cuts total the pot. When no member is left with a cut, each cuts 0.00.
+function cutsOf(pool: Pool, potCents: number | null, retired: Set<number>, held: Set<number>): Map<string, number> {
   const cuts = new Map<string, number>();
   if (potCents === null || totalOf(pool, retired) !== 10000) return cuts;
+  const cutShare = (m: PoolMember): number => (m.personId !== null && held.has(m.personId) ? 0 : shareOf(m, retired));
+  const shares = pool.members.reduce((sum, m) => sum + cutShare(m), 0);
   let sum = 0;
   let largest: PoolMember | null = null;
   for (const m of pool.members) {
-    const share = shareOf(m, retired);
-    const cut = share === 0 ? 0 : dueCents(potCents, m.share);
+    const share = cutShare(m);
+    const cut = share === 0 ? 0 : proportion(potCents, share, shares);
     cuts.set(keyOf(m), cut);
     sum += cut;
-    if (largest === null || share > shareOf(largest, retired)) largest = m;
+    if (share > 0 && (largest === null || share > cutShare(largest))) largest = m;
   }
   if (largest !== null) cuts.set(keyOf(largest), (cuts.get(keyOf(largest)) ?? 0) + potCents - sum);
   return cuts;
 }
 
-// Every pool's cuts, by pool id. A pool that is a member of none shares out the sheet's pot ('' for
+// `amountCents` times `part` divided by `whole` (whole > 0), rounded half to even, in BigInt so it stays exact.
+function proportion(amountCents: number, part: number, whole: number): number {
+  if (amountCents < 0) return -proportion(-amountCents, part, whole);
+  const product = BigInt(amountCents) * BigInt(part);
+  const d = BigInt(whole);
+  const q = product / d;
+  const twice = (product % d) * 2n;
+  const up = twice > d || (twice === d && q % 2n === 1n);
+  return Number(up ? q + 1n : q);
+}
+
+// Every pool's cuts, by pool id; `held` is the people with a hold in force on the screen's day. A pool that is a member of none shares out the sheet's pot ('' for
 // none); a pool that is a member of another shares out its cut there (none when the pool above has
 // no cuts).
-export function poolCuts(pools: Pool[], retired: Set<number>, pot: string): Map<number, Map<string, number>> {
+export function poolCuts(
+  pools: Pool[],
+  retired: Set<number>,
+  pot: string,
+  held: Set<number> = new Set(),
+): Map<number, Map<string, number>> {
   const out = new Map<number, Map<string, number>>();
   const nested = new Set(pools.flatMap((p) => p.members.filter((m) => m.poolId !== null).map((m) => m.poolId)));
   const share = (pool: Pool, potCents: number | null, seen: Set<number>): void => {
     if (seen.has(pool.id)) return; // never loops, even on a bad store
     seen.add(pool.id);
-    const cuts = cutsOf(pool, potCents, retired);
+    const cuts = cutsOf(pool, potCents, retired, held);
     out.set(pool.id, cuts);
     for (const m of pool.members) {
       const child = m.poolId !== null ? pools.find((p) => p.id === m.poolId) : undefined;
@@ -74,4 +95,15 @@ export function personCutTotals(pools: Pool[], cuts: Map<number, Map<string, num
     }
   }
   return totals;
+}
+
+// The ids of the people with a hold in force on `day`: one whose dates (inclusive; an open-ended one
+// has no to-date) include it.
+export function heldPeople(
+  people: { id: number; holds?: { from: string; to: string | null }[] }[],
+  day: string,
+): Set<number> {
+  return new Set(
+    people.filter((p) => (p.holds ?? []).some((h) => h.from <= day && (h.to === null || day <= h.to))).map((p) => p.id),
+  );
 }
