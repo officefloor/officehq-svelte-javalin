@@ -1,0 +1,72 @@
+{
+  "checkpoint": 120,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp120_hold-pauses-cuts",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    106,
+    115,
+    119
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts",
+    "cp115_nested-pools.spec.ts::nested pools",
+    "cp119_cut-totals.spec.ts::cut totals"
+  ],
+  "request": {
+    "spec": "A person with a hold in force on the sheet's today (a hold whose dates include today) gets no cut\nfrom any pool, and their share is spread over the other members with a cut in proportion to those\nmembers' shares: each member's cut is the pot times their share divided by the shares of the members\nwith a cut, added up, rounded half to even, with the remainder to the largest share as before (when\nno member is left with a cut, each shows 0.00). The pool's total share and balance are unchanged by\nthe hold.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person with a hold in force on the sheet's today (a hold whose dates include today) gets no cut\nfrom any pool, and their share is spread over the other members with a cut in proportion to those\nmembers' shares: each member's cut is the pot times their share divided by the shares of the members\nwith a cut, added up, rounded half to even, with the remainder to the largest share as before (when\nno member is left with a cut, each shows 0.00). The pool's total share and balance are unchanged by\nthe hold.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7a92b7647a44e581ace51c77b93c0c22febb9ad7",
+  "reset_sha": "",
+  "preagent_sha": "7e2b93775157627235604a607f9445fbb497c372",
+  "prev_sha": "7e2b93775157627235604a607f9445fbb497c372",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6308119999999999,
+    "input_tokens": 6,
+    "output_tokens": 644,
+    "cache_read_tokens": 113725,
+    "cache_creation_tokens": 1296,
+    "num_turns": 2,
+    "duration_ms": 9157,
+    "duration_api_ms": 71753,
+    "model": "claude-opus-5-5",
+    "session_id": "a626c9a3-9ef0-4aff-ab83-b6e0639b8ef6",
+    "stop_reason": "success",
+    "result_text": "A person on hold no longer gets a cut from any pool. Their share is now spread over the other members in proportion to their shares, and all 4 acceptance tests in `bin/e2e` pass.\n\nThe change is all in the front end, because pool cuts were already worked out on the screen rather than on the server. No stored data, migration, server code or audit records needed to change.\n\n- **`pools.ts`**:\n  - A new helper, `heldPeople`, works out who has a hold covering the given day. A person can have several holds, and one with no end date counts as open-ended.\n  - `poolCuts` now takes that set of held people. A held member gets 0.00. Everyone else gets the pot times their share divided by the shares of the members still getting a cut, rounded half to even.\n  - The leftover cent goes to the largest share among the members still getting a cut. If nobody is left with a cut, everyone shows 0.00.\n  - The pool's total share and whether it balances still count the held person's share, as the request says.\n- **`People.svelte` and `Pools.svelte`**: both pass the held people into the cut calculation, so each person's cut total and each pool member's cut agree.\n\nOne choice to check: the hold is tested against the screen's working date, which is the as-of date when one is set and otherwise the sheet's today. That matches how every other figure on the screen is dated. The request only mentions \"the sheet's today\", so if you'd rather holds ignore the as-of date, it's a one-line change in each of the two components.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6308119999999999,
+        "num_turns": 2,
+        "duration_ms": 9157,
+        "duration_api_ms": 71753,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp120.agent.jsonl",
+  "agent_diff_file": "cp120.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
