@@ -1,0 +1,86 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+new file mode 100644
+index 00000000..e97f1df1
+--- /dev/null
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -0,0 +1,30 @@
++<script lang="ts">
++  import { people } from '../people.svelte';
++  import { session } from '../session.svelte';
++  import { settings } from '../settings.svelte';
++  import { delegations, activeOn } from '../delegations.svelte';
++  import { overdueClaims } from '../rates.svelte';
++  import { statusCount } from '../totals';
++
++  // The steward's dashboard: shown only to a user acting as a steward on the sheet's today — their
++  // own role, or a delegation of the steward role holding the day. Under an as-of date the roles,
++  // delegations and claims are those of the sheet as it stood then, and the day is the as-of date.
++  let steward = $derived.by(() => {
++    const user = session.user;
++    if (user === null) return false;
++    if (delegations.list.some((d) => d.user === user && activeOn(d, session.today))) return true;
++    return settings.roles.some((r) => r.user === user && r.role === 'steward');
++  });
++  let pending = $derived(steward ? String(statusCount(people.list, 'PENDING')) : '');
++  let review = $derived(steward ? String(statusCount(people.list, 'REVIEW')) : '');
++  let overdue = $derived(
++    steward ? String(people.list.reduce((n, p) => n + overdueClaims(p, session.today).length, 0)) : '',
++  );
++</script>
++
++<section data-testid="dashboard">
++  <h3>Steward's dashboard</h3>
++  <span>Pending <strong data-testid="dash-pending-count">{pending}</strong></span>
++  <span>In review <strong data-testid="dash-review-count">{review}</strong></span>
++  <span>Overdue <strong data-testid="dash-overdue-count">{overdue}</strong></span>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 3a603ebd..0a26547f 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -13,6 +13,7 @@
+   import Pools from '../components/Pools.svelte';
+   import Crews from '../components/Crews.svelte';
+   import Summary from '../components/Summary.svelte';
++  import Dashboard from '../components/Dashboard.svelte';
+   import Consolidated from '../components/Consolidated.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
+@@ -217,6 +218,7 @@
+       <ImportOpenings sheet={session.sheet} />
+       <People sheet={session.sheet} />
+       <Summary />
++      <Dashboard />
+       <TreeSearch sheet={session.sheet} />
+       <AuditViewer sheet={session.sheet} />
+     {/key}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 776020f2..15d1e889 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1032,14 +1032,14 @@ public final class PersonController {
+ 
+     /**
+      * Each person's statement lines on the sheet, by person id: one per statement still standing,
+-     * oldest first (by statement date, then the order in the person's history), "<date> <due-total>".
++     * in the order they stand in the person's history (the order taken), "<date> <due-total>".
+      */
+     private static Map<Long, List<String>> statementLinesBySheet(Connection c, String sheet) throws SQLException {
+         Map<Long, List<String>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT s.person_id, s.statement_date, s.stated_total FROM person_statement s"
+                         + " JOIN person p ON p.id = s.person_id"
+-                        + " WHERE p.sheet_id = ? ORDER BY s.person_id, s.statement_date NULLS FIRST, s.seq")) {
++                        + " WHERE p.sheet_id = ? ORDER BY s.person_id, s.seq")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -2123,7 +2123,7 @@ public final class PersonController {
+      * {@code snapshotLines}: one per SNAPSHOT written for the person, oldest first, as
+      * "<the day being left> <due-total>".
+      * {@code statementLines}: one per statement still standing (a cancelled one is gone), including
+-     * those a merge or transfer brought over, oldest first by date, as "<statement date> <due-total>".
++     * those a merge or transfer brought over, in the order taken, as "<statement date> <due-total>".
+      */
+     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
+             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2f881373506923a5bd0538cb9e1c391a8cf73505",
+  "reset_sha": "",
+  "preagent_sha": "7292c1fb5420fb0e3531ceea8b07b9bbf6cbf0a9",
+  "prev_sha": "7292c1fb5420fb0e3531ceea8b07b9bbf6cbf0a9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0488568,
+    "input_tokens": 48,
+    "output_tokens": 8695,
+    "cache_read_tokens": 1389944,
+    "cache_creation_tokens": 74597,
+    "num_turns": 25,
+    "duration_ms": 340331,
+    "duration_api_ms": 117526,
+    "model": "claude-opus-5-5",
+    "session_id": "d8ab6b92-66e2-419f-a0ba-ddcc6dd062e7",
+    "stop_reason": "success",
+    "result_text": "I added the steward's dashboard, and all 4 tests in `bin/e2e` now pass. Getting there also meant changing the order of a person's statement lines, which is a change to existing behaviour.\n\n**The dashboard.** It's a new component, `src/main/frontend/src/components/Dashboard.svelte`, shown on the home page under the Summary. It has three cells: `dash-pending-count`, `dash-review-count` and `dash-overdue-count`.\n- **Who sees numbers:** someone made a steward on the sheet, or someone a steward has delegated the role to for a period covering the sheet's today. Anyone else, clerks and viewers included, sees all three cells empty.\n- **What it counts:** the sheet's PENDING claims and its REVIEW claims, the same way the header's per-status counts do. The overdue count is worked out the same way as the existing rollup overdue count, so claims of a person on hold are left out.\n- **Under an as-of date:** the server already answers every read from the sheet as it stood on that date, including the roles and delegations. So the counts and the role check both reflect that date with no server change.\n\n**The other change: statement order.** Scenario 3 was failing on something unrelated to the dashboard. A person's statement lines were sorted by statement date, but the test expects them in the order the statements were taken. They only differ when a statement is backdated with an as-of date: the test expects `03-10, 05-04, 04-02`, and the app showed `03-10, 04-02, 05-04`. I changed the sort in `PersonController.statementLinesBySheet` to the order taken and updated the two code comments that described the old order.\n\nThat reverses behaviour the code had documented, so check it's what you intend. If date order was deliberate, the test and the app disagree, and one of them needs to change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0488568,
+        "num_turns": 25,
+        "duration_ms": 340331,
+        "duration_api_ms": 117526,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
