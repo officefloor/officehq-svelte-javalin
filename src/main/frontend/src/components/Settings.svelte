@@ -1,12 +1,25 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
   import { settings, saveSettings, setRole, termsOn, ownTermsOn, valueOn, floorOn, latePctOn, sheetTermsOn,
-    clerkLimitOn, capOn, policyVersion, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, ownClerkLimitOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
+    clerkLimitOn, capOn, policyVersion, loadPolicyLines, type PolicyLine, roundingOn, graceOn, proofThresholdOn, ownProofThresholdOn, ownClerkLimitOn, noteThresholdOn, reviewThresholdOn, PERMISSION_ACTIONS, DEFAULT_PERMISSIONS, type DatedKey, type PermissionAction } from '../settings.svelte';
   import { BASE_GRADES as GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
   import { loadInheritedRates } from '../rates.svelte';
 
   let { sheet }: { sheet: string } = $props();
+
+  // The policy versions, shown when asked for (re-read from the store each time).
+  let policyLines = $state<PolicyLine[] | null>(null);
+  let policyError = $state('');
+  async function showPolicy() {
+    policyLines = null;
+    policyError = '';
+    try {
+      policyLines = await loadPolicyLines(sheet);
+    } catch (e) {
+      policyError = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   // The fields start at the values in force on the sheet's today when the sheet is loaded (the
   // form is made afresh for each sheet loaded). Only the fields typed into since the last save are
@@ -426,6 +439,15 @@
   <p>Rounding mode in force: <span data-testid="setting-rounding-current">{fig(roundingOn(session.today))}</span> (blank: none; a claim dated with one in force rounds by it, else by the policy date)</p>
 
   <p>Policy version: <span data-testid="policy-version">{policyVersion()}</span> (every change to the rounding mode, floor, cap, terms, late percent or clerk limit is a new version)</p>
+  <p><button type="button" data-testid="policy-show" onclick={showPolicy}>Show policy versions</button></p>
+  {#if policyError}<p class="error" data-testid="policy-error">{policyError}</p>{/if}
+  {#if policyLines}
+    <ul>
+      {#each policyLines as l (l.version)}
+        <li data-testid="policy-line">{l.version} {l.from || 'start'} {l.key}={l.value} {l.claims}</li>
+      {/each}
+    </ul>
+  {/if}
 
   <p>Cap in force: <span data-testid="setting-cap-current">{fig(capOn(session.today))}</span> (blank: none; a person's due-total is at most the cap in force on the date of their latest claim that counts)</p>
 

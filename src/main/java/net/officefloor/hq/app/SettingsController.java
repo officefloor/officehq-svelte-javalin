@@ -852,7 +852,7 @@ public final class SettingsController {
             ps.executeUpdate();
         }
         if (POLICY_KEYS.contains(key)) {
-            recordPolicyVersion(c, sheet, key, from);
+            recordPolicyVersion(c, sheet, key, from, value);
         }
         if (given != null) {
             Audit.change("SETTING_CHANGED", sheet, Audit.user(ctx), "key=" + key, "value=" + (value == null ? "" : value),
@@ -863,17 +863,49 @@ public final class SettingsController {
     }
 
     /** Records a change to a policy setting as the sheet's next policy version, from the from-date. */
-    private static void recordPolicyVersion(Connection c, String sheet, String key, java.time.LocalDate from)
-            throws SQLException {
+    private static void recordPolicyVersion(Connection c, String sheet, String key, java.time.LocalDate from,
+            String value) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date)"
-                        + " SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting_value)"
+                        + " SELECT ?, COALESCE(MAX(version), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             ps.setString(2, key);
             ps.setObject(3, from == null ? null : java.sql.Date.valueOf(from), java.sql.Types.DATE);
-            ps.setString(4, sheet);
+            ps.setString(4, value);
+            ps.setString(5, sheet);
             ps.executeUpdate();
         }
+    }
+
+    /**
+     * GET /api/sheets/{id}/policy — the sheet's policy versions, oldest first: each with its number,
+     * from-date ("" when it has none), the key and value its change set, and how many of the sheet's
+     * claims (a deleted one counts nowhere) have it as their policy version.
+     */
+    public static void policy(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        List<PolicyLine> out = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT pv.version, pv.from_date, pv.setting_key, pv.setting_value,"
+                                + " (SELECT COUNT(*) FROM claim cl WHERE cl.sheet_id = pv.sheet_id AND cl.status <> 'DELETED'"
+                                + "   AND (SELECT COUNT(*) FROM policy_version p2 WHERE p2.sheet_id = pv.sheet_id"
+                                + "        AND (p2.from_date IS NULL OR p2.from_date <= cl.claim_date)) = pv.version)"
+                                + " FROM policy_version pv WHERE pv.sheet_id = ? ORDER BY pv.version")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.sql.Date d = rs.getDate(2);
+                    out.add(new PolicyLine(rs.getInt(1), d == null ? "" : d.toLocalDate().toString(), rs.getString(3),
+                            Objects.requireNonNullElse(rs.getString(4), ""), rs.getInt(5)));
+                }
+            }
+        }
+        ctx.json(out);
+    }
+
+    /** One policy version as listed: its number, from-date ("" when none), key, value and claim count. */
+    public record PolicyLine(int version, String from, String key, String value, int claims) {
     }
 
     /** The from-date of each of the sheet's policy versions, in version order ("" when it has none). */

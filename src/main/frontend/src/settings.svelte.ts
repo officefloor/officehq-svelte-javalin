@@ -260,6 +260,21 @@ export function reviewThresholdOn(date: string | null): string {
 }
 
 /** Re-read the sheet's settings from the store. */
+/** One policy version as listed: its number, from-date ('' when none), the key and value its change
+ *  set, and how many of the sheet's claims have it as their policy version. */
+export interface PolicyLine {
+  version: number;
+  from: string;
+  key: string;
+  value: string;
+  claims: number;
+}
+
+/** The sheet's policy versions, oldest first, as the store holds them now. */
+export function loadPolicyLines(sheet: string): Promise<PolicyLine[]> {
+  return getJson<PolicyLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/policy`);
+}
+
 export async function loadSettings(sheet: string): Promise<void> {
   apply(await getJson<Settings>(`${base(sheet)}/settings`));
 }

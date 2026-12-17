@@ -168,6 +168,7 @@ public class Application {
             // Not Rollup.tracked: it takes the lock and records each rate's figures itself.
             config.routes.post("/api/sheets/{id}/rates/import", change(RateController::importRates));
             config.routes.get("/api/sheets/{id}/settings", AsOf.view(SettingsController::get));
+            config.routes.get("/api/sheets/{id}/policy", AsOf.view(SettingsController::policy));
             config.routes.post("/api/sheets/{id}/settings", change(Rollup.tracked(SettingsController::save)));
             config.routes.post("/api/sheets/{id}/roles", change(Rollup.tracked(SettingsController::setRole)));
             config.routes.get("/api/sheets/{id}/periods", AsOf.view(PeriodController::list));
