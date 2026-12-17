@@ -1,0 +1,830 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 476c9a45..969d7dcb 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -62,6 +62,8 @@
+   let personErrors = $state<Record<number, string>>({});
+   // People with a statement still waiting for its answer; a second press meanwhile is ignored.
+   const stating = new Set<number>();
++  // The as-of date typed beside each person's statement button (blank: the statement now), by person id.
++  let statementDates = $state<Record<number, string>>({});
+   // The retire-from date typed on each person's row (blank: the sheet's today), by person id.
+   let retireDates = $state<Record<number, string>>({});
+   const retiring = new Set<number>();
+@@ -453,8 +455,13 @@
+     delete personErrors[person.id];
+     delete patronErrors[person.id];
+     try {
+-      const result = await postJson<{ person: Person; claims: Claim[] }>(`${path}/${person.id}/${action}`, {});
++      const asof = action === 'statement' ? (statementDates[person.id] ?? '').trim() : '';
++      const result = await postJson<{ person: Person; claims: Claim[] }>(
++        `${path}/${person.id}/${action}`,
++        asof ? { asof } : {},
++      );
+       if (path !== base) return;
++      if (action === 'statement') statementDates[person.id] = '';
+       // The statement does not change the person's version, so an open editor stays valid.
+       people = people.map((p) => (p.id === result.person.id ? result.person : p));
+       const fresh = new Map(result.claims.map((c) => [c.id, c]));
+@@ -828,6 +835,13 @@
+           {/each}
+           <td>
+             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
++            <input
++              data-testid="person-statement-asof"
++              placeholder="yyyy-mm-dd"
++              aria-label="Statement as of"
++              bind:value={statementDates[person.id]}
++              oninput={() => delete personErrors[person.id]}
++            />
+             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
+             <button type="button" data-testid="person-unstate" onclick={() => cancelStatement(person)}>Cancel statement</button>
+             <input
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+new file mode 100644
+index 00000000..2204b610
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -0,0 +1,246 @@
++package net.officefloor.hq.app;
++
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++
++/**
++ * The sheet as it stood at the end of a date, read back from the {@link History} records: every change
++ * made while the sheet's today was on or before that date counts, every later change does not. Each
++ * thing (a claim, a rate for a grade and from-date, a setting's value from a from-date, a person's grade
++ * from a from-date, their retirement) is its latest record made on or before the date; a hold counts
++ * from the day it was made.
++ */
++final class AsOf {
++
++    private AsOf() {
++    }
++
++    /** A claim as it stood. */
++    record ClaimAt(long id, BigDecimal amount, LocalDate date, LocalDate dueBy, String status, BigDecimal settled,
++            boolean stated, BigDecimal statedDue, boolean statedNa, LocalDate deferredUntil, LocalDate roundOn) {
++    }
++
++    /** How a statement as of the date binds one claim. */
++    record Bind(BigDecimal figure, boolean na) {
++    }
++
++    /** A statement as of the date: its due-total, the count of counting claims, and the binds by claim id. */
++    record Statement(String dueTotal, int counting, Map<Long, Bind> binds) {
++    }
++
++    /** Whether the person was on the sheet at the end of the date (one added before this history always was). */
++    static boolean present(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT added_on FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return false;
++                }
++                Date added = rs.getDate(1);
++                return added == null || !added.toLocalDate().isAfter(date);
++            }
++        }
++    }
++
++    /** The person's claims as they stood (a claim then someone else's, or not yet added, is not among them). */
++    static List<ClaimAt> claims(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        List<ClaimAt> list = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT h.claim_id, h.amount, h.claim_date, h.due_by, h.status, h.settled_due, h.stated, h.stated_due, "
++                        + "h.stated_na, h.deferred_until, " + ClaimController.ROUND_ON + " FROM claim_history h "
++                        + "JOIN claim c ON c.id = h.claim_id WHERE h.sheet_id = ? AND h.id = (SELECT MAX(h2.id) FROM "
++                        + "claim_history h2 WHERE h2.claim_id = h.claim_id AND h2.made_on <= ?) AND h.person_id = ? "
++                        + "ORDER BY h.claim_id")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(date));
++            ps.setLong(3, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Date deferred = rs.getDate(10);
++                    list.add(new ClaimAt(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
++                            rs.getDate(4).toLocalDate(), rs.getString(5), rs.getBigDecimal(6), rs.getBoolean(7),
++                            rs.getBigDecimal(8), rs.getBoolean(9), deferred == null ? null : deferred.toLocalDate(),
++                            rs.getDate(11).toLocalDate()));
++                }
++            }
++        }
++        return list;
++    }
++
++    /** Every grade's rates as they stood. */
++    static Map<String, List<Rollup.Rate>> rates(Connection c, String sheet, LocalDate date) throws SQLException {
++        Map<String, List<Rollup.Rate>> rates = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT h.grade, h.from_date, h.pct, h.to_date FROM rate_history h WHERE h.sheet_id = ? AND h.id = ("
++                        + "SELECT MAX(h2.id) FROM rate_history h2 WHERE h2.sheet_id = h.sheet_id AND h2.grade = h.grade "
++                        + "AND h2.from_date IS NOT DISTINCT FROM h.from_date AND h2.made_on <= ?)")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Date from = rs.getDate(2);
++                    Date to = rs.getDate(4);
++                    rates.computeIfAbsent(rs.getString(1), g -> new ArrayList<>()).add(new Rollup.Rate(
++                            from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
++                            rs.getBigDecimal(3)));
++                }
++            }
++        }
++        return rates;
++    }
++
++    /** The person's recorded grades as they stood. */
++    static List<PersonController.DatedGrade> grades(Connection c, long personId, LocalDate date) throws SQLException {
++        List<PersonController.DatedGrade> list = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT h.from_date, h.grade FROM person_grade_history h WHERE h.person_id = ? AND h.id = ("
++                        + "SELECT MAX(h2.id) FROM person_grade_history h2 WHERE h2.person_id = h.person_id "
++                        + "AND h2.from_date IS NOT DISTINCT FROM h.from_date AND h2.made_on <= ?)")) {
++            ps.setLong(1, personId);
++            ps.setDate(2, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Date from = rs.getDate(1);
++                    list.add(new PersonController.DatedGrade(from == null ? null : from.toLocalDate().toString(),
++                            rs.getString(2)));
++                }
++            }
++        }
++        return list;
++    }
++
++    /** A dated setting's values as they stood. */
++    static SettingsController.Dated dated(Connection c, String sheet, String key, LocalDate date) throws SQLException {
++        TreeMap<LocalDate, String> values = new TreeMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT h.from_date, h.setting FROM setting_history h WHERE h.sheet_id = ? AND h.setting_key = ? AND h.id = ("
++                        + "SELECT MAX(h2.id) FROM setting_history h2 WHERE h2.sheet_id = h.sheet_id "
++                        + "AND h2.setting_key = h.setting_key AND h2.from_date = h.from_date AND h2.made_on <= ?)")) {
++            ps.setString(1, sheet);
++            ps.setString(2, key);
++            ps.setDate(3, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    values.put(rs.getDate(1).toLocalDate(), rs.getString(2));
++                }
++            }
++        }
++        return new SettingsController.Dated(values, SettingsController.start(key));
++    }
++
++    /** The policy date as it stood; null when blank. */
++    static LocalDate policyDate(Connection c, String sheet, LocalDate date) throws SQLException {
++        String v = dated(c, sheet, "policy-date", date).on(LocalDate.of(1, 1, 1));
++        return v == null || v.isEmpty() ? null : LocalDate.parse(v);
++    }
++
++    /** The person's retirement date as it stood; null when not retired then. */
++    static LocalDate retiredFrom(Connection c, long personId, LocalDate date) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT retired_from FROM person_retire_history WHERE person_id = ? AND made_on <= ? "
++                        + "ORDER BY id DESC FETCH FIRST 1 ROW ONLY")) {
++            ps.setLong(1, personId);
++            ps.setDate(2, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                Date d = rs.getDate(1);
++                return d == null ? null : d.toLocalDate();
++            }
++        }
++    }
++
++    /** The person's holds made on or before the date, as from/to pairs (to null: open-ended). */
++    private static List<LocalDate[]> holds(Connection c, long personId, LocalDate date) throws SQLException {
++        List<LocalDate[]> list = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT from_date, to_date FROM person_hold WHERE person_id = ? AND made_on <= ?")) {
++            ps.setLong(1, personId);
++            ps.setDate(2, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    Date to = rs.getDate(2);
++                    list.add(new LocalDate[] {rs.getDate(1).toLocalDate(), to == null ? null : to.toLocalDate()});
++                }
++            }
++        }
++        return list;
++    }
++
++    /**
++     * The person's statement as of the end of the date, worked out as {@link StatementController#take} works
++     * out one now, with the sheet as it stood then and the date standing in for the sheet's today.
++     */
++    static Statement statement(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        Map<String, List<Rollup.Rate>> rates = rates(c, sheet, date);
++        List<PersonController.DatedGrade> grades = grades(c, personId, date);
++        SettingsController.Dated floor = dated(c, sheet, "floor", date);
++        ClaimController.Late late = new ClaimController.Late(dated(c, sheet, "late-pct", date), date);
++        LocalDate policy = policyDate(c, sheet, date);
++        ClaimController.Rounding rounding = new ClaimController.Rounding(policy != null ? policy : date);
++        BigDecimal cap = dated(c, sheet, "cap", date).moneyOn(date);
++        LocalDate retired = retiredFrom(c, personId, date);
++        boolean retiredReached = retired != null && !retired.isAfter(date);
++        List<LocalDate[]> holds = holds(c, personId, date);
++
++        Map<Long, Bind> binds = new LinkedHashMap<>();
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        boolean kept = false;
++        int counting = 0;
++        for (ClaimAt k : claims(c, sheet, personId, date)) {
++            String status = k.status();
++            boolean open = ClaimController.isOpen(status);
++            boolean held = false;
++            for (LocalDate[] h : holds) {
++                if (!h[0].isAfter(k.date()) && (h[1] == null || !h[1].isBefore(k.date()))) {
++                    held = true;
++                }
++            }
++            boolean deferred = "OPEN".equals(status) && k.deferredUntil() != null && k.deferredUntil().isAfter(date);
++            boolean counts = ("SETTLED".equals(status)
++                    || (open && ((k.stated() && "OPEN".equals(status)) || (!held && !retiredReached)))) && !deferred;
++            if (!counts) {
++                continue;
++            }
++            java.math.RoundingMode mode = rounding.mode(k.roundOn());
++            BigDecimal settled = k.settled();
++            boolean pending = "PENDING".equals(status);
++            BigDecimal bound = k.stated() && !pending ? k.statedDue() : null;
++            boolean na = settled == null && k.stated() && k.statedNa() && !pending;
++            List<Rollup.Rate> gradeRates = rates.getOrDefault(PersonController.gradeOn(grades, k.date()), List.of());
++            BigDecimal figure = settled != null ? settled
++                    : bound != null ? bound
++                    : na ? null
++                    : ClaimController.due(k.amount(), Rollup.rateOn(gradeRates, k.date()), mode);
++            if (figure == null && gradeRates.stream().anyMatch(r -> r.from() == null || !r.from().isAfter(k.date()))) {
++                na = true; // a rate had started for its date, so the one that would apply had ended
++            }
++            if (figure != null) {
++                kept = true;
++            }
++            BigDecimal charged = settled != null ? settled
++                    : late.live(status, k.date(), k.dueBy(), k.amount(), figure, floor.moneyOn(k.date()), mode);
++            if (charged != null) {
++                total = total.add(charged);
++            }
++            counting++;
++            binds.put(k.id(), new Bind(figure, na));
++        }
++        boolean hasRate = Rollup.rateOn(rates.getOrDefault(PersonController.gradeOn(grades, date), List.of()), date) != null;
++        String dueTotal = kept || hasRate ? SettingsController.capped(total, cap).toPlainString() : "n/a";
++        return new Statement(dueTotal, counting, binds);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c79d5db2..33fa95ec 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -150,6 +150,7 @@ public final class ClaimController {
+             ps.setString(6, Rollup.claimDue(c, sheet, claimId));
+             ps.executeUpdate();
+         }
++        History.claim(c, sheet, claimId);
+     }
+ 
+     /** The claims with their status logs (and the dates they are deferred until, and their proofs counts) loaded. */
+@@ -337,10 +338,8 @@ public final class ClaimController {
+             // Neither the date it has nor the date it would get may be inside a closed period.
+             PeriodController.refuseIfClosed(c, sheet, was);
+             PeriodController.refuseIfClosed(c, sheet, f.date());
+-            // A retired person's claim may not be moved to a date after their retirement.
+-            if (!f.date().equals(was)) {
+-                PersonController.refuseIfRetired(c, sheet, personId, f.date());
+-            }
++            // No claim of a retired person dated after their retirement may be edited (nor moved there).
++            PersonController.refuseIfRetired(c, sheet, personId, f.date());
+             if (!"DRAFT".equals(status)) {
+                 throw new ConflictResponse("only a DRAFT claim can be edited; void it and add a new one");
+             }
+@@ -359,6 +358,7 @@ public final class ClaimController {
+                     throw new ConflictResponse("the claim's status changed meanwhile");
+                 }
+             }
++            History.claim(c, sheet, claimId);
+             Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
+                     c, sheet, user, before));
+             return withLog(c, sheet, f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy));
+@@ -894,6 +894,7 @@ public final class ClaimController {
+                     throw new ConflictResponse("the claim's status changed meanwhile");
+                 }
+             }
++            History.claim(c, sheet, claimId);
+             String line = withNumber(Audit.change("CLAIM_DEFERRED", sheet, user,
+                     "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
+                     + " until=" + until;
+@@ -973,6 +974,7 @@ public final class ClaimController {
+                     throw new ConflictResponse("the claim's status changed meanwhile");
+                 }
+             }
++            History.claim(c, sheet, claimId);
+             String line = withNumber(Audit.change("CLAIM_REASSIGNED", sheet, user,
+                     "person=" + to, "amount=" + current.amount(), "date=" + current.date()), current.number())
+                     + " from=" + from + " to=" + to;
+@@ -1048,6 +1050,7 @@ public final class ClaimController {
+                     throw new ConflictResponse("the claim's status changed meanwhile");
+                 }
+             }
++            History.claim(c, sheet, claimId);
+             String line = withNumber(Audit.change("CLAIM_REDATED", sheet, user,
+                     "person=" + person, "amount=" + current.amount(), "date=" + date), number)
+                     + " old=" + old + " new=" + date;
+@@ -1150,6 +1153,7 @@ public final class ClaimController {
+                     throw new ConflictResponse("the claim's status changed meanwhile");
+                 }
+             }
++            History.claim(c, sheet, claimId);
+             String number = nextNumber(c, sheet, date);
+             LocalDate dueBy = date.plusDays(SettingsController.termsOn(c, sheet, current.personId(), date));
+             long newId;
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+new file mode 100644
+index 00000000..daf9fd4d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -0,0 +1,101 @@
++package net.officefloor.hq.app;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.SQLException;
++import java.time.LocalDate;
++
++/**
++ * Records each change that moves a figure with the sheet's today when it was made (its made_on), so the
++ * sheet can be read back as it stood at the end of an earlier date ({@link AsOf}). Each recorder is called
++ * within the change's own transaction, after the change is written.
++ */
++final class History {
++
++    private History() {
++    }
++
++    private static Date madeOn(Connection c, String sheet) throws SQLException {
++        return Date.valueOf(SheetController.today(c, sheet));
++    }
++
++    /** The claim as it stands now. */
++    static void claim(Connection c, String sheet, long claimId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO claim_history (claim_id, sheet_id, person_id, amount, claim_date, due_by, status, settled_due, "
++                        + "stated, stated_due, stated_na, deferred_until, made_on) SELECT id, sheet_id, person_id, amount, "
++                        + "claim_date, due_by, status, settled_due, stated, stated_due, stated_na, deferred_until, ? "
++                        + "FROM claim WHERE id = ? AND sheet_id = ?")) {
++            ps.setDate(1, madeOn(c, sheet));
++            ps.setLong(2, claimId);
++            ps.setString(3, sheet);
++            ps.executeUpdate();
++        }
++    }
++
++    /** Every claim of the person as it stands now. */
++    static void claimsOf(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO claim_history (claim_id, sheet_id, person_id, amount, claim_date, due_by, status, settled_due, "
++                        + "stated, stated_due, stated_na, deferred_until, made_on) SELECT id, sheet_id, person_id, amount, "
++                        + "claim_date, due_by, status, settled_due, stated, stated_due, stated_na, deferred_until, ? "
++                        + "FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY id")) {
++            ps.setDate(1, madeOn(c, sheet));
++            ps.setLong(2, personId);
++            ps.setString(3, sheet);
++            ps.executeUpdate();
++        }
++    }
++
++    /** A rate set for a grade from a date (null: from the start). */
++    static void rate(Connection c, String sheet, String grade, Date from, java.math.BigDecimal pct, Date to)
++            throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on) VALUES (?, ?, ?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setString(2, grade);
++            ps.setDate(3, from);
++            ps.setBigDecimal(4, pct);
++            ps.setDate(5, to);
++            ps.setDate(6, madeOn(c, sheet));
++            ps.executeUpdate();
++        }
++    }
++
++    /** A dated setting's value from a date (value null for blank); the policy date under key policy-date. */
++    static void setting(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO setting_history (sheet_id, setting_key, from_date, setting, made_on) VALUES (?, ?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setString(2, key);
++            ps.setDate(3, Date.valueOf(from));
++            ps.setString(4, value);
++            ps.setDate(5, madeOn(c, sheet));
++            ps.executeUpdate();
++        }
++    }
++
++    /** A grade recorded for a person from a date (null: from the start). */
++    static void grade(Connection c, String sheet, long personId, Date from, String grade) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_grade_history (person_id, from_date, grade, made_on) VALUES (?, ?, ?, ?)")) {
++            ps.setLong(1, personId);
++            ps.setDate(2, from);
++            ps.setString(3, grade);
++            ps.setDate(4, madeOn(c, sheet));
++            ps.executeUpdate();
++        }
++    }
++
++    /** A retirement date given to a person. */
++    static void retire(Connection c, String sheet, long personId, LocalDate from) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_retire_history (person_id, retired_from, made_on) VALUES (?, ?, ?)")) {
++            ps.setLong(1, personId);
++            ps.setDate(2, from == null ? null : Date.valueOf(from));
++            ps.setDate(3, madeOn(c, sheet));
++            ps.executeUpdate();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 9f809815..e459e355 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -216,6 +216,14 @@ public final class PersonController {
+     /** Record the person's grade from a date (null: from the start), replacing one from the same date. */
+     private static void recordGrade(Connection c, long personId, LocalDate from, String grade) throws SQLException {
+         java.sql.Date date = from == null ? null : java.sql.Date.valueOf(from);
++        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM person WHERE id = ?")) {
++            ps.setLong(1, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    History.grade(c, rs.getString(1), personId, date, grade);
++                }
++            }
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE person_grade SET grade = ? WHERE person_id = ? AND from_date IS NOT DISTINCT FROM ?")) {
+             ps.setString(1, grade);
+@@ -309,12 +317,13 @@ public final class PersonController {
+     static Person insert(Connection c, String sheet, String name, String grade, Integer terms) throws SQLException {
+         requireNameFree(c, sheet, name, null);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
++                "INSERT INTO person (sheet_id, name, grade, terms, added_on) VALUES (?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setString(2, name);
+             ps.setString(3, grade);
+             ps.setObject(4, terms, java.sql.Types.INTEGER);
++            ps.setDate(5, java.sql.Date.valueOf(SheetController.today(c, sheet)));
+             executeUnique(ps);
+             long id;
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+@@ -436,6 +445,7 @@ public final class PersonController {
+                 ps.setString(3, sheet);
+                 ps.executeUpdate();
+             }
++            History.retire(c, sheet, personId, from);
+             Person after = find(c, sheet, personId);
+             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_RETIRED", sheet, user,
+                     "name=" + person.name(), "from=" + from), c, sheet, user, before));
+@@ -465,10 +475,11 @@ public final class PersonController {
+                 throw new HttpResponseException(422, "the to-date is before the from-date");
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)")) {
++                    "INSERT INTO person_hold (person_id, from_date, to_date, made_on) VALUES (?, ?, ?, ?)")) {
+                 ps.setLong(1, personId);
+                 ps.setDate(2, java.sql.Date.valueOf(from));
+                 ps.setDate(3, toDate == null ? null : java.sql.Date.valueOf(toDate));
++                ps.setDate(4, java.sql.Date.valueOf(SheetController.today(c, sheet)));
+                 ps.executeUpdate();
+             }
+             Person after = find(c, sheet, personId);
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 1727bace..8f7d10de 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -127,6 +127,7 @@ public final class RateController {
+                     ps.executeUpdate();
+                 }
+             }
++            History.rate(c, sheet, grade, fromDate, pct, toDate);
+             String shown = pct.toPlainString();
+             String line = Audit.change("RATE_SET", sheet, user, "grade=" + grade, "rate=" + shown);
+             if (from != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 3323ba64..2beaf014 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -111,14 +111,14 @@ public final class Rollup {
+         return all;
+     }
+ 
+-    private record Rate(LocalDate from, LocalDate to, BigDecimal pct) { // from: null applies from the start; to: null has no end
++    record Rate(LocalDate from, LocalDate to, BigDecimal pct) { // from: null applies from the start; to: null has no end
+     }
+ 
+     private static LocalDate key(Rate r) {
+         return r.from() == null ? LocalDate.MIN : r.from();
+     }
+ 
+-    private static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
++    static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+         Rate best = null;
+         for (Rate r : rates) {
+             if (r.from() != null && r.from().isAfter(date)) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index f5c3a0b4..08fa985d 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -97,7 +97,7 @@ public final class SettingsController {
+     }
+ 
+     /** A dated setting's starting value: 1.00 for the floor, 0.00 for the late percent, 14 for the terms; none otherwise. */
+-    private static String start(String key) {
++    static String start(String key) {
+         return switch (key) {
+             case "floor" -> "1.00";
+             case "late-pct" -> "0.00";
+@@ -256,6 +256,7 @@ public final class SettingsController {
+                 ps.setString(4, stored);
+                 ps.executeUpdate();
+             }
++            History.setting(c, sheet, key, from, stored);
+             String now = dated(c, sheet, key).on(today);
+             current[0] = now == null ? "" : now;
+             String entry = Audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + shown);
+@@ -332,6 +333,9 @@ public final class SettingsController {
+                 ps.setString(2, sheet);
+                 ps.executeUpdate();
+             }
++            if (key.equals("policy-date")) {
++                History.setting(c, sheet, key, LocalDate.of(1, 1, 1), shown.isEmpty() ? null : shown);
++            }
+             // The policy date moves live dues, so the rollup lines follow the setting's own line.
+             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("SETTING_CHANGED", sheet, user,
+                     "key=" + key, "value=" + shown), c, sheet, user, before));
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 638dcb6a..ba8e8300 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -4,6 +4,7 @@ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import io.javalin.http.ForbiddenResponse;
++import io.javalin.http.HttpResponseException;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.sql.Connection;
+@@ -34,6 +35,14 @@ import java.util.Map;
+  * rate on the sheet's today and no counting claim has a figure (frozen, bound or live). The STATEMENT line is
+  * {@code name=<name> due-total=<due-total> claims=<count of counting claims>}.
+  *
++ * <p>A statement may be taken as of a date ({@code asof}) on or before the sheet's today (a later one is
++ * refused, 422; so is one before the person was added, 409). It binds the claims that counted at the end
++ * of that date to their figures as they stood then ({@link AsOf}: every change made while the sheet's
++ * today was on or before it counts, every later one does not), that date standing in for the sheet's
++ * today in every figure; the person's other claims are unbound. The person shows that date as the
++ * statement date and that day's due-total as the stated total, and the STATEMENT line ends with
++ * {@code asof=<date>}.
++ *
+  * <p>Each statement is kept in the {@code statement} table, so a steward can cancel the last one
+  * ({@link #cancel}) and the person then shows the one before it.
+  */
+@@ -50,6 +59,7 @@ public final class StatementController {
+         }
+         String user = SheetController.user(ctx);
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        LocalDate asof = asOf(ctx);
+         Map<String, Object> result = Database.transaction(c -> {
+             Rollup.Snapshot before = Rollup.before(c, sheet);
+             LocalDate today = SheetController.today(c, sheet);
+@@ -69,12 +79,37 @@ public final class StatementController {
+                     name = rs.getString(1);
+                 }
+             }
++            if (asof != null && asof.isAfter(today)) {
++                throw new HttpResponseException(422, "a statement cannot be taken as of a date after the sheet's today");
++            }
++            if (asof != null && !AsOf.present(c, sheet, personId, asof)) {
++                throw new ConflictResponse("this person was not on the sheet on that date");
++            }
+             record Bind(long id, boolean stated, BigDecimal figure, boolean na) { // na: bound to n/a, its rate had ended
+             }
+             List<Bind> binds = new ArrayList<>();
+             BigDecimal total = BigDecimal.ZERO.setScale(2);
+             boolean kept = false; // a counting claim has a figure (frozen, bound or live)
+             int counting = 0;
++            String dueTotal;
++            if (asof != null && asof.isBefore(today)) {
++                // As of an earlier date: the sheet as it stood at its end, that date standing in for today.
++                AsOf.Statement stated = AsOf.statement(c, sheet, personId, asof);
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            AsOf.Bind b = stated.binds().get(rs.getLong(1));
++                            binds.add(b == null ? new Bind(rs.getLong(1), false, null, false)
++                                    : new Bind(rs.getLong(1), true, b.figure(), b.na()));
++                        }
++                    }
++                }
++                counting = stated.counting();
++                dueTotal = stated.dueTotal();
++            } else {
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by, "
+                             + PersonController.countsLive("c") + ", c.stated_na, EXISTS (SELECT 1 FROM rate r3 WHERE r3.sheet_id = c.sheet_id AND r3.grade = "
+@@ -121,8 +156,10 @@ public final class StatementController {
+                 }
+             }
+             grade = PersonController.find(c, sheet, personId).grade(); // the grade in force on today
+-            String dueTotal = kept || hasRate(c, sheet, grade, today)
++            dueTotal = kept || hasRate(c, sheet, grade, today)
+                     ? SettingsController.capped(total, SettingsController.cap(c, sheet)).toPlainString() : "n/a";
++            }
++            LocalDate stmtDate = asof != null ? asof : today;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET stated = ?, stated_due = ?, stated_na = ? WHERE id = ? AND sheet_id = ?")) {
+                 for (Bind b : binds) {
+@@ -135,11 +172,12 @@ public final class StatementController {
+                 }
+                 ps.executeBatch();
+             }
++            History.claimsOf(c, sheet, personId);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ? "
+                             + "WHERE id = ? AND sheet_id = ?")) {
+                 ps.setString(1, dueTotal);
+-                ps.setDate(2, Date.valueOf(today));
++                ps.setDate(2, Date.valueOf(stmtDate));
+                 ps.setLong(3, personId);
+                 ps.setString(4, sheet);
+                 ps.executeUpdate();
+@@ -148,14 +186,17 @@ public final class StatementController {
+                     "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
+                             + "SELECT sheet_id, id, statement_count, ?, ? FROM person WHERE id = ? AND sheet_id = ?")) {
+                 ps.setString(1, dueTotal);
+-                ps.setDate(2, Date.valueOf(today));
++                ps.setDate(2, Date.valueOf(stmtDate));
+                 ps.setLong(3, personId);
+                 ps.setString(4, sheet);
+                 ps.executeUpdate();
+             }
+             Map<String, Object> view = view(c, sheet, personId);
+-            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("STATEMENT", sheet, user,
+-                    "name=" + name, "due-total=" + dueTotal, "claims=" + counting), c, sheet, user, before));
++            String line = Audit.change("STATEMENT", sheet, user, "name=" + name, "due-total=" + dueTotal, "claims=" + counting);
++            if (asof != null) {
++                line += " asof=" + asof;
++            }
++            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+             return view;
+         });
+         ctx.json(result);
+@@ -223,6 +264,7 @@ public final class StatementController {
+                 ps.setLong(2, personId);
+                 ps.executeUpdate();
+             }
++            History.claimsOf(c, sheet, personId);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE person SET statement_count = statement_count - 1, stated_total = ?, statement_date = ? "
+                             + "WHERE id = ? AND sheet_id = ?")) {
+@@ -247,6 +289,23 @@ public final class StatementController {
+         ctx.json(result);
+     }
+ 
++    /** The as-of date in the request body ({@code asof}); null when blank or absent. Refused (400) when not a date. */
++    private static LocalDate asOf(Context ctx) {
++        if (ctx.body().isBlank()) {
++            return null;
++        }
++        Object raw = ctx.bodyAsClass(Map.class).get("asof");
++        String text = raw == null ? "" : raw.toString().trim();
++        if (text.isEmpty()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(text);
++        } catch (java.time.format.DateTimeParseException e) {
++            throw new BadRequestResponse("the as-of date must be a date (yyyy-mm-dd), or blank for now");
++        }
++    }
++
+     /** The person and their claims (newest first), as a statement's answer carries them. */
+     private static Map<String, Object> view(Connection c, String sheet, long personId) throws SQLException {
+         PersonController.Person person = PersonController.find(c, sheet, personId);
+diff --git a/src/main/resources/db/migration/V49__history_as_of.sql b/src/main/resources/db/migration/V49__history_as_of.sql
+new file mode 100644
+index 00000000..bea7362f
+--- /dev/null
++++ b/src/main/resources/db/migration/V49__history_as_of.sql
+@@ -0,0 +1,87 @@
++-- History kept so a statement can be taken as of an earlier date: every change that moves a figure is
++-- recorded with made_on, the sheet's today when it was made. The state as of a date is, for each thing,
++-- its latest record (by id) made on or before that date. Rows that predate this history count as made
++-- at the beginning of time.
++
++-- The sheet's today when the person was added; NULL (before this history) counts as always there.
++ALTER TABLE person ADD COLUMN added_on DATE;
++
++-- A hold counts from the day it was made.
++ALTER TABLE person_hold ADD COLUMN made_on DATE DEFAULT DATE '0001-01-01' NOT NULL;
++
++-- Each retirement date a person was given (retired_from NULL: not retired).
++CREATE TABLE person_retire_history (
++    id           BIGINT AUTO_INCREMENT PRIMARY KEY,
++    person_id    BIGINT NOT NULL REFERENCES person (id),
++    retired_from DATE,
++    made_on      DATE   NOT NULL
++);
++CREATE INDEX person_retire_history_person ON person_retire_history (person_id, id);
++INSERT INTO person_retire_history (person_id, retired_from, made_on)
++    SELECT id, retired_from, DATE '0001-01-01' FROM person WHERE retired_from IS NOT NULL;
++
++-- Each grade recorded for a person from a from-date (NULL: from the start).
++CREATE TABLE person_grade_history (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    person_id BIGINT  NOT NULL REFERENCES person (id),
++    from_date DATE,
++    grade     CHAR(1) NOT NULL,
++    made_on   DATE    NOT NULL
++);
++CREATE INDEX person_grade_history_person ON person_grade_history (person_id, id);
++INSERT INTO person_grade_history (person_id, from_date, grade, made_on)
++    SELECT person_id, from_date, grade, DATE '0001-01-01' FROM person_grade;
++
++-- Each rate set for a grade and from-date (NULL: from the start).
++CREATE TABLE rate_history (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200)  NOT NULL,
++    grade     CHAR(1)       NOT NULL,
++    from_date DATE,
++    pct       DECIMAL(5, 2) NOT NULL,
++    to_date   DATE,
++    made_on   DATE          NOT NULL
++);
++CREATE INDEX rate_history_sheet ON rate_history (sheet_id, grade, id);
++INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on)
++    SELECT sheet_id, grade, from_date, pct, to_date, DATE '0001-01-01' FROM rate;
++
++-- Each value a dated setting was given from a from-date, and each policy date set (setting_key
++-- 'policy-date', from_date the beginning of time, setting the date as text or NULL for blank).
++CREATE TABLE setting_history (
++    id          BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id    VARCHAR(200) NOT NULL,
++    setting_key VARCHAR(40)  NOT NULL,
++    from_date   DATE         NOT NULL,
++    setting     VARCHAR(40),
++    made_on     DATE         NOT NULL
++);
++CREATE INDEX setting_history_sheet ON setting_history (sheet_id, setting_key, id);
++INSERT INTO setting_history (sheet_id, setting_key, from_date, setting, made_on)
++    SELECT sheet_id, setting_key, from_date, setting, DATE '0001-01-01' FROM setting_value;
++INSERT INTO setting_history (sheet_id, setting_key, from_date, setting, made_on)
++    SELECT id, 'policy-date', DATE '0001-01-01', CAST(policy_date AS VARCHAR), DATE '0001-01-01' FROM sheet
++    WHERE policy_date IS NOT NULL;
++
++-- A claim as it stood after each change to it: whose it was, its figures, its status and its binding.
++CREATE TABLE claim_history (
++    id             BIGINT AUTO_INCREMENT PRIMARY KEY,
++    claim_id       BIGINT         NOT NULL REFERENCES claim (id),
++    sheet_id       VARCHAR(200)   NOT NULL,
++    person_id      BIGINT         NOT NULL,
++    amount         DECIMAL(14, 2) NOT NULL,
++    claim_date     DATE           NOT NULL,
++    due_by         DATE           NOT NULL,
++    status         VARCHAR(10)    NOT NULL,
++    settled_due    DECIMAL(14, 2),
++    stated         BOOLEAN        NOT NULL,
++    stated_due     DECIMAL(14, 2),
++    stated_na      BOOLEAN        NOT NULL,
++    deferred_until DATE,
++    made_on        DATE           NOT NULL
++);
++CREATE INDEX claim_history_sheet ON claim_history (sheet_id, claim_id, id);
++INSERT INTO claim_history (claim_id, sheet_id, person_id, amount, claim_date, due_by, status, settled_due, stated,
++        stated_due, stated_na, deferred_until, made_on)
++    SELECT id, sheet_id, person_id, amount, claim_date, due_by, status, settled_due, stated, stated_due, stated_na,
++        deferred_until, DATE '0001-01-01' FROM claim;
