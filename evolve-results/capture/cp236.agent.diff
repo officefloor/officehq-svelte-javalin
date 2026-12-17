@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index df7f6e10..5dce0842 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../locale.svelte';
+-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, setClaimDueBy, addClaimProof, remindClaim, waiveClaim, assignClaimReview, commentClaim, addClaimLine, splitClaim, settlePartClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
++  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, setClaimDueBy, addClaimProof, remindClaim, waiveClaim, assignClaimReview, commentClaim, addClaimLine, splitClaim, settlePartClaim, deferred, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+   import { claimDue, dueBy, overdue, pendingLate, reviewLate } from '../rates.svelte';
+   import { session } from '../session.svelte';
+   import { getJson } from '../api/http';
+@@ -466,8 +466,8 @@
+ <ul data-testid="claim-list">
+   {#each person.claims as c (c.id)}
+     {@const due = claimDue(c, person)}
+-    <!-- Shown while the deferral date is ahead, whatever the claim's status since; only an OPEN one is left out of the totals. -->
+-    {@const isDeferred = c.deferredUntil !== null && session.today !== null && session.today < c.deferredUntil}
++    <!-- Shown while the deferral date is ahead and no statement binds the claim, whatever its status since. -->
++    {@const isDeferred = deferred(c, session.today) && session.today !== null}
+     <li data-testid="claim-row-{c.id}">
+       <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
+         checked={selection.claims.includes(c.id)} onchange={(e) => toggleSelected(c.id, e.currentTarget.checked)} />
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index a082088d..e6148fb2 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -121,16 +121,18 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
+ // Retirement takes out only a claim still OPEN or PENDING now; one since settled or voided counts by
+ // its status then. A hold takes nothing out of the totals: it only keeps a held person out of pool cuts.
+ function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
++  if (deferred(c, session.today)) return false;
+   return status === 'SETTLED'
+-    || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
++    || ((status === 'OPEN' || status === 'PENDING')
+       && (bound(c) || !live(c) || !retiredBy(p, session.today)));
+ }
+ 
+ /** Whether the claim counts toward claimed: as `counts`, except that a hold (the person's or the
+  *  claim's) does not take it out; retirement still does. */
+ export function countsClaimed(c: Claim, p: Person): boolean {
++  if (deferred(c, session.today)) return false;
+   return c.status === 'SETTLED'
+-    || ((c.status === 'OPEN' || c.status === 'PENDING') && !deferred(c, session.today)
++    || ((c.status === 'OPEN' || c.status === 'PENDING')
+       && (bound(c) || !retiredBy(p, session.today)));
+ }
+ 
+@@ -140,10 +142,13 @@ export function retiredBy(p: Person, today: string | null): boolean {
+   return p.retiredFrom !== null && today !== null && p.retiredFrom <= today;
+ }
+ 
+-/** An OPEN claim deferred until a date the sheet's today has not reached: it counts in no total, is
+- *  not overdue, cannot be settled and no statement binds it. From that day on it is OPEN like any other. */
++/** A claim deferred until a date the sheet's today has not reached: it counts in no total, is
++ *  not overdue, cannot be settled and no statement binds it. From that day on it is like any other.
++ *  A deferral of a claim a statement binds takes effect only once the binding ends: while bound it
++ *  counts and can be settled, and once unbound (still before the date) it leaves every total,
++ *  settled or not. */
+ export function deferred(c: Claim, today: string | null): boolean {
+-  return c.status === 'OPEN' && c.deferredUntil !== null && (today === null || today < c.deferredUntil);
++  return c.deferredUntil !== null && !bound(c) && (today === null || today < c.deferredUntil);
+ }
+ 
+ /** Whether the date falls within the hold (both ends inclusive; no to-date: open-ended). */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4cc6d568..b0028d1c 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -698,7 +698,7 @@ public final class ClaimController {
+         BigDecimal frozen;
+         String note;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note, edited_by, proof_photos FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                "SELECT status, number, opened_by, claim_date, amount, due_by, deferred_until, proofs, due, note, edited_by, proof_photos, stated FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -711,7 +711,8 @@ public final class ClaimController {
+                 claimDate = rs.getDate(4).toLocalDate();
+                 correction = rs.getBigDecimal(5).signum() < 0;
+                 dueBy = rs.getDate(6).toLocalDate();
+-                deferred = rs.getDate(7) != null
++                // A deferral takes effect only once no statement binds the claim.
++                deferred = rs.getDate(7) != null && !rs.getBoolean(13)
+                         && rs.getDate(7).toLocalDate().isAfter(SheetController.today(c, sheet));
+                 proofs = rs.getInt(8);
+                 frozen = rs.getBigDecimal(9);
+@@ -2733,26 +2734,30 @@ public final class ClaimController {
+      */
+     static boolean countsClaimed(Claim claim, List<PersonController.Hold> holds) {
+         String status = claim.status();
++        if (claim.deferred()) {
++            return false;
++        }
+         if ("SETTLED".equals(status)) {
+             return true;
+         }
+-        if (!"OPEN".equals(status) && !"PENDING".equals(status) || claim.deferred()) {
++        if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+             return false;
+         }
+         return bound(claim) || holds.stream().noneMatch(h -> h == PersonController.RETIRED);
+     }
+ 
+     private static boolean countsAs(Claim claim, String status, List<PersonController.Hold> holds) {
++        // A deferred claim counts in no total until the sheet's today reaches its date (a claim
++        // settled while a statement bound it, too, once the binding ends).
++        if (claim.deferred()) {
++            return false;
++        }
+         if ("SETTLED".equals(status)) {
+             return true;
+         }
+         if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+             return false;
+         }
+-        // A deferred claim counts in no total until the sheet's today reaches its date.
+-        if (claim.deferred()) {
+-            return false;
+-        }
+         // Retirement takes out only a claim that is still OPEN or PENDING now; one since settled or
+         // voided counts as usual by its status then. A hold (the person's or the claim's) takes
+         // nothing out of the totals: it only keeps a held person out of the pools' cuts.
+@@ -2808,12 +2813,13 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * The claim's columns, ending with its deferred-until date and whether it is deferred now: OPEN
+-     * and deferred until a date after the sheet's today. Read from {@code claim} (not aliased).
++     * The claim's columns, ending with its deferred-until date and whether it is deferred now:
++     * deferred until a date after the sheet's today and not bound by a statement (a deferral takes
++     * effect only once the binding ends; a claim settled while bound then leaves the totals too). Read from {@code claim} (not aliased).
+      */
+     private static final String CLAIM_COLUMNS =
+             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
+-                    + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
++                    + " deferred_until, (claim.deferred_until IS NOT NULL AND NOT claim.stated"
+                     + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq, waived, proof_photos, held, review_assignee";
+ 
+     /** The claim as it is stored now, with its status log. */
