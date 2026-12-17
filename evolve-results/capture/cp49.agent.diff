@@ -1,0 +1,214 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index fafea8e3..e501a472 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -49,6 +49,12 @@
+   let quickAmount = $state('');
+   let quickError = $state('');
+   let quickSaving = $state(false);
++  // The paste box: lines of name,amount,date,note each add a draft claim; the last paste's count is
++  // cleared while the next one runs.
++  let pasteText = $state('');
++  let pasteError = $state('');
++  let pasteAdded = $state<number | null>(null);
++  let pasting = $state(false);
+   // The error of the last statement taken on a person, by person id.
+   let personErrors = $state<Record<number, string>>({});
+   // People with a statement still waiting for its answer; a second press meanwhile is ignored.
+@@ -347,6 +353,34 @@
+     }
+   }
+ 
++  async function pasteClaims(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (pasting) return; // a second submit before the first has answered
++    pasteError = '';
++    pasteAdded = null;
++    if (!pasteText.trim()) {
++      pasteError = 'Paste at least one line of name,amount,date,note.';
++      return;
++    }
++    const path = `/api/sheets/${encodeURIComponent(sheetId)}/paste-claims`;
++    const sheetPath = base;
++    pasting = true;
++    try {
++      const result = await postJson<{ added: number; claims: Claim[] }>(path, { text: pasteText });
++      if (sheetPath !== base) return;
++      for (const c of result.claims) claimSaved(c);
++      pasteText = '';
++      pasteAdded = result.added;
++    } catch (e) {
++      if (sheetPath !== base) return;
++      if (e instanceof HttpError && e.status === 404) pasteError = 'A line names someone who is not on this sheet.';
++      else if (e instanceof HttpError && e.status === 423) pasteError = 'A line is dated inside a closed period.';
++      else pasteError = 'The claims could not be added: every line must be a valid claim.';
++    } finally {
++      pasting = false;
++    }
++  }
++
+   async function takeStatement(person: Person): Promise<void> {
+     if (stating.has(person.id)) return;
+     stating.add(person.id);
+@@ -468,6 +502,8 @@
+     patronErrors = {};
+     retireDates = {};
+     quickError = '';
++    pasteError = '';
++    pasteAdded = null;
+     selectedClaims = {};
+     bulkResult = null;
+     bulkError = '';
+@@ -625,6 +661,16 @@
+     {#if quickError}<p data-testid="quick-error">{quickError}</p>{/if}
+   </form>
+ 
++  <form data-testid="paste-box" onsubmit={pasteClaims}>
++    <label>
++      Paste claims (name,amount,date,note per line)
++      <textarea data-testid="paste-claims" rows="4" bind:value={pasteText} oninput={() => (pasteError = '')}></textarea>
++    </label>
++    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
++    {#if pasteAdded !== null}<span>Added <strong data-testid="paste-added">{pasteAdded}</strong></span>{/if}
++    {#if pasteError}<p data-testid="paste-error">{pasteError}</p>{/if}
++  </form>
++
+   {#if listError}<p data-testid="people-error">{listError}</p>{/if}
+ 
+   <p>Claimed in total: <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7ccba4d0..cc047a14 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -45,6 +45,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/patrons", PatronController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", PatronController::add);
+             config.routes.post("/api/sheets/{id}/quick-add", QuickAddController::add);
++            config.routes.post("/api/sheets/{id}/paste-claims", PasteController::paste);
+             config.routes.get("/api/sheets/{id}/claims", ClaimController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8de8c64f..95502b13 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -832,7 +832,7 @@ public final class ClaimController {
+      * Refuse (422) a correction that does not name a SETTLED claim of the same person by number, and
+      * a claim of 0.00 or more that names one.
+      */
+-    private static void refuseUnlessCorrects(Connection c, String sheet, long personId, Fields f) throws SQLException {
++    static void refuseUnlessCorrects(Connection c, String sheet, long personId, Fields f) throws SQLException {
+         if (f.amount().signum() >= 0) {
+             if (f.corrects() != null) {
+                 throw new HttpResponseException(422, "only a claim with a negative amount corrects another");
+@@ -856,7 +856,11 @@ public final class ClaimController {
+     }
+ 
+     private static Fields fields(Context ctx, LocalDate today) {
+-        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        return fields(ctx.bodyAsClass(Map.class), today);
++    }
++
++    /** A claim form's fields {amount, date, note, corrects}, checked by the claim form's rules. */
++    static Fields fields(Map<?, ?> body, LocalDate today) {
+         BigDecimal amount = signedAmount(body.get("amount"));
+         Object rawCorrects = body.get("corrects");
+         String correctsText = rawCorrects == null ? "" : rawCorrects.toString().trim();
+diff --git a/src/main/java/net/officefloor/hq/app/PasteController.java b/src/main/java/net/officefloor/hq/app/PasteController.java
+new file mode 100644
+index 00000000..aa5912f9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PasteController.java
+@@ -0,0 +1,92 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.HttpResponseException;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * The paste box: lines of {@code name,amount,date,note} each add a DRAFT claim, in order, for the
++ * person of that name on the sheet (compared as names are compared). The date may be blank (the
++ * sheet's today) and the note may hold commas or be absent. Blank lines are skipped. Every line is
++ * checked with the claim form's rules (a paste names no correction, so a negative amount is
++ * refused) and the whole paste is one change: when any line is refused (404 for an unknown name)
++ * nothing is stored and nothing is written to the audit file. Otherwise each claim is written as
++ * CLAIM_ADDED, with its rollup lines, in order.
++ */
++public final class PasteController {
++
++    private PasteController() {
++    }
++
++    record Result(int added, List<ClaimController.Claim> claims) {
++    }
++
++    /** POST /api/sheets/{id}/paste-claims {text} — add a draft claim per pasted line. */
++    public static void paste(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("sheet id required");
++        }
++        String user = SheetController.user(ctx);
++        Object rawText = ctx.bodyAsClass(Map.class).get("text");
++        List<String[]> lines = lines(rawText == null ? "" : rawText.toString());
++        Result result = Database.transaction(c -> {
++            LocalDate today = SheetController.today(c, sheet);
++            List<PersonController.Person> people = new ArrayList<>();
++            List<ClaimController.Fields> fields = new ArrayList<>();
++            for (String[] line : lines) {
++                PersonController.Person person = PersonController.findByName(c, sheet, PersonController.name(line[0]));
++                if (person == null) {
++                    throw new HttpResponseException(404, "no one on this sheet is named " + line[0].strip());
++                }
++                Map<String, Object> body = new HashMap<>();
++                body.put("amount", line[1]);
++                body.put("date", line[2]);
++                body.put("note", line[3]);
++                ClaimController.Fields f = ClaimController.fields(body, today);
++                ClaimController.refuseUnlessCorrects(c, sheet, person.id(), f);
++                people.add(person);
++                fields.add(f);
++            }
++            List<String> audit = new ArrayList<>();
++            List<ClaimController.Claim> claims = new ArrayList<>();
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            for (int i = 0; i < fields.size(); i++) {
++                PersonController.Person person = people.get(i);
++                ClaimController.Fields f = fields.get(i);
++                // insert refuses a date inside a closed period or after the person's retirement.
++                claims.add(ClaimController.insert(c, sheet, user, person.id(), f));
++                audit.addAll(Rollup.withLines(f.audit("CLAIM_ADDED", sheet, user, person.name()), c, sheet, user, before));
++                before = Rollup.now(c, sheet);
++            }
++            Audit.recordAndCommit(c, audit);
++            return new Result(claims.size(), claims);
++        });
++        ctx.status(201).json(result);
++    }
++
++    /** The pasted lines, each split into name, amount, date and note; refused when there are none or one is short. */
++    private static List<String[]> lines(String text) {
++        List<String[]> lines = new ArrayList<>();
++        for (String line : text.split("\\r?\\n|\\r")) {
++            if (line.isBlank()) {
++                continue;
++            }
++            String[] parts = line.split(",", 4);
++            if (parts.length < 3) {
++                throw new BadRequestResponse("each line must be name,amount,date,note");
++            }
++            lines.add(new String[] {parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : ""});
++        }
++        if (lines.isEmpty()) {
++            throw new BadRequestResponse("paste at least one line");
++        }
++        return lines;
++    }
++}
