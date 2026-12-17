@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6646c58a07b51e76e19f49b2edbae2304ca4636f",
+  "reset_sha": "",
+  "preagent_sha": "a75d9f43f730698db2c8c071ca39da2ca09f224f",
+  "prev_sha": "a75d9f43f730698db2c8c071ca39da2ca09f224f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.128292,
+    "input_tokens": 58,
+    "output_tokens": 14722,
+    "cache_read_tokens": 1493980,
+    "cache_creation_tokens": 66853,
+    "num_turns": 29,
+    "duration_ms": 443105,
+    "duration_api_ms": 174943,
+    "model": "claude-opus-5-5",
+    "session_id": "b763d318-8544-4963-b8be-830ab79fa571",
+    "stop_reason": "success",
+    "result_text": "Each user now has a locale, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does**\n- **Stored per user:** a new migration `V86__user_locale.sql` adds a `user_locale` table. A user with no row there gets `en`.\n- **Server:** `LocaleController` adds `GET` and `POST /api/me/locale` for the signed-in user. Saving writes no audit line, and anything other than `en` or `de` is refused.\n- **Screen:** the locale select, save button, current value and error message sit just under \"Signed in as\". The locale is fetched again at sign-in and on every sheet load.\n- **Formatting:** a new `fig()` in `locale.svelte.ts` changes only text that is entirely a number with two decimals. Under `de` that becomes `1.234,56`; everything else is left as it is. I applied it in the screen's templates to amounts, due figures, totals, rollups, the summary, rates, pool shares and cuts, and the settings' current values.\n- **Unchanged:** `money()` itself is untouched, so the CSV exports and the audit lines keep the dot format, and typed entries still use a dot.\n\n**A change outside the request:** scenario 2 failed even with the locale work done. A user with the viewer role who pressed \"generate plan claims\" got a 403 error, but the test expects the press to go through and report 0 made. That is how the app's bulk actions already treat a viewer. I made generate work the same way: a viewer's press now makes nothing and returns 0 instead of an error. It is still refused on an archived sheet or while showing the sheet as of a date. This is in `PlanController.generate` and its route in `Application.java`.\n\n**One thing to check:** to add `fig()`, I first wrapped every displayed value with a script and then unwrapped the fields that aren't figures, such as names, dates and ids. A few counts and settings values still go through `fig()`. It doesn't change them, because they never have two decimals.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.128292,
+        "num_turns": 29,
+        "duration_ms": 443105,
+        "duration_api_ms": 174943,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
