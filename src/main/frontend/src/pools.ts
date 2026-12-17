@@ -18,9 +18,9 @@ export function keyOf(m: PoolMember): string {
   return m.poolId !== null ? `pool-${m.name}` : String(m.personId);
 }
 
-// A member's share in hundredths of a percent; a retired person's counts as 0.
-export function shareOf(m: PoolMember, retired: Set<number>): number {
-  return m.personId !== null && retired.has(m.personId) ? 0 : cents(m.share);
+// A member's share in hundredths of a percent, as given (a retired person's counts in full).
+export function shareOf(m: PoolMember, _retired: Set<number>): number {
+  return cents(m.share);
 }
 
 // Whether a membership's dates include `day` ('' for any day: no dates are checked).
@@ -34,14 +34,15 @@ function current(pool: Pool, day: string): Pool {
   return { ...pool, members: pool.members.filter((m) => inForce(m, day)) };
 }
 
-// The pool's total share on `day`: the members in force then, a retired one counting 0.
+// The pool's total share on `day`: the members in force then, a retired one's share counting as given.
 export function totalOf(pool: Pool, retired: Set<number>, day = ''): number {
   return current(pool, day).members.reduce((sum, m) => sum + shareOf(m, retired), 0);
 }
 
 // Each member's cut of `potCents` in whole cents, by member key; none (an empty map) when the pool
-// is not balanced or there is no pot (null). A retired member and a held member (a person with a hold
-// in force on the day the screen is worked out on) cut 0.00; the members left with a cut share out
+// is not balanced, there is no pot (null), or every member is a retired person. A retired member and a
+// held member (a person with a hold in force on the day the screen is worked out on) are left out of the
+// cuts (each cuts 0.00, though their share counts toward the total); the members left with a cut share out
 // the whole pot in proportion to their shares: a member's cut is the pot times their share divided by
 // the shares of the members with a cut, added up, rounded half to even. The remainder (the pot minus
 // the cuts added up) goes to the member with a cut with the largest share, the earliest added on a
@@ -49,7 +50,10 @@ export function totalOf(pool: Pool, retired: Set<number>, day = ''): number {
 function cutsOf(pool: Pool, potCents: number | null, retired: Set<number>, held: Set<number>): Map<string, number> {
   const cuts = new Map<string, number>();
   if (potCents === null || totalOf(pool, retired) !== 10000) return cuts;
-  const cutShare = (m: PoolMember): number => (m.personId !== null && held.has(m.personId) ? 0 : shareOf(m, retired));
+  const isRetired = (m: PoolMember): boolean => m.personId !== null && retired.has(m.personId);
+  if (pool.members.length > 0 && pool.members.every(isRetired)) return cuts;
+  const cutShare = (m: PoolMember): number =>
+    m.personId !== null && (held.has(m.personId) || retired.has(m.personId)) ? 0 : shareOf(m, retired);
   const shares = pool.members.reduce((sum, m) => sum + cutShare(m), 0);
   let sum = 0;
   let largest: PoolMember | null = null;

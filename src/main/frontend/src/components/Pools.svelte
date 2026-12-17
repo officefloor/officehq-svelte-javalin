@@ -6,7 +6,7 @@
 
   // The sheet's pools, bindable so the people list can add up each person's cuts. `loaded` changes on
   // every sheet load, so the list is re-read then. `people` is every person on the sheet (retired included): the ones a member may be chosen from, and
-  // whether a member is retired (a retired member's share counts as 0.00 toward the total) or held
+  // whether a member is retired (left out of the cuts, though their share counts toward the total) or held
   // (a hold in force on the screen's day: no cut, though the share still counts toward the total). `pot` is
   // the sheet's pot ('' for none), shared out as cuts among the members of each balanced pool that is
   // a member of none; a pool that is a member of another shares out its cut in the pool above.
