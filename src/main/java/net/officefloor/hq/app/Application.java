@@ -121,6 +121,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", change(Rollup.tracked(PersonController::addPatron)));
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", change(PersonController::addAlias));
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", change(Rollup.tracked(PersonController::merge)));
+            config.routes.post("/api/sheets/{id}/people/{personId}/merge-undo", change(Rollup.tracked(MergeController::undo)));
             // Not Rollup.tracked: it takes both sheets' locks and records each sheet's figures itself.
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", change(TransferController::transfer));
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", change(TransferController::undo));

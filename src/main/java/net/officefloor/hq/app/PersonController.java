@@ -1742,9 +1742,12 @@ public final class PersonController {
                 if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
                     throw new ForbiddenResponse("Only a steward can merge people.");
                 }
+                lockedName(c, sheet, personId);
+                MergeController.Kept kept = MergeController.keep(c, personId);
                 String[] names = mergeRows(c, sheet, personId, intoId);
                 String from = names[0];
                 String into = names[1];
+                MergeController.record(c, sheet, personId, intoId, from, user, kept);
                 Person out = person(c, sheet, intoId);
                 c.commit();
                 Audit.change("PERSON_MERGED", sheet, user, "from=" + from, "into=" + into);

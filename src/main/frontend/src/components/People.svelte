@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, quickAdded, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, bulkHold, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, quickAdded, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, bulkHold, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, setApprover, addPatron, addAlias, mergePerson, undoMerge, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, personScore, scoreBand, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { settings } from '../settings.svelte';
@@ -592,6 +592,20 @@
     }
   }
 
+  async function mergeUndo(p: Person): Promise<void> {
+    if (merging === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    merging = p.id;
+    try {
+      await undoMerge(sheet, p.id);
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      merging = null;
+    }
+  }
+
   // The sheet id typed on each row to transfer the person to, and the transfer in flight.
   let transferTargets = $state<Record<number, string>>({});
   let transferring = $state<number | null>(null);
@@ -1040,6 +1054,8 @@
           </select>
         </label>
         <button type="button" data-testid="person-merge" disabled={merging === p.id} onclick={() => merge(p)}>Merge</button>
+        <button type="button" data-testid="person-merge-undo" disabled={merging === p.id}
+          onclick={() => mergeUndo(p)}>Undo last merge</button>
         <label>
           Transfer to sheet
           <input data-testid="person-transfer-to" bind:value={transferTargets[p.id]}
