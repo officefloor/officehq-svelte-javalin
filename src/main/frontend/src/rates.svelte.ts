@@ -199,7 +199,7 @@ function daysBetween(from: string, to: string): number {
  * due when the claim is settled.
  */
 export function lateCents(c: Claim, figureCents: number, today: string | null): number {
-  if (!overdue(c, today) || today === null || isCorrection(c)) return 0;
+  if (c.waived || !overdue(c, today) || today === null || isCorrection(c)) return 0;
   const by = overdueFrom(c);
   const periods = Math.floor(daysBetween(by, today) / 30);
   const up = halfUp(c.date);

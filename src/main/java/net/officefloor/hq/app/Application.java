@@ -113,6 +113,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", change(Rollup.tracked(ClaimController::resettle)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", change(Rollup.tracked(ClaimController::defer)));
             // Not Rollup.tracked: a reminder moves no figure.
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", change(Rollup.tracked(ClaimController::waive)));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", change(ClaimController::remind));
             // Not Rollup.tracked: a comment moves no figure.
             config.routes.post("/api/sheets/{id}/claims/{claimId}/comments", change(ClaimController::addComment));

@@ -9,6 +9,8 @@ import { loadPeriods } from './periods.svelte';
 export type Grade = 'A' | 'B' | 'C';
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 export type Claim = { id: number; personId: number;
+  /** A steward waived its late charge: it bears none from then on. */
+  waived: boolean;
   /** Its place in the order claims are added: a forward-only rate applies only to claims added after it. */
   added: number; amount: string; date: string; note: string; status: ClaimStatus;
   /** Given when opened: the tree-wide number within the fiscal year of its due-by (FY2026-1, ...; older claims keep 1, 2, ...), or within its period (P1-1, X-1). */
@@ -556,6 +558,14 @@ export async function commentClaim(sheet: string, claimId: number, text: string)
  *  second reminder on the same day. */
 export async function remindClaim(sheet: string, claimId: number): Promise<void> {
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/remind`, {});
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Waive an OPEN or PENDING claim's late charge; the server refuses anyone but a steward, any other
+ *  status and a claim already waived. */
+export async function waiveClaim(sheet: string, claimId: number): Promise<void> {
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/waive`, {});
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }
