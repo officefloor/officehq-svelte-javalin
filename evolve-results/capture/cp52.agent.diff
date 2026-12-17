@@ -1,0 +1,154 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index f786cddc..928552f8 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -27,6 +27,19 @@
+     return isOpen(claim) || claim.status === 'SETTLED';
+   }
+ 
++  /**
++   * The status a claim had at the end of `date` (yyyy-mm-dd), as its status log records it: its last
++   * entry made on or before that date; undefined when it was added after.
++   */
++  export function statusAt(claim: Claim, date: string): ClaimStatus | undefined {
++    let status: ClaimStatus | undefined;
++    for (const line of claim.log) {
++      const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
++      if (m && m[2] <= date) status = m[1] as ClaimStatus;
++    }
++    return status;
++  }
++
+   /** A claim is open when OPEN, or PENDING a steward's approval (it is handled like an OPEN one). */
+   export function isOpen(claim: Claim): boolean {
+     return claim.status === 'OPEN' || claim.status === 'PENDING';
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index fb77ba57..4cc49263 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { getJson, postJson, HttpError } from '../api/http';
+   import { AMOUNT, cents, formatCents } from '../money';
+-  import Claims, { byListOrder, claimDueCents, counts, deferred, isOpen, overdue, roundOn, type Claim, type Dated } from './Claims.svelte';
++  import Claims, { byListOrder, claimDueCents, counts, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
+   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
+   import Periods, { periodOf, type Period } from './Periods.svelte';
+   import Settings from './Settings.svelte';
+@@ -102,6 +102,17 @@
+     return !heldOn(c);
+   }
+ 
++  // Whether a claim counts in a period's live figures: by the status it had at the end of the period's
++  // last day (`end`), as its log records it (none when added after): counting then, and not an open claim
++  // dated within a hold of its person, unless a statement binds it; nor one deferred now.
++  function countedAtEnd(c: Claim, end: string): boolean {
++    const status = statusAt(c, end);
++    if (status === undefined || deferred(c, session.today)) return false;
++    if (status === 'SETTLED') return true;
++    if (status !== 'OPEN' && status !== 'PENDING') return false;
++    return (c.stated && status === 'OPEN') || !heldOn(c);
++  }
++
+   const claimsByPerson = $derived.by(() => {
+     const by = new Map<number, Claim[]>();
+     for (const c of claims) {
+@@ -160,9 +171,9 @@
+     const due = uncappedByPerson.get(personId) ?? null;
+     return due === null || capCents === null ? 0 : Math.max(due - capCents, 0);
+   }
+-  // Each person's due-total for each period, in cents, by period id then person id: the figures of
+-  // their counting claims whose date falls in it (none as 0.00); a closed period's are the ones fixed
+-  // when it was closed (0.00 for a person added since).
++  // Each person's due-total for each period, in cents, by period id then person id: the figures (their
++  // dues as shown now) of their claims whose date falls in it and that counted at its end (none as 0.00);
++  // a closed period's are the ones fixed when it was closed (0.00 for a person added since).
+   const dueByPersonPeriod = $derived.by(() => {
+     const by = new Map<number, Map<number, number>>();
+     for (const p of periods) {
+@@ -171,9 +182,8 @@
+       by.set(p.id, row);
+     }
+     for (const c of claims) {
+-      if (!live(c)) continue;
+       const period = periodOf(periods, c.date);
+-      if (!period || period.closed) continue;
++      if (!period || period.closed || !countedAtEnd(c, period.to)) continue;
+       const row = by.get(period.id)!;
+       if (!row.has(c.personId)) continue;
+       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 2f68b494..cf2ba8e6 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -26,6 +26,10 @@ import java.util.Map;
+  * claim belongs to the period whose dates contain its date, or to none. Periods are listed by
+  * from-date.
+  *
++ * <p>An open period's due-total, and each person's figure for it, count a claim dated in it by the
++ * status its log records it had at the end of the period's last day (see
++ * {@link Rollup#dueBetweenByPerson}), at its due as shown now.
++ *
+  * <p>A period can be closed: closing fixes its due-total at that moment (later rate changes do not
+  * alter it), and with it each person's due-total for the period, for every person then on the sheet
+  * (one added later has 0.00 for it), and writes PERIOD_CLOSED. No claim dated inside a closed period can be added, edited,
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 2df49e38..8da882ae 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -127,8 +127,12 @@ public final class Rollup {
+     }
+ 
+     /**
+-     * Each person's due-total of their counting claims dated from {@code from} to {@code to} (inclusive),
+-     * by person id, for every person on the sheet (0.00 with none), in the order they were added.
++     * Each person's due-total for a period: their claims dated from {@code from} to {@code to} (inclusive)
++     * that counted at the end of {@code to}, by person id, for every person on the sheet (0.00 with none),
++     * in the order they were added. A claim counts by the status its log records it had at the end of
++     * {@code to} (the last entry on or before it; none when it was added after): SETTLED, or open (OPEN
++     * or PENDING) and either bound by a statement or dated within none of its person's holds. Its figure
++     * is its due as shown now, and a claim deferred now is left out, as in the live totals.
+      */
+     static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
+             throws SQLException {
+@@ -149,11 +153,14 @@ public final class Rollup {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
+                         + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
+-                        + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c")
++                        + "WHERE c.sheet_id = ? AND " + countedAtEnd("c")
+                         + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
+             ps.setString(1, sheet);
+-            ps.setDate(2, java.sql.Date.valueOf(from));
++            ps.setDate(2, java.sql.Date.valueOf(to));
+             ps.setDate(3, java.sql.Date.valueOf(to));
++            ps.setDate(4, java.sql.Date.valueOf(to));
++            ps.setDate(5, java.sql.Date.valueOf(from));
++            ps.setDate(6, java.sql.Date.valueOf(to));
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     LocalDate date = rs.getDate(3).toLocalDate();
+@@ -172,6 +179,23 @@ public final class Rollup {
+         return byPerson;
+     }
+ 
++    /** SQL: the status the claim {@code claim} (its alias) had at the end of a date (one parameter); null before it was added. */
++    private static String statusAtEnd(String claim) {
++        return "(SELECT l.status FROM claim_log l WHERE l.claim_id = " + claim + ".id AND l.on_date <= ? "
++                + "ORDER BY l.id DESC FETCH FIRST 1 ROW ONLY)";
++    }
++
++    /**
++     * SQL true when the claim {@code claim} (its alias) counted at the end of a date (three parameters, each
++     * that date): see {@link #dueBetweenByPerson}.
++     */
++    private static String countedAtEnd(String claim) {
++        String at = statusAtEnd(claim);
++        return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND ((" + claim + ".stated AND "
++                + at + " = 'OPEN') OR NOT " + PersonController.heldOn(claim) + ")))"
++                + " AND NOT " + PersonController.deferred(claim) + ")";
++    }
++
+     /**
+      * One claim's due as the screen shows it now (whatever its status, and whether or not its person is
+      * held), worked out as for a counting claim's figure; "n/a" for none.
