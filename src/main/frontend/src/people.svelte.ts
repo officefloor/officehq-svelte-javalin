@@ -42,6 +42,9 @@ export type Claim = { id: number; personId: number;
   lines: string[];
   /** The date an OPEN claim was deferred until; null when never deferred. See `deferred`. */
   deferredUntil: string | null;
+  /** Held: an OPEN or PENDING held claim counts in no live total, as a held person's claims do,
+   *  unless a statement binds it. */
+  held: boolean;
   /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
    *  on its date cannot be settled or approved while it has none. */
   proofs: number;
@@ -106,7 +109,7 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
 function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
   return status === 'SETTLED'
     || ((status === 'OPEN' || status === 'PENDING') && !deferred(c, session.today)
-      && (bound(c) || !live(c) || (!retiredBy(p, session.today) && !p.holds.some((h) => covers(h, c.date)))));
+      && (bound(c) || !live(c) || (!c.held && !retiredBy(p, session.today) && !p.holds.some((h) => covers(h, c.date)))));
 }
 
 /** Whether the sheet's today has reached the person's retirement date: from then on their OPEN and
@@ -602,6 +605,13 @@ export async function deferClaim(sheet: string, claimId: number, until: string):
   if (!u) throw new Error('Enter the date to defer the claim until.');
   if (!DATE.test(u)) throw new Error('Enter the date to defer until as YYYY-MM-DD.');
   const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/defer`, { until: u });
+  const p = people.list.find((x) => x.id === saved.personId);
+  if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
+}
+
+/** Hold an OPEN or PENDING claim, or release it when held; the server refuses any other status. */
+export async function holdClaim(sheet: string, claimId: number): Promise<void> {
+  const saved = await postJson<Claim>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/hold`, {});
   const p = people.list.find((x) => x.id === saved.personId);
   if (p) p.claims = p.claims.map((c) => (c.id === claimId ? saved : c));
 }

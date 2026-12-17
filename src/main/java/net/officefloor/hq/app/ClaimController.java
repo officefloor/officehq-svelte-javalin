@@ -1177,6 +1177,60 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/hold — toggles whether an OPEN or PENDING claim is held,
+     * auditing CLAIM_HELD or CLAIM_RELEASED. A held claim leaves the live totals exactly as a held
+     * person's claims do (a figure bound by a statement stays in). Any other status is refused (409)
+     * and writes nothing.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                String status;
+                String number;
+                LocalDate claimDate;
+                boolean held;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT status, number, claim_date, held FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("No such claim");
+                        }
+                        status = rs.getString(1);
+                        number = rs.getString(2);
+                        claimDate = rs.getDate(3).toLocalDate();
+                        held = rs.getBoolean(4);
+                    }
+                }
+                if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
+                    throw new ConflictResponse("Only an open or pending claim can be held or released.");
+                }
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET held = ? WHERE id = ?")) {
+                    ps.setBoolean(1, !held);
+                    ps.setLong(2, claimId);
+                    ps.executeUpdate();
+                }
+                Claim out = claimById(c, claimId);
+                String person = nameOf(c, sheet, out.personId());
+                c.commit();
+                audit(held ? "CLAIM_RELEASED" : "CLAIM_HELD", sheet, user, person,
+                        new Valid(new BigDecimal(out.amount()), claimDate, out.note(), out.corrects()), number);
+                ctx.json(out);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The body of a deferral: the date the claim is deferred until (YYYY-MM-DD). */
     public record DeferRequest(String until) {
     }
@@ -2213,7 +2267,8 @@ public final class ClaimController {
         // A hold takes out only a claim that is still OPEN or PENDING now; one since settled or
         // voided counts as usual by its status then.
         boolean liveNow = "OPEN".equals(claim.status()) || "PENDING".equals(claim.status());
-        return bound(claim) || !liveNow || holds.stream().noneMatch(h -> h.covers(claim.date()));
+        // A held claim is taken out exactly as a held person's claims are.
+        return bound(claim) || !liveNow || (!claim.held() && holds.stream().noneMatch(h -> h.covers(claim.date())));
     }
 
     static Map<Long, List<Claim>> claimsBySheet(Connection c, String sheet) throws SQLException {
@@ -2270,7 +2325,7 @@ public final class ClaimController {
     private static final String CLAIM_COLUMNS =
             "id, person_id, amount, claim_date, note, status, number, due, opened_by, stated, stated_due, corrects, due_by,"
                     + " deferred_until, (claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL"
-                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq, waived, proof_photos";
+                    + " AND claim.deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded, ref, tags, void_reason, batch, added_seq, waived, proof_photos, held";
 
     /** The claim as it is stored now, with its status log. */
     private static Claim claimById(Connection c, long claimId) throws SQLException {
@@ -2303,7 +2358,7 @@ public final class ClaimController {
                 rs.getInt(16), rs.getString(17), rs.getString(18), rs.getBoolean(19),
                 rs.getDate(20) == null ? null : rs.getDate(20).toLocalDate().toString(), rs.getString(21),
                 tagList(rs.getString(22)), rs.getString(23), comments,
-                (Integer) rs.getObject(24), lines, rs.getLong(25), rs.getBoolean(26), rs.getInt(27));
+                (Integer) rs.getObject(24), lines, rs.getLong(25), rs.getBoolean(26), rs.getInt(27), rs.getBoolean(28));
     }
 
     /** The claim's place in the order claims are added (see {@link RateController#pctFor}). */
@@ -2665,7 +2720,19 @@ public final class ClaimController {
             String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
             String voidReason, List<String> comments, Integer batch, List<String> lines, long added, boolean waived,
-            int proofPhotos) {
+            int proofPhotos, boolean held) {
+        /** A claim that is not held. */
+        public Claim(long id, long personId, String amount, String date, String note, String status,
+                String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
+                String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+                String lockedBy, boolean lateEntry, String reminded, String ref, List<String> tags,
+                String voidReason, List<String> comments, Integer batch, List<String> lines, long added, boolean waived,
+                int proofPhotos) {
+            this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+                    dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
+                    voidReason, comments, batch, lines, added, waived, proofPhotos, false);
+        }
+
         /** How many of the claim's proofs are receipts: all those that are not photos. */
         @com.fasterxml.jackson.annotation.JsonProperty("proofReceipts")
         public int proofReceipts() {

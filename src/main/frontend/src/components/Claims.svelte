@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, redateClaim, addClaimProof, remindClaim, waiveClaim, commentClaim, addClaimLine, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
+  import { addClaim, updateClaim, lockClaim, unlockClaim, changeClaimStatus, reassignClaim, deferClaim, holdClaim, redateClaim, addClaimProof, remindClaim, waiveClaim, commentClaim, addClaimLine, splitClaim, people, selection, toggleSelected, money, type Claim, type ClaimAction, type Person } from '../people.svelte';
   import { claimDue, dueBy, overdue, reviewLate } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { getJson } from '../api/http';
@@ -90,6 +90,19 @@
     try {
       await redateClaim(sheet, c.id, redateTo[c.id] ?? '');
       delete redateTo[c.id];
+    } catch (e) {
+      claimErrors[c.id] = (e as Error).message;
+    } finally {
+      acting = null;
+    }
+  }
+
+  async function toggleHold(c: Claim): Promise<void> {
+    if (acting === c.id) return;
+    delete claimErrors[c.id];
+    acting = c.id;
+    try {
+      await holdClaim(sheet, c.id);
     } catch (e) {
       claimErrors[c.id] = (e as Error).message;
     } finally {
@@ -392,6 +405,7 @@
       <span>review late <span data-testid="claim-review-late">{reviewLate(c, session.today) ? 'yes' : 'no'}</span></span>
       <span>period <span data-testid="claim-period">{periodOf(dueBy(c))?.name ?? ''}</span></span>
       <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
+      <span>held <span data-testid="claim-held">{c.held ? 'yes' : 'no'}</span></span>
       <span>deferred <span data-testid="claim-deferred">{isDeferred ? 'yes' : 'no'}</span></span>
       <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
       <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
@@ -425,6 +439,7 @@
       <button type="button" data-testid="claim-void" disabled={acting === c.id} onclick={() => act(c, 'void')}>Void</button>
       <button type="button" data-testid="claim-delete" disabled={acting === c.id} onclick={() => act(c, 'delete')}>Delete</button>
       <button type="button" data-testid="claim-restore" disabled={acting === c.id} onclick={() => act(c, 'restore')}>Restore</button>
+      <button type="button" data-testid="claim-hold" disabled={acting === c.id} onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button>
       <label>Defer until <input data-testid="claim-defer-date" placeholder="YYYY-MM-DD" bind:value={deferUntil[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
       <button type="button" data-testid="claim-defer" disabled={acting === c.id} onclick={() => defer(c)}>Defer</button>
       <label>New date <input data-testid="claim-date-new" placeholder="YYYY-MM-DD" bind:value={redateTo[c.id]} oninput={() => delete claimErrors[c.id]} /></label>
