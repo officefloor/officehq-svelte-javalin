@@ -116,7 +116,7 @@ public final class MergeController {
 
     /** The merged person's patrons join the other's; whoever names the merged person names the other. */
     private static void movePatrons(Connection c, String sheet, long fromId, long intoId) throws SQLException {
-        for (long patron : longs(c, "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY patron_id",
+        for (long patron : longs(c, "SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ? ORDER BY named_seq",
                 sheet, fromId)) {
             if (patron != intoId && !linked(c, intoId, patron)) {
                 link(c, sheet, intoId, patron);

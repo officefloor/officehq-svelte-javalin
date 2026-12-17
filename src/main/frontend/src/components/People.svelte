@@ -315,9 +315,6 @@
   }
   // The sheet's overdue-total: everyone has a figure (0.00 with nothing overdue), trimmed.
   const overdueTotal = $derived(trimmedSum(people.map((p) => overdueByPerson.get(p.id)?.total ?? 0)));
-  // Each person's patrons, by name in sorted order, and their backing: the patrons' settled figures
-  // over their SETTLED claims dated within the 90 days up to and including the sheet's today, each at
-  // its frozen figure (0.00 with none).
   // Each person's aliases, sorted as names are compared (without regard to case).
   const aliasesByPerson = $derived.by(() => {
     const by = new Map<number, string[]>();
@@ -333,21 +330,49 @@
     return by;
   });
 
+  // Each person's patrons with their shares (in hundredths): 100.00 split equally in the order they
+  // were named, each rounded half to even, the remainder to the first-named; listed sorted by name.
+  // Their backing: each patron's settled figure (their SETTLED claims dated within the 90 days up to
+  // and including the sheet's today, each at its frozen figure) times their share divided by 100,
+  // added up and rounded half to even to whole cents (0.00 with none).
+  type ShareOf = { patron: Person; share: number };
+  function splitShares(n: number): number[] {
+    if (n === 0) return [];
+    const q = Math.floor(10000 / n);
+    const r = 10000 % n;
+    const each = 2 * r > n || (2 * r === n && q % 2 === 1) ? q + 1 : q;
+    const shares = Array.from({ length: n }, () => each);
+    shares[0] += 10000 - each * n;
+    return shares;
+  }
   const patronsByPerson = $derived.by(() => {
     const byId = new Map(people.map((p) => [p.id, p]));
-    const by = new Map<number, Person[]>();
+    const named = new Map<number, Person[]>();
     for (const l of patronLinks) {
       const patron = byId.get(l.patronId);
       if (!patron) continue;
-      const list = by.get(l.personId);
+      const list = named.get(l.personId);
       if (list) list.push(patron);
-      else by.set(l.personId, [patron]);
+      else named.set(l.personId, [patron]);
     }
-    for (const list of by.values()) list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const by = new Map<number, ShareOf[]>();
+    for (const [personId, list] of named) {
+      const shares = splitShares(list.length);
+      const withShares = list.map((patron, i) => ({ patron, share: shares[i] }));
+      withShares.sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0));
+      by.set(personId, withShares);
+    }
     return by;
   });
   function backing(personId: number): number {
-    return (patronsByPerson.get(personId) ?? []).reduce((sum, p) => sum + recentSettled(p), 0);
+    // Each term is in 1/10000 of a cent; the sum is rounded half to even to whole cents.
+    const total = (patronsByPerson.get(personId) ?? []).reduce((sum, s) => sum + BigInt(recentSettled(s.patron)) * BigInt(s.share), 0n);
+    const negative = total < 0n;
+    const size = negative ? -total : total;
+    const whole = size / 10000n;
+    const rest = size % 10000n;
+    const rounded = rest > 5000n || (rest === 5000n && whole % 2n === 1n) ? whole + 1n : whole;
+    return Number(negative ? -rounded : rounded);
   }
   function recentSettled(p: Person): number {
     let sum = 0;
@@ -1139,7 +1164,7 @@
           <td data-testid="person-active">{activePeople.has(person.id) ? 'yes' : 'no'}</td>
           <td data-testid="person-watched">{watched.has(person.id) ? 'yes' : 'no'}</td>
           <td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>
-          <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((p) => p.name).join(', ')}</td>
+          <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((s) => `${s.patron.name} ${formatCents(s.share)}`).join(', ')}</td>
           <td data-testid="person-backing">{formatCents(backing(person.id))}</td>
           {#each periods as p (p.id)}
             <td data-testid="person-period-{p.name}-due-total">{formatCents(dueByPersonPeriod.get(p.id)?.get(person.id) ?? 0)}</td>

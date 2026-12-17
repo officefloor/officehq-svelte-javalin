@@ -24,14 +24,14 @@ public final class PatronController {
     record Patron(long personId, long patronId) {
     }
 
-    /** GET /api/sheets/{id}/patrons — every patron link on the sheet. */
+    /** GET /api/sheets/{id}/patrons — every patron link on the sheet, each person's in the order named. */
     public static void list(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
         List<Patron> links = new ArrayList<>();
         try (Connection c = Database.read(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id")) {
+                     "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, named_seq")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
