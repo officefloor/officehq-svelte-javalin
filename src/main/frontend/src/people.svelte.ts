@@ -179,6 +179,8 @@ export type Person = { id: number; name: string;
   snapshotLines: string[];
   /** One line per statement still standing, oldest first by date: "<statement date> <due-total>". */
   statementLines: string[];
+  /** The reason of the person's flag while it is in force on the sheet's today; null otherwise. */
+  flag: string | null;
   /** Whether the name or an alias is used on another sheet of the sheet's tree (its ancestors and descendants). */
   clashing: boolean;
   /** The person's own terms in force on the sheet's today, in days, used in place of their grade's and the sheet's when a claim's
@@ -361,6 +363,16 @@ export async function holdPerson(sheet: string, id: number, from: string, to: st
   if (t && !DATE.test(t)) throw new Error("Enter the hold's to-date as YYYY-MM-DD.");
   if (f && t && t < f) throw new Error("The hold's to-date cannot be before its from-date.");
   const saved = await postJson<Person>(`${base(sheet)}/${id}/hold`, { from: f, to: t });
+  people.list = people.list.map((p) => (p.id === id ? saved : p));
+}
+
+/** Flag the person (a steward's) with a reason until a date (blank: the sheet's today). */
+export async function flagPerson(sheet: string, id: number, reason: string, until: string): Promise<void> {
+  const r = reason.trim();
+  const u = until.trim();
+  if (r === '') throw new Error('Enter the reason for the flag.');
+  if (u && !DATE.test(u)) throw new Error("Enter the flag's until-date as YYYY-MM-DD.");
+  const saved = await postJson<Person>(`${base(sheet)}/${id}/flag`, { reason: r, until: u });
   people.list = people.list.map((p) => (p.id === id ? saved : p));
 }
 

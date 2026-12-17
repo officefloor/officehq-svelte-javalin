@@ -554,6 +554,11 @@ public final class ClaimController {
         if (!t.from.contains(status)) {
             throw new ConflictResponse(t.refusal);
         }
+        // While its person's flag is in force, only a steward opens a claim.
+        if (t == Transition.OPEN && PersonController.flagInForce(c, sheet, personIdOf(c, claimId)) != null
+                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ConflictResponse("This person is flagged: only a steward can open their claims.");
+        }
         // Reviewing a claim in review (making it OPEN) is a steward's.
         if (t == Transition.REVIEW
                 && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {

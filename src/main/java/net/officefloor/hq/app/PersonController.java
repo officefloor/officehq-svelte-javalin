@@ -92,8 +92,9 @@ public final class PersonController {
                     baseTerms = baseBefore;
                     termsChanged = false;
                 } else if (termsFrom == null) {
+                    // Terms other than those the editor showed (in force today): an edit of the terms.
                     baseTerms = terms;
-                    termsChanged = !java.util.Objects.equals(terms, baseBefore);
+                    termsChanged = true;
                 } else {
                     baseTerms = baseBefore;
                     termsChanged = recordTerms(c, personId, terms, termsFrom);
@@ -1243,6 +1244,59 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/flag — body {@code {"reason": ..., "until": ...}}: a
+     * steward flags the person with a reason until a date (blank: the sheet's today), replacing any
+     * flag before. While the sheet's today is on or before that date the flag is in force: the row
+     * shows its reason and only a steward may open the person's claims. Anyone but a steward is
+     * refused (409), a blank reason or a date not YYYY-MM-DD (400); a refusal writes nothing.
+     */
+    public static void flag(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        FlagRequest body = ctx.bodyAsClass(FlagRequest.class);
+        String reason = body == null || body.reason() == null ? "" : body.reason().trim();
+        String rawUntil = body == null || body.until() == null ? "" : body.until().trim();
+        String user = Audit.user(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            String name = nameOf(c, sheet, personId);
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new ConflictResponse("Only a steward can flag a person.");
+            }
+            if (reason.isEmpty()) {
+                throw new BadRequestResponse("Enter the reason for the flag.");
+            }
+            LocalDate until = rawUntil.isEmpty() ? SheetController.today(c, sheet)
+                    : parseDate(rawUntil, "Enter the flag's until-date as YYYY-MM-DD.");
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, reason);
+                ps.setDate(2, Date.valueOf(until));
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            Audit.change("PERSON_FLAGGED", sheet, user, "name=" + name, "reason=" + reason, "until=" + until);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    /** The reason of the person's flag while it is in force on the sheet's today; null when none is. */
+    static String flagInForce(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.flag_reason FROM person p JOIN sheet s ON s.id = p.sheet_id"
+                        + " WHERE p.id = ? AND p.sheet_id = ? AND p.flag_until IS NOT NULL AND p.flag_until >= s.today")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    public record FlagRequest(String reason, String until) {
+    }
+
     private static LocalDate parseDate(String raw, String message) {
         try {
             return LocalDate.parse(raw);
@@ -1994,7 +2048,9 @@ public final class PersonController {
     private static final String COLUMNS =
             "SELECT id, name, grade, version, statement_count, stated_total, statement_date, retired_from, "
                     + termsOnSql("(SELECT s.today FROM sheet s WHERE s.id = p.sheet_id)")
-                    + ", contact, origin_sheet, tags FROM person p";
+                    + ", contact, origin_sheet, tags,"
+                    + " CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = p.sheet_id) THEN flag_reason END"
+                    + " FROM person p";
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
@@ -2068,7 +2124,8 @@ public final class PersonController {
                 treeKeys.contains(key(rs.getString(2)))
                         || aliases.getOrDefault(id, List.of()).stream().anyMatch(a -> treeKeys.contains(key(a))),
                 rs.getString(11), retirements.getOrDefault(id, List.of()), ClaimController.tagList(rs.getString(12)),
-                snapshotLines.getOrDefault(id, List.of()), statementLines.getOrDefault(id, List.of()));
+                snapshotLines.getOrDefault(id, List.of()), statementLines.getOrDefault(id, List.of()),
+                rs.getString(13));
     }
 
     /** {@code tags}: as typed (comma separated); once checked, as stored (sorted, comma separated; null: none). */
@@ -2124,13 +2181,14 @@ public final class PersonController {
      * "<the day being left> <due-total>".
      * {@code statementLines}: one per statement still standing (a cancelled one is gone), including
      * those a merge or transfer brought over, in the order taken, as "<statement date> <due-total>".
+     * {@code flag}: the reason of the person's flag while it is in force on the sheet's today; null otherwise.
      */
     public record Person(long id, String name, String grade, int version, List<ClaimController.Claim> claims,
             int statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Hold> holds, List<Long> patrons, List<DatedGrade> grades, List<String> watchers,
             Integer terms, String contact, List<String> aliases, boolean clashing, String origin,
             List<Retirement> retirements, List<String> tags, List<String> snapshotLines,
-            List<String> statementLines) {
+            List<String> statementLines, String flag) {
     }
 
     public record AliasRequest(String alias) {

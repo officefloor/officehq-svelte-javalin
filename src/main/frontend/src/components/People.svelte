@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
@@ -347,6 +347,27 @@
       personErrors[p.id] = (e as Error).message;
     } finally {
       holding = null;
+    }
+  }
+
+  // The flag reason and until-date typed on each row (until blank: the sheet's today).
+  let flagReasons = $state<Record<number, string>>({});
+  let flagUntils = $state<Record<number, string>>({});
+  let flagging = $state<number | null>(null);
+
+  async function addFlag(p: Person): Promise<void> {
+    if (flagging === p.id) return;
+    delete personErrors[p.id];
+    delete patronErrors[p.id];
+    flagging = p.id;
+    try {
+      await flagPerson(sheet, p.id, flagReasons[p.id] ?? '', flagUntils[p.id] ?? '');
+      delete flagReasons[p.id];
+      delete flagUntils[p.id];
+    } catch (e) {
+      personErrors[p.id] = (e as Error).message;
+    } finally {
+      flagging = null;
     }
   }
 
@@ -780,6 +801,18 @@
             oninput={() => delete personErrors[p.id]} />
         </label>
         <button type="button" data-testid="person-hold-toggle" disabled={holding === p.id} onclick={() => addHold(p)}>Hold</button>
+        <span>Flagged <strong data-testid="person-flag-shown">{p.flag ?? ''}</strong></span>
+        <label>
+          Flag reason
+          <input data-testid="person-flag-reason" bind:value={flagReasons[p.id]}
+            oninput={() => delete personErrors[p.id]} />
+        </label>
+        <label>
+          until
+          <input data-testid="person-flag-until" placeholder="YYYY-MM-DD (blank: today)" bind:value={flagUntils[p.id]}
+            oninput={() => delete personErrors[p.id]} />
+        </label>
+        <button type="button" data-testid="person-flag" disabled={flagging === p.id} onclick={() => addFlag(p)}>Flag</button>
         <span>Watched <strong data-testid="person-watched">{watchedBy(p, session.user) ? 'yes' : 'no'}</strong></span>
         <button type="button" data-testid="person-watch" disabled={watching === p.id} onclick={() => watch(p)}>
           {watchedBy(p, session.user) ? 'Unwatch' : 'Watch'}</button>
