@@ -47,7 +47,11 @@ import java.util.regex.Pattern;
  * up; one dated on or after it, half to even. That decides every rounding of its live figures (the
  * rate step and the late charge). A correction rounds by the date of the claim it corrects.
  *
- * <p>Late charge: an OPEN claim past its due-by (its date plus the sheet's terms) gains the sheet's
+ * <p>Due-by: fixed when a claim is created, its date plus the terms of its person's grade in force on
+ * that date (the sheet's terms when the grade has none of its own); later changes to the terms or to
+ * the claim's date leave it as it is.
+ *
+ * <p>Late charge: an OPEN claim past its due-by gains the sheet's
  * late percent of its figure (its bound figure, else its live due) for every full 30 days it is
  * overdue, rounded like a due and added on top ({@link Late}). A statement never binds the charge:
  * it keeps following the sheet's today. Settling freezes the figure with its charge.
@@ -90,7 +94,8 @@ public final class ClaimController {
             boolean stated, // bound to a figure by its person's last statement
             String statedDue, // the figure it was bound to; null when unbound or it had none
             String corrects, // the number of the claim it corrects; null for an ordinary claim
-            long listOrder) { // its place in the list: the highest is listed first
+            long listOrder, // its place in the list: the highest is listed first
+            String dueBy) { // the date it is due by, fixed when it was created
     }
 
     /** GET /api/sheets/{id}/claims — every claim on the sheet, newest first. */
@@ -112,14 +117,15 @@ public final class ClaimController {
     }
 
     static final String COLUMNS =
-            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, list_order";
+            "id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated, stated_due, corrects, list_order, due_by";
 
     /** A claim from a row selected with {@link #COLUMNS}. */
     static Claim claim(ResultSet rs) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(9),
-                rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13));
+                rs.getBoolean(10), money(rs.getBigDecimal(11)), rs.getString(12), rs.getLong(13),
+                rs.getDate(14).toLocalDate().toString());
     }
 
     /** POST /api/sheets/{id}/people/{personId}/claims {amount, date, note} — add a claim. */
@@ -147,8 +153,9 @@ public final class ClaimController {
     static Claim insert(Connection c, String sheet, long personId, Fields f) throws SQLException {
         PeriodController.refuseIfClosed(c, sheet, f.date());
         PersonController.refuseIfRetired(c, sheet, personId, f.date());
+        LocalDate dueBy = f.date().plusDays(SettingsController.termsOn(c, sheet, personId, f.date()));
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -156,11 +163,12 @@ public final class ClaimController {
             ps.setDate(4, Date.valueOf(f.date()));
             ps.setString(5, f.note());
             ps.setObject(6, f.corrects());
+            ps.setDate(7, Date.valueOf(dueBy));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
                 long id = keys.getLong(1);
-                return f.toClaim(id, personId, "DRAFT", null, null, null, false, null, listOrder(c, id));
+                return f.toClaim(id, personId, "DRAFT", null, null, null, false, null, listOrder(c, id), dueBy.toString());
             }
         }
     }
@@ -182,8 +190,9 @@ public final class ClaimController {
             boolean stated;
             String statedDue;
             LocalDate was;
+            String dueBy;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.claim_date FROM claim c JOIN person p ON p.id = c.person_id "
+                    "SELECT c.person_id, p.name, c.status, c.number, c.settled_due, c.opened_by, c.stated, c.stated_due, c.claim_date, c.due_by FROM claim c JOIN person p ON p.id = c.person_id "
                             + "WHERE c.id = ? AND c.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -200,6 +209,7 @@ public final class ClaimController {
                     stated = rs.getBoolean(7);
                     statedDue = money(rs.getBigDecimal(8));
                     was = rs.getDate(9).toLocalDate();
+                    dueBy = rs.getDate(10).toLocalDate().toString();
                 }
             }
             // Neither the date it has nor the date it would get may be inside a closed period.
@@ -227,7 +237,7 @@ public final class ClaimController {
             }
             Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
                     c, sheet, user, before));
-            return f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId));
+            return f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy);
         });
         ctx.json(claim);
     }
@@ -340,7 +350,7 @@ public final class ClaimController {
             BigDecimal pct;
             LocalDate roundOn;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order "
+                    "SELECT c.person_id, c.amount, c.claim_date, c.note, c.status, p.name, c.number, c.settled_due, r.pct, c.opened_by, c.stated, c.stated_due, c.corrects, " + ROUND_ON + ", c.list_order, c.due_by "
                             + "FROM claim c JOIN person p ON p.id = c.person_id "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
@@ -355,7 +365,8 @@ public final class ClaimController {
                     current = new Claim(claimId, rs.getLong(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
                             rs.getDate(3).toLocalDate().toString(), rs.getString(4), rs.getString(5),
                             rs.getString(7), money(rs.getBigDecimal(8)), rs.getString(10),
-                            rs.getBoolean(11), money(rs.getBigDecimal(12)), rs.getString(13), rs.getLong(15));
+                            rs.getBoolean(11), money(rs.getBigDecimal(12)), rs.getString(13), rs.getLong(15),
+                            rs.getDate(16).toLocalDate().toString());
                     person = rs.getString(6);
                     pct = rs.getBigDecimal(9);
                     roundOn = rs.getDate(14).toLocalDate();
@@ -387,7 +398,7 @@ public final class ClaimController {
             boolean freezes = t == Transition.SETTLE || t == Transition.APPROVE;
             BigDecimal frozen = !freezes
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
-                    : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.date()),
+                    : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.dueBy()),
                             boundFigure(current) != null
                                     ? boundFigure(current)
                                     : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet), mode),
@@ -427,7 +438,7 @@ public final class ClaimController {
             }
             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), to, number,
-                    money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects(), current.listOrder());
+                    money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects(), current.listOrder(), current.dueBy());
         });
     }
 
@@ -468,7 +479,7 @@ public final class ClaimController {
                         throw new NotFoundResponse("no such claim on this sheet");
                     }
                     current = claim(rs);
-                    from = rs.getString(14);
+                    from = rs.getString(15);
                 }
             }
             String to = personName(c, sheet, toId);
@@ -507,7 +518,7 @@ public final class ClaimController {
                     + " from=" + from + " to=" + to;
             Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
             return new Claim(claimId, toId, current.amount(), current.date(), current.note(), current.status(),
-                    current.number(), current.due(), current.openedBy(), false, null, current.corrects(), listOrder);
+                    current.number(), current.due(), current.openedBy(), false, null, current.corrects(), listOrder, current.dueBy());
         });
         ctx.json(moved);
     }
@@ -639,24 +650,23 @@ public final class ClaimController {
         }
     }
 
-    /** What the sheet charges on an overdue claim: its late percent, its terms and its today. */
-    record Late(BigDecimal pct, int terms, LocalDate today) {
+    /** What the sheet charges on an overdue claim: its late percent and its today. */
+    record Late(BigDecimal pct, LocalDate today) {
 
         static Late of(Connection c, String sheet) throws SQLException {
-            return new Late(SettingsController.latePct(c, sheet), SettingsController.terms(c, sheet),
-                    SheetController.today(c, sheet));
+            return new Late(SettingsController.latePct(c, sheet), SheetController.today(c, sheet));
         }
 
         /**
          * A counting claim's figure with its late charge on top: an OPEN claim whose due-by is before
          * today gains the late percent of its figure for every full 30 days it is overdue. Null stays null.
          */
-        BigDecimal withCharge(String status, LocalDate date, BigDecimal figure, RoundingMode mode) {
+        BigDecimal withCharge(String status, LocalDate dueBy, BigDecimal figure, RoundingMode mode) {
             // A correction's figure (below zero) gains no late charge.
             if (figure == null || !isOpen(status) || figure.signum() < 0) {
                 return figure;
             }
-            long periods = java.time.temporal.ChronoUnit.DAYS.between(date.plusDays(terms), today) / 30;
+            long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
             if (periods <= 0) {
                 return figure;
             }
@@ -694,9 +704,9 @@ public final class ClaimController {
         }
 
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
-                boolean stated, String statedDue, long listOrder) {
+                boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder);
+                    stated, statedDue, corrects, listOrder, dueBy);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

@@ -11,6 +11,7 @@
     statedDue: string | null; // the figure it was bound to; null when unbound or it had none
     corrects: string | null; // a correction (a negative amount): the number of the settled claim it corrects
     listOrder: number; // its place in the list: the highest is listed first (a moved claim takes a new one)
+    dueBy: string; // the date it is due by (yyyy-mm-dd), fixed when it was created from its grade's terms
   };
 
   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
@@ -29,10 +30,10 @@
   }
 
   /**
-   * What the sheet charges on an overdue claim: its late percent, its terms and its today; and its
+   * What the sheet charges on an overdue claim: its late percent and its today; and its
    * policy date (the sheet's today when none is set), which decides how a claim rounds.
    */
-  export type Late = { pct: string; terms: number; today: string; policyDate: string };
+  export type Late = { pct: string; today: string; policyDate: string };
 
   /**
    * The date a claim rounds by: for a correction, the date of the claim it corrects (found by number
@@ -82,21 +83,15 @@
   /** The late charge in cents on an OPEN claim's figure: the late percent for every full 30 days overdue. */
   function lateCents(claim: Claim, figure: number, late: Late, halfUp: boolean): number {
     if (!isOpen(claim) || figure < 0) return 0; // a correction gains no late charge
-    const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
+    const periods = Math.floor(daysBetween(claim.dueBy, late.today) / 30);
     if (periods <= 0) return 0;
     const pct = (cents(late.pct) * periods).toString().padStart(3, '0');
     return dueCents(figure, `${pct.slice(0, -2)}.${pct.slice(-2)}`, halfUp);
   }
 
-  /** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms, in days. */
-  export function dueBy(claim: Claim, terms: number): string {
-    const [y, m, d] = claim.date.split('-').map(Number);
-    return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
-  }
-
   /** A claim is overdue when it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
-  export function overdue(claim: Claim, terms: number, today: string): boolean {
-    return isOpen(claim) && dueBy(claim, terms) < today;
+  export function overdue(claim: Claim, today: string): boolean {
+    return isOpen(claim) && claim.dueBy < today;
   }
 </script>
 
@@ -115,7 +110,6 @@
     rates,
     grades,
     floor,
-    terms,
     today,
     latePct,
     policyDate,
@@ -130,7 +124,6 @@
     rates: Rate[]; // the sheet's rates, each with its grade and from-date
     grades: DatedGrade[]; // the person's grades, each with its from-date
     floor: number; // the sheet's floor in cents: the least a live due may be
-    terms: number; // the sheet's terms: days after a claim's date by which it is due
     today: string; // the sheet's today
     latePct: string; // the sheet's late percent: charged on an overdue claim for every full 30 days
     policyDate: string; // the sheet's policy date in force (its today when none is set)
@@ -160,7 +153,7 @@
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
   function dueOf(claim: Claim): string {
-    const due = claimDueCents(claim, rates, grades, floor, { pct: latePct, terms, today, policyDate }, roundOn(claim, claims));
+    const due = claimDueCents(claim, rates, grades, floor, { pct: latePct, today, policyDate }, roundOn(claim, claims));
     return due === null ? 'n/a' : formatCents(due);
   }
 
@@ -351,8 +344,8 @@
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-period">{periodOf(periods, claim.date)?.name ?? ''}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>
-      <span data-testid="claim-due-by">{dueBy(claim, terms)}</span>
-      <span data-testid="claim-overdue">{overdue(claim, terms, today) ? 'yes' : 'no'}</span>
+      <span data-testid="claim-due-by">{claim.dueBy}</span>
+      <span data-testid="claim-overdue">{overdue(claim, today) ? 'yes' : 'no'}</span>
       <span data-testid="claim-corrects">{claim.corrects ?? ''}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>

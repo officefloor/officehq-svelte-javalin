@@ -28,10 +28,9 @@
   let periods = $state<Period[]>([]); // by from-date
   let floor = $state('1.00'); // the sheet's floor, read and saved by the settings
   const floorCents = $derived(cents(floor));
-  let terms = $state(14); // the sheet's terms in days, read and saved by the settings
   let latePct = $state('0.00'); // the sheet's late percent, read and saved by the settings
   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
-  const late = $derived({ pct: latePct, terms, today: session.today, policyDate: policyDate || session.today });
+  const late = $derived({ pct: latePct, today: session.today, policyDate: policyDate || session.today });
   let listError = $state('');
   let editingId = $state<number | null>(null);
   let editingVersion = 0; // the version of the person the editor loaded
@@ -142,7 +141,7 @@
   const overdueByPerson = $derived.by(() => {
     const by = new Map<number, { count: number; total: number }>();
     for (const c of claims) {
-      if (!live(c) || !overdue(c, terms, session.today)) continue;
+      if (!live(c) || !overdue(c, session.today)) continue;
       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floorCents, late, roundingOf(c)) ?? 0;
       const acc = by.get(c.personId) ?? { count: 0, total: 0 };
       by.set(c.personId, { count: acc.count + 1, total: acc.total + due });
@@ -502,7 +501,7 @@
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:floor bind:terms bind:latePct bind:policyDate />
+<Settings {sheetId} {loaded} bind:floor bind:latePct bind:policyDate />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
@@ -619,7 +618,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} {terms} today={session.today} {latePct} policyDate={late.policyDate} {periods} {people} bind:selected={selectedClaims} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floorCents} today={session.today} {latePct} policyDate={late.policyDate} {periods} {people} bind:selected={selectedClaims} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

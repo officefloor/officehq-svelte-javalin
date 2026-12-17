@@ -128,7 +128,7 @@ public final class Rollup {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + " FROM claim c "
+                        + ClaimController.ROUND_ON + ", c.due_by FROM claim c "
                         + "JOIN person p ON p.id = c.person_id "
                         + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status IN ('OPEN', 'PENDING') AND NOT p.held))"
                         + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
@@ -141,7 +141,7 @@ public final class Rollup {
                     String grade = PersonController.gradeOn(grades.getOrDefault(rs.getLong(1), List.of()), date);
                     BigDecimal figure = figure(rs.getBigDecimal(2), date, rs.getBigDecimal(4),
                             rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rates.getOrDefault(grade, List.of()), floor,
-                            rs.getString(7), late,
+                            rs.getString(7), rs.getDate(9).toLocalDate(), late,
                             rounding.mode(rs.getDate(8).toLocalDate()));
                     if (figure != null) {
                         total = total.add(figure);
@@ -157,13 +157,13 @@ public final class Rollup {
      * charge of an overdue OPEN claim on top; null for none.
      */
     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound,
-            List<Rate> gradeRates, BigDecimal floor, String status, ClaimController.Late late, java.math.RoundingMode mode) {
+            List<Rate> gradeRates, BigDecimal floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode) {
         if (settled != null) {
             return settled;
         }
         // A PENDING claim is not bound by a statement: it shows its live figure.
         BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.liveDue(amount, rateOn(gradeRates, date), floor, mode);
-        return late.withCharge(status, date, base, mode);
+        return late.withCharge(status, dueBy, base, mode);
     }
 
     private static Map<String, List<Rate>> rates(Connection c, String sheet) throws SQLException {
@@ -210,7 +210,7 @@ public final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + " FROM claim c "
+                        + ClaimController.ROUND_ON + ", c.due_by FROM claim c "
                         + "JOIN person p ON p.id = c.person_id "
                         + "WHERE c.sheet_id = ? AND (c.status = 'SETTLED' OR (c.status IN ('OPEN', 'PENDING') AND NOT p.held))")) {
             ps.setString(1, sheet);
@@ -226,7 +226,7 @@ public final class Rollup {
                     a.claimed = a.claimed.add(amount);
                     LocalDate date = rs.getDate(3).toLocalDate();
                     BigDecimal figure = figure(amount, date, settled, bound,
-                            rates.getOrDefault(PersonController.gradeOn(a.grades, date), List.of()), floor, rs.getString(7), late,
+                            rates.getOrDefault(PersonController.gradeOn(a.grades, date), List.of()), floor, rs.getString(7), rs.getDate(9).toLocalDate(), late,
                             rounding.mode(rs.getDate(8).toLocalDate()));
                     if (figure != null) {
                         a.kept = true;

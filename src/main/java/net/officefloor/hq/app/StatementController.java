@@ -71,7 +71,7 @@ public final class StatementController {
             boolean kept = false; // a counting claim has a figure (frozen, bound or live)
             int counting = 0;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + " FROM claim c "
+                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by FROM claim c "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = " + PersonController.gradeOn("c.person_id", "c.claim_date") + " AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = r.grade "
                             + "AND r2.from_key <= c.claim_date) "
@@ -96,7 +96,7 @@ public final class StatementController {
                         if (figure != null) {
                             kept = true;
                         }
-                        BigDecimal charged = late.withCharge(status, rs.getDate(8).toLocalDate(), figure, mode);
+                        BigDecimal charged = late.withCharge(status, rs.getDate(10).toLocalDate(), figure, mode);
                         if (charged != null) {
                             total = total.add(charged);
                         }

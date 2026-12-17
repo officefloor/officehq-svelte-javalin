@@ -22,7 +22,9 @@ import java.util.regex.Pattern;
  * (null) means no limit. The floor ({@code floor}) is the least a claim's live due may be: a number
  * with up to two decimals (never blank), 1.00 on a new sheet. The terms ({@code terms}) are the
  * number of days after a claim's date by which it is due: a whole number of days (never blank), 14
- * on a new sheet. The late percent ({@code late-pct}) is charged on an overdue claim's figure for
+ * on a new sheet. A grade may have terms of its own ({@code terms-A}, {@code terms-B}, {@code terms-C}):
+ * a whole number of days, or blank for the sheet's terms. A claim's due-by is fixed when it is
+ * created from the terms of its person's grade on its date ({@link #termsOn}). The late percent ({@code late-pct}) is charged on an overdue claim's figure for
  * every full 30 days it is overdue: a percent from 0.00 to 100.00 with up to two decimals (never
  * blank), 0.00 on a new sheet. The policy date ({@code policy-date}) decides how claims round (see
  * {@link ClaimController.Rounding}): a date (yyyy-mm-dd), or blank for the sheet's today. Period
@@ -37,6 +39,7 @@ public final class SettingsController {
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+    private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
 
     private SettingsController() {
@@ -45,7 +48,7 @@ public final class SettingsController {
     record Role(String user, String role) {
     }
 
-    record Settings(String clerkLimit, String floor, int terms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles) { // clerkLimit: null when there is no limit; policyDate, periodNumberingFrom: "" when blank
+    record Settings(String clerkLimit, String floor, int terms, Map<String, Integer> gradeTerms, String latePct, String policyDate, String periodNumberingFrom, List<Role> roles) { // clerkLimit: null when there is no limit; policyDate, periodNumberingFrom: "" when blank
     }
 
     /** GET /api/sheets/{id}/settings — the clerk limit and the roles assigned on the sheet. */
@@ -56,6 +59,7 @@ public final class SettingsController {
             String limit = ClaimController.money(clerkLimit(c, sheet));
             String floor = ClaimController.money(floor(c, sheet));
             int terms = terms(c, sheet);
+            Map<String, Integer> gradeTerms = gradeTerms(c, sheet);
             String latePct = ClaimController.money(latePct(c, sheet));
             LocalDate policy = policyDate(c, sheet);
             String policyDate = policy == null ? "" : policy.toString();
@@ -71,7 +75,7 @@ public final class SettingsController {
                     }
                 }
             }
-            ctx.json(new Settings(limit, floor, terms, latePct, policyDate, numberingFrom, roles));
+            ctx.json(new Settings(limit, floor, terms, gradeTerms, latePct, policyDate, numberingFrom, roles));
         }
     }
 
@@ -82,6 +86,10 @@ public final class SettingsController {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         Object rawKey = body.get("key");
         String key = rawKey == null ? "" : rawKey.toString().trim();
+        if (GRADE_TERMS.matcher(key).matches()) {
+            setGradeTerms(ctx, sheet, user, key, body.get("value"));
+            return;
+        }
         String column = switch (key) {
             case "clerk-limit" -> "clerk_limit";
             case "floor" -> "due_floor";
@@ -141,6 +149,74 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", key, "value", shown));
+    }
+
+    /** Save a grade's own terms ({@code terms-<grade>}): a whole number of days, or blank for the sheet's terms. */
+    private static void setGradeTerms(Context ctx, String sheet, String user, String key, Object rawValue) throws SQLException {
+        String grade = key.substring("terms-".length());
+        String text = rawValue == null ? "" : rawValue.toString().trim();
+        Integer days;
+        if (text.isEmpty()) {
+            days = null;
+        } else if (DAYS.matcher(text).matches()) {
+            days = Integer.parseInt(text);
+        } else {
+            throw new BadRequestResponse("a grade's terms must be a whole number of days, or blank for the sheet's terms");
+        }
+        String shown = days == null ? "" : days.toString();
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (days == null) {
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.executeUpdate();
+                }
+            } else {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "MERGE INTO grade_terms (sheet_id, grade, terms) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setInt(3, days);
+                    ps.executeUpdate();
+                }
+            }
+            // A due-by is fixed when its claim is created, so no live figure moves.
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + shown));
+            return null;
+        });
+        ctx.json(Map.of("key", key, "value", shown));
+    }
+
+    /** The grades with terms of their own, and those terms. */
+    static Map<String, Integer> gradeTerms(Connection c, String sheet) throws SQLException {
+        Map<String, Integer> terms = new java.util.TreeMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade, terms FROM grade_terms WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    terms.put(rs.getString(1), rs.getInt(2));
+                }
+            }
+        }
+        return terms;
+    }
+
+    /** The terms for a person's claim dated {@code date}: those of the grade in force on it, else the sheet's. */
+    static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE((SELECT t.terms FROM grade_terms t WHERE t.sheet_id = s.id AND t.grade = "
+                        + PersonController.gradeOn("?", "?") + "), s.terms) FROM sheet s WHERE s.id = ?")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, java.sql.Date.valueOf(date));
+            ps.setString(3, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                return rs.getInt(1);
+            }
+        }
     }
 
     /** A money setting's value as typed: null for a blank clerk limit. */

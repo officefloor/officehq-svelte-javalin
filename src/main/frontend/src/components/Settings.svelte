@@ -1,10 +1,11 @@
 <script lang="ts">
   import { getJson, postJson } from '../api/http';
 
-  // The sheet's settings (the clerk limit, the floor, the terms and the late percent) and the roles assigned to user names. A
+  // The sheet's settings (the clerk limit, the floor, the terms, each grade's own terms and the late percent) and the roles assigned to user names. A
   // name with no role listed is a clerk. `loaded` changes on every sheet load, so the settings are
   // re-read. `floor` is bound by the owner: the least a claim's live due may be. `terms` is bound
-  // too: the days after a claim's date by which it is due; and `latePct`: the percent of an overdue
+  // too: the days after a claim's date by which it is due (a grade with terms of its own uses
+  // those; a claim's due-by is fixed by the server when it is created); and `latePct`: the percent of an overdue
   // claim's figure charged for every full 30 days it is overdue; and `policyDate`: the date before
   // which a claim rounds half up ('' when none is set: the sheet's today).
   let {
@@ -20,9 +21,10 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
+  type Settings = { clerkLimit: string | null; floor: string; terms: number; gradeTerms: Record<string, number>; latePct: string; policyDate: string; periodNumberingFrom: string; roles: Role[] };
 
   const ROLES = ['clerk', 'steward'];
+  const GRADES = ['A', 'B', 'C'];
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const DAYS = /^\d{1,5}$/;
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
@@ -38,6 +40,10 @@
   let floorTouched = false;
   let termsInput = $state('');
   let termsTouched = false;
+  // Each grade's own terms in days ('' when it uses the sheet's terms), and their inputs.
+  let gradeTerms = $state<Record<string, string>>({});
+  let gradeTermsInput = $state<Record<string, string>>({});
+  let gradeTermsTouched: Record<string, boolean> = {};
   let lateInput = $state('');
   let lateTouched = false;
   let policyInput = $state('');
@@ -65,6 +71,9 @@
     floorTouched = false;
     termsInput = '';
     termsTouched = false;
+    gradeTerms = {};
+    gradeTermsInput = {};
+    gradeTermsTouched = {};
     lateInput = '';
     lateTouched = false;
     policyInput = '';
@@ -86,6 +95,8 @@
           if (!limitTouched) limitInput = s.clerkLimit ?? '';
           if (!floorTouched) floorInput = s.floor;
           if (!termsTouched) termsInput = String(s.terms);
+          gradeTerms = Object.fromEntries(GRADES.map((g) => [g, s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g])]));
+          for (const g of GRADES) if (!gradeTermsTouched[g]) gradeTermsInput[g] = gradeTerms[g];
           if (!lateTouched) lateInput = s.latePct;
           if (!policyTouched) policyInput = s.policyDate;
           numberingFrom = s.periodNumberingFrom;
@@ -119,6 +130,13 @@
       settingsError = 'Type the terms as a whole number of days.';
       return;
     }
+    for (const g of GRADES) {
+      const v = (gradeTermsInput[g] ?? '').trim();
+      if (v !== '' && !DAYS.test(v)) {
+        settingsError = `Type grade ${g}'s terms as a whole number of days, or leave them blank for the sheet's terms.`;
+        return;
+      }
+    }
     const lateValue = lateInput.trim();
     if ((!PERCENT.test(lateValue) || Number(lateValue) > 100) && (lateTouched || lateValue !== '')) {
       settingsError = 'Type the late percent as a number from 0.00 to 100.00 with up to two decimals.';
@@ -138,6 +156,10 @@
     if (limitTouched || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
     if (floorValue !== '' && (floorTouched || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
+    for (const g of GRADES) {
+      const v = (gradeTermsInput[g] ?? '').trim();
+      if (gradeTermsTouched[g] || v !== (gradeTerms[g] ?? '')) changes.push({ key: `terms-${g}`, value: v });
+    }
     if (lateValue !== '' && (lateTouched || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
@@ -154,6 +176,11 @@
           terms = Number(saved.value);
           termsInput = saved.value;
           termsTouched = false;
+        } else if (saved.key.startsWith('terms-')) {
+          const g = saved.key.slice('terms-'.length);
+          gradeTerms[g] = saved.value;
+          gradeTermsInput[g] = saved.value;
+          gradeTermsTouched[g] = false;
         } else if (saved.key === 'policy-date') {
           policyDate = saved.value;
           policyInput = saved.value;
@@ -271,6 +298,27 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-terms-current">{terms}</strong></span>
+    {#each GRADES as g (g)}
+      <label>
+        Terms for grade {g} (days)
+        <input
+          data-testid="setting-terms-{g}"
+          inputmode="numeric"
+          placeholder="blank: the sheet's terms"
+          bind:value={gradeTermsInput[g]}
+          onbeforeinput={() => {
+            // also when clearing a field that is already blank, which changes no value
+            settingsError = '';
+            gradeTermsTouched[g] = true;
+          }}
+          oninput={() => {
+            settingsError = '';
+            gradeTermsTouched[g] = true;
+          }}
+        />
+      </label>
+      <span>Now: <strong data-testid="setting-terms-{g}-current">{gradeTerms[g] ?? ''}</strong>{(gradeTerms[g] ?? '') === '' ? "the sheet's terms" : ''}</span>
+    {/each}
     <label>
       Late percent
       <input
