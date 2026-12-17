@@ -1651,7 +1651,7 @@ public final class ClaimController {
      * on or after it) the number is the next in the claim's period, {@code <period>-<n>}, or
      * {@code X-<n>} for a claim in no period; otherwise it is the next sheet-wide number.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate date) throws SQLException {
         int last;
         LocalDate from;
         LocalDate today;

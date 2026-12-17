@@ -1,10 +1,12 @@
 <script lang="ts">
   import { getJson } from '../api/http';
   import { cents, formatCents } from '../money';
+  import { session } from '../session.svelte';
 
   // Consolidated figures over the sheet and all its descendants (the sheets naming it as their
-  // parent, and theirs in turn): the sheet's own figures as this screen shows them, plus each
-  // descendant's as that sheet shows it, read from the server.
+  // parent, and theirs in turn): the sheet's own figures as this screen shows them (while it shows
+  // an as-of date, as they stand now, read from the server), plus each descendant's as that sheet
+  // shows it, read from the server.
   let {
     sheetId,
     loaded,
@@ -19,18 +21,35 @@
     overdueTotal: number; // the sheet's own overdue-total, in cents
   } = $props();
 
-  type Figures = { peopleCount: number; dueTotal: string; overdueTotal: string };
-  let below = $state<{ sheetId: string; people: number; due: number; overdue: number } | null>(null);
+  type Figures = {
+    peopleCount: number;
+    dueTotal: string;
+    overdueTotal: string;
+    ownPeopleCount: number;
+    ownDueTotal: string;
+    ownOverdueTotal: string;
+  };
+  type Part = { people: number; due: number; overdue: number };
+  let below = $state<{ sheetId: string; asof: string; people: number; due: number; overdue: number; own: Part } | null>(null);
   let error = $state('');
 
   $effect(() => {
     void loaded;
     const id = sheetId;
+    const asof = session.asof;
     below = null;
     error = '';
     getJson<Figures>(`/api/sheets/${encodeURIComponent(id)}/consolidated`)
       .then((f) => {
-        if (id === sheetId) below = { sheetId: id, people: f.peopleCount, due: cents(f.dueTotal), overdue: cents(f.overdueTotal) };
+        if (id === sheetId)
+          below = {
+            sheetId: id,
+            asof,
+            people: f.peopleCount,
+            due: cents(f.dueTotal),
+            overdue: cents(f.overdueTotal),
+            own: { people: f.ownPeopleCount, due: cents(f.ownDueTotal), overdue: cents(f.ownOverdueTotal) },
+          };
       })
       .catch(() => {
         if (id === sheetId) error = 'The consolidated figures could not be loaded.';
@@ -38,14 +57,18 @@
   });
 
   const current = $derived(below && below.sheetId === sheetId ? below : null);
+  // The sheet's own part: as this screen shows it, or, while it shows an as-of date, as it stands now.
+  const own = $derived<Part>(
+    current && current.asof ? current.own : { people: peopleCount, due: dueTotal, overdue: overdueTotal },
+  );
 </script>
 
 <section data-testid="consolidated">
   <h3>Consolidated (this sheet and its descendants)</h3>
   {#if current}
-    <span>People: <strong data-testid="consolidated-people-count">{peopleCount + current.people}</strong></span>
-    <span>Due: <strong data-testid="consolidated-due-total">{formatCents(dueTotal + current.due)}</strong></span>
-    <span>Overdue: <strong data-testid="consolidated-overdue-total">{formatCents(overdueTotal + current.overdue)}</strong></span>
+    <span>People: <strong data-testid="consolidated-people-count">{own.people + current.people}</strong></span>
+    <span>Due: <strong data-testid="consolidated-due-total">{formatCents(own.due + current.due)}</strong></span>
+    <span>Overdue: <strong data-testid="consolidated-overdue-total">{formatCents(own.overdue + current.overdue)}</strong></span>
   {/if}
   {#if error}<p data-testid="consolidated-error">{error}</p>{/if}
 </section>

@@ -90,6 +90,9 @@
   // The person chosen on each person's row to merge them into, by person id.
   let mergeInto = $state<Record<number, string>>({});
   const merging = new Set<number>();
+  // The sheet id typed on each person's row to transfer them to, by person id.
+  let transferTo = $state<Record<number, string>>({});
+  const transferring = new Set<number>();
   // The hold from- and to-dates typed on each person's row (blank from: the sheet's today; blank to: open-ended).
   let holdFrom = $state<Record<number, string>>({});
   let holdTo = $state<Record<number, string>>({});
@@ -849,6 +852,52 @@
     }
   }
 
+  // Transfer the person to the sheet whose id is typed on their row (a steward only; not a retired
+  // person, nor to this sheet). Their row goes, and the people, claims, patrons and aliases are re-read.
+  async function transfer(person: Person): Promise<void> {
+    if (transferring.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    const toSheet = (transferTo[person.id] ?? '').trim();
+    if (!toSheet) {
+      personErrors[person.id] = 'Type the id of the sheet to transfer to.';
+      return;
+    }
+    if (toSheet === sheetId) {
+      personErrors[person.id] = 'A person cannot be transferred to this sheet.';
+      return;
+    }
+    transferring.add(person.id);
+    const path = base;
+    const sheetPath = `/api/sheets/${encodeURIComponent(sheetId)}`;
+    try {
+      await postJson(`${path}/${person.id}/transfer`, { toSheet });
+      if (path !== base) return;
+      const [list, claimList, patronRows, aliasRows] = await Promise.all([
+        getJson<Person[]>(path),
+        getJson<Claim[]>(`${sheetPath}/claims`),
+        getJson<Patron[]>(`${sheetPath}/patrons`),
+        getJson<Alias[]>(`${sheetPath}/aliases`),
+      ]);
+      if (path !== base) return;
+      people = list;
+      claims = claimList;
+      patronLinks = patronRows;
+      aliasList = aliasRows;
+      delete transferTo[person.id];
+      delete selectedPeople[person.id];
+    } catch (e) {
+      if (path !== base) return;
+      if (e instanceof HttpError && e.status === 403) personErrors[person.id] = 'Only a steward may transfer a person.';
+      else if (e instanceof HttpError && e.status === 422) personErrors[person.id] = 'This person cannot be transferred there.';
+      else if (e instanceof HttpError && e.status === 409) personErrors[person.id] = 'Their name, an alias or their contact is already on that sheet.';
+      else if (e instanceof HttpError && e.status === 404) personErrors[person.id] = 'No sheet has that id.';
+      else personErrors[person.id] = 'The person could not be transferred.';
+    } finally {
+      transferring.delete(person.id);
+    }
+  }
+
   // The ancestors' rates, re-read on every load and whenever the parent changes.
   $effect(() => {
     const path = `/api/sheets/${encodeURIComponent(sheetId)}/rates/inherited`;
@@ -895,6 +944,7 @@
     patronErrors = {};
     retireDates = {};
     mergeInto = {};
+    transferTo = {};
     quickError = '';
     pasteError = '';
     pasteAdded = null;
@@ -1266,6 +1316,14 @@
               {/each}
             </select>
             <button type="button" data-testid="person-merge" onclick={() => merge(person)}>Merge</button>
+            <input
+              data-testid="person-transfer-to"
+              aria-label="Transfer to sheet"
+              placeholder="Sheet id"
+              bind:value={transferTo[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
+            <button type="button" data-testid="person-transfer" onclick={() => transfer(person)}>Transfer</button>
             {#if patronErrors[person.id]}<p data-testid="person-patron-error">{patronErrors[person.id]}</p>{/if}
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
