@@ -22,7 +22,8 @@
     policyDate = $bindable(''),
     pot = $bindable(''),
     parent = $bindable(''),
-  }: { sheetId: string; loaded: number; parent?: string; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; pot?: string } = $props();
+    fiscalStartMonth = $bindable(1),
+  }: { sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; pot?: string } = $props();
 
   // The values in force on the sheet's today.
   let floor = $state(START_FLOOR);
@@ -33,7 +34,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; parent?: string; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -44,6 +45,7 @@
   const GRADES = ['A', 'B', 'C'];
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const DAYS = /^\d{1,5}$/;
+  const MONTH = /^\d{1,2}$/;
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   // The dated settings, each with a from-date input of its own.
@@ -92,6 +94,9 @@
   let numberingTouched = false;
   // The grace days ('' when off): a today change closes every open period this many days past its to-date.
   let graceDays = $state('');
+  // The fiscal year start month (1 to 12, bound by the owner) and its input: each fiscal year begins on its first day.
+  let fiscalInput = $state('');
+  let fiscalTouched = false;
   let graceInput = $state('');
   let graceTouched = false;
   // The entry date ('' when off): while set, the default date of a new claim in place of the sheet's today.
@@ -158,6 +163,9 @@
     graceDays = '';
     graceInput = '';
     graceTouched = false;
+    fiscalStartMonth = 1;
+    fiscalInput = '1';
+    fiscalTouched = false;
     entryDate = '';
     entryInput = '';
     entryTouched = false;
@@ -217,6 +225,8 @@
           if (!numberingTouched) numberingInput = s.periodNumberingFrom;
           graceDays = s.graceDays ?? '';
           if (!graceTouched) graceInput = graceDays;
+          fiscalStartMonth = s.fiscalStartMonth ?? 1;
+          if (!fiscalTouched) fiscalInput = String(fiscalStartMonth);
           entryDate = s.entryDate ?? '';
           if (!entryTouched) entryInput = entryDate;
           pot = s.pot ?? '';
@@ -302,6 +312,11 @@
       settingsError = 'Type the grace days as a whole number of days, or leave them blank for off.';
       return;
     }
+    const fiscalValue = fiscalInput.trim();
+    if ((fiscalTouched || fiscalValue !== '') && !(MONTH.test(fiscalValue) && Number(fiscalValue) >= 1 && Number(fiscalValue) <= 12)) {
+      settingsError = 'Type the fiscal year start month as a whole number from 1 to 12.';
+      return;
+    }
     const entryValue = entryInput.trim();
     if (entryValue !== '' && !DATE.test(entryValue)) {
       settingsError = 'Type the entry date as yyyy-mm-dd, or leave it blank for off.';
@@ -350,6 +365,7 @@
     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
     if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
+    if (fiscalValue !== '' && (fiscalTouched || Number(fiscalValue) !== fiscalStartMonth)) changes.push({ key: 'fiscal-start-month', value: fiscalValue });
     if (entryTouched || entryValue !== entryDate) changes.push({ key: 'entry-date', value: entryValue });
     if (potTouched || potValue !== pot) changes.push({ key: 'pot', value: potValue });
     const parentValue = parentInput.trim();
@@ -414,6 +430,10 @@
           graceDays = saved.value;
           graceInput = saved.value;
           graceTouched = false;
+        } else if (saved.key === 'fiscal-start-month') {
+          fiscalStartMonth = Number(saved.value);
+          fiscalInput = saved.value;
+          fiscalTouched = false;
         } else if (saved.key === 'entry-date') {
           entryDate = saved.value;
           entryInput = saved.value;
@@ -762,6 +782,25 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-grace-days-current">{graceDays}</strong>{graceDays === '' ? 'off' : ''}</span>
+    <label>
+      Fiscal year start month
+      <input
+        data-testid="setting-fiscal-start-month"
+        inputmode="numeric"
+        placeholder="1 to 12"
+        bind:value={fiscalInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          fiscalTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          fiscalTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-fiscal-start-month-current">{fiscalStartMonth}</strong></span>
     <label>
       Entry date
       <input

@@ -60,6 +60,7 @@
   let floors = $state<Dated>([]); // the sheet's dated floors, read and saved by the settings
   let latePcts = $state<Dated>([]); // the sheet's dated late percents, read and saved by the settings
   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
+  let fiscalStartMonth = $state(1); // the sheet's fiscal year start month (1 to 12), read and saved by the settings
   let pot = $state(''); // the sheet's pot ('' for none), read and saved by the settings; shared out in the pools
   let pools = $state<Pool[]>([]); // the sheet's pools, loaded by the pools list
   let graces = $state<Record<string, Dated>>({}); // each grade's dated grace days, read and saved by the settings
@@ -1359,14 +1360,14 @@
 
 <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:pot />
+<Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:pot bind:fiscalStartMonth />
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Templates {sheetId} {loaded} bind:templates />
 <Pools {sheetId} {loaded} {people} {pot} bind:pools />
 
-<Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
+<Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
 <Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} {monthDues} {voidCounts} />
 

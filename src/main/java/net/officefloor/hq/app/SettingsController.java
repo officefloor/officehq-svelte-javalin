@@ -50,7 +50,8 @@ import java.util.regex.Pattern;
  * ({@link PeriodController#autoClose}). The entry date ({@code entry-date}: a date, blank for off, not dated) is,
  * while set, the default date of a new claim in place of the sheet's today ({@link #entryDefault}). The pot
  * ({@code pot}: an amount with up to two decimals, blank for none, not dated) is shared out as cuts among
- * the members of each balanced pool (worked out by the screen). The parent ({@code parent}: a sheet id, blank for
+ * the members of each balanced pool (worked out by the screen). The fiscal year start month ({@code fiscal-start-month}: 1 to 12, 1 unless set,
+ * not dated) starts each fiscal year, named FY&lt;yyyy&gt; by the calendar year its first day falls in. The parent ({@code parent}: a sheet id, blank for
  * none, not dated) is the sheet whose rates a grade goes by on a date it has none in force on here ({@link Rates}). A role is assigned to a user name: {@code clerk} (the default for any
  * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
  * nothing (see {@link #refuseViewer}).
@@ -70,6 +71,7 @@ public final class SettingsController {
     private static final Pattern GRADE_GRACE = Pattern.compile("grace-[ABC]");
     private static final Pattern GRADE_PROOF_THRESHOLD = Pattern.compile("proof-threshold-[ABC]");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+    private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
     /** The actions of the permission matrix ({@code perm-<action>}), and those the standing rule keeps to stewards. */
     static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     private static final Set<String> STEWARD_ONLY = Set.of("reassign", "reopen");
@@ -85,7 +87,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent) { // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth) { // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -198,7 +200,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet)));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet)));
         }
     }
 
@@ -221,6 +223,10 @@ public final class SettingsController {
         }
         if (key.equals("pot")) {
             setPot(ctx, sheet, user, text);
+            return;
+        }
+        if (key.equals("fiscal-start-month")) {
+            setFiscalStartMonth(ctx, sheet, user, text);
             return;
         }
         if (key.equals("parent")) {
@@ -397,6 +403,42 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", "parent", "value", text));
+    }
+
+    /** Save the fiscal year start month: a whole number from 1 to 12. Not dated; anything else is refused. */
+    private static void setFiscalStartMonth(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!MONTH.matcher(text).matches()) {
+            throw new BadRequestResponse("the fiscal year start month must be a whole number from 1 to 12");
+        }
+        int value = Integer.parseInt(text);
+        if (value < 1 || value > 12) {
+            throw new BadRequestResponse("the fiscal year start month must be a whole number from 1 to 12");
+        }
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                ps.setInt(1, value);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=fiscal-start-month", "value=" + value));
+            return null;
+        });
+        ctx.json(Map.of("key", "fiscal-start-month", "value", Integer.toString(value)));
+    }
+
+    /** The sheet's fiscal year start month, 1 to 12: 1 unless set. */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? 1 : v;
+            }
+        }
     }
 
     /** The sheet's parent as set: "" when none. */

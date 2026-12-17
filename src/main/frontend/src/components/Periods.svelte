@@ -11,6 +11,13 @@
   export function periodOf(periods: Period[], date: string): Period | undefined {
     return periods.find((p) => p.from <= date && date <= p.to);
   }
+
+  /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) that `date` falls in. */
+  export function fiscalYearOf(date: string, startMonth: number): string {
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    return `FY${month >= startMonth ? year : year - 1}`;
+  }
 </script>
 
 <script lang="ts">
@@ -22,6 +29,7 @@
   let {
     sheetId,
     periods,
+    fiscalStartMonth,
     dueByPeriod,
     onadded,
     onclosed,
@@ -29,6 +37,7 @@
   }: {
     sheetId: string;
     periods: Period[];
+    fiscalStartMonth: number; // 1 to 12: the month each fiscal year starts in
     dueByPeriod: Map<number, number>; // cents, by period id
     onadded: (period: Period) => void;
     onclosed: (period: Period) => void;
@@ -143,6 +152,34 @@
     }
   }
 
+  // The form that generates a fiscal year's twelve monthly periods; it shares the count and error above.
+  let fyYear = $state('');
+
+  async function generateFy(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const year = fyYear.trim();
+    if (!/^\d{4}$/.test(year)) {
+      genError = 'Type the fiscal year as yyyy.';
+      return;
+    }
+    const path = base;
+    generating = true;
+    try {
+      const made = await postJson<Period[]>(`${path}/generate-fy`, { year });
+      if (path === base) {
+        for (const p of made) onadded(p);
+        generated = made.length;
+      }
+    } catch {
+      if (path === base) genError = 'The fiscal year could not be generated.';
+    } finally {
+      generating = false;
+    }
+  }
+
   // The form that generates one period per calendar month, and how many its last press made.
   let genFrom = $state('');
   let genTo = $state('');
@@ -219,13 +256,21 @@
       <input data-testid="period-generate-to" placeholder="yyyy-mm-dd" bind:value={genTo} oninput={genChanged} />
     </label>
     <button type="submit" data-testid="period-generate" disabled={generating}>Generate monthly periods</button>
-    <span data-testid="period-generated">{generated ?? ''}</span>
-    {#if genError}<p data-testid="period-generate-error">{genError}</p>{/if}
   </form>
+
+  <form data-testid="period-generate-fy-form" onsubmit={generateFy}>
+    <label>
+      Fiscal year
+      <input data-testid="period-generate-fy-year" placeholder="yyyy" bind:value={fyYear} oninput={genChanged} />
+    </label>
+    <button type="submit" data-testid="period-generate-fy" disabled={generating}>Generate fiscal year</button>
+  </form>
+  <span data-testid="period-generated">{generated ?? ''}</span>
+  {#if genError}<p data-testid="period-generate-error">{genError}</p>{/if}
 
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Due</th><th>Closed</th><th></th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Closed</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods as p (p.id)}
@@ -233,6 +278,7 @@
           <td data-testid="period-name">{p.name}</td>
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
+          <td data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</td>
           <td data-testid="period-due-total">{formatCents(dueByPeriod.get(p.id) ?? 0)}</td>
           <td data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</td>
           <td>
