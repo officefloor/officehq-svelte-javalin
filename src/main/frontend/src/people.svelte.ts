@@ -230,6 +230,12 @@ export function gradeOn(p: Person, date: string | null): Grade {
   return best;
 }
 
+/** How the screen shows a person's name: <name> (<grade in force on the sheet's today>). Exports,
+ *  audit lines and selects keep the plain name. */
+export function shownName(p: Person): string {
+  return `${p.name} (${gradeOn(p, session.today)})`;
+}
+
 export const people = $state<{ list: Person[] }>({ list: [] });
 
 /** Whether the list shows retired people: belongs to the screen, off when it is first opened and

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { people, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
+  import { people, shownName, view, COLUMNS, columnShown, setColumnShown, SORT_KEYS, nameKey, GRADES, gradeOn, addPerson, updatePerson, loadPeople, bulkOpen, bulkSettle, bulkVoid, lastBatch, bulkReassign, bulkRedate, bulkGrade, bulkRetire, unretirePerson, selection, togglePersonSelected, takeStatement, cancelStatement, retirePerson, movePerson, holdPerson, flagPerson, addPatron, addAlias, mergePerson, transferPerson, undoTransfer, toggleWatch, watchedBy, patronShares, backingCents, retired, active, money, claimedCents, type Person } from '../people.svelte';
   import { claimDue, dueBy, personDue, personExcess, agedCents, overdueClaims, overdueCents, recentSettledCents, settledCents, openCents } from '../rates.svelte';
   import { session } from '../session.svelte';
   import { periods, personPeriodDue, personPeriodCarried, periodOf } from '../periods.svelte';
@@ -434,12 +434,12 @@
   let patronErrors = $state<Record<number, string>>({});
   let patronAdding = $state<number | null>(null);
 
-  // The person's patrons as <name> <share>, sorted by name, comma and space separated.
+  // The person's patrons as <name> (<grade today>) <share>, sorted by name, comma and space separated.
   function patronNames(p: Person): string {
     return patronShares(p)
-      .map((x) => ({ name: x.patron.name, share: money(x.share) }))
+      .map((x) => ({ name: x.patron.name, shown: shownName(x.patron), share: money(x.share) }))
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((x) => `${x.name} ${x.share}`)
+      .map((x) => `${x.shown} ${x.share}`)
       .join(', ');
   }
 
@@ -775,7 +775,7 @@
         <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
           checked={selection.people.includes(p.id)}
           onchange={(e) => togglePersonSelected(p.id, e.currentTarget.checked)} />
-        <span data-testid="person-name">{p.name}</span>
+        <span data-testid="person-name">{shownName(p)}</span>
         {#if columnShown('aliases')}<span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>{/if}
         <span>clashing <span data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</span></span>
         <label>

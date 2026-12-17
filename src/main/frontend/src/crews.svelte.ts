@@ -3,7 +3,7 @@
 // up, a due-total of n/a skipped. A crew is also a pool (see crewPool in pools.svelte.ts); a crew
 // and a pool never share a name.
 import { getJson, postJson } from './api/http';
-import { people, type Person } from './people.svelte';
+import { people, shownName, type Person } from './people.svelte';
 import { personDue } from './rates.svelte';
 import { pools } from './pools.svelte';
 
@@ -48,6 +48,12 @@ export async function addCrewMember(sheet: string, crew: Crew, personId: number 
 export function personName(id: number | null, fallback: string): string {
   if (id === null) return fallback;
   return people.list.find((p) => p.id === id)?.name ?? fallback;
+}
+
+/** The person shown as <name> (<grade in force today>); the plain fallback when they are not on the sheet. */
+export function shownPersonName(id: number | null, fallback: string): string {
+  const p = id === null ? undefined : people.list.find((x) => x.id === id);
+  return p === undefined ? fallback : shownName(p);
 }
 
 /** The crew's due-total in cents: the lead's and the members' due-totals added up, n/a skipped. */

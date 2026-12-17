@@ -31,8 +31,11 @@ public final class Rollup {
     private Rollup() {
     }
 
-    /** One person's figures: due is "n/a" when they have none; overdue is their counted overdue claims' dues. */
-    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue) {
+    /**
+     * One person's figures: due is "n/a" when they have none; overdue is their counted overdue
+     * claims' dues; grade is the grade they have in force on the sheet's today.
+     */
+    record Figures(String name, BigDecimal claimed, String due, BigDecimal overdue, String grade) {
     }
 
     /** The sheet's figures: per person (in the order they were added) and the totals. */
@@ -178,7 +181,7 @@ public final class Rollup {
                         boolean none = !fixed && !RateController.hasRate(c, sheet, grade, today);
                         due = SettingsController.capped(due, cap);
                         people.put(id, new Figures(rs.getString(2), claimed,
-                                none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue));
+                                none ? "n/a" : Objects.requireNonNull(ClaimController.money(due)), overdue, grade));
                         claimedTotal = claimedTotal.add(claimed);
                         overdues.add(overdue);
                         if (!none) {

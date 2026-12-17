@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../locale.svelte';
-  import { addCrewMember, crewDueCents, personName, type Crew } from '../crews.svelte';
+  import { addCrewMember, crewDueCents, personName, shownPersonName, type Crew } from '../crews.svelte';
   import { people, money } from '../people.svelte';
   import { session } from '../session.svelte';
 
@@ -30,7 +30,7 @@
 
 <li data-testid="crew-row-{crew.name}">
   <strong data-testid="crew-name">{crew.name}</strong>
-  Lead <span data-testid="crew-lead">{personName(crew.leadId, crew.lead)}</span>
+  Lead <span data-testid="crew-lead">{shownPersonName(crew.leadId, crew.lead)}</span>
   Due <span data-testid="crew-due-total">{fig(due)}</span>
   <ul>
     {#each crew.members as m (m.personId)}

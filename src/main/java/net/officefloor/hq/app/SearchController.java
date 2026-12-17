@@ -16,7 +16,8 @@ import java.util.Map;
  * Tree search: the people of the sheet and of every other sheet of its tree (its ancestors and
  * descendants, as they are now) whose name or an alias contains the text, case ignored. The
  * sheet's own people come first in list order, then the other sheets' by sheet id, each sheet's in
- * its list order; each with their due-total as their sheet shows it ("n/a" when none).
+ * its list order; each shown as <name> (<grade in force on their sheet's today>), with their
+ * due-total as their sheet shows it ("n/a" when none).
  */
 public final class SearchController {
 
@@ -45,7 +46,7 @@ public final class SearchController {
                 Rollup.Figures f = e.getValue();
                 if (matches(f.name(), needle)
                         || aliases.getOrDefault(e.getKey(), List.of()).stream().anyMatch(a -> matches(a, needle))) {
-                    out.add(new Hit(s, e.getKey(), f.name(), f.due()));
+                    out.add(new Hit(s, e.getKey(), f.name() + " (" + f.grade() + ")", f.due()));
                 }
             }
         }
