@@ -127,21 +127,22 @@ public final class ClaimController {
             String reminded, // the last sheet-today a reminder was written; null when never reminded
             String ref, // its external reference; null when it has none
             String tags, // its tags, sorted and comma separated ("a,b"); null when it has none
-            String voidReason) { // the reason it was voided with, from the sheet's list; null when none
+            String voidReason, // the reason it was voided with, from the sheet's list; null when none
+            List<String> comments) { // its comments, oldest first: "<user> on <date>: <text>"
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of());
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
-                boolean lateEntry, String reminded, String ref, String tags, String voidReason) {
+                boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
-                    reminded, ref, tags, voidReason);
+                    reminded, ref, tags, voidReason, List.copyOf(comments));
         }
     }
 
@@ -220,11 +221,23 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, List<String>> comments = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, by_user, on_date, text FROM claim_comment WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    comments.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " on "
+                            + rs.getDate(3).toLocalDate() + ": " + rs.getString(4));
+                }
+            }
+        }
         List<Claim> loaded = new ArrayList<>();
         for (Claim claim : claims) {
             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
-                    late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id()), tags.get(claim.id()), voidReasons.get(claim.id())));
+                    late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id()), tags.get(claim.id()), voidReasons.get(claim.id()),
+                    comments.getOrDefault(claim.id(), List.of())));
         }
         return loaded;
     }
@@ -954,6 +967,61 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/comment — add a comment ({@code text}) to a claim, kept with
+     * the user who wrote it and the sheet's today. A blank comment is refused (400). Any claim, in any
+     * status, can be commented. Writes COMMENT_ADDED, naming the claim like every claim line and ending
+     * {@code text=<text>}.
+     */
+    public static void addComment(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        Object raw = body.get("text");
+        String text = raw == null ? "" : raw.toString().strip();
+        if (text.isEmpty()) {
+            throw new BadRequestResponse("a comment cannot be empty");
+        }
+        if (text.length() > 2000) {
+            throw new BadRequestResponse("a comment is too long");
+        }
+        Claim commented = Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            Claim current;
+            String person;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    current = claim(rs);
+                    person = rs.getString(16);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, text) VALUES (?, ?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, claimId);
+                ps.setString(3, user);
+                ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
+                ps.setString(5, text);
+                ps.executeUpdate();
+            }
+            String line = withNumber(Audit.change("COMMENT_ADDED", sheet, user,
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
+                    + " text=" + text;
+            Claim changed = withLog(c, sheet, current);
+            Audit.recordAndCommit(c, line);
+            return changed;
+        });
+        ctx.json(commented);
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/remind — remind an OPEN or PENDING claim: its reminded
      * date becomes the sheet's today. Refused when the claim is in any other status, or was already
      * reminded on the sheet's today (409). Writes REMIND, naming the claim like every claim line.
@@ -1577,7 +1645,7 @@ public final class ClaimController {
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null);
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of());
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

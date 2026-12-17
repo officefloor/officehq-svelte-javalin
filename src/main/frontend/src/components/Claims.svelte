@@ -22,6 +22,7 @@
     ref: string | null; // its external reference, unique on the sheet regardless of case; null when none
     tags: string | null; // its tags, lower-cased, sorted and comma separated ("a,b"); null when none
     voidReason: string | null; // the reason from the sheet's list it was voided with; null when none
+    comments: string[]; // its comments, oldest first: "<user> on <date>: <text>"
   };
 
   /** A claim's tags, sorted; none when it has none. */
@@ -240,6 +241,8 @@
   let deferDates = $state<Record<number, string>>({});
   // The new date typed to re-date each claim to, by claim id.
   let redateDates = $state<Record<number, string>>({});
+  // The comment typed for each claim, by claim id.
+  let commentTexts = $state<Record<number, string>>({});
   // The amount typed to split off each claim, by claim id.
   let splitAmounts = $state<Record<number, string>>({});
   // The amount typed in each claim's row to change it to, by claim id.
@@ -510,6 +513,36 @@
             : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim cannot gain a proof.`
             : 'The proof could not be added.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // Add the typed comment to the claim; an empty one is refused, here and by the server.
+  async function addComment(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const text = (commentTexts[claim.id] ?? '').trim();
+    if (text === '') {
+      actionErrors[claim.id] = 'Type the comment to add.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/comment`, { text });
+      if (path === base) {
+        delete commentTexts[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'You cannot comment on this claim.'
+            : e instanceof HttpError && e.status === 409
+            ? 'The sheet is archived; nothing on it can be changed.'
+            : 'The comment could not be added.';
     } finally {
       changing.delete(claim.id);
     }
@@ -824,6 +857,12 @@
       <ol class="claim-log" aria-label="Status log">
         {#each claim.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
       </ol>
+      <ol class="claim-comments" aria-label="Comments">
+        {#each claim.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
+      </ol>
+      <input data-testid="claim-comment-text" aria-label="Comment" placeholder="comment"
+        bind:value={commentTexts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-comment-add" onclick={() => addComment(claim)}>Comment</button>
       {#if actionErrors[claim.id]}<p data-testid="claim-error">{actionErrors[claim.id]}</p>{/if}
     </li>
   {/each}
