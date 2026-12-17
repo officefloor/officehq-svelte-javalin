@@ -1,8 +1,8 @@
 <script lang="ts" module>
   // A person's plan: an amount every N days, or monthly on a day of the month (exactly one of
   // `every` and `day` is set), from a start date to an end date; `generated` is how many claims it
-  // has made so far.
-  export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number };
+  // has made so far; `nextDates` are its first five dates after the sheet's today, up to its end.
+  export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; nextDates: string[] };
 </script>
 
 <script lang="ts">
@@ -74,7 +74,8 @@
         <span data-testid="plan-amount-shown">{p.amount}</span>
         {#if p.day !== null}monthly on day <span data-testid="plan-day">{p.day}</span>,{:else}every <span data-testid="plan-every">{p.every}</span> days,{/if}
         <span data-testid="plan-start">{p.start}</span> to <span data-testid="plan-end">{p.end}</span>;
-        made <span data-testid="plan-generated">{p.generated}</span>
+        made <span data-testid="plan-generated">{p.generated}</span>;
+        next <span data-testid="plan-next-dates">{p.nextDates.join(', ')}</span>
       </li>
     {/each}
   </ul>
