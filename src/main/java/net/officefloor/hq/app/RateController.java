@@ -39,7 +39,7 @@ public final class RateController {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
         List<Rate> rates = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = Database.read(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      "SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
             ps.setString(1, sheet);

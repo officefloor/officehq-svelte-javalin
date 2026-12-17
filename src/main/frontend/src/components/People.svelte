@@ -8,7 +8,7 @@
   import Delegations from './Delegations.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
-  import { session } from '../session.svelte';
+  import { viewToday } from '../session.svelte';
 
   // The people on the active sheet. `loaded` changes on every sheet load, so loading the same id
   // again re-reads the list from the store.
@@ -37,7 +37,7 @@
   let floors = $state<Dated>([]); // the sheet's dated floors, read and saved by the settings
   let latePcts = $state<Dated>([]); // the sheet's dated late percents, read and saved by the settings
   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
-  const late = $derived({ pct: latePcts, today: session.today, policyDate: policyDate || session.today });
+  const late = $derived({ pct: latePcts, today: viewToday(), policyDate: policyDate || viewToday() });
   let listError = $state('');
   let editingId = $state<number | null>(null);
   let editingVersion = 0; // the version of the person the editor loaded
@@ -107,13 +107,13 @@
   // Whether the claim's person has reached their retirement date (the sheet's today on or after it).
   function retiredReached(c: Claim): boolean {
     const from = retiredFromOf.get(c.personId) ?? null;
-    return from !== null && from <= session.today;
+    return from !== null && from <= viewToday();
   }
   // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim dated
   // within a hold of its person, or of a person whose retirement date is reached, unless a statement
   // binds it; nor a deferred one.
   function live(c: Claim): boolean {
-    if (!counts(c) || deferred(c, session.today)) return false;
+    if (!counts(c) || deferred(c, viewToday())) return false;
     if (!isOpen(c) || (c.stated && c.status === 'OPEN')) return true;
     return !heldOn(c) && !retiredReached(c);
   }
@@ -123,7 +123,7 @@
   // dated within a hold of its person, unless a statement binds it; nor one deferred now.
   function countedAtEnd(c: Claim, end: string): boolean {
     const status = statusAt(c, end);
-    if (status === undefined || deferred(c, session.today)) return false;
+    if (status === undefined || deferred(c, viewToday())) return false;
     if (status === 'SETTLED') return true;
     if (status !== 'OPEN' && status !== 'PENDING') return false;
     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
@@ -136,7 +136,7 @@
     const active = new Set<number>();
     for (const c of claims) {
       if (!isOpen(c) || !live(c)) continue;
-      const age = daysBetween(c.date, session.today);
+      const age = daysBetween(c.date, viewToday());
       if (age >= 0 && age < 30) active.add(c.personId);
     }
     return active;
@@ -162,10 +162,10 @@
   });
   const claimedTotal = $derived(claims.reduce((sum, c) => sum + (live(c) ? cents(c.amount) : 0), 0));
   // The rate in force on the sheet's today for each grade.
-  const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, session.today)])));
+  const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, viewToday())])));
   // A person's grade in force on the sheet's today.
   function gradeNow(p: Person): Grade | undefined {
-    return gradeOn(p.grades, session.today);
+    return gradeOn(p.grades, viewToday());
   }
   const gradesOf = $derived(new Map(people.map((p) => [p.id, p.grades])));
   // A person's due-total: the sum of their counting claims' already-rounded figures (a settled claim's
@@ -230,7 +230,7 @@
   const overdueByPerson = $derived.by(() => {
     const by = new Map<number, { count: number; total: number }>();
     for (const c of claims) {
-      if (!live(c) || !overdue(c, session.today)) continue;
+      if (!live(c) || !overdue(c, viewToday())) continue;
       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
       const acc = by.get(c.personId) ?? { count: 0, total: 0 };
       by.set(c.personId, { count: acc.count + 1, total: acc.total + due });
@@ -269,7 +269,7 @@
     let sum = 0;
     for (const c of claimsByPerson.get(p.id) ?? []) {
       if (c.status !== 'SETTLED') continue;
-      const age = daysBetween(c.date, session.today);
+      const age = daysBetween(c.date, viewToday());
       if (age < 0 || age >= 90) continue;
       sum += c.due !== null ? cents(c.due) : (claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c)) ?? 0);
     }
@@ -456,12 +456,13 @@
     delete patronErrors[person.id];
     try {
       const asof = action === 'statement' ? (statementDates[person.id] ?? '').trim() : '';
+      // The typed date is used up by the press, taken or refused: the next press is the statement now.
+      if (action === 'statement') statementDates[person.id] = '';
       const result = await postJson<{ person: Person; claims: Claim[] }>(
         `${path}/${person.id}/${action}`,
         asof ? { asof } : {},
       );
       if (path !== base) return;
-      if (action === 'statement') statementDates[person.id] = '';
       // The statement does not change the person's version, so an open editor stays valid.
       people = people.map((p) => (p.id === result.person.id ? result.person : p));
       const fresh = new Map(result.claims.map((c) => [c.id, c]));
@@ -716,7 +717,7 @@
 
 <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} />
 
-<Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
+<Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
 
 <Settings {sheetId} {loaded} bind:cap bind:floors bind:latePcts bind:policyDate />
 <Delegations {sheetId} {loaded} />
@@ -889,7 +890,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={session.today} latePct={latePcts} policyDate={late.policyDate} {periods} {people} bind:selected={selectedClaims} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} policyDate={late.policyDate} {periods} {people} bind:selected={selectedClaims} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

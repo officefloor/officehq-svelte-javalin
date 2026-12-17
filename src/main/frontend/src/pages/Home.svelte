@@ -12,6 +12,9 @@
   let loaded = $state(0);
   // Off when the screen is first opened; loading a sheet leaves it as it is.
   let showRetired = $state(false);
+  // The date typed for the as-of view; the one shown is session.asof (this screen's only).
+  let asofInput = $state('');
+  let asofError = $state('');
 
   type Sheet = { id: string; today: string; archived: boolean };
   // Whether the loaded sheet is archived: everything stays visible, every change is refused.
@@ -70,6 +73,38 @@
     }
   }
 
+  // Show the sheet as it stood at the end of a date (or as it is, cleared): every part re-reads it.
+  function submitAsOf(event: SubmitEvent): void {
+    event.preventDefault();
+    asofError = '';
+    const date = asofInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      asofError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    void showAsOf(date);
+  }
+
+  function clearAsOf(): void {
+    asofError = '';
+    asofInput = '';
+    void showAsOf('');
+  }
+
+  // Whether the sheet was archived then is re-read with the as-of date; then every part re-reads.
+  async function showAsOf(date: string): Promise<void> {
+    session.asof = date;
+    const id = session.sheetId;
+    const ticket = ++loading;
+    try {
+      const sheet = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
+      if (ticket === loading && sheet.id === session.sheetId) archived = sheet.archived;
+    } catch {
+      if (ticket === loading) sheetError = 'The sheet could not be loaded.';
+    }
+    loaded++;
+  }
+
   async function archiveSheet(): Promise<void> {
     sheetError = '';
     const id = session.sheetId;
@@ -123,6 +158,22 @@
       Archived: <strong data-testid="sheet-archived">{archived ? 'yes' : 'no'}</strong>
       <button type="button" data-testid="sheet-archive" onclick={archiveSheet}>Archive sheet</button>
     </p>
+
+    <form data-testid="asof-form" onsubmit={submitAsOf}>
+      As of: <strong data-testid="sheet-asof">{session.asof}</strong>
+      <label>
+        Show as of
+        <input
+          type="date"
+          data-testid="asof-date"
+          bind:value={asofInput}
+          oninput={() => (asofError = '')}
+        />
+      </label>
+      <button type="submit" data-testid="asof-set">Set as-of</button>
+      <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
+      {#if asofError}<p data-testid="asof-error">{asofError}</p>{/if}
+    </form>
 
     <label>
       <input type="checkbox" data-testid="show-retired" bind:checked={showRetired} />

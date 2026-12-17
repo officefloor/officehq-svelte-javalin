@@ -45,6 +45,45 @@ public final class Database {
         }
     }
 
+    /**
+     * A connection to read the sheet with, for the signed-in user's screen: the sheet as it stands, or,
+     * when the screen shows it as of a date ({@link AsOfView}), as it stood then — rewound in a
+     * transaction that closing the connection rolls back, so the read changes nothing.
+     */
+    public static Connection read(io.javalin.http.Context ctx, String sheet) throws SQLException {
+        java.time.LocalDate asof = AsOfView.date(ctx);
+        Connection c = DATA_SOURCE.getConnection();
+        if (asof == null) {
+            return c;
+        }
+        try {
+            c.setAutoCommit(false);
+            AsOfView.rewind(c, sheet, asof);
+        } catch (SQLException | RuntimeException e) {
+            c.rollback();
+            c.setAutoCommit(true);
+            c.close();
+            throw e;
+        }
+        return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("close")) {
+                        try {
+                            c.rollback();
+                            c.setAutoCommit(true);
+                        } finally {
+                            c.close();
+                        }
+                        return null;
+                    }
+                    try {
+                        return method.invoke(c, args);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
     private static HikariDataSource create() {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl("jdbc:h2:mem:officehq;DB_CLOSE_DELAY=-1");

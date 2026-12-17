@@ -37,6 +37,8 @@ public class Application {
             config.routes.before("/api/sheets/{id}/*", SettingsController::refuseViewer);
             // An archived sheet can change no more: every change to it is refused before its handler.
             config.routes.before("/api/sheets/{id}/*", SheetController::refuseArchived);
+            // A screen showing the sheet as of a date can change nothing: every change from it is refused before its handler.
+            config.routes.before("/api/sheets/{id}/*", AsOfView::refuseChanges);
 
             // REST endpoints.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);

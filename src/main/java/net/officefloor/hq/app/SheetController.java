@@ -41,7 +41,14 @@ public final class SheetController {
                 ps.setString(4, id);
                 ps.executeUpdate();
             }
-            ctx.json(view(id, today(c, id), archived(c, id)));
+        }
+        // The screen's as-of date shows whether the sheet was archived then; its today stays the sheet's.
+        LocalDate today;
+        try (Connection c = Database.dataSource().getConnection()) {
+            today = today(c, id);
+        }
+        try (Connection c = Database.read(ctx, id)) {
+            ctx.json(view(id, today, archived(c, id)));
         }
     }
 

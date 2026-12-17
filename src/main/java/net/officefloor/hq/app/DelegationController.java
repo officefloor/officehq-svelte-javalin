@@ -34,7 +34,7 @@ public final class DelegationController {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
         List<Delegation> out = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = Database.read(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      "SELECT id, user_name, from_date, to_date, delegated_by FROM sheet_delegation WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);

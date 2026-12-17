@@ -29,7 +29,7 @@ public final class PatronController {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
         List<Patron> links = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = Database.read(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY person_id, patron_id")) {
             ps.setString(1, sheet);

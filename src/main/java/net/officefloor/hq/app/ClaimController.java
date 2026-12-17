@@ -212,7 +212,7 @@ public final class ClaimController {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
         List<Claim> claims = new ArrayList<>();
-        try (Connection c = Database.dataSource().getConnection();
+        try (Connection c = Database.read(ctx, sheet);
              PreparedStatement ps = c.prepareStatement(
                      "SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY list_order DESC")) {
             ps.setString(1, sheet);

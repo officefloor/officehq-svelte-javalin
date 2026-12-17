@@ -15,6 +15,8 @@ export class HttpError extends Error {
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (session.user) headers.set('X-User', session.user);
+  // A screen showing the sheet as of a date reads it as it stood then; the server refuses its changes.
+  if (session.asof) headers.set('X-As-Of', session.asof);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);

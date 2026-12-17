@@ -127,7 +127,7 @@ public final class SettingsController {
     public static void get(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
-        try (Connection c = Database.dataSource().getConnection()) {
+        try (Connection c = Database.read(ctx, sheet)) {
             String limit = ClaimController.money(clerkLimit(c, sheet));
             BigDecimal capValue = cap(c, sheet);
             String cap = capValue == null ? "" : ClaimController.money(capValue);
