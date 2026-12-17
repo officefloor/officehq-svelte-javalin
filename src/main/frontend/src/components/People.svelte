@@ -714,6 +714,7 @@
         {#if columnShown('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(p)))}</span></span>{/if}
         {#if columnShown('due-total')}<span>due <span data-testid="person-due-total">{fig(shownDue(personDue(p, session.today)))}</span></span>{/if}
         <span>snapshots {#each p.snapshotLines ?? [] as line, i (i)}<span data-testid="person-snapshot-line">{line}</span>{#if i < (p.snapshotLines ?? []).length - 1}; {/if}{/each}</span>
+        <span>statements {#each p.statementLines ?? [] as line, i (i)}<span data-testid="person-statement-line-line">{line}</span>{#if i < (p.statementLines ?? []).length - 1}; {/if}{/each}</span>
         <span>settled <span data-testid="person-settled-total">{fig(money(settledCents(p)))}</span></span>
         <span>open <span data-testid="person-open-total">{fig(money(openCents(p)))}</span></span>
         <span>cut <span data-testid="person-cut-total">{fig(personCutTotal(p.id))}</span></span>

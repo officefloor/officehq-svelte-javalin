@@ -159,6 +159,8 @@ export type Person = { id: number; name: string;
   aliases: string[];
   /** One line per SNAPSHOT written for the person, oldest first: "<the day being left> <due-total>". */
   snapshotLines: string[];
+  /** One line per statement still standing, oldest first by date: "<statement date> <due-total>". */
+  statementLines: string[];
   /** Whether the name or an alias is used on another sheet of the sheet's tree (its ancestors and descendants). */
   clashing: boolean;
   /** The person's own terms in days, used in place of their grade's and the sheet's when a claim's
