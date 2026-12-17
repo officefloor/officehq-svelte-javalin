@@ -5,6 +5,7 @@
   import { BASE_GRADES as GRADES, type Grade } from '../people.svelte';
   import { session } from '../session.svelte';
   import { loadInheritedRates } from '../rates.svelte';
+  import { csvValue, downloadCsv } from '../csv';
 
   let { sheet }: { sheet: string } = $props();
 
@@ -18,6 +19,22 @@
       policyLines = await loadPolicyLines(sheet);
     } catch (e) {
       policyError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  // Download the policy versions, re-read from the store: a line per version, oldest first, with
+  // its claims' count and the due-total of those that count.
+  let exportPolicyError = $state('');
+  async function exportPolicy() {
+    exportPolicyError = '';
+    try {
+      const lines = ['version,from,key,value,claims,due-total'];
+      for (const l of await loadPolicyLines(sheet)) {
+        lines.push([String(l.version), l.from, l.key, l.value, String(l.claims), l.dueTotal].map(csvValue).join(','));
+      }
+      downloadCsv(lines, `policy-${sheet}.csv`);
+    } catch (e) {
+      exportPolicyError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -439,7 +456,9 @@
   <p>Rounding mode in force: <span data-testid="setting-rounding-current">{fig(roundingOn(session.today))}</span> (blank: none; a claim dated with one in force rounds by it, else by the policy date)</p>
 
   <p>Policy version: <span data-testid="policy-version">{policyVersion()}</span> (every change to the rounding mode, floor, cap, terms, late percent or clerk limit is a new version)</p>
-  <p><button type="button" data-testid="policy-show" onclick={showPolicy}>Show policy versions</button></p>
+  <p><button type="button" data-testid="policy-show" onclick={showPolicy}>Show policy versions</button>
+    <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy CSV</button></p>
+  {#if exportPolicyError}<p class="error" data-testid="export-policy-error">{exportPolicyError}</p>{/if}
   {#if policyError}<p class="error" data-testid="policy-error">{policyError}</p>{/if}
   {#if policyLines}
     <ul>

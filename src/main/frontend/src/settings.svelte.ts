@@ -261,13 +261,15 @@ export function reviewThresholdOn(date: string | null): string {
 
 /** Re-read the sheet's settings from the store. */
 /** One policy version as listed: its number, from-date ('' when none), the key and value its change
- *  set, and how many of the sheet's claims have it as their policy version. */
+ *  set, how many of the sheet's claims have it as their policy version, and the due-total of
+ *  those of them that count (two decimals). */
 export interface PolicyLine {
   version: number;
   from: string;
   key: string;
   value: string;
   claims: number;
+  dueTotal: string;
 }
 
 /** The sheet's policy versions, oldest first, as the store holds them now. */

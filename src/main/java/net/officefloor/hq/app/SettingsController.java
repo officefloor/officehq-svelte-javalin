@@ -897,15 +897,57 @@ public final class SettingsController {
                 while (rs.next()) {
                     java.sql.Date d = rs.getDate(2);
                     out.add(new PolicyLine(rs.getInt(1), d == null ? "" : d.toLocalDate().toString(), rs.getString(3),
-                            Objects.requireNonNullElse(rs.getString(4), ""), rs.getInt(5)));
+                            Objects.requireNonNullElse(rs.getString(4), ""), rs.getInt(5), "0.00"));
                 }
+            }
+            if (!out.isEmpty()) {
+                java.util.Map<Integer, java.math.BigDecimal> dues = policyDues(c, sheet, out);
+                out.replaceAll(l -> new PolicyLine(l.version(), l.from(), l.key(), l.value(), l.claims(),
+                        dues.getOrDefault(l.version(), java.math.BigDecimal.ZERO.setScale(2)).toPlainString()));
             }
         }
         ctx.json(out);
     }
 
-    /** One policy version as listed: its number, from-date ("" when none), key, value and claim count. */
-    public record PolicyLine(int version, String from, String key, String value, int claims) {
+    /**
+     * Per policy version: the due of its claims that count toward the totals ({@link ClaimController#counts}),
+     * each claim's figure as the totals take it (late charge and floor included; one with none, n/a,
+     * adds nothing), added up. A claim's version is the number of versions from on or before its date.
+     */
+    private static java.util.Map<Integer, java.math.BigDecimal> policyDues(Connection c, String sheet, List<PolicyLine> versions)
+            throws SQLException {
+        java.util.Map<Integer, java.math.BigDecimal> out = new java.util.HashMap<>();
+        java.time.LocalDate today = SheetController.today(c, sheet);
+        ClaimController.Late late = ClaimController.late(c, sheet);
+        java.util.Map<Long, List<PersonController.Hold>> holds = today == null ? java.util.Map.of()
+                : PersonController.countingHoldsBySheet(c, sheet, today);
+        for (java.util.Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.claimsBySheet(c, sheet).entrySet()) {
+            List<PersonController.Hold> held = holds.getOrDefault(e.getKey(), List.of());
+            for (ClaimController.Claim claim : e.getValue()) {
+                if ("DELETED".equals(claim.status()) || !ClaimController.counts(claim, held)) {
+                    continue;
+                }
+                java.time.LocalDate dated = java.time.LocalDate.parse(claim.date());
+                int version = (int) versions.stream()
+                        .filter(v -> v.from().isEmpty() || !java.time.LocalDate.parse(v.from()).isAfter(dated)).count();
+                if (version == 0) {
+                    continue;
+                }
+                java.math.BigDecimal figure = ClaimController.withLate(ClaimController.figureOf(c, sheet, claim), late, claim);
+                if (figure != null) {
+                    out.merge(version, figure, java.math.BigDecimal::add);
+                }
+            }
+        }
+        out.replaceAll((k, v) -> v.setScale(2, java.math.RoundingMode.HALF_EVEN));
+        return out;
+    }
+
+    /**
+     * One policy version as listed: its number, from-date ("" when none), key, value, claim count and
+     * the due-total of those of its claims that count.
+     */
+    public record PolicyLine(int version, String from, String key, String value, int claims, String dueTotal) {
     }
 
     /** The from-date of each of the sheet's policy versions, in version order ("" when it has none). */
