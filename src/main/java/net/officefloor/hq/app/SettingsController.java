@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
  * up to two decimals, or blank (null) for none; a due-total above it shows the cap, an n/a one is not
  * capped. The floor ({@code floor}) is the least a claim's live due may be: a number
  * with up to two decimals (never blank), 1.00 before any is recorded. The terms ({@code terms}) are the
- * number of days after a claim's date by which it is due: a whole number of days (never blank), 14
+ * number of business days after a claim's date by which it is due (Saturdays, Sundays and the sheet's holidays skipped): a whole number (never blank), 14
  * before any is recorded. A grade may have terms of its own ({@code terms-A}, {@code terms-B}, {@code terms-C}):
  * a whole number of days, or blank for the sheet's terms. A claim's due-by is fixed when it is
  * created from the terms of its person's grade on its date ({@link #termsOn}).

@@ -32,7 +32,7 @@ import java.util.Set;
  * compared without regard to case; adding or editing to a name already in use is refused (409).
  *
  * <p>A person may have terms of their own (a whole number of days; blank for none), undated: a claim
- * of theirs is due that many days after its date, ahead of their grade's and the sheet's terms.
+ * of theirs is due that many business days after its date, ahead of their grade's and the sheet's terms.
  */
 public final class PersonController {
 
