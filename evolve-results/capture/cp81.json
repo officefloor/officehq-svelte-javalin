@@ -1,0 +1,64 @@
+{
+  "checkpoint": 81,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp81_remind",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN or PENDING claim can be reminded (a button on the claim): REMIND is written, naming the\nclaim like every claim line, and the claim shows the sheet's today as its reminded date. A claim\ncan be reminded once per sheet-today: a second press on the same day, or a press on a claim in any\nother status, is refused with an error on the claim and writes nothing. The reminded date is the\nlast day a reminder was written, or nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN or PENDING claim can be reminded (a button on the claim): REMIND is written, naming the\nclaim like every claim line, and the claim shows the sheet's today as its reminded date. A claim\ncan be reminded once per sheet-today: a second press on the same day, or a press on a claim in any\nother status, is refused with an error on the claim and writes nothing. The reminded date is the\nlast day a reminder was written, or nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9e37c485d2c146cc4d183e34e4b63da7541903bb",
+  "reset_sha": "",
+  "preagent_sha": "1af78ffeafa0945b8532474c866c830a2c444437",
+  "prev_sha": "1af78ffeafa0945b8532474c866c830a2c444437",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7778904000000001,
+    "input_tokens": 38,
+    "output_tokens": 8260,
+    "cache_read_tokens": 873532,
+    "cache_creation_tokens": 54729,
+    "num_turns": 21,
+    "duration_ms": 392629,
+    "duration_api_ms": 90086,
+    "model": "claude-opus-5-5",
+    "session_id": "428c5b4e-580a-4e46-b2f5-e1980a3f3202",
+    "stop_reason": "success",
+    "result_text": "Claims can now be reminded, and all 4 acceptance tests pass in `bin/e2e`.\n\n**How it works:**\n- **Stored data:** a new migration, `V52__claim_reminded.sql`, adds a `reminded_on` date to each claim. It's empty until the claim is first reminded.\n- **Server:** a new `POST /api/sheets/{id}/claims/{claimId}/remind` endpoint in `ClaimController.remind`, registered in `Application`. It only works on OPEN or PENDING claims that haven't already been reminded on the sheet's today. When it goes through, it sets the reminded date to the sheet's today and writes a `REMIND` audit line with the same fields as other claim lines (`person=`, `amount=`, `date=`, and `number=` if the claim has one). When it's refused, it writes nothing. Viewers were already blocked from changing anything, so their presses are refused too. The claim data the server sends back now includes `reminded`.\n- **Front end:** each claim row in `Claims.svelte` shows the reminded date (`claim-reminded`) and has a Remind button (`claim-remind`). A refusal shows its reason in the claim's existing `claim-error`, and that error clears on the next action on the claim.\n\n**A problem I hit:** adding a column to `claim` broke the view of a sheet \"as of\" an earlier date. Changing the table left the undo-history trigger from V50 attached to a temporary copy of the table, so updates failed with `Table \"CLAIM_COPY_\u2026\" not found`. To fix it, the migration drops `claim_undo`, adds the column, and recreates the trigger. Anyone adding columns to the other tables that have this trigger will hit the same problem.\n\nA reminder doesn't change any amounts, so I didn't add it to `claim_history`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7778904000000001,
+        "num_turns": 21,
+        "duration_ms": 392629,
+        "duration_api_ms": 90086,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp81.agent.jsonl",
+  "agent_diff_file": "cp81.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

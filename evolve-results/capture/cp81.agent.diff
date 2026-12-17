@@ -1,0 +1,198 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 6fbe05da..25f3ce0c 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -18,6 +18,7 @@
+     splitFrom: string | null; // the number of the claim it was split off; null for any other claim
+     lockedBy: string | null; // the user whose open editor locks it for everyone else; null when unlocked
+     lateEntry: boolean; // added while its period was soft-closed
++    reminded: string | null; // the last sheet-today a reminder was written (yyyy-mm-dd); null when never reminded
+   };
+ 
+   /** Claims in list order: newest first, a claim moved to another person counting as its newest. */
+@@ -466,6 +467,30 @@
+     }
+   }
+ 
++  // Remind an OPEN or PENDING claim, once per sheet-today; the server refuses any other.
++  async function remind(claim: Claim): Promise<void> {
++    if (changing.has(claim.id)) return;
++    delete actionErrors[claim.id];
++    changing.add(claim.id);
++    const path = base;
++    try {
++      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/remind`, {});
++      if (path === base) onsaved(saved);
++    } catch (e) {
++      if (path === base)
++        actionErrors[claim.id] =
++          e instanceof HttpError && e.status === 403
++            ? 'You cannot remind this claim.'
++            : e instanceof HttpError && e.status === 409
++            ? claim.status === 'OPEN' || claim.status === 'PENDING'
++              ? 'The claim was already reminded today.'
++              : `A ${claim.status} claim cannot be reminded.`
++            : 'The reminder could not be written.';
++    } finally {
++      changing.delete(claim.id);
++    }
++  }
++
+   // Split an amount off an OPEN claim: the server answers the claim as it now is and the new one.
+   async function split(claim: Claim): Promise<void> {
+     if (changing.has(claim.id)) return;
+@@ -641,6 +666,8 @@
+       <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
+       <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
+       <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
++      <span data-testid="claim-reminded">{claim.reminded ?? ''}</span>
++      <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
+       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
+       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+       <button type="button" data-testid="claim-approve" onclick={() => changeStatus(claim, 'approve')}>Approve</button>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 313c10b7..052cfd3e 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -65,6 +65,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", ClaimController::split);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", ClaimController::remind);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 1b462258..71c01ef3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -121,20 +121,22 @@ public final class ClaimController {
+             int proofs, // how many proofs it has
+             String splitFrom, // the number of the claim it was split off; null for any other claim
+             String lockedBy, // the user whose open editor locks it; null when unlocked
+-            boolean lateEntry) { // added while its period was soft-closed
++            boolean lateEntry, // added while its period was soft-closed
++            String reminded) { // the last sheet-today a reminder was written; null when never reminded
+ 
+         /** A claim whose log is not loaded yet ({@link #withLog}). */
+         Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
+                 String dueBy) {
+             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                    listOrder, dueBy, List.of(), null, 0, null, null, false);
++                    listOrder, dueBy, List.of(), null, 0, null, null, false, null);
+         }
+ 
+         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+-                boolean lateEntry) {
++                boolean lateEntry, String reminded) {
+             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+-                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
++                    corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
++                    reminded);
+         }
+     }
+ 
+@@ -163,9 +165,11 @@ public final class ClaimController {
+         Map<Long, String> splitFrom = new java.util.HashMap<>();
+         Map<Long, String> lockedBy = new java.util.HashMap<>();
+         java.util.Set<Long> late = new java.util.HashSet<>();
++        Map<Long, String> reminded = new java.util.HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry FROM claim WHERE sheet_id = ? "
+-                        + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL OR late_entry)")) {
++                "SELECT id, deferred_until, proofs, split_from, locked_by, late_entry, reminded_on FROM claim WHERE sheet_id = ? "
++                        + "AND (deferred_until IS NOT NULL OR proofs <> 0 OR split_from IS NOT NULL OR locked_by IS NOT NULL OR late_entry "
++                        + "OR reminded_on IS NOT NULL)")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -182,6 +186,9 @@ public final class ClaimController {
+                     if (rs.getBoolean(6)) {
+                         late.add(rs.getLong(1));
+                     }
++                    if (rs.getDate(7) != null) {
++                        reminded.put(rs.getLong(1), rs.getDate(7).toLocalDate().toString());
++                    }
+                 }
+             }
+         }
+@@ -200,7 +207,7 @@ public final class ClaimController {
+         for (Claim claim : claims) {
+             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
+                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
+-                    late.contains(claim.id())));
++                    late.contains(claim.id()), reminded.get(claim.id())));
+         }
+         return loaded;
+     }
+@@ -846,6 +853,57 @@ public final class ClaimController {
+         ctx.json(proved);
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/remind — remind an OPEN or PENDING claim: its reminded
++     * date becomes the sheet's today. Refused when the claim is in any other status, or was already
++     * reminded on the sheet's today (409). Writes REMIND, naming the claim like every claim line.
++     */
++    public static void remind(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        Claim reminded = Database.transaction(c -> {
++            Rollup.before(c, sheet); // the sheet must exist; locks it
++            Claim current;
++            String person;
++            LocalDate remindedOn;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name, c.reminded_on FROM claim c "
++                            + "JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new NotFoundResponse("no such claim on this sheet");
++                    }
++                    current = claim(rs);
++                    person = rs.getString(16);
++                    remindedOn = rs.getDate(17) == null ? null : rs.getDate(17).toLocalDate();
++                }
++            }
++            if (!"OPEN".equals(current.status()) && !"PENDING".equals(current.status())) {
++                throw new ConflictResponse("a " + current.status() + " claim cannot be reminded");
++            }
++            LocalDate today = SheetController.today(c, sheet);
++            if (today.equals(remindedOn)) {
++                throw new ConflictResponse("the claim was already reminded today");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ?")) {
++                ps.setDate(1, Date.valueOf(today));
++                ps.setLong(2, claimId);
++                ps.setString(3, sheet);
++                ps.executeUpdate();
++            }
++            String line = withNumber(Audit.change("REMIND", sheet, user,
++                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number());
++            Claim changed = withLog(c, sheet, current);
++            Audit.recordAndCommit(c, line);
++            return changed;
++        });
++        ctx.json(reminded);
++    }
++
+     /** Whether the claim is an OPEN claim deferred to a date after the sheet's today. */
+     private static boolean isDeferred(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/resources/db/migration/V52__claim_reminded.sql b/src/main/resources/db/migration/V52__claim_reminded.sql
+new file mode 100644
+index 00000000..b290ece3
+--- /dev/null
++++ b/src/main/resources/db/migration/V52__claim_reminded.sql
+@@ -0,0 +1,6 @@
++-- The last sheet-today a reminder was written for a claim; empty when never reminded.
++-- The as-of trigger (V50) is re-created around the change: altering the table would leave it bound
++-- to the table's intermediate copy.
++DROP TRIGGER claim_undo;
++ALTER TABLE claim ADD COLUMN reminded_on DATE;
++CREATE TRIGGER claim_undo AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
