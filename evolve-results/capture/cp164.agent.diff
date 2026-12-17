@@ -1,0 +1,102 @@
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index ab8ac9c4..015b1c06 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -108,7 +108,7 @@ public final class ClaimController {
+             LocalDate dueBy = dueByFor(c, sheet, personId, v.date());
+             PeriodController.refuseIfClosed(c, sheet, dueBy);
+             PersonController.refuseIfRetired(c, sheet, personId, v.date());
+-            refuseIfBadCorrection(c, sheet, personId, v);
++            refuseIfBadCorrection(c, sheet, personId, v, null);
+             refuseIfRefUsed(c, sheet, v.ref(), null);
+             boolean lateEntry = PeriodController.softClosed(c, sheet, dueBy);
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -172,7 +172,7 @@ public final class ClaimController {
+                     refuseIfLockedByOther(rs.getString(4), Audit.user(ctx));
+                     PeriodController.refuseIfClosed(c, sheet, rs.getDate(1).toLocalDate());
+                     PersonController.refuseIfRetired(c, sheet, rs.getLong(3), v.date());
+-                    refuseIfBadCorrection(c, sheet, rs.getLong(3), v);
++                    refuseIfBadCorrection(c, sheet, rs.getLong(3), v, claimId);
+                     refuseIfRefUsed(c, sheet, v.ref(), claimId);
+                 }
+             }
+@@ -2440,13 +2440,15 @@ public final class ClaimController {
+         ctx.json(out);
+     }
+ 
+-    /** Refuses a correction that does not name a SETTLED claim of the same person. */
+-    static void refuseIfBadCorrection(Connection c, String sheet, long personId, Valid v) throws SQLException {
++    /** Refuses a correction that does not name a SETTLED claim of the same person, or exceeds what remains of it. */
++    static void refuseIfBadCorrection(Connection c, String sheet, long personId, Valid v, Long exceptClaimId)
++            throws SQLException {
+         if (v.corrects() == null) {
+             return;
+         }
++        BigDecimal target;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT 1 FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ? AND status = 'SETTLED'")) {
++                "SELECT amount FROM claim WHERE sheet_id = ? AND person_id = ? AND number = ? AND status = 'SETTLED'")) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+             ps.setString(3, v.corrects());
+@@ -2454,8 +2456,37 @@ public final class ClaimController {
+                 if (!rs.next()) {
+                     throw new BadRequestResponse("A correction must name a settled claim of the same person.");
+                 }
++                target = rs.getBigDecimal(1);
++            }
++        }
++        refuseIfOverCorrection(c, sheet, v.corrects(), target, v.amount(), exceptClaimId);
++    }
++
++    /**
++     * Refuses a correction larger than what remains of its target: the target's amount less the
++     * corrections already made against it (VOID and DELETED ones left out, and the claim being
++     * edited, {@code exceptClaimId}, too).
++     */
++    static void refuseIfOverCorrection(Connection c, String sheet, String corrects, BigDecimal target,
++            BigDecimal amount, Long exceptClaimId) throws SQLException {
++        BigDecimal made;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT COALESCE(SUM(amount), 0) FROM claim WHERE sheet_id = ? AND corrects = ?"
++                        + " AND status NOT IN ('VOID', 'DELETED') AND (? IS NULL OR id <> ?)")) {
++            ps.setString(1, sheet);
++            ps.setString(2, corrects);
++            ps.setObject(3, exceptClaimId);
++            ps.setObject(4, exceptClaimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                made = rs.getBigDecimal(1);
+             }
+         }
++        BigDecimal remaining = target.add(made);
++        if (amount.negate().compareTo(remaining) > 0) {
++            throw new BadRequestResponse("A correction may not exceed what remains of " + corrects + " ("
++                    + money(remaining.max(BigDecimal.ZERO)) + ").");
++        }
+     }
+ 
+     /** Records a claim change: amounts with two decimals, as the screen shows them; dates yyyy-mm-dd. */
+diff --git a/src/main/java/net/officefloor/hq/app/PasteController.java b/src/main/java/net/officefloor/hq/app/PasteController.java
+index 18aade9b..ea9ca228 100644
+--- a/src/main/java/net/officefloor/hq/app/PasteController.java
++++ b/src/main/java/net/officefloor/hq/app/PasteController.java
+@@ -161,6 +161,18 @@ public final class PasteController {
+         if ((amount.signum() < 0) != (corrects != null)) {
+             throw new BadRequestResponse("A negative amount is a correction: enter it on the claim form.");
+         }
++        if (corrects != null) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT amount FROM claim WHERE sheet_id = ? AND number = ? AND status = 'SETTLED'")) {
++                ps.setString(1, sheet);
++                ps.setString(2, corrects);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (rs.next()) {
++                        ClaimController.refuseIfOverCorrection(c, sheet, corrects, rs.getBigDecimal(1), amount, claimId);
++                    }
++                }
++            }
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ?")) {
+             ps.setBigDecimal(1, amount);
