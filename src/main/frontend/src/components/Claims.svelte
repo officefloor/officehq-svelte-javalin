@@ -1,0 +1,109 @@
+<script lang="ts" module>
+  export type Claim = { id: number; personId: number; amount: string; date: string; note: string };
+</script>
+
+<script lang="ts">
+  import { postJson } from '../api/http';
+  import { AMOUNT } from '../money';
+
+  // One person's claims (newest first) and the form that adds or edits them. `onsaved` hands a
+  // claim the server stored back to the owner of the list.
+  let {
+    sheetId,
+    personId,
+    claims,
+    onsaved,
+  }: { sheetId: string; personId: number; claims: Claim[]; onsaved: (claim: Claim) => void } = $props();
+
+  let editingId = $state<number | null>(null);
+  let formAmount = $state('');
+  let formDate = $state('');
+  let formNote = $state('');
+  let formError = $state('');
+  let saving = $state(false);
+
+  const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
+
+  function resetForm(): void {
+    editingId = null;
+    formAmount = '';
+    formDate = '';
+    formNote = '';
+    formError = '';
+  }
+
+  function openEditor(claim: Claim): void {
+    editingId = claim.id;
+    formAmount = claim.amount;
+    formDate = claim.date;
+    formNote = claim.note;
+    formError = '';
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    formError = '';
+    const amount = formAmount.trim();
+    if (!AMOUNT.test(amount)) {
+      formError = 'Type an amount of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    const date = formDate.trim();
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      formError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    const body = { amount, date, note: formNote };
+    const id = editingId;
+    const path = base;
+    saving = true;
+    try {
+      const saved =
+        id === null
+          ? await postJson<Claim>(`${path}/people/${personId}/claims`, body)
+          : await postJson<Claim>(`${path}/claims/${id}`, body);
+      if (path === base) {
+        onsaved(saved);
+        resetForm();
+      }
+    } catch {
+      if (path === base) formError = id === null ? 'The claim could not be added.' : 'The claim could not be saved.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<form data-testid="claim-form" onsubmit={submit}>
+  <label>
+    Amount
+    <input data-testid="claim-form-amount" inputmode="decimal" bind:value={formAmount} oninput={() => (formError = '')} />
+  </label>
+  <label>
+    Date
+    <input data-testid="claim-form-date" placeholder="yyyy-mm-dd" bind:value={formDate} oninput={() => (formError = '')} />
+  </label>
+  <label>
+    Note
+    <input data-testid="claim-form-note" bind:value={formNote} oninput={() => (formError = '')} />
+  </label>
+  <button type="submit" data-testid="claim-form-submit" disabled={saving}>
+    {editingId === null ? 'Add claim' : 'Save claim'}
+  </button>
+  {#if formError}<p data-testid="claim-form-error">{formError}</p>{/if}
+</form>
+
+<ul data-testid="claims-list">
+  {#each claims as claim (claim.id)}
+    <li data-testid="claim-row-{claim.id}">
+      <span data-testid="claim-amount">{claim.amount}</span>
+      <span data-testid="claim-date">{claim.date}</span>
+      <span data-testid="claim-note">{claim.note}</span>
+      {#if editingId === claim.id}
+        <button type="button" data-testid="claim-cancel" onclick={resetForm}>Cancel</button>
+      {:else}
+        <button type="button" data-testid="claim-edit" onclick={() => openEditor(claim)}>Edit</button>
+      {/if}
+    </li>
+  {/each}
+</ul>
