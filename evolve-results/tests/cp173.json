@@ -1,0 +1,66 @@
+{
+  "checkpoint": 173,
+  "checkpoint_id": "cp173_opening-balances",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202612111-sj/just-solve/chain5",
+  "commit_sha": "b021d9039ba177450c46fd0786d0d5db18bac555",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-16T23:38:49",
+  "seconds": 109,
+  "build_log_file": "cp173.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp173_opening-balances.spec.ts::opening balances": true,
+      "cp173_opening-balances.spec.ts::opening balances scenario 1": true,
+      "cp173_opening-balances.spec.ts::opening balances scenario 2": false,
+      "cp173_opening-balances.spec.ts::opening balances scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp173_opening-balances.spec.ts::opening balances",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12219,
+        "failure": ""
+      },
+      {
+        "test_id": "cp173_opening-balances.spec.ts::opening balances scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17592,
+        "failure": ""
+      },
+      {
+        "test_id": "cp173_opening-balances.spec.ts::opening balances scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 22581,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-6').getByTestId('claim-number')\nExpected string: \u001b[32m\"FY2026-\u001b[7m3\u001b[27m\"\u001b[39m\nReceived string: \u001b[31m\"FY2026-\u001b[7m2\u001b[27m\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-6').getByTestId('claim-number')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\n\n  794 |     await expect(pg_uma.getByTestId(\"claim-row-\" + c_dot_1).getByTestId(\"claim-due\")).toHaveText(\"1.29\");\n  795 |     await expect(pg_uma.getByTestId(\"claim-row-\" + c_dot_1).getByTestId(\"claim-status\")).toHaveText(\"OPEN\");\n> 796 |     await expect(pg_uma.getByTestId(\"claim-row-\" + c_dot_1).getByTestId(\"claim-number\")).toHaveText(\"FY2026-3\");\n      |                                                                                          ^\n  797 |     await expect(pg_uma.getByTestId(\"claim-row-\" + c_dot_1).getByTestId(\"claim-opened-by\")).toHaveText(\"uma\");\n  798 |     await expect(pg_uma.getByTestId(\"claim-row-\" + c_dot_1).getByTestId(\"claim-stated\")).toHaveText(\"no\");\n  799 |     await expect(pg_uma.getByTestId(\"claim-row-\" + c_dot_1).getByTestId(\"claim-period\")).toHaveText(\"2026-03\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp173_opening-balances.spec.ts:796:90 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-6').getByTestId('claim-number')\nExpected string: \u001b[32m\"FY2026-\u001b[7m3\u001b[27m\"\u001b[39m\nReceived string: \u001b[31m\"FY2026-\u001b[7m2\u001b[27m\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-6').getByTestId('claim-number')\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n\u001b[2m  -   locator resolved to <td data-testid=\"claim-number\">FY2026-2</td>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-2\"\u001b[22m\n"
+      },
+      {
+        "test_id": "cp173_opening-balances.spec.ts::opening balances scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26015,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "checkpoint": 4,
+  "checkpoint_id": "cp04_name-uniqueness",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202612111-sj/just-solve/chain5",
+  "commit_sha": "a7069b1a334b7af56d8d8f91e31f2c36574a44a4",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-16T09:16:02",
+  "seconds": 31,
+  "build_log_file": "cp04.test.log",
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 1,
+    "results": {
+      "cp04_name-uniqueness.spec.ts::name uniqueness": true
+    },
+    "detail": [
+      {
+        "test_id": "cp04_name-uniqueness.spec.ts::name uniqueness",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9465,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

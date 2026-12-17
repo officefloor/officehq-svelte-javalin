@@ -1,0 +1,36 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp234-697mneh2
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp234_tree-export.spec.ts:6:7 › tree export › tree export (4.9s)
+  ✘  2 [chromium] › cp234_tree-export.spec.ts:43:7 › tree export › tree export scenario 1 (9.1s)
+  ✓  3 [chromium] › cp234_tree-export.spec.ts:666:7 › tree export › tree export scenario 2 (31.6s)
+  ✓  4 [chromium] › cp234_tree-export.spec.ts:1467:7 › tree export › tree export scenario 3 (22.6s)
+
+
+  1) [chromium] › cp234_tree-export.spec.ts:43:7 › tree export › tree export scenario 1 ────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBeNull[2m()[22m
+
+    Received: [31m"5"[39m
+
+      93 |     const c_ben_0 = await ui.claimAt(pg_uma, p_ben, 0);
+      94 |     const pg_wes = await ui.userPage(browser, "wes", sheet);
+    > 95 |     expect(await ui.split(pg_wes, p_ben, c_ben_0, "1.00")).toBeNull();
+         |                                                            ^
+      96 |     expect(await ui.addPatron(pg_wes, p_ben, "Ada")).toBe(true);
+      97 |     expect(await ui.statement(pg_wes, p_ben)).toBe(true);
+      98 |     expect(await ui.claimAction(pg_wes, c_ben_0, "settle")).toBe(true);
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp234_tree-export.spec.ts:95:60
+
+  1 failed
+    [chromium] › cp234_tree-export.spec.ts:43:7 › tree export › tree export scenario 1 ─────────────
+  3 passed (1.2m)

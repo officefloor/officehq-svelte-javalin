@@ -1,0 +1,2284 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp120-ya9llgdf
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 468 tests using 3 workers
+
+  ✓  1 [chromium] › cp02_sheet-today.spec.ts:6:7 › sheet today › sheet today (2.2s)
+  ✓  2 [chromium] › cp01_signin-and-sheet.spec.ts:6:7 › signin and sheet › signin and sheet (2.3s)
+  ✓  3 [chromium] › cp03_people.spec.ts:6:7 › people › people (7.2s)
+  ✓  5 [chromium] › cp05_claims.spec.ts:6:7 › claims › claims (7.2s)
+  ✓  4 [chromium] › cp04_name-uniqueness.spec.ts:6:7 › name uniqueness › name uniqueness (10.6s)
+  ✓  6 [chromium] › cp06_audit.spec.ts:6:7 › audit › audit (6.4s)
+  ✓  8 [chromium] › cp07_rates-and-due.spec.ts:6:7 › rates and due › rates and due (4.5s)
+  ✓  7 [chromium] › cp05_claims.spec.ts:34:7 › claims › claims scenario 1 (10.6s)
+  ✓  9 [chromium] › cp06_audit.spec.ts:29:7 › audit › audit scenario 1 (13.8s)
+  ✓  11 [chromium] › cp05_claims.spec.ts:103:7 › claims › claims scenario 2 (13.0s)
+  ✓  10 [chromium] › cp07_rates-and-due.spec.ts:74:7 › rates and due › rates and due scenario 1 (17.3s)
+  ✓  12 [chromium] › cp06_audit.spec.ts:132:7 › audit › audit scenario 2 (11.5s)
+  ✓  14 [chromium] › cp07_rates-and-due.spec.ts:227:7 › rates and due › rates and due scenario 2 (9.9s)
+  ✓  13 [chromium] › cp05_claims.spec.ts:172:7 › claims › claims scenario 3 (12.1s)
+  ✓  15 [chromium] › cp06_audit.spec.ts:238:7 › audit › audit scenario 3 (14.4s)
+  ✓  17 [chromium] › cp08_workflow.spec.ts:6:7 › workflow › workflow (10.5s)
+  ✓  18 [chromium] › cp09_numbering.spec.ts:6:7 › numbering › numbering (6.3s)
+  ✓  16 [chromium] › cp07_rates-and-due.spec.ts:356:7 › rates and due › rates and due scenario 3 (15.5s)
+  ✓  21 [chromium] › cp10_settle-freezes-due.spec.ts:6:7 › settle freezes due › settle freezes due (3.7s)
+  ✓  19 [chromium] › cp08_workflow.spec.ts:57:7 › workflow › workflow scenario 1 (12.8s)
+  ✓  20 [chromium] › cp09_numbering.spec.ts:34:7 › numbering › numbering scenario 1 (12.9s)
+  ✓  22 [chromium] › cp10_settle-freezes-due.spec.ts:43:7 › settle freezes due › settle freezes due scenario 1 (10.8s)
+  ✓  23 [chromium] › cp08_workflow.spec.ts:230:7 › workflow › workflow scenario 2 (10.4s)
+  ✓  25 [chromium] › cp10_settle-freezes-due.spec.ts:171:7 › settle freezes due › settle freezes due scenario 2 (9.4s)
+  ✓  24 [chromium] › cp09_numbering.spec.ts:180:7 › numbering › numbering scenario 2 (15.7s)
+  ✓  26 [chromium] › cp08_workflow.spec.ts:382:7 › workflow › workflow scenario 3 (13.2s)
+  ✓  27 [chromium] › cp10_settle-freezes-due.spec.ts:290:7 › settle freezes due › settle freezes due scenario 3 (9.4s)
+  ✓  28 [chromium] › cp09_numbering.spec.ts:328:7 › numbering › numbering scenario 3 (10.9s)
+  ✓  30 [chromium] › cp101_audit-viewer.spec.ts:6:7 › audit viewer › audit viewer (6.3s)
+  ✓  29 [chromium] › cp100_batch-all-or-nothing.spec.ts:6:7 › batch all or nothing › batch all or nothing (10.9s)
+  ✓  31 [chromium] › cp102_aliases.spec.ts:6:7 › aliases › aliases (15.3s)
+  ✓  33 [chromium] › cp100_batch-all-or-nothing.spec.ts:133:7 › batch all or nothing › batch all or nothing scenario 1 (14.5s)
+  ✓  32 [chromium] › cp101_audit-viewer.spec.ts:109:7 › audit viewer › audit viewer scenario 1 (23.2s)
+  ✓  34 [chromium] › cp102_aliases.spec.ts:76:7 › aliases › aliases scenario 1 (12.1s)
+  ✓  35 [chromium] › cp100_batch-all-or-nothing.spec.ts:427:7 › batch all or nothing › batch all or nothing scenario 2 (20.2s)
+  ✓  36 [chromium] › cp101_audit-viewer.spec.ts:527:7 › audit viewer › audit viewer scenario 2 (22.2s)
+  ✓  37 [chromium] › cp102_aliases.spec.ts:421:7 › aliases › aliases scenario 2 (18.9s)
+  ✓  38 [chromium] › cp100_batch-all-or-nothing.spec.ts:773:7 › batch all or nothing › batch all or nothing scenario 3 (17.4s)
+  ✓  41 [chromium] › cp103_claim-templates.spec.ts:6:7 › claim templates › claim templates (9.1s)
+  ✓  40 [chromium] › cp102_aliases.spec.ts:746:7 › aliases › aliases scenario 3 (24.2s)
+  ✓  43 [chromium] › cp104_reassign-renumbers.spec.ts:6:7 › reassign renumbers › reassign renumbers (4.3s)
+  ✓  42 [chromium] › cp103_claim-templates.spec.ts:85:7 › claim templates › claim templates scenario 1 (9.7s)
+  ✓  39 [chromium] › cp101_audit-viewer.spec.ts:858:7 › audit viewer › audit viewer scenario 3 (38.9s)
+  ✓  45 [chromium] › cp103_claim-templates.spec.ts:473:7 › claim templates › claim templates scenario 2 (12.3s)
+  ✓  44 [chromium] › cp104_reassign-renumbers.spec.ts:106:7 › reassign renumbers › reassign renumbers scenario 1 (21.5s)
+  ✓  46 [chromium] › cp105_pools.spec.ts:6:7 › pools › pools (15.7s)
+  ✓  47 [chromium] › cp103_claim-templates.spec.ts:906:7 › claim templates › claim templates scenario 3 (18.8s)
+  ✓  50 [chromium] › cp106_pool-cuts.spec.ts:6:7 › pool cuts › pool cuts (5.3s)
+  ✓  49 [chromium] › cp105_pools.spec.ts:65:7 › pools › pools scenario 1 (23.9s)
+  ✓  51 [chromium] › cp106_pool-cuts.spec.ts:129:7 › pool cuts › pool cuts scenario 1 (19.1s)
+  ✓  48 [chromium] › cp104_reassign-renumbers.spec.ts:509:7 › reassign renumbers › reassign renumbers scenario 2 (34.9s)
+  ✓  54 [chromium] › cp104_reassign-renumbers.spec.ts:708:7 › reassign renumbers › reassign renumbers scenario 3 (15.8s)
+  ✓  53 [chromium] › cp106_pool-cuts.spec.ts:410:7 › pool cuts › pool cuts scenario 2 (16.9s)
+  ✓  55 [chromium] › cp107_merge-people.spec.ts:6:7 › merge people › merge people (10.9s)
+  ✓  56 [chromium] › cp106_pool-cuts.spec.ts:830:7 › pool cuts › pool cuts scenario 3 (15.2s)
+  ✓  52 [chromium] › cp105_pools.spec.ts:461:7 › pools › pools scenario 2 (41.6s)
+  ✓  58 [chromium] › cp108_patron-shares.spec.ts:6:7 › patron shares › patron shares (6.0s)
+  ✓  57 [chromium] › cp107_merge-people.spec.ts:144:7 › merge people › merge people scenario 1 (19.9s)
+  ✓  59 [chromium] › cp105_pools.spec.ts:784:7 › pools › pools scenario 3 (12.7s)
+  ✓  62 [chromium] › cp109_parent-sheet-rates.spec.ts:6:7 › parent sheet rates › parent sheet rates (13.9s)
+  ✓  61 [chromium] › cp107_merge-people.spec.ts:753:7 › merge people › merge people scenario 2 (19.1s)
+  ✓  60 [chromium] › cp108_patron-shares.spec.ts:90:7 › patron shares › patron shares scenario 1 (30.0s)
+  ✓  63 [chromium] › cp109_parent-sheet-rates.spec.ts:151:7 › parent sheet rates › parent sheet rates scenario 1 (22.6s)
+  ✓  64 [chromium] › cp107_merge-people.spec.ts:1316:7 › merge people › merge people scenario 3 (22.1s)
+  ✓  67 [chromium] › cp11_rates-effective-dated.spec.ts:6:7 › rates effective dated › rates effective dated (5.2s)
+  ✓  66 [chromium] › cp109_parent-sheet-rates.spec.ts:552:7 › parent sheet rates › parent sheet rates scenario 2 (16.2s)
+  ✓  68 [chromium] › cp11_rates-effective-dated.spec.ts:70:7 › rates effective dated › rates effective dated scenario 1 (9.4s)
+  ✓  65 [chromium] › cp108_patron-shares.spec.ts:488:7 › patron shares › patron shares scenario 2 (41.0s)
+  ✓  70 [chromium] › cp11_rates-effective-dated.spec.ts:242:7 › rates effective dated › rates effective dated scenario 2 (8.0s)
+  ✓  69 [chromium] › cp109_parent-sheet-rates.spec.ts:910:7 › parent sheet rates › parent sheet rates scenario 3 (16.0s)
+  ✓  72 [chromium] › cp11_rates-effective-dated.spec.ts:420:7 › rates effective dated › rates effective dated scenario 3 (7.4s)
+  ✓  73 [chromium] › cp110_consolidated-figures.spec.ts:6:7 › consolidated figures › consolidated figures (5.5s)
+  ✓  71 [chromium] › cp108_patron-shares.spec.ts:889:7 › patron shares › patron shares scenario 3 (18.6s)
+  ✓  74 [chromium] › cp111_transfer-person.spec.ts:6:7 › transfer person › transfer person (15.4s)
+  ✓  75 [chromium] › cp110_consolidated-figures.spec.ts:129:7 › consolidated figures › consolidated figures scenario 1 (13.1s)
+  ✓  76 [chromium] › cp112_uniqueness-across-tree.spec.ts:6:7 › uniqueness across tree › uniqueness across tree (20.7s)
+  ✓  78 [chromium] › cp110_consolidated-figures.spec.ts:417:7 › consolidated figures › consolidated figures scenario 2 (16.8s)
+  ✓  77 [chromium] › cp111_transfer-person.spec.ts:169:7 › transfer person › transfer person scenario 1 (21.3s)
+  ✓  80 [chromium] › cp110_consolidated-figures.spec.ts:720:7 › consolidated figures › consolidated figures scenario 3 (17.7s)
+  ✓  81 [chromium] › cp111_transfer-person.spec.ts:499:7 › transfer person › transfer person scenario 2 (23.8s)
+  ✓  82 [chromium] › cp113_import-people.spec.ts:6:7 › import people › import people (17.1s)
+  ✓  79 [chromium] › cp112_uniqueness-across-tree.spec.ts:72:7 › uniqueness across tree › uniqueness across tree scenario 1 (39.6s)
+  ✘  85 [chromium] › cp112_uniqueness-across-tree.spec.ts:532:7 › uniqueness across tree › uniqueness across tree scenario 2 (22.5s)
+  ✘  84 [chromium] › cp113_import-people.spec.ts:89:7 › import people › import people scenario 1 (26.2s)
+  ✘  83 [chromium] › cp111_transfer-person.spec.ts:889:7 › transfer person › transfer person scenario 3 (55.7s)
+  ✓  88 [chromium] › cp114_delete-and-restore-draft.spec.ts:6:7 › delete and restore draft › delete and restore draft (15.6s)
+  ✓  87 [chromium] › cp113_import-people.spec.ts:529:7 › import people › import people scenario 2 (43.7s)
+  ✓  89 [chromium] › cp114_delete-and-restore-draft.spec.ts:143:7 › delete and restore draft › delete and restore draft scenario 1 (14.4s)
+  ✓  86 [chromium] › cp112_uniqueness-across-tree.spec.ts:811:7 › uniqueness across tree › uniqueness across tree scenario 3 (56.8s)
+  ✓  90 [chromium] › cp113_import-people.spec.ts:893:7 › import people › import people scenario 3 (19.7s)
+  ✓  92 [chromium] › cp115_nested-pools.spec.ts:6:7 › nested pools › nested pools (15.3s)
+  ✓  93 [chromium] › cp116_import-upserts.spec.ts:6:7 › import upserts › import upserts (8.7s)
+  ✓  91 [chromium] › cp114_delete-and-restore-draft.spec.ts:613:7 › delete and restore draft › delete and restore draft scenario 2 (29.8s)
+  ✓  95 [chromium] › cp116_import-upserts.spec.ts:87:7 › import upserts › import upserts scenario 1 (16.6s)
+  ✓  96 [chromium] › cp114_delete-and-restore-draft.spec.ts:1031:7 › delete and restore draft › delete and restore draft scenario 3 (25.8s)
+  ✓  94 [chromium] › cp115_nested-pools.spec.ts:114:7 › nested pools › nested pools scenario 1 (46.6s)
+  ✓  97 [chromium] › cp116_import-upserts.spec.ts:379:7 › import upserts › import upserts scenario 2 (26.8s)
+  ✓  98 [chromium] › cp117_list-positions.spec.ts:6:7 › list positions › list positions (12.1s)
+  ✓  101 [chromium] › cp117_list-positions.spec.ts:72:7 › list positions › list positions scenario 1 (13.1s)
+  ✓  100 [chromium] › cp116_import-upserts.spec.ts:690:7 › import upserts › import upserts scenario 3 (19.1s)
+  ✓  103 [chromium] › cp118_import-rates.spec.ts:6:7 › import rates › import rates (12.2s)
+  ✓  99 [chromium] › cp115_nested-pools.spec.ts:543:7 › nested pools › nested pools scenario 2 (38.4s)
+  ✓  104 [chromium] › cp118_import-rates.spec.ts:91:7 › import rates › import rates scenario 1 (16.0s)
+  ✓  105 [chromium] › cp115_nested-pools.spec.ts:856:7 › nested pools › nested pools scenario 3 (22.8s)
+  ✓  107 [chromium] › cp119_cut-totals.spec.ts:6:7 › cut totals › cut totals (5.7s)
+  ✓  106 [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 (29.0s)
+  ✓  108 [chromium] › cp119_cut-totals.spec.ts:152:7 › cut totals › cut totals scenario 1 (19.3s)
+  ✓  109 [chromium] › cp118_import-rates.spec.ts:870:7 › import rates › import rates scenario 3 (16.6s)
+  ✓  102 [chromium] › cp117_list-positions.spec.ts:545:7 › list positions › list positions scenario 2 (1.3m)
+  ✓  111 [chromium] › cp12_half-even.spec.ts:6:7 › half even › half even (1.9s)
+  ✓  113 [chromium] › cp12_half-even.spec.ts:26:7 › half even › half even scenario 1 (8.3s)
+  ✓  110 [chromium] › cp119_cut-totals.spec.ts:524:7 › cut totals › cut totals scenario 2 (18.6s)
+  ✓  114 [chromium] › cp12_half-even.spec.ts:156:7 › half even › half even scenario 2 (10.8s)
+  ✓  112 [chromium] › cp117_list-positions.spec.ts:898:7 › list positions › list positions scenario 3 (20.3s)
+  ✓  117 [chromium] › cp120_hold-pauses-cuts.spec.ts:6:7 › hold pauses cuts › hold pauses cuts (5.1s)
+  ✓  115 [chromium] › cp119_cut-totals.spec.ts:956:7 › cut totals › cut totals scenario 3 (16.7s)
+  ✘  116 [chromium] › cp12_half-even.spec.ts:336:7 › half even › half even scenario 3 (10.7s)
+  ✓  119 [chromium] › cp13_four-eyes.spec.ts:6:7 › four eyes › four eyes (7.0s)
+  ✓  120 [chromium] › cp14_edit-conflict.spec.ts:6:7 › edit conflict › edit conflict (5.3s)
+  ✓  118 [chromium] › cp120_hold-pauses-cuts.spec.ts:100:7 › hold pauses cuts › hold pauses cuts scenario 1 (13.9s)
+  ✓  121 [chromium] › cp13_four-eyes.spec.ts:43:7 › four eyes › four eyes scenario 1 (7.7s)
+  ✓  122 [chromium] › cp14_edit-conflict.spec.ts:34:7 › edit conflict › edit conflict scenario 1 (13.4s)
+  ✓  124 [chromium] › cp13_four-eyes.spec.ts:184:7 › four eyes › four eyes scenario 2 (10.5s)
+  ✓  126 [chromium] › cp13_four-eyes.spec.ts:354:7 › four eyes › four eyes scenario 3 (6.5s)
+  ✓  123 [chromium] › cp120_hold-pauses-cuts.spec.ts:660:7 › hold pauses cuts › hold pauses cuts scenario 2 (20.8s)
+  ✓  125 [chromium] › cp14_edit-conflict.spec.ts:192:7 › edit conflict › edit conflict scenario 2 (9.8s)
+  ✓  127 [chromium] › cp15_statements.spec.ts:6:7 › statements › statements (4.0s)
+  ✓  129 [chromium] › cp14_edit-conflict.spec.ts:367:7 › edit conflict › edit conflict scenario 3 (10.2s)
+  ✓  130 [chromium] › cp15_statements.spec.ts:106:7 › statements › statements scenario 1 (9.5s)
+  ✓  131 [chromium] › cp16_rollup-audit.spec.ts:6:7 › rollup audit › rollup audit (7.1s)
+  ✓  128 [chromium] › cp120_hold-pauses-cuts.spec.ts:923:7 › hold pauses cuts › hold pauses cuts scenario 3 (21.3s)
+  ✓  132 [chromium] › cp15_statements.spec.ts:346:7 › statements › statements scenario 2 (8.8s)
+  ✓  133 [chromium] › cp16_rollup-audit.spec.ts:81:7 › rollup audit › rollup audit scenario 1 (9.1s)
+  ✓  135 [chromium] › cp15_statements.spec.ts:526:7 › statements › statements scenario 3 (8.0s)
+  ✓  134 [chromium] › cp17_periods.spec.ts:6:7 › periods › periods (9.5s)
+  ✓  136 [chromium] › cp16_rollup-audit.spec.ts:271:7 › rollup audit › rollup audit scenario 2 (8.5s)
+  ✓  137 [chromium] › cp18_close-period.spec.ts:6:7 › close period › close period (6.4s)
+  ✓  138 [chromium] › cp17_periods.spec.ts:52:7 › periods › periods scenario 1 (7.9s)
+  ✓  139 [chromium] › cp16_rollup-audit.spec.ts:447:7 › rollup audit › rollup audit scenario 3 (9.0s)
+  ✓  140 [chromium] › cp18_close-period.spec.ts:70:7 › close period › close period scenario 1 (11.3s)
+  ✓  142 [chromium] › cp19_quick-add.spec.ts:6:7 › quick add › quick add (7.3s)
+  ✓  141 [chromium] › cp17_periods.spec.ts:217:7 › periods › periods scenario 2 (13.0s)
+  ✓  143 [chromium] › cp18_close-period.spec.ts:226:7 › close period › close period scenario 2 (13.5s)
+  ✓  144 [chromium] › cp19_quick-add.spec.ts:48:7 › quick add › quick add scenario 1 (16.2s)
+  ✓  145 [chromium] › cp17_periods.spec.ts:380:7 › periods › periods scenario 3 (17.4s)
+  ✓  148 [chromium] › cp20_open-claims-immutable.spec.ts:6:7 › open claims immutable › open claims immutable (3.2s)
+  ✓  146 [chromium] › cp18_close-period.spec.ts:416:7 › close period › close period scenario 3 (14.7s)
+  ✓  147 [chromium] › cp19_quick-add.spec.ts:236:7 › quick add › quick add scenario 2 (10.3s)
+  ✓  150 [chromium] › cp21_retire.spec.ts:6:7 › retire › retire (6.6s)
+  ✓  149 [chromium] › cp20_open-claims-immutable.spec.ts:45:7 › open claims immutable › open claims immutable scenario 1 (15.1s)
+  ✓  152 [chromium] › cp21_retire.spec.ts:57:7 › retire › retire scenario 1 (11.7s)
+  ✓  151 [chromium] › cp19_quick-add.spec.ts:406:7 › quick add › quick add scenario 3 (16.1s)
+  ✓  153 [chromium] › cp20_open-claims-immutable.spec.ts:306:7 › open claims immutable › open claims immutable scenario 2 (9.6s)
+  ✓  155 [chromium] › cp22_hold.spec.ts:6:7 › hold › hold (4.1s)
+  ✓  154 [chromium] › cp21_retire.spec.ts:178:7 › retire › retire scenario 2 (12.2s)
+  ✓  157 [chromium] › cp22_hold.spec.ts:63:7 › hold › hold scenario 1 (13.2s)
+  ✓  156 [chromium] › cp20_open-claims-immutable.spec.ts:471:7 › open claims immutable › open claims immutable scenario 3 (14.3s)
+  ✓  158 [chromium] › cp21_retire.spec.ts:367:7 › retire › retire scenario 3 (13.4s)
+  ✓  159 [chromium] › cp22_hold.spec.ts:251:7 › hold › hold scenario 2 (8.1s)
+  ✓  160 [chromium] › cp23_roles-and-clerk-limit.spec.ts:6:7 › roles and clerk limit › roles and clerk limit (11.1s)
+  ✓  161 [chromium] › cp24_floor.spec.ts:6:7 › floor › floor (6.2s)
+  ✓  163 [chromium] › cp23_roles-and-clerk-limit.spec.ts:72:7 › roles and clerk limit › roles and clerk limit scenario 1 (8.1s)
+  ✓  162 [chromium] › cp22_hold.spec.ts:422:7 › hold › hold scenario 3 (14.6s)
+  ✓  166 [chromium] › cp25_due-by-and-overdue.spec.ts:6:7 › due by and overdue › due by and overdue (4.5s)
+  ✓  164 [chromium] › cp24_floor.spec.ts:98:7 › floor › floor scenario 1 (14.3s)
+  ✓  165 [chromium] › cp23_roles-and-clerk-limit.spec.ts:224:7 › roles and clerk limit › roles and clerk limit scenario 2 (10.3s)
+  ✓  167 [chromium] › cp25_due-by-and-overdue.spec.ts:86:7 › due by and overdue › due by and overdue scenario 1 (10.4s)
+  ✓  169 [chromium] › cp23_roles-and-clerk-limit.spec.ts:393:7 › roles and clerk limit › roles and clerk limit scenario 3 (11.0s)
+  ✓  168 [chromium] › cp24_floor.spec.ts:260:7 › floor › floor scenario 2 (12.8s)
+  ✓  171 [chromium] › cp26_late-charge.spec.ts:6:7 › late charge › late charge (4.3s)
+  ✓  170 [chromium] › cp25_due-by-and-overdue.spec.ts:309:7 › due by and overdue › due by and overdue scenario 2 (13.5s)
+  ✓  173 [chromium] › cp26_late-charge.spec.ts:87:7 › late charge › late charge scenario 1 (8.5s)
+  ✓  172 [chromium] › cp24_floor.spec.ts:421:7 › floor › floor scenario 3 (13.0s)
+  ✓  176 [chromium] › cp27_patrons-and-backing.spec.ts:6:7 › patrons and backing › patrons and backing (9.1s)
+  ✓  174 [chromium] › cp25_due-by-and-overdue.spec.ts:469:7 › due by and overdue › due by and overdue scenario 3 (18.4s)
+  ✓  175 [chromium] › cp26_late-charge.spec.ts:287:7 › late charge › late charge scenario 2 (16.4s)
+  ✓  178 [chromium] › cp28_grade-dated.spec.ts:6:7 › grade dated › grade dated (2.8s)
+  ✓  177 [chromium] › cp27_patrons-and-backing.spec.ts:74:7 › patrons and backing › patrons and backing scenario 1 (12.5s)
+  ✓  180 [chromium] › cp28_grade-dated.spec.ts:66:7 › grade dated › grade dated scenario 1 (11.0s)
+  ✓  179 [chromium] › cp26_late-charge.spec.ts:451:7 › late charge › late charge scenario 3 (13.8s)
+  ✓  181 [chromium] › cp27_patrons-and-backing.spec.ts:267:7 › patrons and backing › patrons and backing scenario 2 (11.3s)
+  ✓  183 [chromium] › cp29_reopen-period.spec.ts:6:7 › reopen period › reopen period (8.2s)
+  ✓  182 [chromium] › cp28_grade-dated.spec.ts:231:7 › grade dated › grade dated scenario 2 (13.5s)
+  ✓  184 [chromium] › cp27_patrons-and-backing.spec.ts:450:7 › patrons and backing › patrons and backing scenario 3 (16.7s)
+  ✓  185 [chromium] › cp29_reopen-period.spec.ts:76:7 › reopen period › reopen period scenario 1 (12.8s)
+  ✓  186 [chromium] › cp28_grade-dated.spec.ts:430:7 › grade dated › grade dated scenario 3 (10.5s)
+  ✓  189 [chromium] › cp31_summary.spec.ts:6:7 › summary › summary (6.0s)
+  ✓  187 [chromium] › cp30_corrections.spec.ts:6:7 › corrections › corrections (10.0s)
+  ✓  188 [chromium] › cp29_reopen-period.spec.ts:243:7 › reopen period › reopen period scenario 2 (10.1s)
+  ✓  192 [chromium] › cp29_reopen-period.spec.ts:390:7 › reopen period › reopen period scenario 3 (11.3s)
+  ✓  191 [chromium] › cp30_corrections.spec.ts:70:7 › corrections › corrections scenario 1 (14.1s)
+  ✓  190 [chromium] › cp31_summary.spec.ts:51:7 › summary › summary scenario 1 (17.9s)
+  ✓  193 [chromium] › cp32_rounding-policy-date.spec.ts:6:7 › rounding policy date › rounding policy date (8.9s)
+  ✓  195 [chromium] › cp31_summary.spec.ts:250:7 › summary › summary scenario 2 (15.4s)
+  ✓  194 [chromium] › cp30_corrections.spec.ts:283:7 › corrections › corrections scenario 2 (19.1s)
+  ✓  196 [chromium] › cp32_rounding-policy-date.spec.ts:121:7 › rounding policy date › rounding policy date scenario 1 (16.9s)
+  ✓  197 [chromium] › cp31_summary.spec.ts:459:7 › summary › summary scenario 3 (13.5s)
+  ✓  198 [chromium] › cp30_corrections.spec.ts:497:7 › corrections › corrections scenario 3 (15.1s)
+  ✓  200 [chromium] › cp33_export-people.spec.ts:6:7 › export people › export people (2.7s)
+  ✓  201 [chromium] › cp34_bulk-open.spec.ts:6:7 › bulk open › bulk open (3.9s)
+  ✓  199 [chromium] › cp32_rounding-policy-date.spec.ts:404:7 › rounding policy date › rounding policy date scenario 2 (17.4s)
+  ✓  202 [chromium] › cp33_export-people.spec.ts:22:7 › export people › export people scenario 1 (12.6s)
+  ✓  203 [chromium] › cp34_bulk-open.spec.ts:58:7 › bulk open › bulk open scenario 1 (11.1s)
+  ✘  204 [chromium] › cp32_rounding-policy-date.spec.ts:617:7 › rounding policy date › rounding policy date scenario 3 (12.6s)
+  ✓  206 [chromium] › cp34_bulk-open.spec.ts:302:7 › bulk open › bulk open scenario 2 (9.6s)
+  ✓  205 [chromium] › cp33_export-people.spec.ts:252:7 › export people › export people scenario 2 (11.6s)
+  ✓  207 [chromium] › cp35_numbering-per-period.spec.ts:6:7 › numbering per period › numbering per period (5.0s)
+  ✓  209 [chromium] › cp33_export-people.spec.ts:463:7 › export people › export people scenario 3 (10.6s)
+  ✓  208 [chromium] › cp34_bulk-open.spec.ts:492:7 › bulk open › bulk open scenario 3 (11.9s)
+  ✓  210 [chromium] › cp35_numbering-per-period.spec.ts:77:7 › numbering per period › numbering per period scenario 1 (11.9s)
+  ✓  212 [chromium] › cp37_reassign-claim.spec.ts:6:7 › reassign claim › reassign claim (9.5s)
+  ✓  211 [chromium] › cp36_approvals.spec.ts:6:7 › approvals › approvals (11.7s)
+  ✓  213 [chromium] › cp35_numbering-per-period.spec.ts:371:7 › numbering per period › numbering per period scenario 2 (12.3s)
+  ✓  214 [chromium] › cp37_reassign-claim.spec.ts:76:7 › reassign claim › reassign claim scenario 1 (10.5s)
+  ✓  216 [chromium] › cp35_numbering-per-period.spec.ts:641:7 › numbering per period › numbering per period scenario 3 (11.1s)
+  ✓  215 [chromium] › cp36_approvals.spec.ts:99:7 › approvals › approvals scenario 1 (15.0s)
+  ✓  218 [chromium] › cp38_terms-per-grade.spec.ts:6:7 › terms per grade › terms per grade (3.6s)
+  ✓  217 [chromium] › cp37_reassign-claim.spec.ts:287:7 › reassign claim › reassign claim scenario 2 (13.3s)
+  ✓  219 [chromium] › cp36_approvals.spec.ts:338:7 › approvals › approvals scenario 2 (13.5s)
+  ✓  220 [chromium] › cp38_terms-per-grade.spec.ts:61:7 › terms per grade › terms per grade scenario 1 (12.3s)
+  ✓  222 [chromium] › cp36_approvals.spec.ts:632:7 › approvals › approvals scenario 3 (8.7s)
+  ✓  221 [chromium] › cp37_reassign-claim.spec.ts:516:7 › reassign claim › reassign claim scenario 3 (15.0s)
+  ✓  224 [chromium] › cp39_claim-log.spec.ts:6:7 › claim log › claim log (3.3s)
+  ✓  225 [chromium] › cp40_hold-interval.spec.ts:6:7 › hold interval › hold interval (4.9s)
+  ✓  223 [chromium] › cp38_terms-per-grade.spec.ts:281:7 › terms per grade › terms per grade scenario 2 (13.3s)
+  ✓  227 [chromium] › cp40_hold-interval.spec.ts:90:7 › hold interval › hold interval scenario 1 (8.7s)
+  ✓  226 [chromium] › cp39_claim-log.spec.ts:31:7 › claim log › claim log scenario 1 (11.3s)
+  ✓  228 [chromium] › cp38_terms-per-grade.spec.ts:555:7 › terms per grade › terms per grade scenario 3 (14.3s)
+  ✓  230 [chromium] › cp39_claim-log.spec.ts:331:7 › claim log › claim log scenario 2 (6.6s)
+  ✓  231 [chromium] › cp41_header-counters.spec.ts:6:7 › header counters › header counters (4.8s)
+  ✓  229 [chromium] › cp40_hold-interval.spec.ts:389:7 › hold interval › hold interval scenario 2 (14.1s)
+  ✓  232 [chromium] › cp39_claim-log.spec.ts:526:7 › claim log › claim log scenario 3 (7.6s)
+  ✓  235 [chromium] › cp42_rate-end-dates.spec.ts:6:7 › rate end dates › rate end dates (5.6s)
+  ✓  233 [chromium] › cp41_header-counters.spec.ts:110:7 › header counters › header counters scenario 1 (11.5s)
+  ✓  234 [chromium] › cp40_hold-interval.spec.ts:638:7 › hold interval › hold interval scenario 3 (9.6s)
+  ✓  238 [chromium] › cp43_cap.spec.ts:6:7 › cap › cap (5.7s)
+  ✓  236 [chromium] › cp42_rate-end-dates.spec.ts:81:7 › rate end dates › rate end dates scenario 1 (9.6s)
+  ✓  237 [chromium] › cp41_header-counters.spec.ts:370:7 › header counters › header counters scenario 2 (9.4s)
+  ✓  239 [chromium] › cp43_cap.spec.ts:118:7 › cap › cap scenario 1 (10.4s)
+  ✓  241 [chromium] › cp41_header-counters.spec.ts:641:7 › header counters › header counters scenario 3 (8.4s)
+  ✓  243 [chromium] › cp44_rollup-overdue.spec.ts:6:7 › rollup overdue › rollup overdue (4.7s)
+  ✓  240 [chromium] › cp42_rate-end-dates.spec.ts:343:7 › rate end dates › rate end dates scenario 2 (17.5s)
+  ✓  242 [chromium] › cp43_cap.spec.ts:355:7 › cap › cap scenario 2 (12.0s)
+  ✓  244 [chromium] › cp44_rollup-overdue.spec.ts:78:7 › rollup overdue › rollup overdue scenario 1 (11.6s)
+  ✓  245 [chromium] › cp42_rate-end-dates.spec.ts:651:7 › rate end dates › rate end dates scenario 3 (10.5s)
+  ✓  247 [chromium] › cp44_rollup-overdue.spec.ts:273:7 › rollup overdue › rollup overdue scenario 2 (6.7s)
+  ✓  246 [chromium] › cp43_cap.spec.ts:649:7 › cap › cap scenario 3 (11.4s)
+  ✓  248 [chromium] › cp45_bulk-settle.spec.ts:6:7 › bulk settle › bulk settle (5.2s)
+  ✓  249 [chromium] › cp44_rollup-overdue.spec.ts:546:7 › rollup overdue › rollup overdue scenario 3 (9.1s)
+  ✓  250 [chromium] › cp46_re-settle.spec.ts:6:7 › re settle › re settle (9.6s)
+  ✓  251 [chromium] › cp45_bulk-settle.spec.ts:104:7 › bulk settle › bulk settle scenario 1 (13.4s)
+  ✓  252 [chromium] › cp47_person-period-figures.spec.ts:6:7 › person period figures › person period figures (5.9s)
+  ✓  253 [chromium] › cp46_re-settle.spec.ts:112:7 › re settle › re settle scenario 1 (9.8s)
+  ✓  254 [chromium] › cp45_bulk-settle.spec.ts:373:7 › bulk settle › bulk settle scenario 2 (10.0s)
+  ✓  255 [chromium] › cp47_person-period-figures.spec.ts:122:7 › person period figures › person period figures scenario 1 (12.1s)
+  ✓  256 [chromium] › cp46_re-settle.spec.ts:387:7 › re settle › re settle scenario 2 (12.9s)
+  ✓  257 [chromium] › cp45_bulk-settle.spec.ts:550:7 › bulk settle › bulk settle scenario 3 (10.8s)
+  ✓  258 [chromium] › cp47_person-period-figures.spec.ts:464:7 › person period figures › person period figures scenario 2 (13.2s)
+  ✓  259 [chromium] › cp46_re-settle.spec.ts:653:7 › re settle › re settle scenario 3 (13.4s)
+  ✓  261 [chromium] › cp47_person-period-figures.spec.ts:728:7 › person period figures › person period figures scenario 3 (10.5s)
+  ✓  260 [chromium] › cp48_dated-settings.spec.ts:6:7 › dated settings › dated settings (17.0s)
+  ✓  262 [chromium] › cp49_paste-claims.spec.ts:6:7 › paste claims › paste claims (13.8s)
+  ✓  264 [chromium] › cp48_dated-settings.spec.ts:135:7 › dated settings › dated settings scenario 1 (9.4s)
+  ✓  263 [chromium] › cp50_deferred-claims.spec.ts:6:7 › deferred claims › deferred claims (11.9s)
+  ✓  265 [chromium] › cp49_paste-claims.spec.ts:84:7 › paste claims › paste claims scenario 1 (9.6s)
+  ✓  266 [chromium] › cp48_dated-settings.spec.ts:421:7 › dated settings › dated settings scenario 2 (9.2s)
+  ✓  267 [chromium] › cp50_deferred-claims.spec.ts:138:7 › deferred claims › deferred claims scenario 1 (9.1s)
+  ✓  269 [chromium] › cp48_dated-settings.spec.ts:709:7 › dated settings › dated settings scenario 3 (11.6s)
+  ✓  268 [chromium] › cp49_paste-claims.spec.ts:368:7 › paste claims › paste claims scenario 2 (16.0s)
+  ✓  270 [chromium] › cp50_deferred-claims.spec.ts:377:7 › deferred claims › deferred claims scenario 2 (14.7s)
+  ✓  271 [chromium] › cp51_proofs.spec.ts:6:7 › proofs › proofs (13.8s)
+  ✓  272 [chromium] › cp49_paste-claims.spec.ts:709:7 › paste claims › paste claims scenario 3 (14.9s)
+  ✓  273 [chromium] › cp50_deferred-claims.spec.ts:781:7 › deferred claims › deferred claims scenario 3 (14.0s)
+  ✓  274 [chromium] › cp51_proofs.spec.ts:87:7 › proofs › proofs scenario 1 (9.6s)
+  ✓  275 [chromium] › cp52_period-status-as-of-end.spec.ts:6:7 › period status as of end › period status as of end (6.2s)
+  ✓  278 [chromium] › cp52_period-status-as-of-end.spec.ts:127:7 › period status as of end › period status as of end scenario 1 (13.8s)
+  ✓  277 [chromium] › cp51_proofs.spec.ts:349:7 › proofs › proofs scenario 2 (15.4s)
+  ✓  279 [chromium] › cp52_period-status-as-of-end.spec.ts:502:7 › period status as of end › period status as of end scenario 2 (10.5s)
+  ✓  280 [chromium] › cp51_proofs.spec.ts:768:7 › proofs › proofs scenario 3 (12.6s)
+  ✓  281 [chromium] › cp52_period-status-as-of-end.spec.ts:820:7 › period status as of end › period status as of end scenario 3 (10.1s)
+  ✓  283 [chromium] › cp55_auto-close.spec.ts:6:7 › auto close › auto close (4.6s)
+  ✓  276 [chromium] › cp53_permission-matrix.spec.ts:6:7 › permission matrix › permission matrix (48.4s)
+  ✓  284 [chromium] › cp55_auto-close.spec.ts:102:7 › auto close › auto close scenario 1 (14.0s)
+  ✓  285 [chromium] › cp53_permission-matrix.spec.ts:97:7 › permission matrix › permission matrix scenario 1 (11.3s)
+  ✓  282 [chromium] › cp54_viewer-role.spec.ts:6:7 › viewer role › viewer role (34.7s)
+  ✓  287 [chromium] › cp53_permission-matrix.spec.ts:349:7 › permission matrix › permission matrix scenario 2 (19.4s)
+  ✓  288 [chromium] › cp54_viewer-role.spec.ts:78:7 › viewer role › viewer role scenario 1 (13.3s)
+  ✓  290 [chromium] › cp54_viewer-role.spec.ts:297:7 › viewer role › viewer role scenario 2 (11.9s)
+  ✓  286 [chromium] › cp55_auto-close.spec.ts:377:7 › auto close › auto close scenario 2 (38.6s)
+  ✓  291 [chromium] › cp54_viewer-role.spec.ts:639:7 › viewer role › viewer role scenario 3 (10.3s)
+  ✓  293 [chromium] › cp56_late-per-boundary.spec.ts:6:7 › late per boundary › late per boundary (7.7s)
+  ✓  294 [chromium] › cp56_late-per-boundary.spec.ts:86:7 › late per boundary › late per boundary scenario 1 (10.2s)
+  ✓  292 [chromium] › cp55_auto-close.spec.ts:624:7 › auto close › auto close scenario 3 (25.1s)
+  ✓  289 [chromium] › cp53_permission-matrix.spec.ts:692:7 › permission matrix › permission matrix scenario 3 (48.3s)
+  ✓  297 [chromium] › cp58_watch-and-notify.spec.ts:6:7 › watch and notify › watch and notify (7.1s)
+  ✓  296 [chromium] › cp57_split-claim.spec.ts:6:7 › split claim › split claim (15.4s)
+  ✓  295 [chromium] › cp56_late-per-boundary.spec.ts:402:7 › late per boundary › late per boundary scenario 2 (17.9s)
+  ✓  298 [chromium] › cp58_watch-and-notify.spec.ts:96:7 › watch and notify › watch and notify scenario 1 (10.9s)
+  ✓  299 [chromium] › cp57_split-claim.spec.ts:159:7 › split claim › split claim scenario 1 (13.5s)
+  ✓  301 [chromium] › cp58_watch-and-notify.spec.ts:360:7 › watch and notify › watch and notify scenario 2 (14.5s)
+  ✓  302 [chromium] › cp57_split-claim.spec.ts:484:7 › split claim › split claim scenario 2 (11.1s)
+  ✓  300 [chromium] › cp56_late-per-boundary.spec.ts:681:7 › late per boundary › late per boundary scenario 3 (29.2s)
+  ✓  303 [chromium] › cp58_watch-and-notify.spec.ts:717:7 › watch and notify › watch and notify scenario 3 (10.3s)
+  ✓  304 [chromium] › cp57_split-claim.spec.ts:772:7 › split claim › split claim scenario 3 (13.3s)
+  ✓  305 [chromium] › cp59_period-templates.spec.ts:6:7 › period templates › period templates (9.3s)
+  ✓  306 [chromium] › cp60_trimmed-totals.spec.ts:6:7 › trimmed totals › trimmed totals (7.8s)
+  ✓  307 [chromium] › cp61_delegation.spec.ts:6:7 › delegation › delegation (11.9s)
+  ✓  308 [chromium] › cp59_period-templates.spec.ts:106:7 › period templates › period templates scenario 1 (12.3s)
+  ✓  309 [chromium] › cp60_trimmed-totals.spec.ts:179:7 › trimmed totals › trimmed totals scenario 1 (18.7s)
+  ✓  310 [chromium] › cp61_delegation.spec.ts:77:7 › delegation › delegation scenario 1 (15.9s)
+  ✓  311 [chromium] › cp59_period-templates.spec.ts:338:7 › period templates › period templates scenario 2 (14.8s)
+  ✓  312 [chromium] › cp60_trimmed-totals.spec.ts:433:7 › trimmed totals › trimmed totals scenario 2 (13.7s)
+  ✓  313 [chromium] › cp61_delegation.spec.ts:426:7 › delegation › delegation scenario 2 (8.9s)
+  ✓  314 [chromium] › cp59_period-templates.spec.ts:659:7 › period templates › period templates scenario 3 (11.9s)
+  ✓  316 [chromium] › cp61_delegation.spec.ts:689:7 › delegation › delegation scenario 3 (11.4s)
+  ✓  315 [chromium] › cp60_trimmed-totals.spec.ts:759:7 › trimmed totals › trimmed totals scenario 3 (17.3s)
+  ✓  318 [chromium] › cp63_person-terms.spec.ts:6:7 › person terms › person terms (6.3s)
+  ✓  319 [chromium] › cp64_floor-after-late.spec.ts:6:7 › floor after late › floor after late (7.0s)
+  ✓  320 [chromium] › cp63_person-terms.spec.ts:84:7 › person terms › person terms scenario 1 (7.9s)
+  ✓  317 [chromium] › cp62_archive-sheet.spec.ts:6:7 › archive sheet › archive sheet (34.5s)
+  ✓  322 [chromium] › cp63_person-terms.spec.ts:362:7 › person terms › person terms scenario 2 (13.0s)
+  ✓  324 [chromium] › cp63_person-terms.spec.ts:741:7 › person terms › person terms scenario 3 (7.5s)
+  ✓  323 [chromium] › cp62_archive-sheet.spec.ts:74:7 › archive sheet › archive sheet scenario 1 (13.5s)
+  ✓  325 [chromium] › cp65_void-settled.spec.ts:6:7 › void settled › void settled (8.7s)
+  ✓  326 [chromium] › cp62_archive-sheet.spec.ts:361:7 › archive sheet › archive sheet scenario 2 (8.1s)
+  ✓  321 [chromium] › cp64_floor-after-late.spec.ts:101:7 › floor after late › floor after late scenario 1 (42.2s)
+  ✓  328 [chromium] › cp62_archive-sheet.spec.ts:654:7 › archive sheet › archive sheet scenario 3 (14.8s)
+  ✓  329 [chromium] › cp64_floor-after-late.spec.ts:391:7 › floor after late › floor after late scenario 2 (18.7s)
+  ✓  330 [chromium] › cp66_redate-claim.spec.ts:6:7 › redate claim › redate claim (11.7s)
+  ✓  327 [chromium] › cp65_void-settled.spec.ts:99:7 › void settled › void settled scenario 1 (32.0s)
+  ✓  331 [chromium] › cp64_floor-after-late.spec.ts:703:7 › floor after late › floor after late scenario 3 (20.0s)
+  ✓  334 [chromium] › cp67_active-people.spec.ts:6:7 › active people › active people (8.8s)
+  ✓  333 [chromium] › cp65_void-settled.spec.ts:361:7 › void settled › void settled scenario 2 (40.5s)
+  ✓  335 [chromium] › cp67_active-people.spec.ts:121:7 › active people › active people scenario 1 (23.1s)
+  ✓  332 [chromium] › cp66_redate-claim.spec.ts:117:7 › redate claim › redate claim scenario 1 (53.8s)
+  ✓  336 [chromium] › cp65_void-settled.spec.ts:593:7 › void settled › void settled scenario 3 (18.7s)
+  ✓  337 [chromium] › cp67_active-people.spec.ts:525:7 › active people › active people scenario 2 (13.1s)
+  ✓  339 [chromium] › cp68_backing-recent-settled.spec.ts:6:7 › backing recent settled › backing recent settled (6.3s)
+  ✓  338 [chromium] › cp66_redate-claim.spec.ts:296:7 › redate claim › redate claim scenario 2 (14.7s)
+  ✓  340 [chromium] › cp67_active-people.spec.ts:811:7 › active people › active people scenario 3 (18.6s)
+  ✓  341 [chromium] › cp68_backing-recent-settled.spec.ts:98:7 › backing recent settled › backing recent settled scenario 1 (14.3s)
+  ✓  342 [chromium] › cp66_redate-claim.spec.ts:602:7 › redate claim › redate claim scenario 3 (14.4s)
+  ✓  345 [chromium] › cp70_soft-close.spec.ts:6:7 › soft close › soft close (12.2s)
+  ✓  343 [chromium] › cp69_claim-lock.spec.ts:6:7 › claim lock › claim lock (16.5s)
+  ✓  344 [chromium] › cp68_backing-recent-settled.spec.ts:425:7 › backing recent settled › backing recent settled scenario 2 (17.0s)
+  ✓  346 [chromium] › cp70_soft-close.spec.ts:111:7 › soft close › soft close scenario 1 (17.2s)
+  ✓  348 [chromium] › cp68_backing-recent-settled.spec.ts:720:7 › backing recent settled › backing recent settled scenario 3 (15.4s)
+  ✓  347 [chromium] › cp69_claim-lock.spec.ts:68:7 › claim lock › claim lock scenario 1 (16.5s)
+  ✓  350 [chromium] › cp71_cancel-statement.spec.ts:6:7 › cancel statement › cancel statement (11.4s)
+  ✓  351 [chromium] › cp69_claim-lock.spec.ts:396:7 › claim lock › claim lock scenario 2 (17.0s)
+  ✓  349 [chromium] › cp70_soft-close.spec.ts:383:7 › soft close › soft close scenario 2 (21.3s)
+  ✓  352 [chromium] › cp71_cancel-statement.spec.ts:105:7 › cancel statement › cancel statement scenario 1 (13.5s)
+  ✓  353 [chromium] › cp69_claim-lock.spec.ts:774:7 › claim lock › claim lock scenario 3 (12.3s)
+  ✓  356 [chromium] › cp72_retired-leave-totals.spec.ts:6:7 › retired leave totals › retired leave totals (6.2s)
+  ✓  355 [chromium] › cp71_cancel-statement.spec.ts:332:7 › cancel statement › cancel statement scenario 2 (15.9s)
+  ✓  357 [chromium] › cp72_retired-leave-totals.spec.ts:149:7 › retired leave totals › retired leave totals scenario 1 (13.3s)
+  ✓  354 [chromium] › cp70_soft-close.spec.ts:732:7 › soft close › soft close scenario 3 (30.3s)
+  ✓  358 [chromium] › cp71_cancel-statement.spec.ts:697:7 › cancel statement › cancel statement scenario 3 (17.8s)
+  ✓  360 [chromium] › cp73_statement-as-of.spec.ts:6:7 › statement as of › statement as of (22.9s)
+  ✓  359 [chromium] › cp72_retired-leave-totals.spec.ts:421:7 › retired leave totals › retired leave totals scenario 2 (43.1s)
+  ✓  362 [chromium] › cp73_statement-as-of.spec.ts:246:7 › statement as of › statement as of scenario 1 (22.1s)
+  ✓  361 [chromium] › cp74_as-of-view.spec.ts:6:7 › as of view › as of view (57.6s)
+  ✘  364 [chromium] › cp73_statement-as-of.spec.ts:457:7 › statement as of › statement as of scenario 2 (23.1s)
+  ✓  363 [chromium] › cp72_retired-leave-totals.spec.ts:622:7 › retired leave totals › retired leave totals scenario 3 (27.9s)
+  ✓  366 [chromium] › cp75_bulk-grade.spec.ts:6:7 › bulk grade › bulk grade (5.2s)
+  ✓  368 [chromium] › cp75_bulk-grade.spec.ts:101:7 › bulk grade › bulk grade scenario 1 (13.0s)
+  ✓  367 [chromium] › cp73_statement-as-of.spec.ts:829:7 › statement as of › statement as of scenario 3 (17.9s)
+  ✓  370 [chromium] › cp76_snapshots.spec.ts:6:7 › snapshots › snapshots (9.2s)
+  ✓  365 [chromium] › cp74_as-of-view.spec.ts:277:7 › as of view › as of view scenario 1 (37.4s)
+  ✓  369 [chromium] › cp75_bulk-grade.spec.ts:366:7 › bulk grade › bulk grade scenario 2 (23.7s)
+  ✓  372 [chromium] › cp74_as-of-view.spec.ts:702:7 › as of view › as of view scenario 2 (15.5s)
+  ✓  371 [chromium] › cp76_snapshots.spec.ts:87:7 › snapshots › snapshots scenario 1 (23.2s)
+  ✘  375 [chromium] › cp76_snapshots.spec.ts:429:7 › snapshots › snapshots scenario 2 (18.7s)
+  ✘  373 [chromium] › cp75_bulk-grade.spec.ts:686:7 › bulk grade › bulk grade scenario 3 (47.9s)
+  ✘  374 [chromium] › cp74_as-of-view.spec.ts:1050:7 › as of view › as of view scenario 3 (41.7s)
+  ✓  378 [chromium] › cp78_age-buckets.spec.ts:6:7 › age buckets › age buckets (9.2s)
+  ✓  377 [chromium] › cp77_note-required.spec.ts:6:7 › note required › note required (15.7s)
+  ✘  376 [chromium] › cp76_snapshots.spec.ts:819:7 › snapshots › snapshots scenario 3 (46.9s)
+  ✓  381 [chromium] › cp79_entry-date.spec.ts:6:7 › entry date › entry date (13.3s)
+  ✓  380 [chromium] › cp77_note-required.spec.ts:72:7 › note required › note required scenario 1 (29.9s)
+  ✓  383 [chromium] › cp77_note-required.spec.ts:441:7 › note required › note required scenario 2 (9.0s)
+  ✓  379 [chromium] › cp78_age-buckets.spec.ts:84:7 › age buckets › age buckets scenario 1 (1.0m)
+  ✘  384 [chromium] › cp77_note-required.spec.ts:674:7 › note required › note required scenario 3 (20.4s)
+  ✓  386 [chromium] › cp80_period-by-due-by.spec.ts:6:7 › period by due by › period by due by (6.8s)
+  ✓  382 [chromium] › cp79_entry-date.spec.ts:99:7 › entry date › entry date scenario 1 (47.4s)
+  ✓  385 [chromium] › cp78_age-buckets.spec.ts:608:7 › age buckets › age buckets scenario 2 (22.0s)
+  ✓  388 [chromium] › cp79_entry-date.spec.ts:362:7 › entry date › entry date scenario 2 (8.0s)
+  ✓  387 [chromium] › cp80_period-by-due-by.spec.ts:164:7 › period by due by › period by due by scenario 1 (27.5s)
+  ✓  389 [chromium] › cp78_age-buckets.spec.ts:879:7 › age buckets › age buckets scenario 3 (26.2s)
+  ✓  391 [chromium] › cp80_period-by-due-by.spec.ts:710:7 › period by due by › period by due by scenario 2 (22.0s)
+  ✓  390 [chromium] › cp79_entry-date.spec.ts:704:7 › entry date › entry date scenario 3 (37.8s)
+  ✓  392 [chromium] › cp81_remind.spec.ts:6:7 › remind › remind (19.4s)
+  ✓  394 [chromium] › cp82_settled-and-open-totals.spec.ts:6:7 › settled and open totals › settled and open totals (4.7s)
+  ✓  393 [chromium] › cp80_period-by-due-by.spec.ts:1121:7 › period by due by › period by due by scenario 3 (20.2s)
+  ✘  395 [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 (13.8s)
+  ✓  396 [chromium] › cp82_settled-and-open-totals.spec.ts:113:7 › settled and open totals › settled and open totals scenario 1 (18.3s)
+  ✓  397 [chromium] › cp83_holidays.spec.ts:6:7 › holidays › holidays (6.3s)
+  ✓  398 [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 (20.6s)
+  ✘  399 [chromium] › cp82_settled-and-open-totals.spec.ts:507:7 › settled and open totals › settled and open totals scenario 2 (19.4s)
+  ✓  400 [chromium] › cp83_holidays.spec.ts:91:7 › holidays › holidays scenario 1 (22.8s)
+  ✓  401 [chromium] › cp81_remind.spec.ts:826:7 › remind › remind scenario 3 (14.8s)
+  ✓  404 [chromium] › cp84_business-day-terms.spec.ts:6:7 › business day terms › business day terms (4.8s)
+  ✓  403 [chromium] › cp83_holidays.spec.ts:591:7 › holidays › holidays scenario 2 (23.2s)
+  ✓  406 [chromium] › cp83_holidays.spec.ts:1053:7 › holidays › holidays scenario 3 (29.4s)
+  ✓  402 [chromium] › cp82_settled-and-open-totals.spec.ts:1018:7 › settled and open totals › settled and open totals scenario 3 (59.1s)
+  ✓  405 [chromium] › cp84_business-day-terms.spec.ts:127:7 › business day terms › business day terms scenario 1 (48.4s)
+  ✓  407 [chromium] › cp85_grace-per-grade.spec.ts:6:7 › grace per grade › grace per grade (10.4s)
+  ✓  408 [chromium] › cp86_inline-amount.spec.ts:6:7 › inline amount › inline amount (15.2s)
+  ✓  409 [chromium] › cp84_business-day-terms.spec.ts:493:7 › business day terms › business day terms scenario 2 (13.4s)
+  ✓  410 [chromium] › cp85_grace-per-grade.spec.ts:137:7 › grace per grade › grace per grade scenario 1 (16.5s)
+  ✓  411 [chromium] › cp86_inline-amount.spec.ts:75:7 › inline amount › inline amount scenario 1 (13.9s)
+  ✓  412 [chromium] › cp84_business-day-terms.spec.ts:882:7 › business day terms › business day terms scenario 3 (29.3s)
+  ✘  414 [chromium] › cp86_inline-amount.spec.ts:369:7 › inline amount › inline amount scenario 2 (21.6s)
+  ✓  413 [chromium] › cp85_grace-per-grade.spec.ts:451:7 › grace per grade › grace per grade scenario 2 (30.5s)
+  ✓  415 [chromium] › cp87_external-reference.spec.ts:6:7 › external reference › external reference (10.0s)
+  ✓  418 [chromium] › cp87_external-reference.spec.ts:77:7 › external reference › external reference scenario 1 (20.0s)
+  ✘  419 [chromium] › cp87_external-reference.spec.ts:364:7 › external reference › external reference scenario 2 (10.1s)
+  ✘  417 [chromium] › cp85_grace-per-grade.spec.ts:932:7 › grace per grade › grace per grade scenario 3 (55.7s)
+  ✘  416 [chromium] › cp86_inline-amount.spec.ts:666:7 › inline amount › inline amount scenario 3 (1.0m)
+  ✓  421 [chromium] › cp88_compound-late-charge.spec.ts:6:7 › compound late charge › compound late charge (9.9s)
+  ✓  422 [chromium] › cp89_claim-tags.spec.ts:6:7 › claim tags › claim tags (7.5s)
+  ✓  420 [chromium] › cp87_external-reference.spec.ts:785:7 › external reference › external reference scenario 3 (49.1s)
+  ✓  424 [chromium] › cp89_claim-tags.spec.ts:105:7 › claim tags › claim tags scenario 1 (17.8s)
+  ✓  425 [chromium] › cp90_void-reasons.spec.ts:6:7 › void reasons › void reasons (14.7s)
+  ✓  423 [chromium] › cp88_compound-late-charge.spec.ts:98:7 › compound late charge › compound late charge scenario 1 (37.9s)
+  ✓  426 [chromium] › cp89_claim-tags.spec.ts:371:7 › claim tags › claim tags scenario 2 (29.2s)
+  ✓  429 [chromium] › cp89_claim-tags.spec.ts:715:7 › claim tags › claim tags scenario 3 (11.4s)
+  ✓  427 [chromium] › cp90_void-reasons.spec.ts:101:7 › void reasons › void reasons scenario 1 (31.8s)
+  ✘  430 [chromium] › cp91_claim-comments.spec.ts:6:7 › claim comments › claim comments (8.7s)
+  ✓  428 [chromium] › cp88_compound-late-charge.spec.ts:593:7 › compound late charge › compound late charge scenario 2 (34.6s)
+  ✓  432 [chromium] › cp91_claim-comments.spec.ts:50:7 › claim comments › claim comments scenario 1 (12.5s)
+  ✓  431 [chromium] › cp90_void-reasons.spec.ts:338:7 › void reasons › void reasons scenario 2 (20.4s)
+  ✘  435 [chromium] › cp90_void-reasons.spec.ts:684:7 › void reasons › void reasons scenario 3 (15.1s)
+  ✓  434 [chromium] › cp91_claim-comments.spec.ts:344:7 › claim comments › claim comments scenario 2 (28.0s)
+  ✓  436 [chromium] › cp92_four-eyes-editor.spec.ts:6:7 › four eyes editor › four eyes editor (17.7s)
+  ✓  433 [chromium] › cp88_compound-late-charge.spec.ts:965:7 › compound late charge › compound late charge scenario 3 (49.0s)
+  ✓  439 [chromium] › cp93_bulk-reassign.spec.ts:6:7 › bulk reassign › bulk reassign (13.0s)
+  ✓  437 [chromium] › cp91_claim-comments.spec.ts:816:7 › claim comments › claim comments scenario 3 (32.7s)
+  ✓  438 [chromium] › cp92_four-eyes-editor.spec.ts:78:7 › four eyes editor › four eyes editor scenario 1 (34.9s)
+  ✓  440 [chromium] › cp93_bulk-reassign.spec.ts:99:7 › bulk reassign › bulk reassign scenario 1 (24.1s)
+  ✓  441 [chromium] › cp94_proof-threshold-per-grade.spec.ts:6:7 › proof threshold per grade › proof threshold per grade (23.7s)
+  ✓  443 [chromium] › cp93_bulk-reassign.spec.ts:380:7 › bulk reassign › bulk reassign scenario 2 (16.8s)
+  ✓  442 [chromium] › cp92_four-eyes-editor.spec.ts:439:7 › four eyes editor › four eyes editor scenario 2 (28.4s)
+  ✓  444 [chromium] › cp94_proof-threshold-per-grade.spec.ts:87:7 › proof threshold per grade › proof threshold per grade scenario 1 (27.0s)
+  ✓  445 [chromium] › cp93_bulk-reassign.spec.ts:711:7 › bulk reassign › bulk reassign scenario 3 (18.9s)
+  ✓  446 [chromium] › cp92_four-eyes-editor.spec.ts:910:7 › four eyes editor › four eyes editor scenario 3 (17.4s)
+  ✓  448 [chromium] › cp95_rate-preview.spec.ts:6:7 › rate preview › rate preview (10.6s)
+  ✓  449 [chromium] › cp96_holidays-redate.spec.ts:6:7 › holidays redate › holidays redate (6.4s)
+  ✓  447 [chromium] › cp94_proof-threshold-per-grade.spec.ts:591:7 › proof threshold per grade › proof threshold per grade scenario 2 (46.6s)
+  ✘  452 [chromium] › cp94_proof-threshold-per-grade.spec.ts:913:7 › proof threshold per grade › proof threshold per grade scenario 3 (11.7s)
+  ✘  451 [chromium] › cp96_holidays-redate.spec.ts:100:7 › holidays redate › holidays redate scenario 1 (1.1m)
+  ✘  450 [chromium] › cp95_rate-preview.spec.ts:83:7 › rate preview › rate preview scenario 1 (1.1m)
+  ✓  453 [chromium] › cp97_monthly-totals.spec.ts:6:7 › monthly totals › monthly totals (29.4s)
+  ✘  455 [chromium] › cp95_rate-preview.spec.ts:537:7 › rate preview › rate preview scenario 2 (17.6s)
+  ✓  454 [chromium] › cp96_holidays-redate.spec.ts:562:7 › holidays redate › holidays redate scenario 2 (31.1s)
+  ✓  456 [chromium] › cp97_monthly-totals.spec.ts:99:7 › monthly totals › monthly totals scenario 1 (30.7s)
+  ✓  459 [chromium] › cp97_monthly-totals.spec.ts:542:7 › monthly totals › monthly totals scenario 2 (17.7s)
+  ✓  458 [chromium] › cp96_holidays-redate.spec.ts:892:7 › holidays redate › holidays redate scenario 3 (31.4s)
+  ✓  457 [chromium] › cp95_rate-preview.spec.ts:837:7 › rate preview › rate preview scenario 3 (51.7s)
+  ✓  461 [chromium] › cp98_settle-batches.spec.ts:6:7 › settle batches › settle batches (10.5s)
+  ✓  462 [chromium] › cp99_person-contact.spec.ts:6:7 › person contact › person contact (12.9s)
+  ✓  460 [chromium] › cp97_monthly-totals.spec.ts:738:7 › monthly totals › monthly totals scenario 3 (32.9s)
+  ✓  463 [chromium] › cp98_settle-batches.spec.ts:107:7 › settle batches › settle batches scenario 1 (19.1s)
+  ✓  464 [chromium] › cp99_person-contact.spec.ts:57:7 › person contact › person contact scenario 1 (35.6s)
+  ✓  465 [chromium] › cp98_settle-batches.spec.ts:421:7 › settle batches › settle batches scenario 2 (44.6s)
+  ✘  466 [chromium] › cp99_person-contact.spec.ts:928:7 › person contact › person contact scenario 2 (25.3s)
+  ✓  467 [chromium] › cp98_settle-batches.spec.ts:776:7 › settle batches › settle batches scenario 3 (16.6s)
+  ✓  468 [chromium] › cp99_person-contact.spec.ts:1360:7 › person contact › person contact scenario 3 (18.1s)
+
+
+  1) [chromium] › cp111_transfer-person.spec.ts:889:7 › transfer person › transfer person scenario 3 
+
+    TimeoutError: locator.click: Timeout 30000ms exceeded.
+    Call log:
+      [2m- waiting for getByTestId('sheet-load')[22m
+    [2m  -   locator resolved to <button disabled type="submit" data-testid="sheet-load">Load</button>[22m
+    [2m  - attempting click action[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #1[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #2[22m
+    [2m  -   waiting 20ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #3[22m
+    [2m  -   waiting 100ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #4[22m
+    [2m  -   waiting 100ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #5[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #6[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #7[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #8[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #9[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #10[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #11[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #12[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #13[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #14[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #15[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #16[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #17[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #18[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #19[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #20[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #21[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #22[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #23[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #24[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #25[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #26[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #27[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #28[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #29[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #30[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #31[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #32[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #33[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #34[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #35[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #36[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #37[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #38[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #39[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #40[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #41[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #42[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #43[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #44[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #45[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #46[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #47[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #48[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #49[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #50[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #51[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #52[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #53[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #54[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #55[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #56[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #57[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #58[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #59[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #60[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #61[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #62[22m
+    [2m  -   waiting 500ms[22m
+
+
+       at ../support/ui.ts:214
+
+      212 | export async function loadSheet(page: Page, sheet: string): Promise<void> {
+      213 |   await page.getByTestId('sheet-id-input').fill(sheet);
+    > 214 |   await page.getByTestId('sheet-load').click();
+          |                                        ^
+      215 |   await expect(page.getByTestId('sheet-current-id')).toHaveText(sheet, { timeout: LOAD_WAIT });
+      216 | }
+      217 |
+
+        at loadSheet (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:214:40)
+        at Object.refresh (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:236:3)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp111_transfer-person.spec.ts:962:5
+
+  2) [chromium] › cp112_uniqueness-across-tree.spec.ts:532:7 › uniqueness across tree › uniqueness across tree scenario 2 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('consolidated-people-count')
+    Expected string: [32m"1"[39m
+    Received string: [31m"0"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('consolidated-people-count')[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+    [2m  -   locator resolved to <strong data-testid="consolidated-people-count">0</strong>[22m
+    [2m  -   unexpected value "0"[22m
+
+
+      619 |     await expect(pg_wes.getByTestId("sheet-asof")).toHaveText("2026-03-28");
+      620 |     await expect(pg_wes.getByTestId("sheet-parent")).toHaveText("");
+    > 621 |     await expect(pg_wes.getByTestId("consolidated-people-count")).toHaveText("1");
+          |                                                                   ^
+      622 |     await expect(pg_wes.getByTestId("consolidated-due-total")).toHaveText("0.00");
+      623 |     await expect(pg_wes.getByTestId("consolidated-overdue-total")).toHaveText("0.00");
+      624 |     await expect(pg_wes.getByTestId("rollup-claimed-total")).toHaveText("0.00");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp112_uniqueness-across-tree.spec.ts:621:67
+
+  3) [chromium] › cp113_import-people.spec.ts:89:7 › import people › import people scenario 1 ──────
+
+    Error: quick add: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at Object.quickAdd (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1140:14)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp113_import-people.spec.ts:190:29
+
+  4) [chromium] › cp12_half-even.spec.ts:336:7 › half even › half even scenario 3 ──────────────────
+
+    Error: edit claim: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at Object.editClaim (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:803:14)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp12_half-even.spec.ts:350:12
+
+  5) [chromium] › cp32_rounding-policy-date.spec.ts:617:7 › rounding policy date › rounding policy date scenario 3 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('person-row-529').getByTestId('person-due-total')
+    Expected string: [32m"[7m2[27m.00"[39m
+    Received string: [31m"[7m0[27m.00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('person-row-529').getByTestId('person-due-total')[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">0.00</td>[22m
+    [2m  -   unexpected value "0.00"[22m
+
+
+      659 |     await ui.refresh(pg_vic);
+      660 |     await expect(pg_vic.getByTestId("person-row-" + p_ada).getByTestId("person-claimed")).toHaveText("20.00");
+    > 661 |     await expect(pg_vic.getByTestId("person-row-" + p_ada).getByTestId("person-due-total")).toHaveText("2.00");
+          |                                                                                             ^
+      662 |     await expect(pg_vic.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-due")).toHaveText("-0.10");
+      663 |     await expect(pg_vic.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-status")).toHaveText("DRAFT");
+      664 |     await expect(pg_vic.getByTestId("claim-row-" + c_ada_1).getByTestId("claim-stated")).toHaveText("no");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp32_rounding-policy-date.spec.ts:661:93
+
+  6) [chromium] › cp73_statement-as-of.spec.ts:457:7 › statement as of › statement as of scenario 2 
+
+    Error: edit claim: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at Object.editClaim (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:803:14)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp73_statement-as-of.spec.ts:542:12
+
+  7) [chromium] › cp74_as-of-view.spec.ts:1050:7 › as of view › as of view scenario 3 ──────────────
+
+    Error: [31mTimed out 30000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('sheet-asof')
+    Expected string: [32m"2026-03-05"[39m
+    Received string: [31m""[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 30000ms[22m
+    [2m  - waiting for getByTestId('sheet-asof')[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof"></strong>[22m
+    [2m  -   unexpected value ""[22m
+
+
+       at ../support/ui.ts:281
+
+      279 |   await page.getByTestId('asof-date').fill(date);
+      280 |   await page.getByTestId('asof-set').click();
+    > 281 |   await expect(page.getByTestId('sheet-asof')).toHaveText(date, { timeout: LOAD_WAIT });
+          |                                                ^
+      282 | }
+      283 |
+      284 | export async function clearAsOf(page: Page): Promise<void> {
+
+        at Object.setAsOf (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:281:48)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp74_as-of-view.spec.ts:1132:5
+
+  8) [chromium] › cp75_bulk-grade.spec.ts:686:7 › bulk grade › bulk grade scenario 3 ───────────────
+
+    TimeoutError: locator.click: Timeout 30000ms exceeded.
+    Call log:
+      [2m- waiting for getByTestId('sheet-load')[22m
+    [2m  -   locator resolved to <button disabled type="submit" data-testid="sheet-load">Load</button>[22m
+    [2m  - attempting click action[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #1[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #2[22m
+    [2m  -   waiting 20ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #3[22m
+    [2m  -   waiting 100ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #4[22m
+    [2m  -   waiting 100ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #5[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #6[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #7[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #8[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #9[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #10[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #11[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #12[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #13[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #14[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #15[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #16[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #17[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #18[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #19[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #20[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #21[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #22[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #23[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #24[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #25[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #26[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #27[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #28[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #29[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #30[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #31[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #32[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #33[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #34[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #35[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #36[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #37[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #38[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #39[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #40[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #41[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #42[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #43[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #44[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #45[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #46[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #47[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #48[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #49[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #50[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #51[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #52[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #53[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #54[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #55[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #56[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #57[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #58[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #59[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #60[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #61[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #62[22m
+    [2m  -   waiting 500ms[22m
+
+
+       at ../support/ui.ts:214
+
+      212 | export async function loadSheet(page: Page, sheet: string): Promise<void> {
+      213 |   await page.getByTestId('sheet-id-input').fill(sheet);
+    > 214 |   await page.getByTestId('sheet-load').click();
+          |                                        ^
+      215 |   await expect(page.getByTestId('sheet-current-id')).toHaveText(sheet, { timeout: LOAD_WAIT });
+      216 | }
+      217 |
+
+        at loadSheet (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:214:40)
+        at Object.refresh (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:236:3)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp75_bulk-grade.spec.ts:774:5
+
+  9) [chromium] › cp76_snapshots.spec.ts:429:7 › snapshots › snapshots scenario 2 ──────────────────
+
+    Error: watch: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp76_snapshots.spec.ts:508:12
+
+  10) [chromium] › cp76_snapshots.spec.ts:819:7 › snapshots › snapshots scenario 3 ─────────────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('person-row-947').getByTestId('person-due-total')
+    Expected string: [32m"[7m0[27m.00"[39m
+    Received string: [31m"[7m2[27m.00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('person-row-947').getByTestId('person-due-total')[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+
+
+      920 |     await expect(pg_uma.getByTestId("claim-row-" + c_ben_0).getByTestId("claim-stated")).toHaveText("no");
+      921 |     await expect(pg_uma.getByTestId("person-row-" + p_ada).getByTestId("person-claimed")).toHaveText("20.00");
+    > 922 |     await expect(pg_uma.getByTestId("person-row-" + p_ada).getByTestId("person-due-total")).toHaveText("0.00");
+          |                                                                                             ^
+      923 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_2).getByTestId("claim-due")).toHaveText("2.50");
+      924 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_2).getByTestId("claim-status")).toHaveText("DRAFT");
+      925 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_2).getByTestId("claim-stated")).toHaveText("no");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp76_snapshots.spec.ts:922:93
+
+  11) [chromium] › cp77_note-required.spec.ts:674:7 › note required › note required scenario 3 ─────
+
+    Error: edit claim: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at Object.editClaim (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:803:14)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp77_note-required.spec.ts:731:12
+
+  12) [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 ───────────────────────────
+
+    Error: audit line 28
+      expected: SETTING_CHANGED sheet=smxpsk6qupo9x by=uma key=policy-date value=2026-03-05
+      actual:   CLAIM_VOIDED sheet=smxpsk6qupo9x by=uma person=Ben amount=10.25 date=2026-03-10
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       at ../support/ui.ts:1613
+
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+    > 1613 |     expect(ok, `audit line ${i + 1}\n  expected: ${e}\n  actual:   ${line}`).toBe(true);
+           |                                                                              ^
+      1614 |   });
+      1615 | }
+      1616 |
+
+        at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1613:78)
+        at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1610:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp81_remind.spec.ts:400:14
+
+  13) [chromium] › cp82_settled-and-open-totals.spec.ts:507:7 › settled and open totals › settled and open totals scenario 2 
+
+    Error: edit claim: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at Object.editClaim (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:803:14)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp82_settled-and-open-totals.spec.ts:604:12
+
+  14) [chromium] › cp85_grace-per-grade.spec.ts:932:7 › grace per grade › grace per grade scenario 3 
+
+    TimeoutError: locator.click: Timeout 30000ms exceeded.
+    Call log:
+      [2m- waiting for getByTestId('sheet-load')[22m
+    [2m  -   locator resolved to <button disabled type="submit" data-testid="sheet-load">Load</button>[22m
+    [2m  - attempting click action[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #1[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #2[22m
+    [2m  -   waiting 20ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #3[22m
+    [2m  -   waiting 100ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #4[22m
+    [2m  -   waiting 100ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #5[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #6[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #7[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #8[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #9[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #10[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #11[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #12[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #13[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #14[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #15[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #16[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #17[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #18[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #19[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #20[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #21[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #22[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #23[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #24[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #25[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #26[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #27[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #28[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #29[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #30[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #31[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #32[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #33[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #34[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #35[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #36[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #37[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #38[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #39[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #40[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #41[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #42[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #43[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #44[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #45[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #46[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #47[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #48[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #49[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #50[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #51[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #52[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #53[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #54[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #55[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #56[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #57[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #58[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #59[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #60[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #61[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #62[22m
+    [2m  -   waiting 500ms[22m
+
+
+       at ../support/ui.ts:214
+
+      212 | export async function loadSheet(page: Page, sheet: string): Promise<void> {
+      213 |   await page.getByTestId('sheet-id-input').fill(sheet);
+    > 214 |   await page.getByTestId('sheet-load').click();
+          |                                        ^
+      215 |   await expect(page.getByTestId('sheet-current-id')).toHaveText(sheet, { timeout: LOAD_WAIT });
+      216 | }
+      217 |
+
+        at loadSheet (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:214:40)
+        at Object.refresh (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:236:3)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp85_grace-per-grade.spec.ts:1028:5
+
+  15) [chromium] › cp86_inline-amount.spec.ts:369:7 › inline amount › inline amount scenario 2 ─────
+
+    Error: edit claim: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at Object.editClaim (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:803:14)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp86_inline-amount.spec.ts:457:12
+
+  16) [chromium] › cp86_inline-amount.spec.ts:666:7 › inline amount › inline amount scenario 3 ─────
+
+    Error: [31mTimed out 30000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('sheet-asof')
+    Expected string: [32m""[39m
+    Received string: [31m"2026-02-25"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 30000ms[22m
+    [2m  - waiting for getByTestId('sheet-asof')[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-02-25</strong>[22m
+    [2m  -   unexpected value "2026-02-25"[22m
+
+
+       at ../support/ui.ts:286
+
+      284 | export async function clearAsOf(page: Page): Promise<void> {
+      285 |   await page.getByTestId('asof-clear').click();
+    > 286 |   await expect(page.getByTestId('sheet-asof')).toHaveText('', { timeout: LOAD_WAIT });
+          |                                                ^
+      287 | }
+      288 |
+      289 | // ---- people ----------------------------------------------------------------------------------
+
+        at Object.clearAsOf (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:286:48)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp86_inline-amount.spec.ts:879:5
+
+  17) [chromium] › cp87_external-reference.spec.ts:364:7 › external reference › external reference scenario 2 
+
+    Error: [31mTimed out 8000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('setting-terms-current')
+    Expected string: [32m"30"[39m
+    Received string: [31m"14"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 8000ms[22m
+    [2m  - waiting for getByTestId('setting-terms-current')[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+    [2m  -   locator resolved to <span data-testid="setting-terms-current">14</span>[22m
+    [2m  -   unexpected value "14"[22m
+
+
+       at ../support/ui.ts:1195
+
+      1193 |   await setField(page, `setting-${key}-from`, undefined);    // undated: from the sheet's today
+      1194 |   await page.getByTestId('settings-save').click();
+    > 1195 |   await expect(page.getByTestId(`setting-${key}-current`)).toHaveText(value, { timeout: WAIT });
+           |                                                            ^
+      1196 | }
+      1197 |
+      1198 | /** Save a setting where the screen may refuse it: true when the value in force shows it. */
+
+        at Object.setSetting (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1195:60)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp87_external-reference.spec.ts:371:5
+
+  18) [chromium] › cp90_void-reasons.spec.ts:684:7 › void reasons › void reasons scenario 3 ────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      772 |     await ui.showRetired(pg_vic, true);
+      773 |     await ui.setToday(pg_vic, "2026-05-11");
+    > 774 |     expect(await ui.editClaim(pg_vic, c_cam_1, {"date": "2026-03-05"})).toBe(true);
+          |                                                                         ^
+      775 |     await ui.refresh(pg_vic);
+      776 |     await expect(pg_vic.getByTestId("sheet-archived")).toHaveText("no");
+      777 |     await expect(pg_vic.getByTestId("sheet-asof")).toHaveText("");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp90_void-reasons.spec.ts:774:73
+
+  19) [chromium] › cp91_claim-comments.spec.ts:6:7 › claim comments › claim comments ───────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      21 |     expect(await ui.addComment(pg_vic, c_ada_0, "second")).toBe(true);
+      22 |     const pg_wes = await ui.userPage(browser, "wes", sheet);
+    > 23 |     expect(await ui.addComment(pg_wes, c_ada_0, "nope")).toBe(false);
+         |                                                          ^
+      24 |     await ui.refresh(pg_vic);
+      25 |     expect(await ui.claimAction(pg_vic, c_ada_0, "settle")).toBe(true);
+      26 |     expect(await ui.addComment(pg_vic, c_ada_0, "paid")).toBe(true);
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp91_claim-comments.spec.ts:23:58
+
+  20) [chromium] › cp94_proof-threshold-per-grade.spec.ts:913:7 › proof threshold per grade › proof threshold per grade scenario 3 
+
+    Error: set role: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp94_proof-threshold-per-grade.spec.ts:922:12
+
+  21) [chromium] › cp95_rate-preview.spec.ts:83:7 › rate preview › rate preview scenario 1 ─────────
+
+    TimeoutError: locator.click: Timeout 30000ms exceeded.
+    Call log:
+      [2m- waiting for getByTestId('sheet-load')[22m
+    [2m  -   locator resolved to <button disabled type="submit" data-testid="sheet-load">Load</button>[22m
+    [2m  - attempting click action[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #1[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #2[22m
+    [2m  -   waiting 20ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #3[22m
+    [2m  -   waiting 100ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #4[22m
+    [2m  -   waiting 100ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #5[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #6[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #7[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #8[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #9[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #10[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #11[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #12[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #13[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #14[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #15[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #16[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #17[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #18[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #19[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #20[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #21[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #22[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #23[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #24[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #25[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #26[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #27[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #28[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #29[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #30[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #31[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #32[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #33[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #34[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #35[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #36[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #37[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #38[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #39[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #40[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #41[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #42[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #43[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #44[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #45[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #46[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #47[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #48[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #49[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #50[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #51[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #52[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #53[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #54[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #55[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #56[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #57[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #58[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #59[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #60[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #61[22m
+    [2m  -   waiting 500ms[22m
+    [2m  -   waiting for element to be visible, enabled and stable[22m
+    [2m  -   element is not enabled[22m
+    [2m  - retrying click action, attempt #62[22m
+    [2m  -   waiting 500ms[22m
+
+
+       at ../support/ui.ts:214
+
+      212 | export async function loadSheet(page: Page, sheet: string): Promise<void> {
+      213 |   await page.getByTestId('sheet-id-input').fill(sheet);
+    > 214 |   await page.getByTestId('sheet-load').click();
+          |                                        ^
+      215 |   await expect(page.getByTestId('sheet-current-id')).toHaveText(sheet, { timeout: LOAD_WAIT });
+      216 | }
+      217 |
+
+        at loadSheet (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:214:40)
+        at Object.refresh (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:236:3)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp95_rate-preview.spec.ts:187:5
+
+  22) [chromium] › cp95_rate-preview.spec.ts:537:7 › rate preview › rate preview scenario 2 ────────
+
+    Error: inline amount: neither a result nor an error appeared within 8000ms
+
+       at ../support/ui.ts:136
+
+      134 |   if (await done()) return true;
+      135 |   if (await error.isVisible().catch(() => false)) return false;
+    > 136 |   throw new Error(`${what}: neither a result nor an error appeared within ${WAIT}ms`);
+          |         ^
+      137 | }
+      138 |
+      139 | async function sleep(ms: number): Promise<void> {
+
+        at until (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:136:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp95_rate-preview.spec.ts:567:12
+
+  23) [chromium] › cp96_holidays-redate.spec.ts:100:7 › holidays redate › holidays redate scenario 1 
+
+    Error: [31mTimed out 30000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('sheet-asof')
+    Expected string: [32m""[39m
+    Received string: [31m"2026-03-09"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 30000ms[22m
+    [2m  - waiting for getByTestId('sheet-asof')[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+    [2m  -   locator resolved to <strong data-testid="sheet-asof">2026-03-09</strong>[22m
+    [2m  -   unexpected value "2026-03-09"[22m
+
+
+       at ../support/ui.ts:286
+
+      284 | export async function clearAsOf(page: Page): Promise<void> {
+      285 |   await page.getByTestId('asof-clear').click();
+    > 286 |   await expect(page.getByTestId('sheet-asof')).toHaveText('', { timeout: LOAD_WAIT });
+          |                                                ^
+      287 | }
+      288 |
+      289 | // ---- people ----------------------------------------------------------------------------------
+
+        at Object.clearAsOf (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:286:48)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp96_holidays-redate.spec.ts:275:5
+
+  24) [chromium] › cp99_person-contact.spec.ts:928:7 › person contact › person contact scenario 2 ──
+
+    Error: audit line 20
+      expected: SETTING_CHANGED sheet=smxpsxblujzql by=uma key=proof-threshold value=1.00
+      actual:   CLAIM_ADDED sheet=smxpsxblujzql by=uma person=Ada amount=10.35 date=2026-03-09 ref=r-1
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       at ../support/ui.ts:1613
+
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+    > 1613 |     expect(ok, `audit line ${i + 1}\n  expected: ${e}\n  actual:   ${line}`).toBe(true);
+           |                                                                              ^
+      1614 |   });
+      1615 | }
+      1616 |
+
+        at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1613:78)
+        at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1610:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp99_person-contact.spec.ts:1085:14
+
+  Slow test file: [chromium] › cp74_as-of-view.spec.ts (2.5m)
+  Slow test file: [chromium] › cp88_compound-late-charge.spec.ts (2.2m)
+  Slow test file: [chromium] › cp53_permission-matrix.spec.ts (2.1m)
+  Slow test file: [chromium] › cp117_list-positions.spec.ts (2.1m)
+  Slow test file: [chromium] › cp115_nested-pools.spec.ts (2.1m)
+  Consider splitting slow test files to speed up parallel execution
+  24 failed
+    [chromium] › cp111_transfer-person.spec.ts:889:7 › transfer person › transfer person scenario 3 
+    [chromium] › cp112_uniqueness-across-tree.spec.ts:532:7 › uniqueness across tree › uniqueness across tree scenario 2 
+    [chromium] › cp113_import-people.spec.ts:89:7 › import people › import people scenario 1 ───────
+    [chromium] › cp12_half-even.spec.ts:336:7 › half even › half even scenario 3 ───────────────────
+    [chromium] › cp32_rounding-policy-date.spec.ts:617:7 › rounding policy date › rounding policy date scenario 3 
+    [chromium] › cp73_statement-as-of.spec.ts:457:7 › statement as of › statement as of scenario 2 ─
+    [chromium] › cp74_as-of-view.spec.ts:1050:7 › as of view › as of view scenario 3 ───────────────
+    [chromium] › cp75_bulk-grade.spec.ts:686:7 › bulk grade › bulk grade scenario 3 ────────────────
+    [chromium] › cp76_snapshots.spec.ts:429:7 › snapshots › snapshots scenario 2 ───────────────────
+    [chromium] › cp76_snapshots.spec.ts:819:7 › snapshots › snapshots scenario 3 ───────────────────
+    [chromium] › cp77_note-required.spec.ts:674:7 › note required › note required scenario 3 ───────
+    [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 ─────────────────────────────
+    [chromium] › cp82_settled-and-open-totals.spec.ts:507:7 › settled and open totals › settled and open totals scenario 2 
+    [chromium] › cp85_grace-per-grade.spec.ts:932:7 › grace per grade › grace per grade scenario 3 ─
+    [chromium] › cp86_inline-amount.spec.ts:369:7 › inline amount › inline amount scenario 2 ───────
+    [chromium] › cp86_inline-amount.spec.ts:666:7 › inline amount › inline amount scenario 3 ───────
+    [chromium] › cp87_external-reference.spec.ts:364:7 › external reference › external reference scenario 2 
+    [chromium] › cp90_void-reasons.spec.ts:684:7 › void reasons › void reasons scenario 3 ──────────
+    [chromium] › cp91_claim-comments.spec.ts:6:7 › claim comments › claim comments ─────────────────
+    [chromium] › cp94_proof-threshold-per-grade.spec.ts:913:7 › proof threshold per grade › proof threshold per grade scenario 3 
+    [chromium] › cp95_rate-preview.spec.ts:83:7 › rate preview › rate preview scenario 1 ───────────
+    [chromium] › cp95_rate-preview.spec.ts:537:7 › rate preview › rate preview scenario 2 ──────────
+    [chromium] › cp96_holidays-redate.spec.ts:100:7 › holidays redate › holidays redate scenario 1 ─
+    [chromium] › cp99_person-contact.spec.ts:928:7 › person contact › person contact scenario 2 ────
+  444 passed (44.8m)

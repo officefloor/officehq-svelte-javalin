@@ -1,0 +1,66 @@
+{
+  "checkpoint": 223,
+  "checkpoint_id": "cp223_grade-retire",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202612111-sj/just-solve/chain5",
+  "commit_sha": "e82424207148433865c12a0f16b1ec8510f4ab20",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-17T14:11:07",
+  "seconds": 178,
+  "build_log_file": "cp223.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp223_grade-retire.spec.ts::grade retire": true,
+      "cp223_grade-retire.spec.ts::grade retire scenario 1": true,
+      "cp223_grade-retire.spec.ts::grade retire scenario 2": true,
+      "cp223_grade-retire.spec.ts::grade retire scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp223_grade-retire.spec.ts::grade retire",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22182,
+        "failure": ""
+      },
+      {
+        "test_id": "cp223_grade-retire.spec.ts::grade retire scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 27766,
+        "failure": ""
+      },
+      {
+        "test_id": "cp223_grade-retire.spec.ts::grade retire scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 37226,
+        "failure": ""
+      },
+      {
+        "test_id": "cp223_grade-retire.spec.ts::grade retire scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 40519,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

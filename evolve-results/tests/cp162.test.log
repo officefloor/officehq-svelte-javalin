@@ -1,0 +1,37 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp162-tvc9d29_
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp162_claim-timeline.spec.ts:6:7 › claim timeline › claim timeline (6.5s)
+  ✓  2 [chromium] › cp162_claim-timeline.spec.ts:59:7 › claim timeline › claim timeline scenario 1 (15.4s)
+  ✘  3 [chromium] › cp162_claim-timeline.spec.ts:482:7 › claim timeline › claim timeline scenario 2 (5.2s)
+  ✓  4 [chromium] › cp162_claim-timeline.spec.ts:1035:7 › claim timeline › claim timeline scenario 3 (23.5s)
+
+
+  1) [chromium] › cp162_claim-timeline.spec.ts:482:7 › claim timeline › claim timeline scenario 2 ──
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      507 |     const pl_cam_1 = ui.must(await ui.addPlan(pg_uma, p_cam, {"amount": "20.00", "start": "2026-03-09", "end": "2026-04-30", "day": "1"}));
+      508 |     const pg_vic = await ui.userPage(browser, "vic", sheet);
+    > 509 |     expect(await ui.movePerson(pg_vic, p_ada, "down")).toBe(false);
+          |                                                        ^
+      510 |     expect(await ui.watch(pg_vic, p_cam, true)).toBe(true);
+      511 |     expect(await ui.statement(pg_vic, p_cam)).toBe(true);
+      512 |     expect(await ui.statementAsOf(pg_vic, p_ada, "2026-03-15")).toBe(false);
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp162_claim-timeline.spec.ts:509:56
+
+  1 failed
+    [chromium] › cp162_claim-timeline.spec.ts:482:7 › claim timeline › claim timeline scenario 2 ───
+  3 passed (53.9s)

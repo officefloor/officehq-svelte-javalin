@@ -1,0 +1,69 @@
+{
+  "checkpoint": 204,
+  "checkpoint_id": "cp204_trim-at-consolidation",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202612111-sj/just-solve/chain5",
+  "commit_sha": "ad7b76fe48b484dead49417a3b1e770f887fa187",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-17T06:42:56",
+  "seconds": 97,
+  "build_log_file": "cp204.test.log",
+  "replaced_tests": [
+    "cp110_consolidated-figures.spec.ts::consolidated figures",
+    "cp201_consolidated-grades.spec.ts::consolidated grades"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp204_trim-at-consolidation.spec.ts::trim at consolidation": true,
+      "cp204_trim-at-consolidation.spec.ts::trim at consolidation scenario 1": true,
+      "cp204_trim-at-consolidation.spec.ts::trim at consolidation scenario 2": true,
+      "cp204_trim-at-consolidation.spec.ts::trim at consolidation scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp204_trim-at-consolidation.spec.ts::trim at consolidation",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 10131,
+        "failure": ""
+      },
+      {
+        "test_id": "cp204_trim-at-consolidation.spec.ts::trim at consolidation scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22255,
+        "failure": ""
+      },
+      {
+        "test_id": "cp204_trim-at-consolidation.spec.ts::trim at consolidation scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17263,
+        "failure": ""
+      },
+      {
+        "test_id": "cp204_trim-at-consolidation.spec.ts::trim at consolidation scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18650,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

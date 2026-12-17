@@ -1,0 +1,66 @@
+{
+  "checkpoint": 211,
+  "checkpoint_id": "cp211_score-lines",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202612111-sj/just-solve/chain5",
+  "commit_sha": "2854bf13605b5b707fdb3bf9798abe7a6d51a66d",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-17T09:39:38",
+  "seconds": 180,
+  "build_log_file": "cp211.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp211_score-lines.spec.ts::score lines": true,
+      "cp211_score-lines.spec.ts::score lines scenario 1": true,
+      "cp211_score-lines.spec.ts::score lines scenario 2": true,
+      "cp211_score-lines.spec.ts::score lines scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp211_score-lines.spec.ts::score lines",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 7831,
+        "failure": ""
+      },
+      {
+        "test_id": "cp211_score-lines.spec.ts::score lines scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 36206,
+        "failure": ""
+      },
+      {
+        "test_id": "cp211_score-lines.spec.ts::score lines scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22844,
+        "failure": ""
+      },
+      {
+        "test_id": "cp211_score-lines.spec.ts::score lines scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 61881,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

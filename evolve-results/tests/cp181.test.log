@@ -1,0 +1,60 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp181-ulw4mrlb
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp181_sheet-notes.spec.ts:6:7 › sheet notes › sheet notes (9.9s)
+  ✓  2 [chromium] › cp181_sheet-notes.spec.ts:43:7 › sheet notes › sheet notes scenario 1 (27.3s)
+  ✘  3 [chromium] › cp181_sheet-notes.spec.ts:471:7 › sheet notes › sheet notes scenario 2 (15.5s)
+  ✓  4 [chromium] › cp181_sheet-notes.spec.ts:1070:7 › sheet notes › sheet notes scenario 3 (24.9s)
+
+
+  1) [chromium] › cp181_sheet-notes.spec.ts:471:7 › sheet notes › sheet notes scenario 2 ───────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('person-row-6').getByTestId('person-claimed')
+    Expected string: [32m"0.00"[39m
+    Received string: [31m"99.95"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('person-row-6').getByTestId('person-claimed')[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+    [2m  -   locator resolved to <td data-testid="person-claimed">99.95</td>[22m
+    [2m  -   unexpected value "99.95"[22m
+
+
+      542 |     expect(await ui.editPerson(pg_wes, p_cam, {"grade": "A", "gradeFrom": "2026-02-25"})).toBe(true);
+      543 |     await ui.refresh(pg_wes);
+    > 544 |     await expect(pg_wes.getByTestId("person-row-" + p_cam).getByTestId("person-claimed")).toHaveText("0.00");
+          |                                                                                           ^
+      545 |     await expect(pg_wes.getByTestId("person-row-" + p_cam).getByTestId("person-due-total")).toHaveText("0.00");
+      546 |     await expect(pg_wes.getByTestId("claim-row-" + c_cam_1).getByTestId("claim-due")).toHaveText("5.00");
+      547 |     await expect(pg_wes.getByTestId("claim-row-" + c_cam_1).getByTestId("claim-status")).toHaveText("PENDING");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp181_sheet-notes.spec.ts:544:91
+
+  1 failed
+    [chromium] › cp181_sheet-notes.spec.ts:471:7 › sheet notes › sheet notes scenario 2 ────────────
+  3 passed (1.3m)

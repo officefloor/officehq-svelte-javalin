@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp233-ttc6dchm
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp233_due-by-override.spec.ts:6:7 › due by override › due by override (9.6s)
+  ✓  2 [chromium] › cp233_due-by-override.spec.ts:94:7 › due by override › due by override scenario 1 (56.0s)
+  ✓  3 [chromium] › cp233_due-by-override.spec.ts:414:7 › due by override › due by override scenario 2 (24.5s)
+  ✓  4 [chromium] › cp233_due-by-override.spec.ts:1068:7 › due by override › due by override scenario 3 (20.0s)
+
+  Slow test file: [chromium] › cp233_due-by-override.spec.ts (1.8m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.9m)

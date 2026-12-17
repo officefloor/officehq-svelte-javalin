@@ -1,0 +1,66 @@
+{
+  "checkpoint": 242,
+  "checkpoint_id": "cp242_person-timeline",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202612111-sj/just-solve/chain5",
+  "commit_sha": "4433ed5b8b673440e11324dcae935510a0a0f093",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-18T01:20:26",
+  "seconds": 157,
+  "build_log_file": "cp242.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp242_person-timeline.spec.ts::person timeline": true,
+      "cp242_person-timeline.spec.ts::person timeline scenario 1": true,
+      "cp242_person-timeline.spec.ts::person timeline scenario 2": true,
+      "cp242_person-timeline.spec.ts::person timeline scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp242_person-timeline.spec.ts::person timeline",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 6455,
+        "failure": ""
+      },
+      {
+        "test_id": "cp242_person-timeline.spec.ts::person timeline scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 27273,
+        "failure": ""
+      },
+      {
+        "test_id": "cp242_person-timeline.spec.ts::person timeline scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 38370,
+        "failure": ""
+      },
+      {
+        "test_id": "cp242_person-timeline.spec.ts::person timeline scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 33508,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

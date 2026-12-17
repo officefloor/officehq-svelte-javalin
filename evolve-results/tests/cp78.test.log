@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp78-at7jawvr
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp78_age-buckets.spec.ts:6:7 › age buckets › age buckets (4.6s)
+  ✓  2 [chromium] › cp78_age-buckets.spec.ts:84:7 › age buckets › age buckets scenario 1 (41.4s)
+  ✓  3 [chromium] › cp78_age-buckets.spec.ts:608:7 › age buckets › age buckets scenario 2 (22.2s)
+  ✓  4 [chromium] › cp78_age-buckets.spec.ts:878:7 › age buckets › age buckets scenario 3 (9.6s)
+
+  Slow test file: [chromium] › cp78_age-buckets.spec.ts (1.3m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.3m)

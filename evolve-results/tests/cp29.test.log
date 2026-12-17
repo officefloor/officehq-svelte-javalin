@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp29-pg_lztfv
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp29_reopen-period.spec.ts:6:7 › reopen period › reopen period (7.8s)
+  ✓  2 [chromium] › cp29_reopen-period.spec.ts:76:7 › reopen period › reopen period scenario 1 (11.6s)
+  ✓  3 [chromium] › cp29_reopen-period.spec.ts:241:7 › reopen period › reopen period scenario 2 (6.2s)
+  ✓  4 [chromium] › cp29_reopen-period.spec.ts:388:7 › reopen period › reopen period scenario 3 (6.2s)
+
+  Slow test file: [chromium] › cp29_reopen-period.spec.ts (31.7s)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (33.4s)

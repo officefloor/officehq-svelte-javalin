@@ -1,0 +1,36 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp152-3k4465cv
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✘  1 [chromium] › cp152_imported-claims-open.spec.ts:6:7 › imported claims open › imported claims open (10.7s)
+  ✓  2 [chromium] › cp152_imported-claims-open.spec.ts:120:7 › imported claims open › imported claims open scenario 1 (22.7s)
+  ✓  3 [chromium] › cp152_imported-claims-open.spec.ts:690:7 › imported claims open › imported claims open scenario 2 (12.8s)
+  ✓  4 [chromium] › cp152_imported-claims-open.spec.ts:1197:7 › imported claims open › imported claims open scenario 3 (17.4s)
+
+
+  1) [chromium] › cp152_imported-claims-open.spec.ts:6:7 › imported claims open › imported claims open 
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBeNull[2m()[22m
+
+    Received: [31m0[39m
+
+      53 |     expect(await ui.pasteClaims(pg_uma, "Ada,1.00,,x\nAda,2.00,2026-03-01,draft")).toBeNull();
+      54 |     const pg_wes = await ui.userPage(browser, "wes", sheet);
+    > 55 |     expect(await ui.pasteClaims(pg_wes, "Ben,7.00,,n")).toBeNull();
+         |                                                         ^
+      56 |     await ui.refresh(pg_wes);
+      57 |     await expect(pg_wes.getByTestId("person-row-" + p_ada).getByTestId("person-claimed")).toHaveText("70.00");
+      58 |     await expect(pg_wes.getByTestId("person-row-" + p_ada).getByTestId("person-due-total")).toHaveText("7.00");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp152_imported-claims-open.spec.ts:55:57
+
+  1 failed
+    [chromium] › cp152_imported-claims-open.spec.ts:6:7 › imported claims open › imported claims open 
+  3 passed (1.1m)

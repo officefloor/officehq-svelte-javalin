@@ -1,0 +1,66 @@
+{
+  "checkpoint": 217,
+  "checkpoint_id": "cp217_shared-claims",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202612111-sj/just-solve/chain5",
+  "commit_sha": "8c782a825d8272128d56508a66b7f777f9eb255c",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-17T09:50:21",
+  "seconds": 101,
+  "build_log_file": "cp217.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp217_shared-claims.spec.ts::shared claims": true,
+      "cp217_shared-claims.spec.ts::shared claims scenario 1": true,
+      "cp217_shared-claims.spec.ts::shared claims scenario 2": true,
+      "cp217_shared-claims.spec.ts::shared claims scenario 3": false
+    },
+    "detail": [
+      {
+        "test_id": "cp217_shared-claims.spec.ts::shared claims",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 15069,
+        "failure": ""
+      },
+      {
+        "test_id": "cp217_shared-claims.spec.ts::shared claims scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23176,
+        "failure": ""
+      },
+      {
+        "test_id": "cp217_shared-claims.spec.ts::shared claims scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 29128,
+        "failure": ""
+      },
+      {
+        "test_id": "cp217_shared-claims.spec.ts::shared claims scenario 3",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 12936,
+        "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeNull\u001b[2m()\u001b[22m\n\nReceived: \u001b[31m\"14\"\u001b[39m\n\n  1363 |     expect(await ui.claimAction(pg_vic, c_ben_1, \"open\")).toBe(true);\n  1364 |     const pg_wes = await ui.userPage(browser, \"wes\", sheet);\n> 1365 |     expect(await ui.settlePart(pg_wes, p_ben, c_ben_2, \"4.00\")).toBeNull();\n       |                                                                 ^\n  1366 |     await ui.showRetired(pg_wes, true);\n  1367 |     expect(await ui.watch(pg_wes, p_cam, true)).toBe(true);\n  1368 |     await ui.refresh(pg_wes);\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp217_shared-claims.spec.ts:1365:65 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeNull\u001b[2m()\u001b[22m\n\nReceived: \u001b[31m\"14\"\u001b[39m"
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

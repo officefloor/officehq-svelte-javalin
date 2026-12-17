@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp148-g_zgi44g
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp148_claimed-without-corrections.spec.ts:6:7 › claimed without corrections › claimed without corrections (5.1s)
+  ✓  2 [chromium] › cp148_claimed-without-corrections.spec.ts:86:7 › claimed without corrections › claimed without corrections scenario 1 (16.5s)
+  ✓  3 [chromium] › cp148_claimed-without-corrections.spec.ts:582:7 › claimed without corrections › claimed without corrections scenario 2 (38.9s)
+  ✓  4 [chromium] › cp148_claimed-without-corrections.spec.ts:879:7 › claimed without corrections › claimed without corrections scenario 3 (20.4s)
+
+  Slow test file: [chromium] › cp148_claimed-without-corrections.spec.ts (1.3m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.4m)

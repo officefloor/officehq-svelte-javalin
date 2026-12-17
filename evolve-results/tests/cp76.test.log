@@ -1,0 +1,62 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp76-edmw7hfn
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp76_snapshots.spec.ts:6:7 › snapshots › snapshots (4.2s)
+  ✓  2 [chromium] › cp76_snapshots.spec.ts:87:7 › snapshots › snapshots scenario 1 (17.7s)
+  ✓  3 [chromium] › cp76_snapshots.spec.ts:433:7 › snapshots › snapshots scenario 2 (12.9s)
+  ✘  4 [chromium] › cp76_snapshots.spec.ts:823:7 › snapshots › snapshots scenario 3 (17.7s)
+
+
+  1) [chromium] › cp76_snapshots.spec.ts:823:7 › snapshots › snapshots scenario 3 ──────────────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('person-row-11').getByTestId('person-due-total')
+    Expected string: [32m"[7m0[27m.00"[39m
+    Received string: [31m"[7m2[27m.00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('person-row-11').getByTestId('person-due-total')[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+    [2m  -   locator resolved to <td data-testid="person-due-total">2.00</td>[22m
+    [2m  -   unexpected value "2.00"[22m
+
+
+      924 |     await expect(pg_uma.getByTestId("claim-row-" + c_ben_0).getByTestId("claim-stated")).toHaveText("no");
+      925 |     await expect(pg_uma.getByTestId("person-row-" + p_ada).getByTestId("person-claimed")).toHaveText("20.00");
+    > 926 |     await expect(pg_uma.getByTestId("person-row-" + p_ada).getByTestId("person-due-total")).toHaveText("0.00");
+          |                                                                                             ^
+      927 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_2).getByTestId("claim-due")).toHaveText("2.50");
+      928 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_2).getByTestId("claim-status")).toHaveText("DRAFT");
+      929 |     await expect(pg_uma.getByTestId("claim-row-" + c_ada_2).getByTestId("claim-stated")).toHaveText("no");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp76_snapshots.spec.ts:926:93
+
+  Slow test file: [chromium] › cp76_snapshots.spec.ts (52.4s)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp76_snapshots.spec.ts:823:7 › snapshots › snapshots scenario 3 ───────────────────
+  3 passed (54.1s)

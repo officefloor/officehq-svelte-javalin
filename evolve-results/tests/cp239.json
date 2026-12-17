@@ -1,0 +1,66 @@
+{
+  "checkpoint": 239,
+  "checkpoint_id": "cp239_period-claim-counts",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 5,
+  "branch": "evolve/202612111-sj/just-solve/chain5",
+  "commit_sha": "2c899e736ea8ed633a0f1799d95fe6c247514b2d",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-17T21:08:03",
+  "seconds": 89,
+  "build_log_file": "cp239.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp239_period-claim-counts.spec.ts::period claim counts": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 1": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 2": true,
+      "cp239_period-claim-counts.spec.ts::period claim counts scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 4417,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 27430,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 13235,
+        "failure": ""
+      },
+      {
+        "test_id": "cp239_period-claim-counts.spec.ts::period claim counts scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 19913,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
