@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/people.svelte.ts b/src/main/frontend/src/people.svelte.ts
+index fbfae4db..65139b84 100644
+--- a/src/main/frontend/src/people.svelte.ts
++++ b/src/main/frontend/src/people.svelte.ts
+@@ -42,7 +42,7 @@ export type Claim = { id: number; personId: number;
+   lines: string[];
+   /** The date an OPEN claim was deferred until; null when never deferred. See `deferred`. */
+   deferredUntil: string | null;
+-  /** Held: an OPEN or PENDING held claim counts in no live total, as a held person's claims do,
++  /** Held: an OPEN or PENDING held claim counts in no live due total (it stays in claimed), as a held person's claims do,
+    *  unless a statement binds it. */
+   held: boolean;
+   /** How many proofs the claim has (0 unless raised). A claim due above the proof threshold in force
+@@ -112,6 +112,14 @@ function countsAs(c: Claim, status: ClaimStatus, p: Person): boolean {
+       && (bound(c) || !live(c) || (!c.held && !retiredBy(p, session.today) && !p.holds.some((h) => covers(h, c.date)))));
+ }
+ 
++/** Whether the claim counts toward claimed: as `counts`, except that a hold (the person's or the
++ *  claim's) does not take it out; retirement still does. */
++export function countsClaimed(c: Claim, p: Person): boolean {
++  return c.status === 'SETTLED'
++    || ((c.status === 'OPEN' || c.status === 'PENDING') && !deferred(c, session.today)
++      && (bound(c) || !retiredBy(p, session.today)));
++}
++
+ /** Whether the sheet's today has reached the person's retirement date: from then on their OPEN and
+  *  PENDING claims leave every live total, as a hold covering every date would. */
+ export function retiredBy(p: Person, today: string | null): boolean {
+@@ -495,9 +503,10 @@ export function money(total: number): string {
+ }
+ 
+ /** The sum of a person's counted (OPEN, PENDING and SETTLED) claims' amounts, in cents, leaving
+- *  out corrections (claims that correct another). */
++ *  out corrections (claims that correct another). A hold (the person's or the claim's) does not take
++ *  a claim out of claimed: only its due leaves the totals while held. */
+ export function claimedCents(p: Person): number {
+-  return counted(p).filter((c) => !c.corrects).reduce((sum, c) => sum + cents(c.amount), 0);
++  return p.claims.filter((c) => countsClaimed(c, p)).filter((c) => !c.corrects).reduce((sum, c) => sum + cents(c.amount), 0);
+ }
+ 
+ export async function addClaim(sheet: string, personId: number, amount: string, date: string, note: string, corrects: string, ref: string, tags = ''): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index a75f21c9..3dfec1db 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2253,6 +2253,22 @@ public final class ClaimController {
+         return status;
+     }
+ 
++    /**
++     * Whether the claim counts toward claimed: as {@link #counts}, except that a hold (the person's
++     * or the claim's) does not take it out; only its due leaves the totals while held. Retirement
++     * still takes it out.
++     */
++    static boolean countsClaimed(Claim claim, List<PersonController.Hold> holds) {
++        String status = claim.status();
++        if ("SETTLED".equals(status)) {
++            return true;
++        }
++        if (!"OPEN".equals(status) && !"PENDING".equals(status) || claim.deferred()) {
++            return false;
++        }
++        return bound(claim) || holds.stream().noneMatch(h -> h == PersonController.RETIRED);
++    }
++
+     private static boolean countsAs(Claim claim, String status, List<PersonController.Hold> holds) {
+         if ("SETTLED".equals(status)) {
+             return true;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 78a2fb41..a27face5 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -146,13 +146,14 @@ public final class Rollup {
+                         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+                         boolean fixed = false;
+                         for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+-                            if (!ClaimController.counts(claim, held)) {
+-                                continue;
+-                            }
+-                            if (claim.corrects() == null) {
++                            if (claim.corrects() == null && ClaimController.countsClaimed(claim, held)) {
+                                 // A correction does not count toward claimed; its due still counts.
++                                // A hold leaves a claim in claimed: only its due leaves the totals.
+                                 claimed = claimed.add(new BigDecimal(claim.amount()));
+                             }
++                            if (!ClaimController.counts(claim, held)) {
++                                continue;
++                            }
+                             BigDecimal figure;
+                             if (claim.due() != null) {
+                                 figure = new BigDecimal(claim.due());
