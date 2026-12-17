@@ -74,6 +74,10 @@
   let bulkResult = $state<{ opened: number; refused: number } | null>(null);
   let bulkError = $state('');
   let bulkOpening = $state(false);
+  // The last bulk settle's result; cleared while the next one runs.
+  let settleResult = $state<{ settled: number; refused: number } | null>(null);
+  let settleError = $state('');
+  let bulkSettling = $state(false);
   // Retired people are kept (their claims count in every total) but listed only when asked for.
   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
 
@@ -274,6 +278,29 @@
     }
   }
 
+  // Settles every ticked claim; the server settles them in list order, each by the rules of one
+  // settle, and refuses those it cannot settle (a claim sent to PENDING counts as settled).
+  async function bulkSettle(): Promise<void> {
+    if (bulkSettling) return;
+    settleResult = null;
+    settleError = '';
+    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-settle`;
+    const sheetPath = base;
+    bulkSettling = true;
+    try {
+      const result = await postJson<{ settled: number; refused: number; claims: Claim[] }>(path, { ids });
+      if (sheetPath !== base) return;
+      for (const c of result.claims) claimSaved(c);
+      selectedClaims = {};
+      settleResult = { settled: result.settled, refused: result.refused };
+    } catch {
+      if (sheetPath === base) settleError = 'The claims could not be settled.';
+    } finally {
+      bulkSettling = false;
+    }
+  }
+
   async function quickAdd(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (quickSaving) return; // a second submit before the first has answered
@@ -432,6 +459,8 @@
     selectedClaims = {};
     bulkResult = null;
     bulkError = '';
+    settleResult = null;
+    settleError = '';
     resetForm();
     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath)])
       .then(([list, claimList, rateRows, periodRows, patronRows]) => {
@@ -600,6 +629,12 @@
         refused <strong data-testid="bulk-refused">{bulkResult.refused}</strong></span>
     {/if}
     {#if bulkError}<p data-testid="bulk-open-error">{bulkError}</p>{/if}
+    <button type="button" data-testid="bulk-settle" onclick={bulkSettle} disabled={bulkSettling}>Settle selected claims</button>
+    {#if settleResult}
+      <span>Settled <strong data-testid="bulk-settled">{settleResult.settled}</strong>,
+        refused <strong data-testid="bulk-settle-refused">{settleResult.refused}</strong></span>
+    {/if}
+    {#if settleError}<p data-testid="bulk-settle-error">{settleError}</p>{/if}
   </div>
 
   <table data-testid="people-list">

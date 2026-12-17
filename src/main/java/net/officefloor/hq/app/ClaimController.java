@@ -357,6 +357,30 @@ public final class ClaimController {
      * Answers how many were opened and refused, and the claims as they now are.
      */
     public static void bulkOpen(Context ctx) throws SQLException {
+        BulkOutcome o = bulk(ctx, Transition.OPEN);
+        ctx.json(new BulkResult(o.changed().size(), o.refused(), o.changed()));
+    }
+
+    record BulkSettleResult(int settled, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-settle {ids} — settle the chosen claims together, in list order
+     * (people in list order, newest claim first within a person), each by exactly the rules of
+     * settling one claim, in its own change with its own audit lines. A claim that goes to PENDING
+     * counts as settled; each that cannot be settled is left as it is. Answers how many were
+     * settled and refused, and the claims as they now are.
+     */
+    public static void bulkSettle(Context ctx) throws SQLException {
+        BulkOutcome o = bulk(ctx, Transition.SETTLE);
+        ctx.json(new BulkSettleResult(o.changed().size(), o.refused(), o.changed()));
+    }
+
+    private record BulkOutcome(int refused, List<Claim> changed) {
+    }
+
+    /** Apply {@code t} to each chosen claim ({ids} in the body) in list order; any not on the sheet or refused counts as refused. */
+    private static BulkOutcome bulk(Context ctx, Transition t) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
@@ -387,15 +411,15 @@ public final class ClaimController {
             }
         }
         int refused = chosen.size() - ordered.size();
-        List<Claim> opened = new ArrayList<>();
+        List<Claim> changed = new ArrayList<>();
         for (long claimId : ordered) {
             try {
-                opened.add(changeStatus(sheet, user, claimId, Transition.OPEN, null));
+                changed.add(changeStatus(sheet, user, claimId, t, null));
             } catch (HttpResponseException e) {
                 refused++;
             }
         }
-        ctx.json(new BulkResult(opened.size(), refused, opened));
+        return new BulkOutcome(refused, changed);
     }
 
     /** Change one claim's status in its own transaction; a refusal throws and writes nothing. */
