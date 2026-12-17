@@ -23,7 +23,7 @@ import java.util.function.Function;
 /**
  * Cloning a sheet: a steward copies the sheet to another id that was never used. The clone gets the
  * sheet's today, settings, roles, rates, holidays, void reasons, templates, tags, people (with their
- * grades, terms, contacts, aliases, holds, retirements and patrons), pools, periods (every one
+ * grades, terms, contacts, aliases, holds, retirements and patrons), pools, crews, periods (every one
  * open) and claims (status, frozen figures, dates, notes, lines and logs). A claim that had a number is
  * numbered afresh by the clone's own numbering, in the order the claims were opened (by the sheet's
  * today when each was opened, then by the order they were added to the clone). Statements, their
@@ -186,6 +186,15 @@ public final class CloneController {
                 "PERSON_ID", r -> r.get("PERSON_ID") == null ? null : people.get(asLong(r.get("PERSON_ID"))),
                 "MEMBER_POOL_ID", r -> r.get("MEMBER_POOL_ID") == null ? null : pools.get(asLong(r.get("MEMBER_POOL_ID")))),
                 Set.of());
+
+        // Crews, then their members.
+        Map<Long, Long> crews = copyRows(c, "crew", "sheet_id = ?", source, "ORDER BY id", Map.of(
+                "SHEET_ID", r -> target,
+                "LEAD_ID", r -> people.get(asLong(r.get("LEAD_ID")))), Set.of());
+        copyRows(c, "crew_member", "sheet_id = ?", source, "ORDER BY id", Map.of(
+                "SHEET_ID", r -> target,
+                "CREW_ID", r -> crews.get(asLong(r.get("CREW_ID"))),
+                "PERSON_ID", r -> people.get(asLong(r.get("PERSON_ID")))), Set.of());
 
         // Claims, person by person in the clone's order, each person's in the order they are listed
         // (oldest first, so each takes its place in the list again). Numbers are given afresh below.

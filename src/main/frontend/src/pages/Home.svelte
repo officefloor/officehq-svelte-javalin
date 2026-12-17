@@ -10,6 +10,7 @@
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
   import Pools from '../components/Pools.svelte';
+  import Crews from '../components/Crews.svelte';
   import Summary from '../components/Summary.svelte';
   import Consolidated from '../components/Consolidated.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
@@ -210,6 +211,7 @@
       <VoidReasons sheet={session.sheet} />
       <Templates sheet={session.sheet} />
       <Pools sheet={session.sheet} />
+      <Crews sheet={session.sheet} />
       <Periods sheet={session.sheet} />
       <People sheet={session.sheet} />
       <Summary />

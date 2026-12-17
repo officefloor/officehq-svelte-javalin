@@ -1,0 +1,54 @@
+// The active sheet's crews: each has a unique name, a lead chosen from the people, and members,
+// other people of the sheet. A crew's due-total is the lead's and the members' due-totals added
+// up, a due-total of n/a skipped.
+import { getJson, postJson } from './api/http';
+import { people, type Person } from './people.svelte';
+import { personDue } from './rates.svelte';
+
+export type CrewMember = { personId: number; name: string };
+export type Crew = { id: number; name: string; leadId: number; lead: string; members: CrewMember[] };
+
+export const crews = $state<{ list: Crew[] }>({ list: [] });
+
+function base(sheet: string): string {
+  return `/api/sheets/${encodeURIComponent(sheet)}/crews`;
+}
+
+export async function loadCrews(sheet: string): Promise<void> {
+  crews.list = await getJson<Crew[]>(base(sheet));
+}
+
+export function clearCrews(): void {
+  crews.list = [];
+}
+
+/** Add a crew (name trimmed) with a lead; a blank name, or one already used, is refused. */
+export async function addCrew(sheet: string, name: string, leadId: number | null): Promise<void> {
+  const value = name.trim();
+  if (!value) throw new Error("Enter the crew's name.");
+  if (crews.list.some((c) => c.name === value)) throw new Error(`There is already a crew named ${value}.`);
+  if (leadId === null) throw new Error("Choose the crew's lead.");
+  crews.list = await postJson<Crew[]>(base(sheet), { name: value, leadId });
+}
+
+/** Add a person to a crew; the lead, or a person already in the crew, is refused. */
+export async function addCrewMember(sheet: string, crew: Crew, personId: number | null): Promise<void> {
+  if (personId === null) throw new Error('Choose the person to add.');
+  if (personId === crew.leadId) throw new Error(`${personName(personId, crew.lead)} leads the crew ${crew.name}.`);
+  if (crew.members.some((m) => m.personId === personId)) throw new Error('That person is already in the crew.');
+  crews.list = await postJson<Crew[]>(`${base(sheet)}/${crew.id}/members`, { personId });
+}
+
+/** The person's name as the sheet shows it now, or the given one when they are not listed. */
+export function personName(id: number, fallback: string): string {
+  return people.list.find((p) => p.id === id)?.name ?? fallback;
+}
+
+/** The crew's due-total in cents: the lead's and the members' due-totals added up, n/a skipped. */
+export function crewDueCents(crew: Crew, today: string | null): number {
+  const ids = [crew.leadId, ...crew.members.map((m) => m.personId)];
+  return ids
+    .map((id) => people.list.find((p) => p.id === id))
+    .filter((p): p is Person => p !== undefined)
+    .reduce((sum, p) => sum + (personDue(p, today) ?? 0), 0);
+}

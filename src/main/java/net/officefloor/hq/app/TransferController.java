@@ -155,7 +155,17 @@ public final class TransferController {
                     ps.setLong(2, personId);
                     ps.executeUpdate();
                 }
-                for (String table : List.of("pool_member", "person_watch", "person_hold", "person_retirement",
+                // A crew they lead goes, with its members; their memberships go with the others below.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM crew_member WHERE crew_id IN (SELECT id FROM crew WHERE lead_id = ?)")) {
+                    ps.setLong(1, personId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM crew WHERE lead_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.executeUpdate();
+                }
+                for (String table : List.of("pool_member", "crew_member", "person_watch", "person_hold", "person_retirement",
                         "period_person_total", "person_snapshot_line")) {
                     try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE person_id = ?")) {
                         ps.setLong(1, personId);

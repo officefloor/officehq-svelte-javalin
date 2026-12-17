@@ -1484,6 +1484,34 @@ public final class PersonController {
             ps.setLong(2, personId);
             ps.executeUpdate();
         }
+        // Crews follow: the other leads the crews the merged person led, and takes their memberships,
+        // except where the other is already in the crew or leads it.
+        try (PreparedStatement ps = c.prepareStatement("UPDATE crew SET lead_id = ? WHERE lead_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM crew_member m WHERE (m.person_id = ? OR m.person_id = ?)"
+                        + " AND EXISTS (SELECT 1 FROM crew k WHERE k.id = m.crew_id AND k.lead_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM crew_member m WHERE m.person_id = ? AND EXISTS (SELECT 1 FROM crew_member x"
+                        + " WHERE x.crew_id = m.crew_id AND x.person_id = ?)")) {
+            ps.setLong(1, personId);
+            ps.setLong(2, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE crew_member SET person_id = ? WHERE person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
+        }
         // Closed periods' totals follow the claims.
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE period_person_total t SET total = total + (SELECT x.total FROM period_person_total x"

@@ -66,6 +66,10 @@ public class Application {
             // Not Rollup.tracked: a pool moves no figure.
             config.routes.post("/api/sheets/{id}/pools", change(PoolController::create));
             config.routes.post("/api/sheets/{id}/pools/{poolId}/members", change(PoolController::addMember));
+            config.routes.get("/api/sheets/{id}/crews", AsOf.view(CrewController::get));
+            // Not Rollup.tracked: a crew moves no figure.
+            config.routes.post("/api/sheets/{id}/crews", change(CrewController::create));
+            config.routes.post("/api/sheets/{id}/crews/{crewId}/members", change(CrewController::addMember));
             config.routes.get("/api/sheets/{id}/templates", AsOf.view(TemplateController::get));
             // Not Rollup.tracked: a template moves no figure.
             config.routes.post("/api/sheets/{id}/templates", change(TemplateController::save));

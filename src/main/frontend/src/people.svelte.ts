@@ -3,6 +3,7 @@ import { getJson, postJson } from './api/http';
 import { session } from './session.svelte';
 import { noteTags, notePersonTags, normalTags } from './tags.svelte';
 import { loadPools } from './pools.svelte';
+import { loadCrews } from './crews.svelte';
 import { loadPeriods } from './periods.svelte';
 
 export type Grade = 'A' | 'B' | 'C';
@@ -355,20 +356,20 @@ export async function addAlias(sheet: string, id: number, alias: string): Promis
 
 /** Transfer the person to another sheet by id: the server refuses anyone but a steward, a retired
  *  person, this sheet's own id and a name, alias or contact already on the other sheet. Re-reads the
- *  people, the pools and the periods, since the person leaves this sheet entirely. */
+ *  people, the pools, the crews and the periods, since the person leaves this sheet entirely. */
 export async function transferPerson(sheet: string, id: number, toSheet: string): Promise<void> {
   if (toSheet.trim() === '') throw new Error('Enter the sheet to transfer to.');
   await postJson<unknown>(`${base(sheet)}/${id}/transfer`, { toSheet: toSheet.trim() });
-  await Promise.all([loadPeople(sheet), loadPools(sheet), loadPeriods(sheet)]);
+  await Promise.all([loadPeople(sheet), loadPools(sheet), loadCrews(sheet), loadPeriods(sheet)]);
 }
 
 /** Merge the person into another on the sheet: the server refuses anyone but a steward, the
- *  person themselves and either of them retired. Re-reads the people, the pools and the periods,
+ *  person themselves and either of them retired. Re-reads the people, the pools, the crews and the periods,
  *  since the merge moves the person's claims, patrons, pool memberships and period totals. */
 export async function mergePerson(sheet: string, id: number, intoId: number | null): Promise<void> {
   if (intoId === null) throw new Error('Choose the person to merge into.');
   await postJson<Person>(`${base(sheet)}/${id}/merge`, { intoId });
-  await Promise.all([loadPeople(sheet), loadPools(sheet), loadPeriods(sheet)]);
+  await Promise.all([loadPeople(sheet), loadPools(sheet), loadCrews(sheet), loadPeriods(sheet)]);
 }
 
 /** Name another person on the sheet as the person's patron; the server refuses the person
