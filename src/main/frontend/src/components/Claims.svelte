@@ -186,7 +186,7 @@
     today: string; // the sheet's today
     latePct: Dated; // the sheet's late percents: the one in force on a claim's date is charged on it, overdue, for every full 30 days
     policyDate: string; // the sheet's policy date in force (its today when none is set)
-    periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
+    periods: Period[]; // the sheet's periods; a claim belongs to the one containing its due-by
     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
     selected: Record<number, boolean>; // the claims ticked for a bulk action, by claim id
     onsaved: (claim: Claim) => void;
@@ -626,7 +626,7 @@
       <span data-testid="claim-amount">{claim.amount}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
-      <span data-testid="claim-period">{periodOf(periods, claim.date)?.name ?? ''}</span>
+      <span data-testid="claim-period">{periodOf(periods, claim.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-due">{dueOf(claim)}</span>
       <span data-testid="claim-due-by">{claim.dueBy}</span>

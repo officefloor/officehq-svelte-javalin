@@ -135,7 +135,7 @@ public final class Rollup {
     }
 
     /**
-     * Each person's due-total for a period: their claims dated from {@code from} to {@code to} (inclusive)
+     * Each person's due-total for a period: their claims due by from {@code from} to {@code to} (inclusive)
      * that counted at the end of {@code to}, by person id, for every person on the sheet (0.00 with none),
      * in the order they were added. A claim counts by the status its log records it had at the end of
      * {@code to} (the last entry on or before it; none when it was added after): SETTLED, or open (OPEN
@@ -162,7 +162,7 @@ public final class Rollup {
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
                         + "WHERE c.sheet_id = ? AND " + countedAtEnd("c")
-                        + " AND c.claim_date >= ? AND c.claim_date <= ?")) {
+                        + " AND c.due_by >= ? AND c.due_by <= ?")) {
             ps.setString(1, sheet);
             ps.setDate(2, java.sql.Date.valueOf(to));
             ps.setDate(3, java.sql.Date.valueOf(to));

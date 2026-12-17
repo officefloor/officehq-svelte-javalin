@@ -23,16 +23,16 @@ import java.util.Map;
 /**
  * The periods of a sheet: a name (unique on the sheet, without regard to case) and a from and to
  * date (yyyy-mm-dd), both inclusive, from on or before to. No two periods on a sheet overlap. A
- * claim belongs to the period whose dates contain its date, or to none. Periods are listed by
+ * claim belongs to the period whose dates contain its due-by, or to none. Periods are listed by
  * from-date.
  *
- * <p>An open period's due-total, and each person's figure for it, count a claim dated in it by the
+ * <p>An open period's due-total, and each person's figure for it, count a claim due by a date in it by the
  * status its log records it had at the end of the period's last day (see
  * {@link Rollup#dueBetweenByPerson}), at its due as shown now.
  *
  * <p>A period can be closed: closing fixes its due-total at that moment (later rate changes do not
  * alter it), and with it each person's due-total for the period, for every person then on the sheet
- * (one added later has 0.00 for it), and writes PERIOD_CLOSED. No claim dated inside a closed period can be added, edited,
+ * (one added later has 0.00 for it), and writes PERIOD_CLOSED. No claim whose due-by is inside a closed period can be added, edited,
  * opened, settled or voided — each is refused (423) and writes nothing. When the sheet's grace days are
  * set, changing its today closes every open period whose to-date plus the grace days is before the new
  * today ({@link #autoClose}), each writing PERIOD_CLOSED with {@code auto=yes} at its end.
@@ -41,7 +41,7 @@ import java.util.Map;
  * due-total and its people's figures are live again, and PERIOD_REOPENED is written.
  *
  * <p>A period can instead be soft-closed: its figures are fixed as a close fixes them (writing
- * PERIOD_SOFT_CLOSED), but claims dated inside it can still be added, edited, opened, settled and
+ * PERIOD_SOFT_CLOSED), but claims due by a date inside it can still be added, edited, opened, settled and
  * voided; a claim added meanwhile is a late entry (LATE_ENTRY after its CLAIM_ADDED). A soft-closed
  * period can be closed (fixing its figures afresh) or reopened like a closed one. Reopening an open period is refused (409).
  */
@@ -394,7 +394,7 @@ public final class PeriodController {
         ctx.json(period);
     }
 
-    /** Refuse (423) a change to a claim dated inside a closed period of the sheet. */
+    /** Refuse (423) a change to a claim whose due-by ({@code date}) is inside a closed period of the sheet. */
     static void refuseIfClosed(Connection c, String sheet, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT name FROM period WHERE sheet_id = ? AND closed AND NOT soft AND from_date <= ? AND to_date >= ?")) {
@@ -409,7 +409,7 @@ public final class PeriodController {
         }
     }
 
-    /** Whether the date is inside a soft-closed period of the sheet (a claim added there is a late entry). */
+    /** Whether the date is inside a soft-closed period of the sheet (a claim added with its due-by there is a late entry). */
     static boolean inSoftClosed(Connection c, String sheet, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM period WHERE sheet_id = ? AND closed AND soft AND from_date <= ? AND to_date >= ?")) {

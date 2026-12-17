@@ -219,7 +219,7 @@
       by.set(p.id, row);
     }
     for (const c of claims) {
-      const period = periodOf(periods, c.date);
+      const period = periodOf(periods, c.dueBy);
       if (!period || period.closed || !countedAtEnd(c, period.to)) continue;
       const row = by.get(period.id)!;
       if (!row.has(c.personId)) continue;
