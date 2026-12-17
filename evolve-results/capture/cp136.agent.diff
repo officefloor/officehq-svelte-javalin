@@ -1,0 +1,152 @@
+diff --git a/src/main/java/net/officefloor/hq/app/MergeController.java b/src/main/java/net/officefloor/hq/app/MergeController.java
+index d65774e3..bfd09d48 100644
+--- a/src/main/java/net/officefloor/hq/app/MergeController.java
++++ b/src/main/java/net/officefloor/hq/app/MergeController.java
+@@ -16,12 +16,13 @@ import java.util.Map;
+ /**
+  * Merging a person into another. A steward only (403); merging a person into themselves, or when
+  * either of them is retired, is refused (422). The merged person's claims move to the other, their
+- * numbers and dates kept, listed after (newer than) the other's claims in the order they were added, each losing
++ * numbers and dates kept, listed after (newer than) the other's claims in the order they were added, each keeping
+  * any figure a statement bound it to. The merged person's name and aliases become aliases of the
+  * other; their patrons are added to the other's (not the other themselves, no repeats); anyone naming
+  * the merged person as patron names the other instead (no repeats); their pool memberships move to the
+  * other (the shares added, at most 100.00, where the other is already a member); a closed period's
+- * fixed due-total of theirs is added to the other's. Their statements, holds, watchers and contact are
++ * fixed due-total of theirs is added to the other's. Their statements join the other's (the count
++ * added; the other's last statement stays theirs, or, having none, becomes the merged person's). Their holds, watchers and contact are
+  * dropped, and the merged person leaves the sheet. Writes PERSON_MERGED {@code from=<name> into=<name>}
+  * and the rollup lines.
+  */
+@@ -60,6 +61,7 @@ public final class MergeController {
+             movePools(c, sheet, fromId, intoId);
+             movePeriodTotals(c, fromId, intoId);
+             PlanController.move(c, fromId, intoId);
++            StatementController.move(c, sheet, fromId, sheet, intoId);
+             drop(c, fromId);
+             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_MERGED", sheet, user,
+                     "from=" + from.name(), "into=" + into.name()), c, sheet, user, before));
+@@ -75,7 +77,7 @@ public final class MergeController {
+             return;
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, stated_na = FALSE, list_order = ? "
++                "UPDATE claim SET person_id = ?, list_order = ? "
+                         + "WHERE id = ? AND sheet_id = ?")) {
+             for (int i = 0; i < ids.size(); i++) {
+                 ps.setLong(1, intoId);
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 95cb5cee..c315d539 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -286,6 +286,70 @@ public final class StatementController {
+         ctx.json(result);
+     }
+ 
++    /**
++     * A person's statements follow their claims to another person (a merge, or a transfer, the other
++     * person possibly on another sheet): the receiving person's statement count becomes their own plus
++     * the other's, the other's statements kept first and their own after, so their last statement stays
++     * theirs (or, having none, becomes the other's). Call before the other person is dropped.
++     */
++    static void move(Connection c, String fromSheet, long fromId, String toSheet, long intoId) throws SQLException {
++        int fromCount = 0;
++        String fromTotal = null;
++        Date fromDate = null;
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT statement_count, stated_total, statement_date FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, fromId);
++            ps.setString(2, fromSheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    fromCount = rs.getInt(1);
++                    fromTotal = rs.getString(2);
++                    fromDate = rs.getDate(3);
++                }
++            }
++        }
++        if (fromCount <= 0) {
++            return;
++        }
++        // The receiving person's own statements move up past the other's.
++        // (Through negative numbers, so no two rows share a seq on the way.)
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE statement SET seq = -(seq + ?) WHERE sheet_id = ? AND person_id = ? AND seq > 0")) {
++            ps.setInt(1, fromCount);
++            ps.setString(2, toSheet);
++            ps.setLong(3, intoId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE statement SET seq = -seq WHERE sheet_id = ? AND person_id = ? AND seq < 0")) {
++            ps.setString(1, toSheet);
++            ps.setLong(2, intoId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
++                        + "SELECT ?, ?, seq, due_total, statement_date FROM statement "
++                        + "WHERE sheet_id = ? AND person_id = ? AND seq <= ? ORDER BY seq")) {
++            ps.setString(1, toSheet);
++            ps.setLong(2, intoId);
++            ps.setString(3, fromSheet);
++            ps.setLong(4, fromId);
++            ps.setInt(5, fromCount);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person SET stated_total = CASE WHEN statement_count = 0 THEN ? ELSE stated_total END, "
++                        + "statement_date = CASE WHEN statement_count = 0 THEN ? ELSE statement_date END, "
++                        + "statement_count = statement_count + ? WHERE id = ? AND sheet_id = ?")) {
++            ps.setString(1, fromTotal);
++            ps.setDate(2, fromDate);
++            ps.setInt(3, fromCount);
++            ps.setLong(4, intoId);
++            ps.setString(5, toSheet);
++            ps.executeUpdate();
++        }
++    }
++
+     /** The as-of date in the request body ({@code asof}); null when blank or absent. Refused (400) when not a date. */
+     private static LocalDate asOf(Context ctx) {
+         if (ctx.body().isBlank()) {
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 65e8653b..b44a2b39 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -37,8 +37,8 @@ import java.util.Map;
+  * notes, frozen figures, comments and status logs, listed in the order they had. Each claim that had
+  * a number receives the next number of the other sheet, in the order the claims were opened (the
+  * sheet's today when each was first opened, then the order they were added); a correction or split
+- * claim names its claim by the new number. Figures a statement bound are lost and the statement
+- * count starts at 0; references and settle batches are not carried.
++ * claim names its claim by the new number. Figures a statement bound are kept, and so are their
++ * statements (count and last statement); references and settle batches are not carried.
+  *
+  * <p>The person leaves this sheet entirely: their patron links (either way), pool memberships,
+  * holds, watches, statements and closed-period totals are dropped. This sheet writes
+@@ -96,6 +96,7 @@ public final class TransferController {
+                     throw new HttpResponseException(422, "a retired person cannot be merged");
+                 }
+                 copyClaims(c, sheet, to, personId, match.id());
++                StatementController.move(c, sheet, personId, to, match.id());
+                 List<String> names = new ArrayList<>(aliases);
+                 names.add(person.name());
+                 for (String alias : names) {
+@@ -130,6 +131,7 @@ public final class TransferController {
+                 }
+             }
+             copyClaims(c, sheet, to, personId, arrived);
++            StatementController.move(c, sheet, personId, to, arrived);
+             drop(c, personId);
+ 
+             List<String> lines = new ArrayList<>(Rollup.withLines(Audit.change("PERSON_TRANSFERRED", sheet, user,
+@@ -271,7 +273,7 @@ public final class TransferController {
+     }
+ 
+     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
+-            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by";
++            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, stated, stated_due, stated_na";
+ 
+     /** The person's claims, in their list order, on the other sheet. */
+     private static void copyClaims(Connection c, String sheet, String to, long personId, long arrived)
