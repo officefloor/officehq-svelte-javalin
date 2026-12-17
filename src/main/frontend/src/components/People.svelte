@@ -24,6 +24,7 @@
     statementDate: string | null; // the sheet's today when the last statement was taken
     retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
     terms: number | null; // their own terms in days; null for none
+    contact: string | null; // their contact, trimmed and lower-cased; null for none
     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
     // statement, count in no live total; their other claims still do
   };
@@ -50,6 +51,7 @@
   let formGrade = $state<Grade>('A');
   let formGradeFrom = $state(''); // the date the grade applies from (blank: the sheet's today)
   let formTerms = $state(''); // the person's own terms in days (blank: none)
+  let formContact = $state(''); // the person's contact (blank: none)
   let formError = $state('');
   let saving = $state(false);
   // The quick-add bar: a name and an amount make a draft claim, adding the person when new.
@@ -787,6 +789,7 @@
     formGrade = 'A';
     formGradeFrom = '';
     formTerms = '';
+    formContact = '';
     formError = '';
   }
 
@@ -796,6 +799,7 @@
     formGrade = gradeNow(person) ?? 'A';
     formGradeFrom = '';
     formTerms = person.terms === null ? '' : String(person.terms);
+    formContact = person.contact ?? '';
     editingVersion = person.version;
     formError = '';
   }
@@ -811,6 +815,7 @@
         formName = current.name;
         formGrade = gradeNow(current) ?? 'A';
         formTerms = current.terms === null ? '' : String(current.terms);
+        formContact = current.contact ?? '';
         editingVersion = current.version;
       }
     } catch {
@@ -844,10 +849,12 @@
       formError = 'The terms must be a whole number of days, or blank for none; nothing was saved.';
       return;
     }
+    // a contact another person has is refused by the server, which also tells a stale editor apart
+    const contact = formContact.trim().toLowerCase();
     const id = editingId;
     const body = id === null
-      ? { name, grade: formGrade, gradeFrom, terms }
-      : { name, grade: formGrade, gradeFrom, terms, version: editingVersion };
+      ? { name, grade: formGrade, gradeFrom, terms, contact }
+      : { name, grade: formGrade, gradeFrom, terms, contact, version: editingVersion };
     const path = base;
     saving = true;
     try {
@@ -864,7 +871,9 @@
       if (e instanceof HttpError && e.status === 412) {
         formError = 'Someone else has saved this person since you opened it; these are the current values.';
         await showCurrent(path, id!);
-      } else if (e instanceof HttpError && e.status === 409) formError = 'That name is already in use on this sheet.';
+      } else if (e instanceof HttpError && e.status === 409 && e.detail.includes('contact'))
+        formError = 'That contact is already in use on this sheet.';
+      else if (e instanceof HttpError && e.status === 409) formError = 'That name is already in use on this sheet.';
       else formError = id === null ? 'The person could not be added.' : 'The person could not be saved.';
     } finally {
       saving = false;
@@ -908,6 +917,10 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" inputmode="numeric" bind:value={formTerms} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Contact
+      <input data-testid="person-form-contact" bind:value={formContact} oninput={() => (formError = '')} />
     </label>
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add person' : 'Save'}
@@ -993,7 +1006,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Contact</th><th>Claimed</th><th>Due</th><th>Settled</th><th>Open</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each shownPeople as person (person.id)}
@@ -1003,6 +1016,7 @@
           <td data-testid="person-name" style="white-space: pre">{person.name}</td>
           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
           <td data-testid="person-terms">{person.terms ?? ''}</td>
+          <td data-testid="person-contact">{person.contact ?? ''}</td>
           <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
           <td data-testid="person-settled-total">{formatCents(splitByPerson.get(person.id)?.settled ?? 0)}</td>
