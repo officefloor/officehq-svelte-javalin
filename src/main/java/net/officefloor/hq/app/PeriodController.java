@@ -42,13 +42,13 @@ public final class PeriodController {
                     while (rs.next()) {
                         out.add(new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                                 rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5),
-                                ClaimController.money(rs.getBigDecimal(6)), new LinkedHashMap<>(), rs.getBoolean(7),
+                                ClaimController.money(rs.getBigDecimal(6)), new LinkedHashMap<>(), new LinkedHashMap<>(), rs.getBoolean(7),
                                 (Integer) rs.getObject(8)));
                     }
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT t.period_id, t.person_id, t.total FROM period_person_total t JOIN period p ON p.id = t.period_id"
+                    "SELECT t.period_id, t.person_id, t.total, t.carried FROM period_person_total t JOIN period p ON p.id = t.period_id"
                             + " WHERE p.sheet_id = ? AND p.closed ORDER BY t.person_id")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -58,6 +58,8 @@ public final class PeriodController {
                             if (period.id() == periodId) {
                                 period.personTotals().put(String.valueOf(rs.getLong(2)),
                                         ClaimController.money(rs.getBigDecimal(3)));
+                                period.personCarried().put(String.valueOf(rs.getLong(2)),
+                                        ClaimController.money(rs.getBigDecimal(4)));
                             }
                         }
                     }
@@ -149,7 +151,7 @@ public final class PeriodController {
                     Audit.change("PERIOD_ADDED", sheet, Audit.user(ctx), "period=" + name, "from=" + from, "to=" + to,
                             "cap=" + cap);
                 }
-                ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false, cap));
+                ctx.status(201).json(new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, cap));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -252,7 +254,7 @@ public final class PeriodController {
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
-                            made.add(new Period(keys.getLong(1), name, start.toString(), end.toString(), false, null, Map.of(), false, null));
+                            made.add(new Period(keys.getLong(1), name, start.toString(), end.toString(), false, null, Map.of(), Map.of(), false, null));
                         }
                     }
                 }
@@ -358,21 +360,47 @@ public final class PeriodController {
                 }
             }
         }
+        Map<Long, BigDecimal> carriedBy = new LinkedHashMap<>();
+        for (Long person : byPerson.keySet()) {
+            carriedBy.put(person, BigDecimal.ZERO.setScale(2));
+        }
+        // The sheet's periods' dates, to find the period each claim belongs to (by its due-by).
+        List<LocalDate[]> spans = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT from_date, to_date FROM period WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    spans.add(new LocalDate[] {rs.getDate(1).toLocalDate(), rs.getDate(2).toLocalDate()});
+                }
+            }
+        }
         Map<Long, List<PersonController.Hold>> holds = PersonController.countingHoldsBySheet(c, sheet, SheetController.today(c, sheet));
         ClaimController.Late late = ClaimController.late(c, sheet);
         for (Map.Entry<Long, List<ClaimController.Claim>> entry : ClaimController.claimsBySheet(c, sheet).entrySet()) {
             for (ClaimController.Claim claim : entry.getValue()) {
                 LocalDate day = LocalDate.parse(claim.dueBy());
-                if (day.isBefore(from) || day.isAfter(to)) {
-                    continue;
-                }
                 if (!ClaimController.countsAtEnd(claim, to, holds.getOrDefault(entry.getKey(), List.of()))) {
                     continue;
                 }
+                boolean inside = !day.isBefore(from) && !day.isAfter(to);
+                // Carried: it belongs to a period ending before this one starts and was still OPEN or
+                // PENDING at the end of this one's last day.
+                String status = ClaimController.statusAt(claim, to);
+                boolean carried = ("OPEN".equals(status) || "PENDING".equals(status)) && spans.stream()
+                        .anyMatch(sp -> !day.isBefore(sp[0]) && !day.isAfter(sp[1]) && sp[1].isBefore(from));
+                if (!inside && !carried) {
+                    continue;
+                }
                 BigDecimal figure = ClaimController.withLate(ClaimController.figureOf(c, sheet, claim), late, claim);
-                if (figure != null) {
+                if (figure == null) {
+                    continue;
+                }
+                if (inside) {
                     total = total.add(figure);
                     byPerson.merge(entry.getKey(), figure, BigDecimal::add);
+                }
+                if (carried && carriedBy.containsKey(entry.getKey())) {
+                    carriedBy.merge(entry.getKey(), figure, BigDecimal::add);
                 }
             }
         }
@@ -384,18 +412,22 @@ public final class PeriodController {
             ps.executeUpdate();
         }
         Map<String, String> personTotals = new LinkedHashMap<>();
+        Map<String, String> personCarried = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                "INSERT INTO period_person_total (period_id, person_id, total, carried) VALUES (?, ?, ?, ?)")) {
             for (Map.Entry<Long, BigDecimal> e : byPerson.entrySet()) {
+                BigDecimal carried = carriedBy.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2));
                 ps.setLong(1, periodId);
                 ps.setLong(2, e.getKey());
                 ps.setBigDecimal(3, e.getValue());
+                ps.setBigDecimal(4, carried);
                 ps.addBatch();
                 personTotals.put(String.valueOf(e.getKey()), ClaimController.money(e.getValue()));
+                personCarried.put(String.valueOf(e.getKey()), ClaimController.money(carried));
             }
             ps.executeBatch();
         }
-        return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), personTotals, soft, capOf(c, periodId));
+        return new Period(periodId, name, from.toString(), to.toString(), true, ClaimController.money(total), personTotals, personCarried, soft, capOf(c, periodId));
     }
 
     /**
@@ -474,7 +506,7 @@ public final class PeriodController {
                 }
                 c.commit();
                 Audit.change("PERIOD_REOPENED", sheet, user, "period=" + name);
-                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), false, capOf(c, periodId)));
+                ctx.json(new Period(periodId, name, from.toString(), to.toString(), false, null, Map.of(), Map.of(), false, capOf(c, periodId)));
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
@@ -596,6 +628,6 @@ public final class PeriodController {
      * on OPEN or PENDING claims per person, or null for none.
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-            Map<String, String> personTotals, boolean soft, Integer cap) {
+            Map<String, String> personTotals, Map<String, String> personCarried, boolean soft, Integer cap) {
     }
 }

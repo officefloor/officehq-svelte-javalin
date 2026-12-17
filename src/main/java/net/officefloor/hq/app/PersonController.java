@@ -1464,12 +1464,15 @@ public final class PersonController {
         // Closed periods' totals follow the claims.
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE period_person_total t SET total = total + (SELECT x.total FROM period_person_total x"
+                        + " WHERE x.period_id = t.period_id AND x.person_id = ?),"
+                        + " carried = carried + (SELECT x.carried FROM period_person_total x"
                         + " WHERE x.period_id = t.period_id AND x.person_id = ?)"
                         + " WHERE t.person_id = ? AND EXISTS (SELECT 1 FROM period_person_total x"
                         + " WHERE x.period_id = t.period_id AND x.person_id = ?)")) {
             ps.setLong(1, personId);
-            ps.setLong(2, intoId);
-            ps.setLong(3, personId);
+            ps.setLong(2, personId);
+            ps.setLong(3, intoId);
+            ps.setLong(4, personId);
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(

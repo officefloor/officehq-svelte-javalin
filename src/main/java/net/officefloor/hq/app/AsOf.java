@@ -81,6 +81,25 @@ public final class AsOf {
         };
     }
 
+    /**
+     * The sheet's figures as it stood at the end of {@code date}, with the date as its today, worked
+     * out on a copy made for the call and dropped after it. Call it reading the app's own schema.
+     */
+    static Rollup.Snapshot snapshot(String sheet, LocalDate date) throws SQLException {
+        String schema = build(sheet, date);
+        Rollup.Snapshot[] out = new Rollup.Snapshot[1];
+        try {
+            Database.within(schema, () -> out[0] = Rollup.snapshot(sheet));
+        } catch (SQLException | RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        } finally {
+            drop(schema);
+        }
+        return out[0];
+    }
+
     /** Copies the sheet as it stood at the end of {@code date} into a new schema; returns its name. */
     private static String build(String sheet, LocalDate date) throws SQLException {
         synchronized (DDL) {

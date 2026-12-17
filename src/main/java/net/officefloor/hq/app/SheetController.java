@@ -108,22 +108,24 @@ public final class SheetController {
             parent = SettingsController.parent(p, id);
         }
         return Map.of("id", id, "today", today(c, id).toString(), "archived", Archive.is(c, id),
-                "parent", parent == null ? "" : parent, "descendants", descendants(id));
+                "parent", parent == null ? "" : parent, "descendants",
+                descendants(id, Database.isAsOf() ? today(c, id) : null));
     }
 
     /**
      * The figures of the sheet's descendants (the sheets naming it as their parent, theirs, and so
      * on; the sheet itself left out), each sheet's figures as that sheet shows them, added up: the
      * number of people, the due-total and the overdue-total. The screen adds the sheet's own. The
-     * family's figures are those of now, even as of a date; as of a date they include the sheet's
-     * own figures as they are now too (the screen's own, as of the date, are then left out).
+     * family is the tree as it is now; as of a date ({@code asOf}), every sheet of it is taken as it
+     * stood at the end of that date, with the date as its today, and the figures include the
+     * sheet's own as of the date too (the screen's own are then left out).
      */
-    static Map<String, Object> descendants(String id) throws SQLException {
-        boolean asOf = Database.isAsOf();
+    static Map<String, Object> descendants(String id, LocalDate asOf) throws SQLException {
         return Database.now(() -> familyFigures(id, asOf));
     }
 
-    private static Map<String, Object> familyFigures(String id, boolean withOwn) throws SQLException {
+    private static Map<String, Object> familyFigures(String id, LocalDate asOf) throws SQLException {
+        boolean withOwn = asOf != null;
         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
         seen.add(id);
         java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
@@ -152,7 +154,7 @@ public final class SheetController {
         java.math.BigDecimal due = java.math.BigDecimal.ZERO.setScale(2);
         java.math.BigDecimal overdue = java.math.BigDecimal.ZERO.setScale(2);
         for (String child : found) {
-            Rollup.Snapshot s = Rollup.snapshot(child);
+            Rollup.Snapshot s = asOf == null ? Rollup.snapshot(child) : AsOf.snapshot(child, asOf);
             people += s.people().size();
             due = due.add(s.dueTotal());
             overdue = overdue.add(s.overdueTotal());
