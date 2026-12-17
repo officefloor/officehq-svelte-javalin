@@ -16,17 +16,46 @@
     return claim.status === 'OPEN' || claim.status === 'SETTLED';
   }
 
+  /** What the sheet charges on an overdue claim: its late percent, its terms and its today. */
+  export type Late = { pct: string; terms: number; today: string };
+
   /**
    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
    * last statement bound it to, otherwise its amount at the rate of the person's grade in force on
    * the claim's date (`rates` are that grade's rates), at least the sheet's floor (`floor`, in
-   * cents); null (n/a) when none is there.
+   * cents); null (n/a) when none is there. An overdue OPEN claim gains the late percent of that
+   * figure for every full 30 days it is overdue, rounded like a due and added on top; a statement
+   * never binds that charge, so it follows the sheet's today.
    */
-  export function claimDueCents(claim: Claim, rates: Rate[], floor: number): number | null {
+  export function claimDueCents(claim: Claim, rates: Rate[], floor: number, late: Late): number | null {
     if (claim.due !== null) return cents(claim.due);
-    if (claim.stated && claim.statedDue !== null) return cents(claim.statedDue);
-    const rate = rates.length === 0 ? undefined : rateOn(rates, rates[0].grade, claim.date);
-    return rate === undefined ? null : Math.max(dueCents(cents(claim.amount), rate), floor);
+    let figure: number;
+    if (claim.stated && claim.statedDue !== null) {
+      figure = cents(claim.statedDue);
+    } else {
+      const rate = rates.length === 0 ? undefined : rateOn(rates, rates[0].grade, claim.date);
+      if (rate === undefined) return null;
+      figure = Math.max(dueCents(cents(claim.amount), rate), floor);
+    }
+    return figure + lateCents(claim, figure, late);
+  }
+
+  /** The days from one date (yyyy-mm-dd) to another. */
+  function daysBetween(from: string, to: string): number {
+    const utc = (d: string) => {
+      const [y, m, day] = d.split('-').map(Number);
+      return Date.UTC(y, m - 1, day);
+    };
+    return Math.round((utc(to) - utc(from)) / 86_400_000);
+  }
+
+  /** The late charge in cents on an OPEN claim's figure: the late percent for every full 30 days overdue. */
+  function lateCents(claim: Claim, figure: number, late: Late): number {
+    if (claim.status !== 'OPEN') return 0;
+    const periods = Math.floor(daysBetween(dueBy(claim, late.terms), late.today) / 30);
+    if (periods <= 0) return 0;
+    const pct = (cents(late.pct) * periods).toString().padStart(3, '0');
+    return dueCents(figure, `${pct.slice(0, -2)}.${pct.slice(-2)}`);
   }
 
   /** A claim's due-by (yyyy-mm-dd): its date plus the sheet's terms, in days. */
@@ -56,6 +85,7 @@
     floor,
     terms,
     today,
+    latePct,
     periods,
     onsaved,
   }: {
@@ -66,6 +96,7 @@
     floor: number; // the sheet's floor in cents: the least a live due may be
     terms: number; // the sheet's terms: days after a claim's date by which it is due
     today: string; // the sheet's today
+    latePct: string; // the sheet's late percent: charged on an overdue claim for every full 30 days
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its date
     onsaved: (claim: Claim) => void;
   } = $props();
@@ -84,7 +115,7 @@
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
   function dueOf(claim: Claim): string {
-    const due = claimDueCents(claim, rates, floor);
+    const due = claimDueCents(claim, rates, floor, { pct: latePct, terms, today });
     return due === null ? 'n/a' : formatCents(due);
   }
 

@@ -42,6 +42,11 @@ import java.util.regex.Pattern;
  * its grade has no rate in force on its date has no frozen due (shown n/a, and live from then on). The CLAIM_SETTLED line
  * ends with {@code due=<due>} ({@code due=n/a} when there was no rate).
  *
+ * <p>Late charge: an OPEN claim past its due-by (its date plus the sheet's terms) gains the sheet's
+ * late percent of its figure (its bound figure, else its live due) for every full 30 days it is
+ * overdue, rounded like a due and added on top ({@link Late}). A statement never binds the charge:
+ * it keeps following the sheet's today. Settling freezes the figure with its charge.
+ *
  * <p>Opening a claim records who opened it ({@code openedBy}); voiding clears it. Four eyes: the
  * user who opened a claim cannot settle it — that is refused (403) and writes nothing.
  *
@@ -271,11 +276,13 @@ public final class ClaimController {
             };
             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
             // A claim bound by a statement freezes the figure it was bound to, the one it shows.
+            // The late charge it has run up by today is frozen in with it.
             BigDecimal frozen = t != Transition.SETTLE
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
-                    : current.stated() && current.statedDue() != null
-                    ? new BigDecimal(current.statedDue())
-                    : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet));
+                    : Late.of(c, sheet).withCharge(current.status(), LocalDate.parse(current.date()),
+                            current.stated() && current.statedDue() != null
+                                    ? new BigDecimal(current.statedDue())
+                                    : liveDue(new BigDecimal(current.amount()), pct, SettingsController.floor(c, sheet)));
             // Clerk limit: a clerk settles only a claim whose due is at or below it (no due is within any).
             if (t == Transition.SETTLE && frozen != null
                     && !SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
@@ -342,6 +349,30 @@ public final class ClaimController {
     static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor) {
         BigDecimal due = due(amount, pct);
         return due == null || floor == null ? due : due.max(floor.setScale(2));
+    }
+
+    /** What the sheet charges on an overdue claim: its late percent, its terms and its today. */
+    record Late(BigDecimal pct, int terms, LocalDate today) {
+
+        static Late of(Connection c, String sheet) throws SQLException {
+            return new Late(SettingsController.latePct(c, sheet), SettingsController.terms(c, sheet),
+                    SheetController.today(c, sheet));
+        }
+
+        /**
+         * A counting claim's figure with its late charge on top: an OPEN claim whose due-by is before
+         * today gains the late percent of its figure for every full 30 days it is overdue. Null stays null.
+         */
+        BigDecimal withCharge(String status, LocalDate date, BigDecimal figure) {
+            if (figure == null || !"OPEN".equals(status)) {
+                return figure;
+            }
+            long periods = java.time.temporal.ChronoUnit.DAYS.between(date.plusDays(terms), today) / 30;
+            if (periods <= 0) {
+                return figure;
+            }
+            return figure.add(due(figure, pct.multiply(BigDecimal.valueOf(periods))));
+        }
     }
 
     /** An amount with two decimals; null stays null. */

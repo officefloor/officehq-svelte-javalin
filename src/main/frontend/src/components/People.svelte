@@ -27,6 +27,8 @@
   let floor = $state('1.00'); // the sheet's floor, read and saved by the settings
   const floorCents = $derived(cents(floor));
   let terms = $state(14); // the sheet's terms in days, read and saved by the settings
+  let latePct = $state('0.00'); // the sheet's late percent, read and saved by the settings
+  const late = $derived({ pct: latePct, terms, today: session.today });
   let listError = $state('');
   let editingId = $state<number | null>(null);
   let editingVersion = 0; // the version of the person the editor loaded
@@ -88,7 +90,7 @@
       for (const c of claimsByPerson.get(p.id) ?? []) {
         if (!live(c)) continue;
         if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;
-        sum += claimDueCents(c, gradeRates, floorCents) ?? 0;
+        sum += claimDueCents(c, gradeRates, floorCents, late) ?? 0;
       }
       by.set(p.id, rates.get(p.grade) === undefined && !frozen ? null : sum);
     }
@@ -105,7 +107,7 @@
       const period = periodOf(periods, c.date);
       if (!period || period.closed) continue;
       const grade = gradeOf.get(c.personId);
-      const due = claimDueCents(c, rateList.filter((r) => r.grade === grade), floorCents) ?? 0;
+      const due = claimDueCents(c, rateList.filter((r) => r.grade === grade), floorCents, late) ?? 0;
       by.set(period.id, (by.get(period.id) ?? 0) + due);
     }
     return by;
@@ -117,7 +119,7 @@
     for (const c of claims) {
       if (!live(c) || !overdue(c, terms, session.today)) continue;
       const grade = gradeOf.get(c.personId);
-      const due = claimDueCents(c, rateList.filter((r) => r.grade === grade), floorCents) ?? 0;
+      const due = claimDueCents(c, rateList.filter((r) => r.grade === grade), floorCents, late) ?? 0;
       const acc = by.get(c.personId) ?? { count: 0, total: 0 };
       by.set(c.personId, { count: acc.count + 1, total: acc.total + due });
     }
@@ -345,7 +347,7 @@
 
 <Rates {sheetId} rates={rateList} today={session.today} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:floor bind:terms />
+<Settings {sheetId} {loaded} bind:floor bind:terms bind:latePct />
 
 <Periods {sheetId} {periods} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} />
 
@@ -430,7 +432,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} floor={floorCents} {terms} today={session.today} {periods} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList.filter((r) => r.grade === person.grade)} floor={floorCents} {terms} today={session.today} {latePct} {periods} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

@@ -20,9 +20,13 @@ import java.util.Map;
  * claim already bound its bound figure, otherwise its amount at the rate of the person's grade in
  * force on the claim's date. From then on the claim shows and totals that figure, whatever later
  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
- * does not count is left unbound (live again).
+ * does not count (nor, while the person is held, an OPEN one) is left unbound (live again).
  *
- * <p>The due-total is the sum of the counting claims' figures; n/a when the person's grade has no
+ * <p>A statement binds the figure under any late charge, never the charge itself: an overdue claim's
+ * charge keeps following the sheet's today ({@link ClaimController.Late}).
+ *
+ * <p>The due-total is the sum of the counting claims' figures, each overdue OPEN claim's with its late
+ * charge on top; n/a when the person's grade has no
  * rate on the sheet's today and no claim keeps a frozen or bound figure. The STATEMENT line is
  * {@code name=<name> due-total=<due-total> claims=<count of counting claims>}.
  */
@@ -43,10 +47,12 @@ public final class StatementController {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             LocalDate today = SheetController.today(c, sheet);
             BigDecimal floor = SettingsController.floor(c, sheet);
+            ClaimController.Late late = ClaimController.Late.of(c, sheet);
             String name;
             String grade;
+            boolean held;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    "SELECT name, grade, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                 ps.setLong(1, personId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -55,6 +61,7 @@ public final class StatementController {
                     }
                     name = rs.getString(1);
                     grade = rs.getString(2);
+                    held = rs.getBoolean(3);
                 }
             }
             record Bind(long id, boolean stated, BigDecimal figure) {
@@ -64,7 +71,7 @@ public final class StatementController {
             boolean kept = false; // a claim keeps a frozen or bound figure
             int counting = 0;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct FROM claim c "
+                    "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, r.pct, c.claim_date FROM claim c "
                             + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = ? AND r.from_key = ("
                             + "SELECT MAX(r2.from_key) FROM rate r2 WHERE r2.sheet_id = c.sheet_id AND r2.grade = ? "
                             + "AND r2.from_key <= c.claim_date) "
@@ -76,7 +83,8 @@ public final class StatementController {
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         String status = rs.getString(2);
-                        if (!status.equals("OPEN") && !status.equals("SETTLED")) {
+                        // While the person is held, their OPEN claims do not count either.
+                        if (!(status.equals("SETTLED") || (status.equals("OPEN") && !held))) {
                             binds.add(new Bind(rs.getLong(1), false, null));
                             continue;
                         }
@@ -88,8 +96,9 @@ public final class StatementController {
                         if (settled != null || bound != null) {
                             kept = true;
                         }
-                        if (figure != null) {
-                            total = total.add(figure);
+                        BigDecimal charged = late.withCharge(status, rs.getDate(8).toLocalDate(), figure);
+                        if (charged != null) {
+                            total = total.add(charged);
                         }
                         counting++;
                         binds.add(new Bind(rs.getLong(1), true, figure));

@@ -1,23 +1,26 @@
 <script lang="ts">
   import { getJson, postJson } from '../api/http';
 
-  // The sheet's settings (the clerk limit, the floor and the terms) and the roles assigned to user names. A
+  // The sheet's settings (the clerk limit, the floor, the terms and the late percent) and the roles assigned to user names. A
   // name with no role listed is a clerk. `loaded` changes on every sheet load, so the settings are
   // re-read. `floor` is bound by the owner: the least a claim's live due may be. `terms` is bound
-  // too: the days after a claim's date by which it is due.
+  // too: the days after a claim's date by which it is due; and `latePct`: the percent of an overdue
+  // claim's figure charged for every full 30 days it is overdue.
   let {
     sheetId,
     loaded,
     floor = $bindable('1.00'),
     terms = $bindable(14),
-  }: { sheetId: string; loaded: number; floor?: string; terms?: number } = $props();
+    latePct = $bindable('0.00'),
+  }: { sheetId: string; loaded: number; floor?: string; terms?: number; latePct?: string } = $props();
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; floor: string; terms: number; roles: Role[] };
+  type Settings = { clerkLimit: string | null; floor: string; terms: number; latePct: string; roles: Role[] };
 
   const ROLES = ['clerk', 'steward'];
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const DAYS = /^\d{1,5}$/;
+  const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
 
   let clerkLimit = $state<string | null>(null);
   let roles = $state<Role[]>([]);
@@ -29,6 +32,8 @@
   let floorTouched = false;
   let termsInput = $state('');
   let termsTouched = false;
+  let lateInput = $state('');
+  let lateTouched = false;
   let settingsError = $state('');
   let settingsSaving = $state(false);
   let roleUser = $state('');
@@ -50,6 +55,8 @@
     floorTouched = false;
     termsInput = '';
     termsTouched = false;
+    lateInput = '';
+    lateTouched = false;
     settingsError = '';
     roleError = '';
     getJson<Settings>(`${path}/settings`)
@@ -58,10 +65,12 @@
           clerkLimit = s.clerkLimit;
           floor = s.floor;
           terms = s.terms;
+          latePct = s.latePct;
           roles = s.roles;
           if (!limitTouched) limitInput = s.clerkLimit ?? '';
           if (!floorTouched) floorInput = s.floor;
           if (!termsTouched) termsInput = String(s.terms);
+          if (!lateTouched) lateInput = s.latePct;
         }
       })
       .catch(() => {
@@ -91,10 +100,16 @@
       settingsError = 'Type the terms as a whole number of days.';
       return;
     }
+    const lateValue = lateInput.trim();
+    if ((!PERCENT.test(lateValue) || Number(lateValue) > 100) && (lateTouched || lateValue !== '')) {
+      settingsError = 'Type the late percent as a number from 0.00 to 100.00 with up to two decimals.';
+      return;
+    }
     const changes: { key: string; value: string }[] = [];
     if (limitTouched || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
     if (floorValue !== '' && (floorTouched || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
+    if (lateValue !== '' && (lateTouched || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
     const path = base;
     settingsSaving = true;
     try {
@@ -108,6 +123,10 @@
           terms = Number(saved.value);
           termsInput = saved.value;
           termsTouched = false;
+        } else if (saved.key === 'late-pct') {
+          latePct = saved.value;
+          lateInput = saved.value;
+          lateTouched = false;
         } else {
           floor = saved.value;
           floorInput = saved.value;
@@ -163,6 +182,11 @@
         inputmode="decimal"
         placeholder="blank: no limit"
         bind:value={limitInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          limitTouched = true;
+        }}
         oninput={() => {
           settingsError = '';
           limitTouched = true;
@@ -177,6 +201,11 @@
         inputmode="decimal"
         placeholder="least live due"
         bind:value={floorInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          floorTouched = true;
+        }}
         oninput={() => {
           settingsError = '';
           floorTouched = true;
@@ -191,6 +220,11 @@
         inputmode="numeric"
         placeholder="days to pay"
         bind:value={termsInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          termsTouched = true;
+        }}
         oninput={() => {
           settingsError = '';
           termsTouched = true;
@@ -198,6 +232,25 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-terms-current">{terms}</strong></span>
+    <label>
+      Late percent
+      <input
+        data-testid="setting-late-pct"
+        inputmode="decimal"
+        placeholder="per 30 days overdue"
+        bind:value={lateInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          lateTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          lateTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-late-pct-current">{latePct}</strong></span>
     <button type="submit" data-testid="settings-save" disabled={settingsSaving}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error">{settingsError}</p>{/if}
   </form>
