@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
-  import { cents, dueCents, formatCents } from '../money';
-  import Claims, { counts, type Claim } from './Claims.svelte';
+  import { cents, formatCents } from '../money';
+  import Claims, { claimDueCents, counts, type Claim } from './Claims.svelte';
   import Rates, { grades, rateOn, sameKey, type Grade, type Rate } from './Rates.svelte';
   import { session } from '../session.svelte';
 
@@ -41,13 +41,21 @@
   const claimedTotal = $derived(claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0));
   // The rate in force on the sheet's today for each grade.
   const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, session.today)])));
-  // A person's due-total: their claimed at their grade's rate in force today; null (n/a) when the grade has
-  // none. It stays live: a settled claim's frozen due is shown on the claim only.
+  // A person's due-total: the sum of their counting claims' already-rounded figures (a settled claim's
+  // frozen figure, otherwise its live one); 0.00 with nothing that counts. When their grade has no rate
+  // today it is null (n/a) unless a settled claim keeps a frozen figure: then the figures there are.
   const dueByPerson = $derived.by(() => {
     const by = new Map<number, number | null>();
     for (const p of people) {
-      const pct = rates.get(p.grade);
-      by.set(p.id, pct === undefined ? null : dueCents(claimedByPerson.get(p.id) ?? 0, pct));
+      const gradeRates = rateList.filter((r) => r.grade === p.grade);
+      let sum = 0;
+      let frozen = false;
+      for (const c of claimsByPerson.get(p.id) ?? []) {
+        if (!counts(c)) continue;
+        if (c.status === 'SETTLED' && c.due !== null) frozen = true;
+        sum += claimDueCents(c, gradeRates) ?? 0;
+      }
+      by.set(p.id, rates.get(p.grade) === undefined && !frozen ? null : sum);
     }
     return by;
   });

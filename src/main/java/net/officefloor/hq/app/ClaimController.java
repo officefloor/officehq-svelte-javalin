@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  *
  * <p>Settling a claim freezes its due: its amount at its person's grade's rate in force on the
  * claim's date (the rate whose from-date is the latest on or before it) at that moment,
- * rounded half up to cents, is stored and later rate changes do not alter it. A claim settled while
+ * rounded half to even to cents, is stored and later rate changes do not alter it. A claim settled while
  * its grade has no rate in force on its date has no frozen due (shown n/a, and live from then on). The CLAIM_SETTLED line
  * ends with {@code due=<due>} ({@code due=n/a} when there was no rate).
  */
@@ -205,7 +205,7 @@ public final class ClaimController {
             };
             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
             BigDecimal frozen = t == Transition.SETTLE && pct != null
-                    ? new BigDecimal(current.amount()).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP)
+                    ? new BigDecimal(current.amount()).multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN)
                     : current.due() == null ? null : new BigDecimal(current.due());
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET status = ?, number = ?, settled_due = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
