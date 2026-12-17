@@ -20,6 +20,11 @@ export function sheetDueCents(list: Person[], today: string | null): number {
   return trimmedSum(list.map((p) => personDue(p, today)).filter((d): d is number => d !== null));
 }
 
+/** The sheet's classic due-total, in cents: everyone's due-total (n/a is no figure), not trimmed. */
+export function sheetClassicDueCents(list: Person[], today: string | null): number {
+  return list.reduce((sum, p) => sum + (personDue(p, today) ?? 0), 0);
+}
+
 /** The sheet's overdue-total, in cents: everyone's counted overdue claims' dues, trimmed. */
 export function sheetOverdueCents(list: Person[], today: string | null): number {
   return trimmedSum(list.map((p) => overdueCents(p, today)));

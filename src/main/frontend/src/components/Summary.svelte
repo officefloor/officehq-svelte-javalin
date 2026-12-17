@@ -1,9 +1,9 @@
 <script lang="ts">
   import { people, GRADES, gradeOn, retired, active, money } from '../people.svelte';
-  import { periods, periodDue } from '../periods.svelte';
+  import { periods, periodDue, periodClassicDue } from '../periods.svelte';
   import { personDue } from '../rates.svelte';
   import { session } from '../session.svelte';
-  import { STATUSES, statusCount } from '../totals';
+  import { STATUSES, statusCount, sheetClassicDueCents } from '../totals';
   import { tags, tagDueCents, claimMonths, monthDueCents } from '../tags.svelte';
   import { voidReasons } from '../voidReasons.svelte';
 
@@ -22,6 +22,11 @@
     const dues = periods.list.map((p) => ({ name: p.name, due: periodDue(p, people.list) }));
     return dues.map((p, i) => ({ ...p, change: i === 0 ? null : p.due - dues[i - 1].due }));
   });
+
+  // The classic summary: per period its due-total counting each claim by its status now, and the
+  // sheet's due-total with no trimming.
+  let classicByPeriod = $derived(periods.list.map((p) => ({ name: p.name, due: periodClassicDue(p, people.list) })));
+  let classicDue = $derived(sheetClassicDueCents(people.list, session.today));
 
   // Per tag ever used on the sheet: the dues of the counted claims carrying it.
   let byTag = $derived(tags.list.map((t) => ({ tag: t, due: tagDueCents(t, people.list) })));
@@ -65,6 +70,15 @@
         <tr><td>{p.name}</td><td data-testid="summary-period-{p.name}-due-total">{money(p.due)}</td><td data-testid="summary-period-{p.name}-change">{p.change === null ? '' : money(p.change)}</td></tr>
       {/each}
     </tbody>
+  </table>
+  <table data-testid="classic-summary">
+    <thead><tr><th>Classic period</th><th>Due</th></tr></thead>
+    <tbody>
+      {#each classicByPeriod as p (p.name)}
+        <tr><td>{p.name}</td><td data-testid="classic-period-{p.name}-due-total">{money(p.due)}</td></tr>
+      {/each}
+    </tbody>
+    <tfoot><tr><td>Sheet (untrimmed)</td><td data-testid="classic-due-total">{money(classicDue)}</td></tr></tfoot>
   </table>
   <table>
     <thead><tr><th>Status</th><th>Claims</th></tr></thead>
