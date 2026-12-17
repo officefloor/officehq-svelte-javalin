@@ -1,0 +1,35 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 283e7c49..75ec436b 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -236,8 +236,9 @@
+   }
+   // The sheet's overdue-total: everyone has a figure (0.00 with nothing overdue), trimmed.
+   const overdueTotal = $derived(trimmedSum(people.map((p) => overdueByPerson.get(p.id)?.total ?? 0)));
+-  // Each person's patrons, by name in sorted order, and their backing: the patrons' due-totals added
+-  // up, skipping n/a (0.00 with no patrons).
++  // Each person's patrons, by name in sorted order, and their backing: the patrons' settled figures
++  // over their SETTLED claims dated within the 90 days up to and including the sheet's today, each at
++  // its frozen figure (0.00 with none).
+   const patronsByPerson = $derived.by(() => {
+     const byId = new Map(people.map((p) => [p.id, p]));
+     const by = new Map<number, Person[]>();
+@@ -252,7 +253,17 @@
+     return by;
+   });
+   function backing(personId: number): number {
+-    return (patronsByPerson.get(personId) ?? []).reduce((sum, p) => sum + (dueByPerson.get(p.id) ?? 0), 0);
++    return (patronsByPerson.get(personId) ?? []).reduce((sum, p) => sum + recentSettled(p), 0);
++  }
++  function recentSettled(p: Person): number {
++    let sum = 0;
++    for (const c of claimsByPerson.get(p.id) ?? []) {
++      if (c.status !== 'SETTLED') continue;
++      const age = daysBetween(c.date, session.today);
++      if (age < 0 || age >= 90) continue;
++      sum += c.due !== null ? cents(c.due) : (claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c)) ?? 0);
++    }
++    return sum;
+   }
+ 
+   // The sheet's due-total: the people's due-totals, n/a being no figure, trimmed.
