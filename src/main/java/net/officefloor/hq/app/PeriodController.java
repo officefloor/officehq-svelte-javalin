@@ -149,6 +149,69 @@ public final class PeriodController {
         ctx.json(period);
     }
 
+    /**
+     * POST /api/sheets/{id}/periods/generate {from, to} — add one period per calendar month from the
+     * from-date's month to the to-date's month (from blank: the sheet's today), each running from the
+     * first to the last day of its month and named yyyy-mm, each writing PERIOD_ADDED. A month whose
+     * name is already in use, or whose days overlap a period on the sheet, is left out. A to-date
+     * before the from-date is refused (400). Answers the periods made, by from-date.
+     */
+    public static void generate(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        Object rawFrom = body.get("from");
+        Object rawTo = body.get("to");
+        String fromText = rawFrom == null ? "" : rawFrom.toString().trim();
+        String toText = rawTo == null ? "" : rawTo.toString().trim();
+        List<Period> made = Database.transaction(c -> {
+            Rollup.before(c, sheet); // locks the sheet
+            LocalDate from = fromText.isEmpty() ? SheetController.today(c, sheet) : date(fromText, "from");
+            LocalDate to = date(toText, "to");
+            if (to.isBefore(from)) {
+                throw new BadRequestResponse("to must be on or after from");
+            }
+            List<Period> added = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
+            for (java.time.YearMonth m = java.time.YearMonth.from(from); !m.isAfter(java.time.YearMonth.from(to)); m = m.plusMonths(1)) {
+                String name = m.toString();
+                LocalDate first = m.atDay(1);
+                LocalDate last = m.atEndOfMonth();
+                boolean clash = false;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, name);
+                    ps.setDate(3, java.sql.Date.valueOf(last));
+                    ps.setDate(4, java.sql.Date.valueOf(first));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        clash = rs.next();
+                    }
+                }
+                if (clash) {
+                    continue;
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                        java.sql.Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, name);
+                    ps.setDate(3, java.sql.Date.valueOf(first));
+                    ps.setDate(4, java.sql.Date.valueOf(last));
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        keys.next();
+                        added.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false, null, Map.of()));
+                    }
+                }
+                lines.add(Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last));
+            }
+            Audit.recordAndCommit(c, lines);
+            return added;
+        });
+        ctx.json(made);
+    }
+
     private static final String COLUMNS = "id, name, from_date, to_date, closed, closed_total";
 
     private static Period period(ResultSet rs) throws SQLException {
