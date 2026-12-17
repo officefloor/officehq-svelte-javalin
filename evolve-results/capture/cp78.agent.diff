@@ -1,0 +1,45 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8bc1cb73..a7c8b1d9 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -245,6 +245,21 @@
+     }
+     return by;
+   });
++  // Each person's open (OPEN or PENDING) claims that count in the live totals, their dues summed by the
++  // claim's age on the sheet's today (days from its date): 0 to 30 (a claim dated after today too),
++  // 31 to 60, and 61 or more.
++  const agedByPerson = $derived.by(() => {
++    const by = new Map<number, [number, number, number]>();
++    for (const c of claims) {
++      if (!isOpen(c) || !live(c)) continue;
++      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
++      const age = daysBetween(c.date, viewToday());
++      const acc = by.get(c.personId) ?? [0, 0, 0];
++      acc[age <= 30 ? 0 : age <= 60 ? 1 : 2] += due;
++      by.set(c.personId, acc);
++    }
++    return by;
++  });
+   const overdueCount = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.count, 0));
+   // A sheet total over the people's figures: their sum, leaving out the single highest and the single
+   // lowest when three or more people have a figure.
+@@ -860,7 +875,7 @@
+ 
+   <table data-testid="people-list">
+     <thead>
+-      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
++      <tr><th></th><th>Name</th><th>Grade</th><th>Terms</th><th>Claimed</th><th>Due</th><th>Excess</th><th>Overdue</th><th>Overdue due</th><th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th><th>Statements</th><th>Stated</th><th>Stated on</th><th>Retired</th><th>Retired from</th><th>Active</th><th>Watched</th><th>Hold</th><th>Patrons</th><th>Backing</th>{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+       {#each shownPeople as person (person.id)}
+@@ -875,6 +890,9 @@
+           <td data-testid="person-excess">{formatCents(excess(person.id))}</td>
+           <td data-testid="person-overdue-count">{overdueByPerson.get(person.id)?.count ?? 0}</td>
+           <td data-testid="person-overdue-total">{formatCents(overdueByPerson.get(person.id)?.total ?? 0)}</td>
++          <td data-testid="person-aged-0-30">{formatCents(agedByPerson.get(person.id)?.[0] ?? 0)}</td>
++          <td data-testid="person-aged-31-60">{formatCents(agedByPerson.get(person.id)?.[1] ?? 0)}</td>
++          <td data-testid="person-aged-61">{formatCents(agedByPerson.get(person.id)?.[2] ?? 0)}</td>
+           <td data-testid="person-statement-count">{person.statementCount}</td>
+           <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+           <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
