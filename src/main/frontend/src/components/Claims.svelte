@@ -1,6 +1,8 @@
 <script lang="ts" module>
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-  export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus };
+  export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+    number: number | null; // given when opened; none for a draft or a voided claim
+  };
 
   /** Only OPEN and SETTLED claims count toward claimed and due; drafts and voided claims do not. */
   export function counts(claim: Claim): boolean {
@@ -130,6 +132,7 @@
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-due">{rate === undefined ? 'n/a' : formatCents(dueCents(cents(claim.amount), rate))}</span>
+      <span data-testid="claim-number">{claim.number ?? ''}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
