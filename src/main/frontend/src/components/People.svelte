@@ -45,6 +45,7 @@
     statements: StatementLine[]; // a line per statement still standing, oldest first (by date)
     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
     // statement, count in no live total; their other claims still do
+    flag: string | null; // a steward's flag reason while in force on the sheet's today; null otherwise
   };
   // A hold from a date to a date (inclusive; null: open-ended).
   type Hold = { from: string; to: string | null };
@@ -132,6 +133,10 @@
   // The hold from- and to-dates typed on each person's row (blank from: the sheet's today; blank to: open-ended).
   let holdFrom = $state<Record<number, string>>({});
   let holdTo = $state<Record<number, string>>({});
+  // The flag reason and until-date typed on each person's row (blank until: the sheet's today).
+  let flagReason = $state<Record<number, string>>({});
+  let flagUntil = $state<Record<number, string>>({});
+  const flagging = new Set<number>();
   // Who backs whom: each link names a person and one of their patrons.
   type Patron = { personId: number; patronId: number };
   let patronLinks = $state<Patron[]>([]);
@@ -1165,6 +1170,29 @@
     }
   }
 
+  // Flag the person with a reason until a date (a steward only; a reason is needed).
+  async function flagPerson(person: Person): Promise<void> {
+    if (flagging.has(person.id)) return;
+    flagging.add(person.id);
+    const path = base;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    try {
+      const saved = await postJson<Person>(`${path}/${person.id}/flag`, {
+        reason: flagReason[person.id] ?? '',
+        until: flagUntil[person.id] ?? '',
+      });
+      if (path !== base) return;
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete flagReason[person.id];
+      delete flagUntil[person.id];
+    } catch {
+      if (path === base) personErrors[person.id] = 'The person could not be flagged.';
+    } finally {
+      flagging.delete(person.id);
+    }
+  }
+
   // Merge the person into the one chosen on their row (a steward only; not into themselves, nor
   // when either is retired). Their row goes, and the people, claims, patrons and aliases are re-read.
   async function merge(person: Person): Promise<void> {
@@ -1725,6 +1753,7 @@
           {#if columnShown('retired')}<td data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</td>{/if}
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
           <td data-testid="person-active">{activePeople.has(person.id) ? 'yes' : 'no'}</td>
+          <td data-testid="person-flag-shown">{person.flag ?? ''}</td>
           <td data-testid="person-watched">{watched.has(person.id) ? 'yes' : 'no'}</td>
           {#if columnShown('hold')}<td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>{/if}
           {#if columnShown('patrons')}<td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((s) => `${s.patron.name} ${formatCents(s.share)}`).join(', ')}</td>{/if}
@@ -1802,6 +1831,21 @@
               oninput={() => delete personErrors[person.id]}
             />
             <button type="button" data-testid="person-hold-toggle" onclick={() => addHold(person)}>Hold</button>
+            <input
+              data-testid="person-flag-reason"
+              placeholder="Flag reason"
+              aria-label="Flag reason"
+              bind:value={flagReason[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
+            <input
+              data-testid="person-flag-until"
+              placeholder="yyyy-mm-dd (empty: today)"
+              aria-label="Flag until"
+              bind:value={flagUntil[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
+            <button type="button" data-testid="person-flag" onclick={() => flagPerson(person)}>Flag</button>
             <input
               data-testid="person-alias-input"
               placeholder="Alias"

@@ -4,6 +4,7 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -82,7 +83,8 @@ public final class PersonController {
             List<Retirement> retirements, // their past retirements, oldest first
             String tags, // their tags, sorted and comma separated ("a,b"); null when they have none
             List<SnapshotLine> snapshots, // a line per SNAPSHOT written for them, oldest first
-            List<StatementLine> statements) { // a line per statement still standing, by date (then order taken)
+            List<StatementLine> statements, // a line per statement still standing, by date (then order taken)
+            String flag) { // a steward's flag reason while in force on the sheet's today; null otherwise
 
         /** Whether the person has any hold. */
         public boolean held() {
@@ -96,32 +98,32 @@ public final class PersonController {
 
         Person withGrades(List<DatedGrade> list) {
             return new Person(id, name, grade, list, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, snapshots, statements);
+                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, snapshots, statements, flag);
         }
 
         Person withHolds(List<Hold> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, list, terms, contact, clashing, origin, retirements, tags, snapshots, statements);
+                    retiredFrom, list, terms, contact, clashing, origin, retirements, tags, snapshots, statements, flag);
         }
 
         Person withClashing(boolean value) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, value, origin, retirements, tags, snapshots, statements);
+                    retiredFrom, holds, terms, contact, value, origin, retirements, tags, snapshots, statements, flag);
         }
 
         Person withSnapshots(List<SnapshotLine> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, list, statements);
+                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, list, statements, flag);
         }
 
         Person withStatements(List<StatementLine> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, snapshots, list);
+                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, snapshots, list, flag);
         }
 
         Person withRetirements(List<Retirement> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing, origin, list, tags, snapshots, statements);
+                    retiredFrom, holds, terms, contact, clashing, origin, list, tags, snapshots, statements, flag);
         }
     }
 
@@ -385,7 +387,8 @@ public final class PersonController {
             "id, name, " + gradeOn("person.id", "(SELECT s.today FROM sheet s WHERE s.id = person.sheet_id)")
             + ", version, statement_count, stated_total, statement_date, retired_from, "
             + termsOnSql("person", "(SELECT s.today FROM sheet s WHERE s.id = person.sheet_id)")
-            + ", contact, origin_sheet, tags FROM person";
+            + ", contact, origin_sheet, tags, "
+            + "CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) THEN flag_reason END FROM person";
 
     /**
      * SQL for the person's own terms in force on {@code date} (an SQL expression): those of the
@@ -451,7 +454,7 @@ public final class PersonController {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), List.of(), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), List.of(), (Integer) rs.getObject(9),
-                rs.getString(10), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of());
+                rs.getString(10), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of(), rs.getString(13));
     }
 
     /** The person as the store holds them now; refused when there is no such person. */
@@ -562,7 +565,7 @@ public final class PersonController {
             }
             recordGrade(c, id, null, grade); // the first grade applies from the beginning of time
             ClaimController.remember(c, sheet, tags);
-            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms, contact, false, null, List.of(), tags, List.of(), List.of());
+            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms, contact, false, null, List.of(), tags, List.of(), List.of(), null);
         }
     }
 
@@ -1178,6 +1181,54 @@ public final class PersonController {
             return after;
         });
         ctx.json(saved);
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/flag {reason, until} — a steward flags the person with
+     * a reason until a date (the sheet's today when blank), replacing any flag before. Anyone else is
+     * refused (403), and so is a blank reason (422). While the sheet's today is on or before the
+     * until-date the row shows the reason and only a steward may open the person's claims. It does
+     * not change the person's version.
+     */
+    public static void flag(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String reason = body.get("reason") == null ? "" : body.get("reason").toString().strip();
+        LocalDate untilDate = optionalDate(body.get("until"), "until");
+        Person saved = Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            Person person = find(c, sheet, personId);
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward may flag a person");
+            }
+            if (reason.isEmpty()) {
+                throw new HttpResponseException(422, "a flag needs a reason");
+            }
+            LocalDate until = untilDate != null ? untilDate : SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, reason);
+                ps.setDate(2, java.sql.Date.valueOf(until));
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            Person after = find(c, sheet, personId);
+            Audit.recordAndCommit(c, Audit.change("PERSON_FLAGGED", sheet, user, "name=" + person.name(),
+                    "reason=" + reason, "until=" + until));
+            return after;
+        });
+        ctx.json(saved);
+    }
+
+    /** Refuse (403) opening a claim of a person flagged on the sheet's today, unless the user is a steward. */
+    static void refuseIfFlagged(Connection c, String sheet, String user, long personId) throws SQLException {
+        if (find(c, sheet, personId).flag() != null
+                && !SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+            throw new ForbiddenResponse("only a steward may open a claim of a flagged person");
+        }
     }
 
     /** A date from a request body; null when blank. Refused (400) when not a date. */

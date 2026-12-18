@@ -1091,6 +1091,10 @@ public final class ClaimController {
             if (t == Transition.OPEN || t == Transition.SETTLE || t == Transition.VOID) {
                 SettingsController.refuseUnlessAllowed(c, sheet, user, t.name().toLowerCase(java.util.Locale.ROOT));
             }
+            // A flagged person: while the flag is in force only a steward may open their claims.
+            if (t == Transition.OPEN) {
+                PersonController.refuseIfFlagged(c, sheet, user, current.personId());
+            }
             boolean steward = SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user));
             if (t == Transition.REVIEW && !steward) {
                 throw new ForbiddenResponse("only a steward can review a claim");
