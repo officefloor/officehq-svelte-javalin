@@ -1,0 +1,311 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 733c5574..94b1fce2 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -31,6 +31,7 @@
+     held?: boolean; // held on its own: shown only; it still counts in every total
+     waived?: boolean; // its late charge was waived by a steward: it bears none, whatever its overdue state
+     shares?: Share[]; // the other people holding a share of it, in the order they were added
++    reviewUser?: string | null; // the user a steward assigned its review to; kept once reviewed; null when none
+   };
+   // A person's share of a claim: the holder and their percent (two decimals).
+   export type Share = { personId: number; name: string; share: string };
+@@ -261,6 +262,8 @@
+   let settleDates = $state<Record<number, string>>({});
+   // The new date typed to re-date each claim to, by claim id.
+   let redateDates = $state<Record<number, string>>({});
++  // The user typed, per claim, to assign its review to.
++  let reviewUsers = $state<Record<number, string>>({});
+   // The person chosen and the percent typed to share each claim with, by claim id.
+   let shareWith = $state<Record<number, string>>({});
+   let sharePcts = $state<Record<number, string>>({});
+@@ -555,6 +558,37 @@
+     }
+   }
+ 
++  // A steward assigns a REVIEW claim's review to a user; the server refuses a blank user, anyone
++  // else and any other status.
++  async function assignReview(claim: Claim): Promise<void> {
++    if (changing.has(claim.id)) return;
++    delete actionErrors[claim.id];
++    const user = (reviewUsers[claim.id] ?? '').trim();
++    if (!user) {
++      actionErrors[claim.id] = 'Type the user to assign the review to.';
++      return;
++    }
++    changing.add(claim.id);
++    const path = base;
++    try {
++      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/review-assign`, { user });
++      if (path === base) {
++        delete reviewUsers[claim.id];
++        onsaved(saved);
++      }
++    } catch (e) {
++      if (path === base)
++        actionErrors[claim.id] =
++          e instanceof HttpError && e.status === 403
++            ? "Only a steward can assign a claim's review."
++            : e instanceof HttpError && e.status === 409
++            ? `A ${claim.status} claim's review cannot be assigned.`
++            : "The claim's review could not be assigned.";
++    } finally {
++      changing.delete(claim.id);
++    }
++  }
++
+   // A steward re-dates an OPEN or PENDING claim; the server refuses anyone else, a date after the
+   // person retired, and a claim in a closed period or a new date inside one.
+   async function redate(claim: Claim): Promise<void> {
+@@ -1106,6 +1140,10 @@
+       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
+       <span data-testid="claim-status">{claim.status}</span>
+       <span data-testid="claim-review-late">{claim.reviewLate ? 'yes' : 'no'}</span>
++      Reviewer: <span data-testid="claim-review-assigned">{claim.reviewUser ?? ''}</span>
++      <input data-testid="claim-review-user" aria-label="Assign review to" placeholder="user"
++        bind:value={reviewUsers[claim.id]} oninput={() => delete actionErrors[claim.id]} />
++      <button type="button" data-testid="claim-review-assign" onclick={() => assignReview(claim)}>Assign review</button>
+       <span data-testid="claim-batch">{claim.batch ?? ''}</span>
+       <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
+       <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 575823e3..535ec77d 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -13,6 +13,7 @@
+     myDue,
+     myOverdue,
+     myCrewDue,
++    myReviews,
+   }: {
+     peopleCount: number; // every person on the sheet, retired included
+     statusCounts: Map<string, number>; // claims by status, as the summary counts them
+@@ -21,6 +22,7 @@
+     myDue: string; // the signed-in user's own person's due-total, shown; '' with no such person
+     myOverdue: string; // the signed-in user's own person's overdue-total, shown; '' with no such person
+     myCrewDue: string; // the due-totals of the crews the user's person leads, added up, shown; '' when none
++    myReviews: number; // the REVIEW claims assigned to the signed-in user
+   } = $props();
+ </script>
+ 
+@@ -34,6 +36,7 @@
+   <span>My due: <strong data-testid="my-due-total">{fig(myDue)}</strong></span>
+   <span>My overdue: <strong data-testid="my-overdue-total">{fig(myOverdue)}</strong></span>
+   <span>My crews' due: <strong data-testid="my-crew-due-total">{fig(myCrewDue)}</strong></span>
++  <span>My reviews: <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c608ed9c..bd0d48db 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -701,6 +701,7 @@
+     return by;
+   });
+ 
++  const myReviews = $derived(claims.filter((c) => c.status === 'REVIEW' && c.reviewUser === session.user).length);
+   const reviewLateCount = $derived(claims.filter((c) => c.status === 'REVIEW' && c.reviewLate).length);
+ 
+   function showDue(due: number | null | undefined): string {
+@@ -1755,7 +1756,7 @@
+   }
+ </script>
+ 
+-<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} />
++<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} {myReviews} />
+ <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} gradeRows={summaryGrades} {statusCounts} />
+ <Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
+ <TreeSearch {sheetId} {loaded} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e63348ea..78a1c128 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -98,6 +98,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/share", ClaimController::share);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/review-assign", ClaimController::assignReview);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2bbfee83..db8fcf31 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -157,24 +157,25 @@ public final class ClaimController {
+             boolean waived, // its late charge was waived by a steward: it bears none
+             int photoProofs, // how many of its proofs are photos (the rest are receipts)
+             boolean held, // held on its own ({@link #hold}): it still counts in every total
+-            List<Share> shares) { // the other people holding a share of it, in the order they were added ({@link #share})
++            List<Share> shares, // the other people holding a share of it, in the order they were added ({@link #share})
++            String reviewUser) { // the user a steward assigned its review to ({@link #assignReview}); null when none
+ 
+         /** A claim whose log is not loaded yet ({@link #withLog}). */
+         Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
+                 String dueBy) {
+             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of());
++                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of(), null);
+         }
+ 
+         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
+                 Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs, boolean held,
+-                List<Share> shares) {
++                List<Share> shares, String reviewUser) {
+             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
+                     reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs, held,
+-                    List.copyOf(shares));
++                    List.copyOf(shares), reviewUser);
+         }
+     }
+ 
+@@ -272,7 +273,8 @@ public final class ClaimController {
+         java.util.Set<Long> waived = new java.util.HashSet<>();
+         java.util.Set<Long> held = new java.util.HashSet<>();
+         Map<Long, Integer> photos = new java.util.HashMap<>();
+-        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq, waived, proof_photos, held FROM claim WHERE sheet_id = ?")) {
++        Map<Long, String> reviewUsers = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq, waived, proof_photos, held, review_user FROM claim WHERE sheet_id = ?")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -284,6 +286,9 @@ public final class ClaimController {
+                     if (rs.getBoolean(5)) {
+                         held.add(rs.getLong(1));
+                     }
++                    if (rs.getString(6) != null) {
++                        reviewUsers.put(rs.getLong(1), rs.getString(6));
++                    }
+                 }
+             }
+         }
+@@ -325,7 +330,7 @@ public final class ClaimController {
+                     lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added()),
+                     reviewLate.contains(claim.id()) && "REVIEW".equals(claim.status()), waived.contains(claim.id()),
+                     photos.getOrDefault(claim.id(), 0), held.contains(claim.id()),
+-                    shares.getOrDefault(claim.id(), List.of())));
++                    shares.getOrDefault(claim.id(), List.of()), reviewUsers.get(claim.id())));
+         }
+         return loaded;
+     }
+@@ -1989,6 +1994,63 @@ public final class ClaimController {
+         ctx.json(waived);
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/review-assign {user} — a steward assigns a REVIEW claim's
++     * review to a user (replacing any earlier assignment); the claim keeps it once reviewed. Refused when
++     * the user is blank (400), the signed-in user is no steward (403) or the claim is not REVIEW (409).
++     * Writes REVIEW_ASSIGNED naming the claim and ending user=<user>.
++     */
++    public static void assignReview(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        String assignee = body.get("user") == null ? "" : body.get("user").toString().trim();
++        if (assignee.isEmpty() || assignee.length() > 200) {
++            throw new BadRequestResponse("a user name is required");
++        }
++        Claim assigned = Database.transaction(c -> {
++            Rollup.before(c, sheet); // the sheet must exist; locks it
++            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
++                throw new ForbiddenResponse("only a steward can assign a claim's review");
++            }
++            Claim current;
++            String person;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
++                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new NotFoundResponse("no such claim on this sheet");
++                    }
++                    current = claim(rs);
++                    person = rs.getString(16);
++                }
++            }
++            if (!"REVIEW".equals(current.status())) {
++                throw new ConflictResponse("a " + current.status() + " claim's review cannot be assigned");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET review_user = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'")) {
++                ps.setString(1, assignee);
++                ps.setLong(2, claimId);
++                ps.setString(3, sheet);
++                if (ps.executeUpdate() == 0) {
++                    throw new ConflictResponse("the claim changed meanwhile");
++                }
++            }
++            String line = withNumber(Audit.change("REVIEW_ASSIGNED", sheet, user,
++                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
++                    + " user=" + assignee;
++            Claim changed = withLog(c, sheet, current);
++            Audit.recordAndCommit(c, line);
++            return changed;
++        });
++        ctx.json(assigned);
++    }
++
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} — a steward moves a DRAFT, OPEN or
+      * PENDING claim to another person on the sheet. It keeps its date, takes the next number in its
+@@ -2682,7 +2744,7 @@ public final class ClaimController {
+         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
+                 boolean stated, String statedDue, long listOrder, String dueBy) {
+             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
+-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of());
++                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of(), null);
+         }
+ 
+         /** The audit record of this claim's change: who it is for, its amount and its date. */
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 3860eab5..8a9f3180 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -307,7 +307,7 @@ public final class CloneController {
+     }
+ 
+     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
+-            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, added_seq, review_on, waived, held, created_on"; // a copy keeps the rates its claim went by (V86)
++            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, added_seq, review_on, waived, held, created_on, review_user"; // a copy keeps the rates its claim went by (V86)
+ 
+     /** Every claim, person by person in list order, each person's oldest first; numbered afresh. */
+     private static void copyClaims(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index aa3ccae2..7d6168e4 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -340,7 +340,7 @@ public final class TransferController {
+     }
+ 
+     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
+-            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, stated, stated_due, stated_na, review_on, waived, held, created_on";
++            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, stated, stated_due, stated_na, review_on, waived, held, created_on, review_user";
+ 
+     /** The person's claims, in their list order, on the other sheet. */
+     private static void copyClaims(Connection c, String sheet, String to, long personId, long arrived)
+diff --git a/src/main/resources/db/migration/V118__claim_review_user.sql b/src/main/resources/db/migration/V118__claim_review_user.sql
+new file mode 100644
+index 00000000..2c952288
+--- /dev/null
++++ b/src/main/resources/db/migration/V118__claim_review_user.sql
+@@ -0,0 +1,12 @@
++-- The user a steward assigned a REVIEW claim to (REVIEW_ASSIGNED); null when never assigned. The
++-- claim keeps it once reviewed. The undo trigger is re-created around the change: altering a table
++-- would leave its trigger bound to the table's intermediate copy.
++DROP TRIGGER claim_undo;
++ALTER TABLE claim ADD COLUMN review_user VARCHAR(200);
++CREATE TRIGGER claim_undo AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++-- V114 (plan) and V94 (crew) altered their tables without re-creating their undo triggers, which were
++-- left bound to the tables' intermediate copies; they are re-created here.
++DROP TRIGGER plan_undo;
++CREATE TRIGGER plan_undo AFTER INSERT, UPDATE, DELETE ON plan FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++DROP TRIGGER crew_undo;
++CREATE TRIGGER crew_undo AFTER INSERT, UPDATE, DELETE ON crew FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';

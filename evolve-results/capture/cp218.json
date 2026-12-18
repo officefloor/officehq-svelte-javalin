@@ -1,0 +1,64 @@
+{
+  "checkpoint": 218,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp218_review-assignment",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can assign a REVIEW claim to a user (an entry and a button on the claim;\nREVIEW_ASSIGNED naming the claim and ending user=<user>; a blank user, any other status or anyone\nelse is refused). The claim shows the assigned user, and the header shows the signed-in user the\ncount of REVIEW claims assigned to them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ec3cb45287b8200017890c588a9aa19d9d8cfe36",
+  "reset_sha": "",
+  "preagent_sha": "9fb1d14f1513790ac606dfc2489eaa75ae1e9f8c",
+  "prev_sha": "9fb1d14f1513790ac606dfc2489eaa75ae1e9f8c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.066764,
+    "input_tokens": 26,
+    "output_tokens": 7452,
+    "cache_read_tokens": 1230040,
+    "cache_creation_tokens": 17999,
+    "num_turns": 13,
+    "duration_ms": 92236,
+    "duration_api_ms": 286853,
+    "model": "claude-opus-5-5",
+    "session_id": "a3ef1cd3-55e0-4c61-8439-62c96a8a758d",
+    "stop_reason": "success",
+    "result_text": "A steward can now assign a REVIEW claim to a user. The claim shows who it's assigned to, and the header shows the signed-in user how many REVIEW claims are assigned to them. In the last `bin/e2e` run, 3 of the 4 tests pass (the main test, scenario 2 and scenario 3). Scenario 1 still fails, and I believe that's because of today's real date, not this change.\n\n**What I built**\n- **Stored data:** migration `V118__claim_review_user.sql` adds a `review_user` column to claims. Sheet clone and person transfer copy it along with the rest of a claim.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/claims/{claimId}/review-assign {user}` (`ClaimController.assignReview`). It refuses a blank user, anyone who isn't a steward (a user the steward role has been delegated to counts as one), and any claim that isn't REVIEW. A refusal writes nothing. A success writes `REVIEW_ASSIGNED \u2026 person= amount= date= user=<user>`, and the audit service adds `for=<steward>` when a delegate does it. The claim keeps its assigned user after it has been reviewed, which the spec expects.\n- **Front end:** each claim row has the assigned user (`claim-review-assigned`), an entry (`claim-review-user`) and a button (`claim-review-assign`). A refusal shows in `claim-error`. The header has `my-reviews-count`.\n\n**A fix outside the request:** two earlier migrations, `V114` (plan) and `V94` (crew), changed their tables without re-creating the triggers that the as-of view relies on. Plan changes were failing with \"Table PLAN_COPY_\u2026 not found\", which made scenario 3 fail. My migration re-creates both triggers, and scenario 3 now passes.\n\n**Scenario 1:** it fails at line 375, where it expects the B rate inherited from the parent sheet to read 7.50 when the sheet is viewed as of 2026-03-20; the screen shows n/a. The parent sheet is never given a today of its own, so it takes the real date (2026-12-18). The as-of view then treats everything done on that sheet as later than 2026-03-20 and leaves its rates out. The spec's expected values only hold if it runs on or before 2026-03-20, so I left this alone rather than change how sheets get their date. I couldn't confirm it by faking the clock because `faketime` isn't installed here. Tell me if you want me to change this.\n\nI also saved a note about this date problem to memory for future sessions.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.066764,
+        "num_turns": 13,
+        "duration_ms": 92236,
+        "duration_api_ms": 286853,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp218.agent.jsonl",
+  "agent_diff_file": "cp218.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
