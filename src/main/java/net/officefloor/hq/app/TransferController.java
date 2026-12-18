@@ -280,7 +280,7 @@ public final class TransferController {
     }
 
     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
-            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, stated, stated_due, stated_na";
+            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, stated, stated_due, stated_na, review_on";
 
     /** The person's claims, in their list order, on the other sheet. */
     private static void copyClaims(Connection c, String sheet, String to, long personId, long arrived)

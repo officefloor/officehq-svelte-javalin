@@ -144,22 +144,23 @@ public final class ClaimController {
             List<String> comments, // its comments, oldest first: "<user> on <date>: <text>"
             Integer batch, // the number of the bulk settle batch that settled it; null when none
             List<String> lines, // its lines, in the order they were added: "<label> <qty> x <unit>"
-            long added) { // the number it took when it was added (V86): a forward-only rate saved with a greater one does not apply to it
+            long added, // the number it took when it was added (V86): a forward-only rate saved with a greater one does not apply to it
+            boolean reviewLate) { // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
-                Integer batch, List<String> lines, long added) {
+                Integer batch, List<String> lines, long added, boolean reviewLate) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
-                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added);
+                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate);
         }
     }
 
@@ -273,13 +274,31 @@ public final class ClaimController {
                 }
             }
         }
+        // Review-late: a REVIEW claim whose review day plus the sheet's review SLA is before its today.
+        java.util.Set<Long> reviewLate = new java.util.HashSet<>();
+        Integer sla = SettingsController.reviewSla(c, sheet);
+        if (sla != null) {
+            LocalDate today = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, review_on FROM claim WHERE sheet_id = ? AND status = 'REVIEW' AND review_on IS NOT NULL")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (rs.getDate(2).toLocalDate().plusDays(sla).isBefore(today)) {
+                            reviewLate.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+        }
         List<Claim> loaded = new ArrayList<>();
         for (Claim claim : claims) {
             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
                     late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id()), tags.get(claim.id()), voidReasons.get(claim.id()),
                     comments.getOrDefault(claim.id(), List.of()), batches.get(claim.id()),
-                    lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added())));
+                    lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added()),
+                    reviewLate.contains(claim.id()) && "REVIEW".equals(claim.status())));
         }
         return loaded;
     }
@@ -1207,6 +1226,15 @@ public final class ClaimController {
                 ps.setString(7, current.status());
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            // Review SLA: a claim going to REVIEW records the sheet's today as its review day.
+            if ("REVIEW".equals(to)) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET review_on = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setDate(1, Date.valueOf(SheetController.today(c, sheet)));
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
                 }
             }
             // Reviewing writes CLAIM_REVIEWED (no number yet), then CLAIM_OPENED with the number it now has.
@@ -2192,7 +2220,7 @@ public final class ClaimController {
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0);
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

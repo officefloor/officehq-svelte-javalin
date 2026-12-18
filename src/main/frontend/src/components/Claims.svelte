@@ -25,6 +25,7 @@
     comments: string[]; // its comments, oldest first: "<user> on <date>: <text>"
     batch: number | null; // the number of the bulk settle batch that settled it; null when none
     lines: string[]; // its lines, in the order they were added: "<label> <qty> x <unit>"; its amount is their total
+    reviewLate?: boolean; // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
     added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
   };
 
@@ -943,6 +944,7 @@
       <span data-testid="claim-opened-by">{claim.openedBy ?? ''}</span>
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{claim.status}</span>
+      <span data-testid="claim-review-late">{claim.reviewLate ? 'yes' : 'no'}</span>
       <span data-testid="claim-batch">{claim.batch ?? ''}</span>
       <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
       <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
