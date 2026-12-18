@@ -77,9 +77,10 @@
   /**
    * What the sheet charges on an overdue claim: its late percents (the one in force on a claim's
    * date applies) and its today; and its policy date (the sheet's today when none is set), which
-   * decides how a claim rounds.
+   * decides how a claim rounds unless a rounding mode (`rounding`: half-up or half-even, dated) is in
+   * force on the date it rounds by.
    */
-  export type Late = { pct: Dated; today: string; policyDate: string; grace: Record<string, Dated> };
+  export type Late = { pct: Dated; today: string; policyDate: string; grace: Record<string, Dated>; rounding?: Dated };
 
   /**
    * The date a claim is overdue after: its due-by plus the grace days of its person's grade in force
@@ -113,7 +114,8 @@
    */
   export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: Dated, late: Late, rounding: string): number | null {
     if (claim.due !== null) return cents(claim.due);
-    const halfUp = rounding < late.policyDate;
+    const mode = valueOn(late.rounding ?? [], rounding, '');
+    const halfUp = mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
     let figure: number;
     // A PENDING claim is not bound by a statement: it shows its live figure.
     // A claim bound to n/a (its rate had ended) has no figure, nor a late charge to add to.
@@ -202,6 +204,7 @@
     latePct,
     grace,
     policyDate,
+    roundingModes = [],
     periods,
     people,
     voidReasons,
@@ -219,6 +222,7 @@
     latePct: Dated; // the sheet's late percents: the one in force on a claim's date is charged on it, overdue, for every full 30 days
     grace: Record<string, Dated>; // each grade's dated grace days: a claim is overdue only past its due-by plus these
     policyDate: string; // the sheet's policy date in force (its today when none is set)
+    roundingModes?: Dated; // the sheet's dated rounding modes (half-up, half-even; blank for none): the one in force on a claim's date decides its rounding
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its due-by
     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
     voidReasons: string[]; // the sheet's void reasons: while there are any, a void needs one of them
@@ -264,7 +268,7 @@
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
-  const lateOf: Late = $derived({ pct: latePct, today, policyDate, grace });
+  const lateOf: Late = $derived({ pct: latePct, today, policyDate, grace, rounding: roundingModes });
 
   function dueOf(claim: Claim): string {
     const due = claimDueCents(claim, rates, grades, floor, lateOf, roundOn(claim, claims));

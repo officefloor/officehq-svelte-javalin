@@ -42,7 +42,8 @@ import java.util.regex.Pattern;
  * date; the clerk limit and the cap are those in force on the sheet's today.
  * <p> The late percent ({@code late-pct}) in force on each 30-day boundary (the due-by plus 30, 60 ... days) is charged on an overdue claim's figure for
  * every full 30 days it is overdue: a percent from 0.00 to 100.00 with up to two decimals (never
- * blank), 0.00 before any is recorded. The policy date ({@code policy-date}) decides how claims round (see
+ * blank), 0.00 before any is recorded. The rounding mode ({@code rounding}, dated like the floor: half-up or
+ * half-even, blank for none) in force on a claim's date decides how it rounds; with none in force, the policy date ({@code policy-date}) decides how claims round (see
  * {@link ClaimController.Rounding}): a date (yyyy-mm-dd), or blank for the sheet's today. Period
  * numbering ({@code period-numbering-from}) numbers claims opened within their period from a date
  * (yyyy-mm-dd) on, or is off when blank. The grace days ({@code grace-days}: a whole number, blank for off,
@@ -89,11 +90,11 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold) { // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode) { // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
-    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C");
+    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding");
 
     /**
      * A dated setting's recorded values, by from-date (a value is null for blank), and its starting
@@ -170,6 +171,7 @@ public final class SettingsController {
             }
             String latePct = ClaimController.money(latePcts(c, sheet).moneyOn(today));
             LocalDate policy = policyDate(c, sheet);
+            String rounding = dated(c, sheet, "rounding").on(today);
             String policyDate = policy == null ? "" : policy.toString();
             LocalDate numbering = periodNumberingFrom(c, sheet);
             String numberingFrom = numbering == null ? "" : numbering.toString();
@@ -203,7 +205,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert)));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding));
         }
     }
 
@@ -287,6 +289,15 @@ public final class SettingsController {
                 stored = Integer.toString(Integer.parseInt(text));
             } else {
                 throw new BadRequestResponse("a grade's grace must be a whole number of days, or blank for none");
+            }
+            shown = stored == null ? "" : stored;
+        } else if (key.equals("rounding")) {
+            if (text.isEmpty()) {
+                stored = null;
+            } else if (text.equals("half-up") || text.equals("half-even")) {
+                stored = text;
+            } else {
+                throw new BadRequestResponse("the rounding mode must be half-up or half-even, or blank for none");
             }
             shown = stored == null ? "" : stored;
         } else if (key.equals("late-pct")) {

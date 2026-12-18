@@ -1975,14 +1975,25 @@ public final class ClaimController {
      * The sheet's rounding policy: a claim rounding by a date before the policy date (the sheet's
      * today when none is set) rounds half up; on or after it, half to even.
      */
-    record Rounding(LocalDate policyDate) {
+    record Rounding(LocalDate policyDate, SettingsController.Dated modes) {
 
         static Rounding of(Connection c, String sheet) throws SQLException {
             LocalDate set = SettingsController.policyDate(c, sheet);
-            return new Rounding(set != null ? set : SheetController.today(c, sheet));
+            return new Rounding(set != null ? set : SheetController.today(c, sheet), SettingsController.dated(c, sheet, "rounding"));
         }
 
+        /**
+         * The rounding mode in force on the date ({@code rounding}: half-up or half-even, dated like the
+         * floor) decides; with none in force on it, the policy date does.
+         */
         RoundingMode mode(LocalDate roundOn) {
+            String set = modes == null ? null : modes.on(roundOn);
+            if ("half-up".equals(set)) {
+                return RoundingMode.HALF_UP;
+            }
+            if ("half-even".equals(set)) {
+                return RoundingMode.HALF_EVEN;
+            }
             return roundOn.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
         }
     }

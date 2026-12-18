@@ -207,7 +207,7 @@ final class AsOf {
         SettingsController.Dated floor = dated(c, sheet, "floor", date);
         ClaimController.Late late = new ClaimController.Late(dated(c, sheet, "late-pct", date), date, graces(c, sheet, date));
         LocalDate policy = policyDate(c, sheet, date);
-        ClaimController.Rounding rounding = new ClaimController.Rounding(policy != null ? policy : date);
+        ClaimController.Rounding rounding = new ClaimController.Rounding(policy != null ? policy : date, dated(c, sheet, "rounding", date));
         BigDecimal cap = dated(c, sheet, "cap", date).moneyOn(date);
         LocalDate retired = retiredFrom(c, personId, date);
         boolean retiredReached = retired != null && !retired.isAfter(date);

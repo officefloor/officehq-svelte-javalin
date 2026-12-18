@@ -20,10 +20,11 @@
     latePcts = $bindable([]),
     graces = $bindable({}),
     policyDate = $bindable(''),
+    roundings = $bindable([]),
     pot = $bindable(''),
     parent = $bindable(''),
     fiscalStartMonth = $bindable(1),
-  }: { sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; pot?: string } = $props();
+  }: { sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; roundings?: Dated; pot?: string } = $props();
 
   // The values in force on the sheet's today.
   let floor = $state(START_FLOOR);
@@ -34,7 +35,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -49,7 +50,7 @@
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   // The dated settings, each with a from-date input of its own.
-  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)];
+  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), 'rounding'];
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromInput = $state<Record<string, string>>({});
 
@@ -90,6 +91,11 @@
   let lateTouched = false;
   let policyInput = $state('');
   let policyTouched = false;
+  // The rounding mode in force on the sheet's today ('' for none: the policy date decides), and its input.
+  const ROUNDING = ['half-up', 'half-even'];
+  let rounding = $state('');
+  let roundingInput = $state('');
+  let roundingTouched = false;
   let numberingInput = $state('');
   let numberingTouched = false;
   // The grace days ('' when off): a today change closes every open period this many days past its to-date.
@@ -161,6 +167,10 @@
     lateTouched = false;
     policyInput = '';
     policyTouched = false;
+    rounding = '';
+    roundings = [];
+    roundingInput = '';
+    roundingTouched = false;
     numberingFrom = '';
     numberingInput = '';
     numberingTouched = false;
@@ -228,6 +238,9 @@
           for (const g of GRADES) if (!gradeTermsTouched[g]) gradeTermsInput[g] = gradeTerms[g];
           if (!lateTouched) lateInput = s.latePct;
           if (!policyTouched) policyInput = s.policyDate;
+          roundings = s.dated['rounding'] ?? [];
+          rounding = s.roundingMode ?? '';
+          if (!roundingTouched) roundingInput = rounding;
           numberingFrom = s.periodNumberingFrom;
           if (!numberingTouched) numberingInput = s.periodNumberingFrom;
           graceDays = s.graceDays ?? '';
@@ -311,6 +324,11 @@
       settingsError = 'Type the policy date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
       return;
     }
+    const roundingValue = roundingInput.trim();
+    if (roundingValue !== '' && !ROUNDING.includes(roundingValue)) {
+      settingsError = 'Type the rounding mode as half-up or half-even, or leave it blank for none.';
+      return;
+    }
     const numberingValue = numberingInput.trim();
     if (numberingValue !== '' && !DATE.test(numberingValue)) {
       settingsError = 'Type the period numbering date as yyyy-mm-dd, or leave it blank for none.';
@@ -377,6 +395,7 @@
     }
     if (lateValue !== '' && (lateTouched || dated('late-pct') || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
+    if (roundingTouched || dated('rounding') || roundingValue !== rounding) changes.push({ key: 'rounding', value: roundingValue });
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
     if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
     if (fiscalValue !== '' && (fiscalTouched || Number(fiscalValue) !== fiscalStartMonth)) changes.push({ key: 'fiscal-start-month', value: fiscalValue });
@@ -437,6 +456,10 @@
           policyDate = saved.value;
           policyInput = saved.value;
           policyTouched = false;
+        } else if (saved.key === 'rounding') {
+          rounding = saved.value;
+          roundingInput = saved.value;
+          roundingTouched = false;
         } else if (saved.key === 'period-numbering-from') {
           numberingFrom = saved.value;
           numberingInput = saved.value;
@@ -765,6 +788,25 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-policy-date-current">{policyDate}</strong>{policyDate === '' ? "the sheet's today" : ''}</span>
+    <label>
+      Rounding mode
+      <input
+        data-testid="setting-rounding"
+        placeholder="half-up, half-even; blank: by the policy date"
+        bind:value={roundingInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          roundingTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          roundingTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-rounding-current">{rounding}</strong></span>
+    {@render fromField('rounding')}
     <label>
       Period numbering from
       <input

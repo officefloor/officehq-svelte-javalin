@@ -69,11 +69,10 @@ public final class SheetController {
             boolean changed = !today.equals(today(c, id));
             // A change of today first snapshots each person's due-total on the day being left, in list order.
             java.util.List<String> lines = new java.util.ArrayList<>();
+            LocalDate leaving = today(c, id);
             if (changed) {
-                LocalDate leaving = today(c, id);
                 for (Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
                     Rollup.Figures f = e.getValue();
-                    PersonController.snapshot(c, id, e.getKey(), leaving, f.dueTotal());
                     // Made on the day being left: on a steward's behalf by the delegation in force then.
                     lines.add(Audit.onBehalfNow(c, Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.dueTotal())));
                 }
@@ -90,6 +89,13 @@ public final class SheetController {
                 ps.setString(2, id);
                 if (ps.executeUpdate() == 0) {
                     throw new NotFoundResponse("load the sheet first");
+                }
+            }
+            // The snapshots are stored once the day has moved on: they are part of the change of today, so
+            // the sheet as it stood at the end of the day being left (an as-of view) does not show them.
+            if (changed) {
+                for (Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
+                    PersonController.snapshot(c, id, e.getKey(), leaving, e.getValue().dueTotal());
                 }
             }
             // Periods past their grace days close first; their lines come before the rollup lines.
