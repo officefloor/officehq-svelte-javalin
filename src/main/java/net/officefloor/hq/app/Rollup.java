@@ -108,7 +108,7 @@ public final class Rollup {
                 today = rs.getDate(1).toLocalDate();
             }
         }
-        BigDecimal floor = SettingsController.floor(c, sheet);
+        SettingsController.Dated floor = SettingsController.floor(c, sheet);
         BigDecimal cap = SettingsController.cap(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);

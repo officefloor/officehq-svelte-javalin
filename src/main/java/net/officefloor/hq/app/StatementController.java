@@ -57,7 +57,7 @@ public final class StatementController {
                 List<PersonController.Hold> holds = PersonController.holdsByPerson(c, sheet)
                         .getOrDefault(personId, List.of());
                 Map<String, List<Rate>> rates = ratesByGrade(c, sheet);
-                BigDecimal floor = SettingsController.floor(c, sheet);
+                SettingsController.Dated floor = SettingsController.floor(c, sheet);
                 Late late = late(c, sheet);
                 long total = 0; // in cents
                 boolean kept = false;
@@ -166,7 +166,7 @@ public final class StatementController {
 
     /** A claim's due now (see {@link #due}), using the rates of the person's grade in force on its date. */
     static BigDecimal due(ClaimController.Claim claim, Map<String, List<Rate>> byGrade,
-            List<PersonController.GradeFrom> grades, BigDecimal floor, Late late) {
+            List<PersonController.GradeFrom> grades, SettingsController.Dated floor, Late late) {
         return due(claim, ratesFor(byGrade, grades, LocalDate.parse(claim.date())), floor, late);
     }
 
@@ -189,24 +189,25 @@ public final class StatementController {
 
     /**
      * The figure a claim has now: its settled due, else (unless PENDING) its bound figure, else its live due, at least
-     * the sheet's floor (null: n/a). A live due rounds by the sheet's policy date (see {@link #rounding}).
+     * the sheet's floor in force on its date (null: n/a). A live due rounds by the sheet's policy date (see {@link #rounding}).
      */
-    static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates, BigDecimal floor, Late late) {
+    static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates, SettingsController.Dated floor, Late late) {
         if (claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
         if (claim.stated() && !claim.status().equals("PENDING")) { // a pending claim's figure is live
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        return ClaimController.liveDue(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())), floor,
-                rounding(claim, late));
+        return ClaimController.liveDue(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())),
+                floor.on(LocalDate.parse(claim.date())), rounding(claim, late));
     }
 
     /**
      * What a claim's live figures are worked out from: the sheet's today, its late
-     * percent and its policy date (the sheet's today when it has none).
+     * percents (a claim takes the one in force on its date) and its policy date (the sheet's today
+     * when it has none).
      */
-    record Late(LocalDate today, BigDecimal pct, LocalDate policy) {
+    record Late(LocalDate today, SettingsController.Dated pct, LocalDate policy) {
     }
 
     /** The sheet's late charge terms and policy date as the connection sees them. */
@@ -235,7 +236,7 @@ public final class StatementController {
 
     /**
      * A claim's late charge on a figure: the late percent of the figure for every full 30 days the
-     * claim is overdue, rounded to the cent by the policy date (see {@link #rounding}); zero when it is not overdue, has no figure
+     * claim is overdue (the late percent in force on the claim's date), rounded to the cent by the policy date (see {@link #rounding}); zero when it is not overdue, has no figure
      * or is a correction.
      */
     static BigDecimal lateCharge(ClaimController.Claim claim, BigDecimal figure, Late late) {
@@ -245,12 +246,12 @@ public final class StatementController {
         long days = java.time.temporal.ChronoUnit.DAYS.between(
                 LocalDate.parse(claim.dueBy()), late.today());
         long periods = days / 30;
-        return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
+        return figure.multiply(late.pct().on(LocalDate.parse(claim.date()))).multiply(BigDecimal.valueOf(periods))
                 .divide(BigDecimal.valueOf(100), 2, rounding(claim, late));
     }
 
     /** A claim's due now: its figure (see {@link #figure}) with its late charge on top; null: n/a. */
-    static BigDecimal due(ClaimController.Claim claim, List<Rate> rates, BigDecimal floor, Late late) {
+    static BigDecimal due(ClaimController.Claim claim, List<Rate> rates, SettingsController.Dated floor, Late late) {
         BigDecimal figure = figure(claim, rates, floor, late);
         return figure == null ? null : figure.add(lateCharge(claim, figure, late));
     }

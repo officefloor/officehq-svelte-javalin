@@ -100,7 +100,7 @@
         <li data-testid="period-row-{p.name}">
           <span data-testid="period-name">{p.name}</span>
           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
-          <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.cents, lateTerms))}</span></span>
+          <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.dated, lateTerms))}</span></span>
           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
           <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>

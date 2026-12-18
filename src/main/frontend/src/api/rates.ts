@@ -73,11 +73,36 @@ export function dueText(c: number | null): string {
   return c === null ? 'n/a' : money(c);
 }
 
+/** A dated setting's values (two decimals), each from a date on until the next later from-date,
+ *  earliest first. */
+export interface DatedValue {
+  /** YYYY-MM-DD. */
+  from: string;
+  value: string;
+}
+
+/** The value in force on a date: that of the latest from-date on or before it, and before every
+ *  from-date the starting value. */
+export function valueOn(dated: DatedValue[], date: string, start: string): string {
+  let best: DatedValue | undefined;
+  for (const d of dated) {
+    if (d.from <= date && (best === undefined || d.from > best.from)) best = d;
+  }
+  return best === undefined ? start : best.value;
+}
+
+/** The floor's starting value, in force before every from-date. */
+export const START_FLOOR = '1.00';
+
+/** The late percent's starting value, in force before every from-date. */
+export const START_LATE_PCT = '0.00';
+
 /** What a claim's live figures are worked out from: the sheet's today, its late
- *  percent (two decimals) and its policy date ('' for none: the sheet's today). */
+ *  percents (a claim takes the one in force on its date) and its policy date ('' for none: the
+ *  sheet's today). */
 export interface Late {
   today: string;
-  pct: string;
+  pct: DatedValue[];
   policyDate: string;
 }
 
@@ -88,13 +113,13 @@ export function rounding(c: Claim, late: Late): Rounding {
   return (c.correctsDate ?? c.date) < policy ? 'half-up' : 'half-even';
 }
 
-/** A claim's late charge in cents on its figure: the late percent of the figure for every full 30
+/** A claim's late charge in cents on its figure: the late percent (in force on its date) of the figure for every full 30
  *  days it is overdue, rounded by the policy date (see rounding); 0 when it is not overdue or is a correction. */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
   if (correction(c) || !overdue(c, late.today)) return 0;
   const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - Date.parse(`${dueBy(c)}T00:00:00Z`)) / 86_400_000);
   const periods = Math.floor(days / 30);
-  return dueCents(figureCents * periods, late.pct, rounding(c, late)) ?? 0;
+  return dueCents(figureCents * periods, valueOn(late.pct, c.date, START_LATE_PCT), rounding(c, late)) ?? 0;
 }
 
 /** The rate percent in force on a date for the grade a person has in force on that date. */
@@ -105,20 +130,20 @@ export function personRateOn(rates: Rates, grades: GradeFrom[], date: string): s
 
 /** A claim's figure in cents: the figure fixed when it was settled, or else the figure its person's
  *  last statement bound it to (unless it is PENDING: then it is live), or else (live) its amount times the rate in force on its date of the
- *  grade its person has in force on its date, at least the sheet's floor (in cents; a correction
+ *  grade its person has in force on its date, at least the sheet's floor in force on its date (a correction
  *  has no floor); null when it has none. */
-export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
+export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], floor: DatedValue[], late: Late): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : cents(c.statedDue);
   const due = dueCents(cents(c.amount), personRateOn(rates, grades, c.date), rounding(c, late));
-  return due === null || correction(c) ? due : Math.max(due, floorCents);
+  return due === null || correction(c) ? due : Math.max(due, cents(valueOn(floor, c.date, START_FLOOR)));
 }
 
 /** A claim's due in cents: its figure with its late charge on top. The charge is never bound by a
  *  statement (it follows the sheet's today); a settled claim's fixed figure already has it in. Null
  *  when it has no figure. */
-export function claimDueCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
-  const figure = claimFigureCents(c, rates, grades, floorCents, late);
+export function claimDueCents(c: Claim, rates: Rates, grades: GradeFrom[], floor: DatedValue[], late: Late): number | null {
+  const figure = claimFigureCents(c, rates, grades, floor, late);
   return figure === null ? null : figure + lateCents(c, figure, late);
 }
 
@@ -126,13 +151,13 @@ export function claimDueCents(c: Claim, rates: Rates, grades: GradeFrom[], floor
  *  none). Null (n/a) when their grade in force on `today` has no rate on it, unless a counting claim has a
  *  figure (settled, stated, or live from the grade in force on its own date): then it is the sum of
  *  the figures there are. */
-export function personDueCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
+export function personDueCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floor: DatedValue[], late: Late): number | null {
   const today = late.today;
   let sum = 0;
   let figured = false;
   for (const c of claims) {
     if (!counts(c)) continue;
-    const due = claimDueCents(c, rates, grades, floorCents, late);
+    const due = claimDueCents(c, rates, grades, floor, late);
     if (due !== null) figured = true;
     sum += due ?? 0;
   }
@@ -142,14 +167,14 @@ export function personDueCents(claims: Claim[], rates: Rates, grades: GradeFrom[
 
 /** The overdue claims among those that count: how many, and the sum of their due figures in cents
  *  (a claim with no figure adds nothing). */
-export function overdueCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floorCents: number,
+export function overdueCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floor: DatedValue[],
   late: Late): { count: number; total: number } {
   let count = 0;
   let total = 0;
   for (const c of claims) {
     if (!overdue(c, late.today)) continue;
     count += 1;
-    total += claimDueCents(c, rates, grades, floorCents, late) ?? 0;
+    total += claimDueCents(c, rates, grades, floor, late) ?? 0;
   }
   return { count, total };
 }

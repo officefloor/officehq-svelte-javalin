@@ -241,7 +241,7 @@
         <span>period <span data-testid="claim-period">{periodOf(periods, c.date)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
-        <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.cents, lateTerms))}</span></span>
+        <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
         <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>

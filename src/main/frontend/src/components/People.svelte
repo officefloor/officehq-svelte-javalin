@@ -34,7 +34,7 @@
   /** The sum of a person's counting claims' due figures in cents, before the cap; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDueUncapped(p: Person): number | null {
-    return personDueCents(liveClaims(p), rates, p.grades, floor.cents, lateTerms);
+    return personDueCents(liveClaims(p), rates, p.grades, floor.dated, lateTerms);
   }
 
   /** A person's due-total in cents: their figures' sum, at most the sheet's cap; null for n/a. */
@@ -51,7 +51,7 @@
 
   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
   function personOverdue(p: Person): { count: number; total: number } {
-    return overdueCents(liveClaims(p), rates, p.grades, floor.cents, lateTerms);
+    return overdueCents(liveClaims(p), rates, p.grades, floor.dated, lateTerms);
   }
 
   let overdueAll = $derived(people.map(personOverdue).reduce(
@@ -298,8 +298,8 @@
     try {
       let settings: Settings;
       [people, rates, periods, settings] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet)]);
-      floor.cents = cents(settings.floor);
-      late.pct = settings.latePct;
+      floor.dated = settings.floorDated;
+      late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
       cap.cents = settings.cap === null ? null : cents(settings.cap);
       loadError = '';
@@ -378,7 +378,7 @@
 <Rates {rates} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
 <Summary {people} {periods} {statuses} {gradeToday} {personDue}
-  periodDue={(pd) => periodDueCents(pd, people, rates, floor.cents, lateTerms)} />
+  periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 
 <section data-testid="people">
   <h2>People</h2>
@@ -465,7 +465,7 @@
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
           {#each periods as pd (pd.id)}
-            <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(pd, p, rates, floor.cents, lateTerms))}</span></span>
+            <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms))}</span></span>
           {/each}
           <span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>
           <span>overdue due <span data-testid="person-overdue-total">{money(od.total)}</span></span>

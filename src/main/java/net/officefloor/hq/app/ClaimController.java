@@ -186,7 +186,7 @@ public final class ClaimController {
 
     /**
      * The due-by a new claim of the person dated so is given: its date plus the terms of the person's
-     * grade in force on that date (the grade's own terms, else the sheet's). It is fixed from then on.
+     * grade in force on that date (the grade's own terms, else the sheet's, each as in force on that date). It is fixed from then on.
      */
     private static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
@@ -194,7 +194,7 @@ public final class ClaimController {
         if (grade == null && !grades.isEmpty()) {
             grade = grades.get(0).grade(); // dated before the person's first grade: that grade
         }
-        return date.plusDays(SettingsController.termsFor(c, sheet, grade));
+        return date.plusDays(SettingsController.termsFor(c, sheet, grade, date));
     }
 
     /** The id of the person on the sheet with that name (trimmed, ignoring case), or null. */

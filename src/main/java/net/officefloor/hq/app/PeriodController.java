@@ -254,7 +254,7 @@ public final class PeriodController {
         Map<Long, BigDecimal> out = new java.util.LinkedHashMap<>();
         Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
-        BigDecimal floor = SettingsController.floor(c, sheet);
+        SettingsController.Dated floor = SettingsController.floor(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {

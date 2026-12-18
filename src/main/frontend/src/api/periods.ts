@@ -1,6 +1,6 @@
 import { getJson, postJson } from './http';
 import { cents, counts } from './claims';
-import { claimDueCents, type Late, type Rates } from './rates';
+import { claimDueCents, type DatedValue, type Late, type Rates } from './rates';
 import { liveClaims, type Person } from './people';
 
 /** A period on a sheet: a name unique on the sheet, and a from and to date, both inclusive. */
@@ -61,7 +61,7 @@ export function periodOf(periods: Period[], date: string): Period | undefined {
 /** A person's due-total for a period in cents: for a closed period, the figure fixed for them when
  *  it was closed (0 for someone added since); else the due figures (live ones at least the floor)
  *  of their counting claims dated in it (a claim with no figure adds nothing). */
-export function personPeriodDueCents(period: Period, person: Person, rates: Rates, floorCents: number, late: Late): number {
+export function personPeriodDueCents(period: Period, person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
   if (period.closedPeople !== null) {
     const fixed = period.closedPeople[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
@@ -69,12 +69,12 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
   let sum = 0;
   for (const c of liveClaims(person)) {
     if (!counts(c) || c.date < period.from || c.date > period.to) continue;
-    sum += claimDueCents(c, rates, person.grades, floorCents, late) ?? 0;
+    sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
   }
   return sum;
 }
 
 /** A period's due-total in cents: the sum of everyone's due-total for it. */
-export function periodDueCents(period: Period, people: Person[], rates: Rates, floorCents: number, late: Late): number {
-  return people.reduce((sum, p) => sum + personPeriodDueCents(period, p, rates, floorCents, late), 0);
+export function periodDueCents(period: Period, people: Person[], rates: Rates, floor: DatedValue[], late: Late): number {
+  return people.reduce((sum, p) => sum + personPeriodDueCents(period, p, rates, floor, late), 0);
 }

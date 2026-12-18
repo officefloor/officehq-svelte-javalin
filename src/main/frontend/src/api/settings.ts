@@ -1,5 +1,6 @@
 import { getJson, postJson } from './http';
 import type { Grade } from './people';
+import type { DatedValue } from './rates';
 
 /** A role a user name can have on a sheet; any name without one is a clerk. */
 export type Role = 'clerk' | 'steward';
@@ -31,6 +32,10 @@ export interface Settings {
   gradeTerms: Partial<Record<Grade, number>>;
   /** Two decimals, or null for none: the most a person's due-total can be. */
   cap: string | null;
+  /** Every floor recorded, by from-date (a claim takes the one in force on its date). */
+  floorDated: DatedValue[];
+  /** Every late percent recorded, by from-date (a claim takes the one in force on its date). */
+  latePctDated: DatedValue[];
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -47,7 +52,9 @@ export function getSettings(sheet: string): Promise<Settings> {
   return getJson<Settings>(`${base(sheet)}/settings`);
 }
 
-/** The settings a save changes; a key left out stays as it is. */
+/** The settings a save changes; a key left out stays as it is. A dated setting (all but the policy
+ *  date and the period numbering from) is recorded from its from-date (YYYY-MM-DD; left out or
+ *  blank: the sheet's today), keeping the values recorded from other dates. */
 export interface SettingsChange {
   /** Blank: no limit. */
   clerkLimit?: string;
@@ -65,6 +72,12 @@ export interface SettingsChange {
   gradeTerms?: Partial<Record<Grade, string>>;
   /** Blank: no cap. */
   cap?: string;
+  clerkLimitFrom?: string;
+  floorFrom?: string;
+  termsFrom?: string;
+  latePctFrom?: string;
+  gradeTermsFrom?: Partial<Record<Grade, string>>;
+  capFrom?: string;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */

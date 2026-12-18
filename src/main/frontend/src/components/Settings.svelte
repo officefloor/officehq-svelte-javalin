@@ -10,7 +10,13 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [] });
+
+  /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap';
+  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' };
+  // The from-date typed for each dated setting ('' for the sheet's today).
+  let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
 
   // Each field shows the setting in force; only the fields entered or typed in since are saved
   // (saving a field as it is still records the setting).
@@ -41,7 +47,7 @@
   /** Show the settings in force, in the fields as well. */
   function show(s: Settings): void {
     settings = s;
-    floor.cents = cents(s.floor);
+    floor.dated = s.floorDated;
     clerkLimit = s.clerkLimit ?? '';
     clerkLimitTyped = false;
     floorValue = s.floor;
@@ -52,7 +58,7 @@
       gradeTermsValue[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
       gradeTermsTyped[g] = false;
     }
-    late.pct = s.latePct;
+    late.pct = s.latePctDated;
     latePctValue = s.latePct;
     latePctTyped = false;
     late.policyDate = s.policyDate ?? '';
@@ -63,28 +69,62 @@
     cap.cents = s.cap === null ? null : cents(s.cap);
     capValue = s.cap ?? '';
     capTyped = false;
+    fromValue = { ...NO_FROM };
   }
 
+  // Re-read whenever the sheet's today changes: the dated settings in force follow it.
   $effect(() => {
+    void session.today;
     getSettings(sheet).then(show).catch(() => (settingsError = 'Could not load the settings.'));
   });
+
+  /** The from-date typed for a setting, trimmed; undefined for none (the sheet's today). */
+  function fromOf(key: DatedKey): string | undefined {
+    const from = fromValue[key].trim();
+    return from === '' ? undefined : from;
+  }
 
   async function submitSettings(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (savingSettings) return;
     settingsError = '';
     const change: SettingsChange = {};
-    if (clerkLimitTyped) change.clerkLimit = clerkLimit.trim();
-    if (floorTyped) change.floor = floorValue.trim();
-    if (termsTyped) change.terms = termsValue.trim();
+    if (clerkLimitTyped) {
+      change.clerkLimit = clerkLimit.trim();
+      change.clerkLimitFrom = fromOf('clerk-limit');
+    }
+    if (floorTyped) {
+      change.floor = floorValue.trim();
+      change.floorFrom = fromOf('floor');
+    }
+    if (termsTyped) {
+      change.terms = termsValue.trim();
+      change.termsFrom = fromOf('terms');
+    }
     const typedGrades = GRADES.filter((g) => gradeTermsTyped[g]);
     if (typedGrades.length > 0) {
       change.gradeTerms = Object.fromEntries(typedGrades.map((g) => [g, gradeTermsValue[g].trim()]));
+      change.gradeTermsFrom = Object.fromEntries(typedGrades.flatMap((g) => {
+        const from = fromOf(`terms-${g}`);
+        return from === undefined ? [] : [[g, from]];
+      }));
     }
-    if (latePctTyped) change.latePct = latePctValue.trim();
+    if (latePctTyped) {
+      change.latePct = latePctValue.trim();
+      change.latePctFrom = fromOf('late-pct');
+    }
     if (policyDateTyped) change.policyDate = policyDateValue.trim();
     if (numberingFromTyped) change.periodNumberingFrom = numberingFromValue.trim();
-    if (capTyped) change.cap = capValue.trim();
+    if (capTyped) {
+      change.cap = capValue.trim();
+      change.capFrom = fromOf('cap');
+    }
+    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom,
+      ...Object.values(change.gradeTermsFrom ?? {})];
+    if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
+      settingsError = "Type each from-date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
+      return;
+    }
     if (change.cap && !LIMIT.test(change.cap)) {
       settingsError = 'Type the cap as an amount of 0.00 or more, with up to two decimals, or leave it blank for no cap.';
       return;
@@ -160,20 +200,32 @@
 <section data-testid="settings">
   <h2>Settings</h2>
   <form data-testid="settings-form" onsubmit={submitSettings} oninput={() => (settingsError = '')}>
-    <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
+    <p>Clerk limit in force (on the sheet's today): <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
     <label>
       Clerk limit (blank: no limit)
       <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={clerkLimit} onfocus={() => (clerkLimitTyped = true)} oninput={() => (clerkLimitTyped = true)} />
+    </label>
+    <label>
+      Clerk limit from (blank: the sheet's today)
+      <input data-testid="setting-clerk-limit-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['clerk-limit']} oninput={() => (clerkLimitTyped = true)} />
     </label>
     <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
     <label>
       Floor: the least a claim's live due can be (blank: 1.00)
       <input data-testid="setting-floor" inputmode="decimal" bind:value={floorValue} onfocus={() => (floorTyped = true)} oninput={() => (floorTyped = true)} />
     </label>
+    <label>
+      Floor from (blank: the sheet's today)
+      <input data-testid="setting-floor-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['floor']} oninput={() => (floorTyped = true)} />
+    </label>
     <p>Terms in force (days): <span data-testid="setting-terms-current">{settings.terms}</span></p>
     <label>
       Terms: days after its date a claim is due by, for a grade without its own; fixed on a claim when it is added (blank: 14)
       <input data-testid="setting-terms" inputmode="numeric" bind:value={termsValue} onfocus={() => (termsTyped = true)} oninput={() => (termsTyped = true)} />
+    </label>
+    <label>
+      Terms from (blank: the sheet's today)
+      <input data-testid="setting-terms-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['terms']} oninput={() => (termsTyped = true)} />
     </label>
     {#each GRADES as g (g)}
       <p>Terms for grade {g} in force (days; blank: the sheet's terms): <span data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</span></p>
@@ -181,11 +233,19 @@
         Terms for grade {g}: days after its date a claim of a person of grade {g} is due by (blank: the sheet's terms)
         <input data-testid="setting-terms-{g}" inputmode="numeric" bind:value={gradeTermsValue[g]} onfocus={() => (gradeTermsTyped[g] = true)} oninput={() => (gradeTermsTyped[g] = true)} />
       </label>
+      <label>
+        Terms for grade {g} from (blank: the sheet's today)
+        <input data-testid="setting-terms-{g}-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue[`terms-${g}`]} oninput={() => (gradeTermsTyped[g] = true)} />
+      </label>
     {/each}
     <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span></p>
     <label>
       Late percent: added to an overdue claim's due for every full 30 days overdue (blank: 0.00)
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePctValue} onfocus={() => (latePctTyped = true)} oninput={() => (latePctTyped = true)} />
+    </label>
+    <label>
+      Late percent from (blank: the sheet's today)
+      <input data-testid="setting-late-pct-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['late-pct']} oninput={() => (latePctTyped = true)} />
     </label>
     <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate ?? ''}</span></p>
     <label>
@@ -201,6 +261,10 @@
     <label>
       Cap: the most a person's due-total can be (blank: no cap)
       <input data-testid="setting-cap" inputmode="decimal" bind:value={capValue} onfocus={() => (capTyped = true)} oninput={() => (capTyped = true)} />
+    </label>
+    <label>
+      Cap from (blank: the sheet's today)
+      <input data-testid="setting-cap-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['cap']} oninput={() => (capTyped = true)} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
