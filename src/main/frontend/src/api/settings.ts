@@ -29,6 +29,8 @@ export interface Settings {
   periodNumberingFrom: string | null;
   /** The grades' own terms in days, by grade; a grade left out uses the sheet's terms. */
   gradeTerms: Partial<Record<Grade, number>>;
+  /** Two decimals, or null for none: the most a person's due-total can be. */
+  cap: string | null;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -61,6 +63,8 @@ export interface SettingsChange {
   periodNumberingFrom?: string;
   /** A grade's own terms in days; blank: none (the grade uses the sheet's terms). */
   gradeTerms?: Partial<Record<Grade, string>>;
+  /** Blank: no cap. */
+  cap?: string;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */

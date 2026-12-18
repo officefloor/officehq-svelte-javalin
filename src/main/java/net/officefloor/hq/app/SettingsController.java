@@ -28,7 +28,8 @@ import java.util.regex.Pattern;
  * blank, and then it is the sheet's today) and the period numbering from (while it is a date on or
  * before the sheet's today, a claim opened is numbered within its period; off when blank) and the
  * terms per grade (a grade's own terms, in days; a grade without its own uses the sheet's terms, and
- * saving them blank removes them).
+ * saving them blank removes them) and the cap (the most a person's due-total can be, two decimals;
+ * none when blank).
  */
 public final class SettingsController {
 
@@ -55,7 +56,7 @@ public final class SettingsController {
      * The floor and the late percent have two decimals; the terms are a whole number of days.
      */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
-            String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms) {
+            String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap) {
     }
 
     /** The request body of a role set. */
@@ -68,7 +69,7 @@ public final class SettingsController {
      * and a blank late percent the default 0.00 and a blank policy date none (the sheet's today).
      */
     public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate,
-            String periodNumberingFrom, Map<String, String> gradeTerms) {
+            String periodNumberingFrom, Map<String, String> gradeTerms, String cap) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -133,6 +134,8 @@ public final class SettingsController {
         LocalDate policyDate = setPolicyDate ? date(body.policyDate(), "policy date") : null;
         boolean setNumberingFrom = body != null && body.periodNumberingFrom() != null;
         LocalDate numberingFrom = setNumberingFrom ? date(body.periodNumberingFrom(), "period numbering from") : null;
+        boolean setCap = body != null && body.cap() != null;
+        BigDecimal cap = setCap ? amount(body.cap(), null, "cap") : null;
         Map<String, Integer> gradeTerms = new TreeMap<>(); // a null value removes the grade's own terms
         if (body != null && body.gradeTerms() != null) {
             for (Map.Entry<String, String> e : body.gradeTerms().entrySet()) {
@@ -214,6 +217,11 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=terms-" + e.getKey() + " value="
                             + (e.getValue() == null ? "" : e.getValue()));
+                }
+                if (setCap) {
+                    update(c, sheet, "cap", cap);
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=cap value="
+                            + (cap == null ? "" : cap.toPlainString()));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -369,6 +377,22 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's cap: the most a person's due-total can be; null when there is none. */
+    static BigDecimal cap(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cap FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal cap = rs.next() ? rs.getBigDecimal(1) : null;
+                return cap == null ? null : cap.setScale(2);
+            }
+        }
+    }
+
+    /** A due-total in cents held to the cap (none when null). */
+    static long capped(long dueCents, BigDecimal cap) {
+        return cap == null ? dueCents : Math.min(dueCents, cap.movePointRight(2).longValueExact());
+    }
+
     /** The sheet's floor: the least a claim's live due can be (1.00 for a sheet never loaded). */
     static BigDecimal floor(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT floor FROM sheet WHERE id = ?")) {
@@ -381,6 +405,7 @@ public final class SettingsController {
 
     private static Settings settings(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
+        BigDecimal cap = cap(c, sheet);
         LocalDate policyDate = policyDate(c, sheet);
         LocalDate numberingFrom = periodNumberingFrom(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -397,6 +422,7 @@ public final class SettingsController {
                 floor(c, sheet).toPlainString(), terms(c, sheet),
                 latePct(c, sheet).toPlainString(), roles,
                 policyDate == null ? null : policyDate.toString(),
-                numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet));
+                numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet),
+                cap == null ? null : cap.toPlainString());
     }
 }

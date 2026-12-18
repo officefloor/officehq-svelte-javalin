@@ -89,7 +89,7 @@ public final class StatementController {
                 // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
                 BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
                         ? null
-                        : BigDecimal.valueOf(total, 2);
+                        : BigDecimal.valueOf(SettingsController.capped(total, SettingsController.cap(c, sheet)), 2);
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO statement (sheet_id, person_id, due_total, claim_count, statement_date, taken_by) "
                                 + "VALUES (?, ?, ?, ?, ?, ?)")) {

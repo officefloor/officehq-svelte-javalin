@@ -14,6 +14,7 @@
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
+  import { cap } from '../state/cap.svelte';
 
   const sheet = session.sheet;
 
@@ -30,10 +31,22 @@
     return gradeOn(p.grades, session.today) ?? p.grade;
   }
 
-  /** A person's due-total in cents: the sum of their counting claims' due figures; null (n/a) when
+  /** The sum of a person's counting claims' due figures in cents, before the cap; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
-  function personDue(p: Person): number | null {
+  function personDueUncapped(p: Person): number | null {
     return personDueCents(liveClaims(p), rates, p.grades, floor.cents, lateTerms);
+  }
+
+  /** A person's due-total in cents: their figures' sum, at most the sheet's cap; null for n/a. */
+  function personDue(p: Person): number | null {
+    const sum = personDueUncapped(p);
+    return sum === null || cap.cents === null ? sum : Math.min(sum, cap.cents);
+  }
+
+  /** How far a person's figures' sum is above the cap, in cents; 0 when it is not (or n/a). */
+  function personExcess(p: Person): number {
+    const sum = personDueUncapped(p);
+    return sum === null || cap.cents === null ? 0 : Math.max(0, sum - cap.cents);
   }
 
   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
@@ -267,6 +280,7 @@
       floor.cents = cents(settings.floor);
       late.pct = settings.latePct;
       late.policyDate = settings.policyDate ?? '';
+      cap.cents = settings.cap === null ? null : cents(settings.cap);
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';
@@ -431,6 +445,7 @@
           <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
           <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
           <span>backing <span data-testid="person-backing">{money(backing(p))}</span></span>
+          <span>excess <span data-testid="person-excess">{money(personExcess(p))}</span></span>
           <label>
             Patron
             <select data-testid="person-patron-select" bind:value={patronChoices[p.id]}

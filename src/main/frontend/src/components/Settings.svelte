@@ -2,6 +2,7 @@
   import { session } from '../state/session.svelte';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
+  import { cap } from '../state/cap.svelte';
   import { cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { GRADES, type Grade } from '../api/people';
@@ -9,7 +10,7 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {} });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null });
 
   // Each field shows the setting in force; only the fields entered or typed in since are saved
   // (saving a field as it is still records the setting).
@@ -27,6 +28,8 @@
   let policyDateTyped = $state(false);
   let numberingFromValue = $state('');
   let numberingFromTyped = $state(false);
+  let capValue = $state('');
+  let capTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -57,6 +60,9 @@
     policyDateTyped = false;
     numberingFromValue = s.periodNumberingFrom ?? '';
     numberingFromTyped = false;
+    cap.cents = s.cap === null ? null : cents(s.cap);
+    capValue = s.cap ?? '';
+    capTyped = false;
   }
 
   $effect(() => {
@@ -78,6 +84,11 @@
     if (latePctTyped) change.latePct = latePctValue.trim();
     if (policyDateTyped) change.policyDate = policyDateValue.trim();
     if (numberingFromTyped) change.periodNumberingFrom = numberingFromValue.trim();
+    if (capTyped) change.cap = capValue.trim();
+    if (change.cap && !LIMIT.test(change.cap)) {
+      settingsError = 'Type the cap as an amount of 0.00 or more, with up to two decimals, or leave it blank for no cap.';
+      return;
+    }
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
       settingsError = 'Type the clerk limit as an amount of 0.00 or more, with up to two decimals, or leave it blank.';
       return;
@@ -185,6 +196,11 @@
     <label>
       Period numbering from: once the sheet's today is on or after it, a claim opened is numbered within its period (blank: off)
       <input data-testid="setting-period-numbering-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={numberingFromValue} onfocus={() => (numberingFromTyped = true)} oninput={() => (numberingFromTyped = true)} />
+    </label>
+    <p>Cap in force: <span data-testid="setting-cap-current">{settings.cap ?? ''}</span></p>
+    <label>
+      Cap: the most a person's due-total can be (blank: no cap)
+      <input data-testid="setting-cap" inputmode="decimal" bind:value={capValue} onfocus={() => (capTyped = true)} oninput={() => (capTyped = true)} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}

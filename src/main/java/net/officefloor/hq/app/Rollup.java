@@ -104,6 +104,7 @@ public final class Rollup {
             }
         }
         BigDecimal floor = SettingsController.floor(c, sheet);
+        BigDecimal cap = SettingsController.cap(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
@@ -132,6 +133,7 @@ public final class Rollup {
                     }
                     boolean na = !kept && StatementController.rateOn(
                             StatementController.ratesFor(rates, personGrades, today), today) == null;
+                    due = SettingsController.capped(due, cap);
                     claimedTotal += claimed;
                     if (!na) {
                         dueTotal += due;
