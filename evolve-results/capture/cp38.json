@@ -1,0 +1,64 @@
+{
+  "checkpoint": 38,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp38_terms-per-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Terms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTerms can be set per grade (settings, SETTING_CHANGED key=terms-<grade> value=<days>); a grade\nwithout its own terms uses the sheet's terms. A claim's due-by is now fixed when the claim is\ncreated, from the terms of its person's grade in force on the claim's date; it does not change\nwhen the terms or the claim's date change later.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e273ab1ca692b39d9074ba2c704338954a652783",
+  "reset_sha": "",
+  "preagent_sha": "561eb87fda494c64c7c7fc15901b0b1d585ba006",
+  "prev_sha": "561eb87fda494c64c7c7fc15901b0b1d585ba006",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.369971,
+    "input_tokens": 54,
+    "output_tokens": 18833,
+    "cache_read_tokens": 1716235,
+    "cache_creation_tokens": 81231,
+    "num_turns": 28,
+    "duration_ms": 753390,
+    "duration_api_ms": 207558,
+    "model": "claude-opus-5-5",
+    "session_id": "37c98440-d459-4ade-bfa0-83d1ee6a2ee5",
+    "stop_reason": "success",
+    "result_text": "Terms can now be set per grade, and each claim's due-by is fixed when the claim is created. All 4 tests in `bin/e2e` pass, and `svelte-check` reports no errors.\n\n**How it works**\n- **Stored data:** a new migration, `V29__grade_terms_claim_due_by.sql`, adds a table that holds each grade's own terms. It also gives every claim a stored `due_by` date. Claims that already exist get their date plus the sheet's terms.\n- **Settings:** the settings screen has a terms field for each grade (A, B, C). Saving one writes `SETTING_CHANGED \u2026 key=terms-<grade> value=<days>` to the audit file. Saving it blank removes the grade's own terms, so the grade goes back to the sheet's terms.\n- **Claim creation:** a new claim, whether added normally or by quick-add, gets its date plus the terms of the person's grade on that date. That is the grade's own terms if it has them, otherwise the sheet's terms.\n- **After creation:** editing a claim, moving it to another person, or changing the terms later never changes its due-by.\n- **Overdue and late charges:** the server and the front end now both read the stored due-by instead of working it out from the claim's date. I removed the front end's shared `terms` state because nothing reads it any more.\n\n**Choices you may want to revisit**\n- A grade's terms field shows only that grade's own terms. It is blank when the grade uses the sheet's terms, rather than showing the sheet's number.\n- If a claim is dated before the person's first grade took effect, it uses that first grade's terms.\n- The request says \"the terms in force on the claim's date\", but terms settings don't have from-dates in this app. A new claim therefore uses whatever terms are set when it is created.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.369971,
+        "num_turns": 28,
+        "duration_ms": 753390,
+        "duration_api_ms": 207558,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp38.agent.jsonl",
+  "agent_diff_file": "cp38.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

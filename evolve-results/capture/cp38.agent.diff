@@ -1,0 +1,585 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 48b6e06f..aa948e9d 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -27,6 +27,9 @@ export interface Claim {
+   /** For a correction: the date (YYYY-MM-DD) of the claim it corrects, which it rounds by; null
+    *  for any other claim. */
+   correctsDate: string | null;
++  /** YYYY-MM-DD: the date the claim is due by, fixed when it was created from the terms of its
++   *  person's grade in force on its date; it does not change later. */
++  dueBy: string;
+ }
+ 
+ /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
+@@ -98,16 +101,14 @@ export function money(c: number): string {
+   return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
+ }
+ 
+-/** A claim's due-by (YYYY-MM-DD): its date plus the terms in days. */
+-export function dueBy(c: Claim, termsDays: number): string {
+-  const d = new Date(`${c.date}T00:00:00Z`);
+-  d.setUTCDate(d.getUTCDate() + termsDays);
+-  return d.toISOString().slice(0, 10);
++/** A claim's due-by (YYYY-MM-DD), fixed when the claim was created. */
++export function dueBy(c: Claim): string {
++  return c.dueBy;
+ }
+ 
+ /** Whether a claim is overdue: it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
+-export function overdue(c: Claim, termsDays: number, today: string): boolean {
+-  return isOpen(c) && dueBy(c, termsDays) < today;
++export function overdue(c: Claim, today: string): boolean {
++  return isOpen(c) && dueBy(c) < today;
+ }
+ 
+ /** The sum of the amounts of the claims that count (OPEN, PENDING and SETTLED), in cents. */
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index efee2bad..4f15ed89 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -69,11 +69,10 @@ export function dueText(c: number | null): string {
+   return c === null ? 'n/a' : money(c);
+ }
+ 
+-/** What a claim's live figures are worked out from: the sheet's today, its terms in days, its late
++/** What a claim's live figures are worked out from: the sheet's today, its late
+  *  percent (two decimals) and its policy date ('' for none: the sheet's today). */
+ export interface Late {
+   today: string;
+-  termsDays: number;
+   pct: string;
+   policyDate: string;
+ }
+@@ -88,8 +87,8 @@ export function rounding(c: Claim, late: Late): Rounding {
+ /** A claim's late charge in cents on its figure: the late percent of the figure for every full 30
+  *  days it is overdue, rounded by the policy date (see rounding); 0 when it is not overdue or is a correction. */
+ export function lateCents(c: Claim, figureCents: number, late: Late): number {
+-  if (correction(c) || !overdue(c, late.termsDays, late.today)) return 0;
+-  const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - Date.parse(`${dueBy(c, late.termsDays)}T00:00:00Z`)) / 86_400_000);
++  if (correction(c) || !overdue(c, late.today)) return 0;
++  const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - Date.parse(`${dueBy(c)}T00:00:00Z`)) / 86_400_000);
+   const periods = Math.floor(days / 30);
+   return dueCents(figureCents * periods, late.pct, rounding(c, late)) ?? 0;
+ }
+@@ -144,7 +143,7 @@ export function overdueCents(claims: Claim[], rates: Rates, grades: GradeFrom[],
+   let count = 0;
+   let total = 0;
+   for (const c of claims) {
+-    if (!overdue(c, late.termsDays, late.today)) continue;
++    if (!overdue(c, late.today)) continue;
+     count += 1;
+     total += claimDueCents(c, rates, grades, floorCents, late) ?? 0;
+   }
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 7fa707d4..205ee41e 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -1,4 +1,5 @@
+ import { getJson, postJson } from './http';
++import type { Grade } from './people';
+ 
+ /** A role a user name can have on a sheet; any name without one is a clerk. */
+ export type Role = 'clerk' | 'steward';
+@@ -26,6 +27,8 @@ export interface Settings {
+   /** YYYY-MM-DD, or null for off: while the sheet's today is on or after it, a claim opened is
+    *  numbered within its period (<period name>-<n>, or X-<n> in no period). */
+   periodNumberingFrom: string | null;
++  /** The grades' own terms in days, by grade; a grade left out uses the sheet's terms. */
++  gradeTerms: Partial<Record<Grade, number>>;
+ }
+ 
+ /** An amount of 0.00 or more with up to two decimals. */
+@@ -56,6 +59,8 @@ export interface SettingsChange {
+   policyDate?: string;
+   /** Blank: off. */
+   periodNumberingFrom?: string;
++  /** A grade's own terms in days; blank: none (the grade uses the sheet's terms). */
++  gradeTerms?: Partial<Record<Grade, string>>;
+ }
+ 
+ /** Save the settings in the change; answers the settings as they now are. */
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index b16f2f5b..71552075 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -1,6 +1,5 @@
+ <script lang="ts">
+   import { floor } from '../state/floor.svelte';
+-  import { terms } from '../state/terms.svelte';
+   import { late } from '../state/late.svelte';
+   import { session } from '../state/session.svelte';
+   import { selection, select } from '../state/selection.svelte';
+@@ -13,7 +12,7 @@
+   import { periodOf, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
++  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
+ 
+   let { personId, claims, rates, periods, grades, people, onchange, onreassign }: {
+     personId: number;
+@@ -223,8 +222,8 @@
+         <span data-testid="claim-note">{c.note}</span>
+         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
+         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.cents, lateTerms))}</span></span>
+-        <span>due by <span data-testid="claim-due-by">{dueBy(c, terms.days)}</span></span>
+-        <span>overdue <span data-testid="claim-overdue">{overdue(c, terms.days, session.today) ? 'yes' : 'no'}</span></span>
++        <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
++        <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
+         <span data-testid="claim-status">{c.status}</span>
+         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
+         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 28cf8980..a96869be 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -12,7 +12,6 @@
+   import { listPeriods, periodDueCents, type Period } from '../api/periods';
+   import { getSettings, type Settings } from '../api/settings';
+   import { floor } from '../state/floor.svelte';
+-  import { terms } from '../state/terms.svelte';
+   import { late } from '../state/late.svelte';
+ 
+   const sheet = session.sheet;
+@@ -22,7 +21,7 @@
+   let rates = $state<GradeRates>([]);
+   let periods = $state<Period[]>([]);
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
++  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
+   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p)), 0));
+ 
+   /** The grade a person has in force on the sheet's today: the one their row shows. */
+@@ -250,7 +249,6 @@
+       let settings: Settings;
+       [people, rates, periods, settings] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet)]);
+       floor.cents = cents(settings.floor);
+-      terms.days = settings.terms;
+       late.pct = settings.latePct;
+       late.policyDate = settings.policyDate ?? '';
+       loadError = '';
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 7c1af8a8..36881ca4 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,7 +1,6 @@
+ <script lang="ts">
+   import { floor } from '../state/floor.svelte';
+   import { session } from '../state/session.svelte';
+-  import { terms } from '../state/terms.svelte';
+   import { late } from '../state/late.svelte';
+   import { HttpError } from '../api/http';
+   import { money } from '../api/claims';
+@@ -11,7 +10,7 @@
+   import { addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
++  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
+ 
+   let { periods, people, rates, onchange }: {
+     periods: Period[];
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 6c3849ea..9a1c0294 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,15 +1,15 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+   import { floor } from '../state/floor.svelte';
+-  import { terms } from '../state/terms.svelte';
+   import { late } from '../state/late.svelte';
+   import { cents } from '../api/claims';
+   import { DATE, PCT } from '../api/rates';
++  import { GRADES, type Grade } from '../api/people';
+   import { DAYS, LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
+ 
+   const sheet = session.sheet;
+ 
+-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null });
++  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {} });
+ 
+   // Each field shows the setting in force; only the fields entered or typed in since are saved
+   // (saving a field as it is still records the setting).
+@@ -19,6 +19,8 @@
+   let floorTyped = $state(false);
+   let termsValue = $state('');
+   let termsTyped = $state(false);
++  let gradeTermsValue = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
++  let gradeTermsTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+   let latePctValue = $state('');
+   let latePctTyped = $state(false);
+   let policyDateValue = $state('');
+@@ -41,9 +43,12 @@
+     clerkLimitTyped = false;
+     floorValue = s.floor;
+     floorTyped = false;
+-    terms.days = s.terms;
+     termsValue = String(s.terms);
+     termsTyped = false;
++    for (const g of GRADES) {
++      gradeTermsValue[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
++      gradeTermsTyped[g] = false;
++    }
+     late.pct = s.latePct;
+     latePctValue = s.latePct;
+     latePctTyped = false;
+@@ -66,6 +71,10 @@
+     if (clerkLimitTyped) change.clerkLimit = clerkLimit.trim();
+     if (floorTyped) change.floor = floorValue.trim();
+     if (termsTyped) change.terms = termsValue.trim();
++    const typedGrades = GRADES.filter((g) => gradeTermsTyped[g]);
++    if (typedGrades.length > 0) {
++      change.gradeTerms = Object.fromEntries(typedGrades.map((g) => [g, gradeTermsValue[g].trim()]));
++    }
+     if (latePctTyped) change.latePct = latePctValue.trim();
+     if (policyDateTyped) change.policyDate = policyDateValue.trim();
+     if (numberingFromTyped) change.periodNumberingFrom = numberingFromValue.trim();
+@@ -81,6 +90,13 @@
+       settingsError = 'Type the terms as a whole number of days, 0 or more, or leave them blank for 14.';
+       return;
+     }
++    for (const g of typedGrades) {
++      const days = change.gradeTerms?.[g];
++      if (days && !DAYS.test(days)) {
++        settingsError = `Type the terms for grade ${g} as a whole number of days, 0 or more, or leave them blank for the sheet's terms.`;
++        return;
++      }
++    }
+     if (change.latePct && !PCT.test(change.latePct)) {
+       settingsError = 'Type the late percent as a percent of 0.00 or more, with up to two decimals, or leave it blank for 0.00.';
+       return;
+@@ -145,9 +161,16 @@
+     </label>
+     <p>Terms in force (days): <span data-testid="setting-terms-current">{settings.terms}</span></p>
+     <label>
+-      Terms: days after its date a claim is due by (blank: 14)
++      Terms: days after its date a claim is due by, for a grade without its own; fixed on a claim when it is added (blank: 14)
+       <input data-testid="setting-terms" inputmode="numeric" bind:value={termsValue} onfocus={() => (termsTyped = true)} oninput={() => (termsTyped = true)} />
+     </label>
++    {#each GRADES as g (g)}
++      <p>Terms for grade {g} in force (days; blank: the sheet's terms): <span data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</span></p>
++      <label>
++        Terms for grade {g}: days after its date a claim of a person of grade {g} is due by (blank: the sheet's terms)
++        <input data-testid="setting-terms-{g}" inputmode="numeric" bind:value={gradeTermsValue[g]} onfocus={() => (gradeTermsTyped[g] = true)} oninput={() => (gradeTermsTyped[g] = true)} />
++      </label>
++    {/each}
+     <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span></p>
+     <label>
+       Late percent: added to an overdue claim's due for every full 30 days overdue (blank: 0.00)
+diff --git a/src/main/frontend/src/state/terms.svelte.ts b/src/main/frontend/src/state/terms.svelte.ts
+deleted file mode 100644
+index 9f5bcd40..00000000
+--- a/src/main/frontend/src/state/terms.svelte.ts
++++ /dev/null
+@@ -1,6 +0,0 @@
+-// The active sheet's terms, shared across the app: how many days after its date a claim is due by.
+-//
+-//   import { terms } from './state/terms.svelte';
+-//   terms.days   // the terms in days; set whenever the sheet's settings are read or saved
+-
+-export const terms = $state({ days: 14 });
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index fcb93e3b..da330fef 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -39,11 +39,12 @@ public final class ClaimController {
+      * when the claim was settled, with two decimals; null when it has none (its due is then live).
+      * Stated is whether the person's last statement bound the claim; the stated due is the figure it
+      * was bound to (null when it had none, or when it is not bound). A correction's corrects date is
+-     * the date of the claim it corrects (null for any other claim): it rounds by that date.
++     * the date of the claim it corrects (null for any other claim): it rounds by that date. The due-by
++     * was fixed when the claim was created (see {@link #dueByFor}).
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+-            String correctsDate) {
++            String correctsDate, String dueBy) {
+ 
+         /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
+         LocalDate roundingDate() {
+@@ -75,7 +76,7 @@ public final class ClaimController {
+             PeriodController.requireOpenOn(c, sheet, date);
+             String corrects = requireCorrects(c, sheet, personId, amount, body);
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, personId);
+@@ -83,6 +84,7 @@ public final class ClaimController {
+                 ps.setDate(4, Date.valueOf(date));
+                 ps.setString(5, note);
+                 ps.setObject(6, corrects);
++                ps.setDate(7, Date.valueOf(dueByFor(c, sheet, personId, date)));
+                 ps.executeUpdate();
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+@@ -150,12 +152,13 @@ public final class ClaimController {
+                     String personName = requirePerson(c, sheet, personId);
+                     PersonController.requireNotRetiredOn(c, sheet, personId, date);
+                     try (PreparedStatement ps = c.prepareStatement(
+-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)")) {
++                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)")) {
+                         ps.setString(1, sheet);
+                         ps.setLong(2, personId);
+                         ps.setBigDecimal(3, amount);
+                         ps.setDate(4, Date.valueOf(date));
+                         ps.setString(5, "");
++                        ps.setDate(6, Date.valueOf(dueByFor(c, sheet, personId, date)));
+                         ps.executeUpdate();
+                     }
+                     lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
+@@ -174,6 +177,19 @@ public final class ClaimController {
+         }
+     }
+ 
++    /**
++     * The due-by a new claim of the person dated so is given: its date plus the terms of the person's
++     * grade in force on that date (the grade's own terms, else the sheet's). It is fixed from then on.
++     */
++    private static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
++        List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
++        String grade = PersonController.gradeOn(grades, date);
++        if (grade == null && !grades.isEmpty()) {
++            grade = grades.get(0).grade(); // dated before the person's first grade: that grade
++        }
++        return date.plusDays(SettingsController.termsFor(c, sheet, grade));
++    }
++
+     /** The id of the person on the sheet with that name (trimmed, ignoring case), or null. */
+     private static Long personNamed(Connection c, String sheet, String name) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -638,7 +654,7 @@ public final class ClaimController {
+         // Worked out as the claim is before it is settled, so its late charge counts.
+         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
+                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
+-                claim.correctsDate());
++                claim.correctsDate(), claim.dueBy());
+         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
+                 PersonController.grades(c, sheet, claim.personId()),
+                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
+@@ -670,7 +686,7 @@ public final class ClaimController {
+ 
+     private static Claim requireClaim(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
++                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                         + "AND k.claim_number = claim.corrects) FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+@@ -692,14 +708,15 @@ public final class ClaimController {
+                 rs.getString(9), rs.getBoolean(10),
+                 rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
+                 rs.getString(12),
+-                rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString());
++                rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(),
++                rs.getDate(13).toLocalDate().toString());
+     }
+ 
+     /** Every claim on the sheet by person id, each person's newest first. */
+     static Map<Long, List<Claim>> claimsByPerson(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Claim>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
++                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                         + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
+             ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 61dc4664..9041711e 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -12,6 +12,8 @@ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
+ import java.util.Set;
+ import java.util.regex.Pattern;
+ 
+@@ -24,13 +26,16 @@ import java.util.regex.Pattern;
+  * full 30 days it is overdue, two decimals; 0.00 to start with, and when saved blank) and the
+  * policy date (a claim dated before it rounds half up, one on or after it half to even; none when
+  * blank, and then it is the sheet's today) and the period numbering from (while it is a date on or
+- * before the sheet's today, a claim opened is numbered within its period; off when blank).
++ * before the sheet's today, a claim opened is numbered within its period; off when blank) and the
++ * terms per grade (a grade's own terms, in days; a grade without its own uses the sheet's terms, and
++ * saving them blank removes them).
+  */
+ public final class SettingsController {
+ 
+     static final String CLERK = "clerk";
+     static final String STEWARD = "steward";
+     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
+     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+     private static final int DEFAULT_TERMS = 14;
+     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+@@ -50,7 +55,7 @@ public final class SettingsController {
+      * The floor and the late percent have two decimals; the terms are a whole number of days.
+      */
+     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
+-            String policyDate, String periodNumberingFrom) {
++            String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms) {
+     }
+ 
+     /** The request body of a role set. */
+@@ -63,7 +68,7 @@ public final class SettingsController {
+      * and a blank late percent the default 0.00 and a blank policy date none (the sheet's today).
+      */
+     public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+-            String periodNumberingFrom) {
++            String periodNumberingFrom, Map<String, String> gradeTerms) {
+     }
+ 
+     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
+@@ -128,6 +133,17 @@ public final class SettingsController {
+         LocalDate policyDate = setPolicyDate ? date(body.policyDate(), "policy date") : null;
+         boolean setNumberingFrom = body != null && body.periodNumberingFrom() != null;
+         LocalDate numberingFrom = setNumberingFrom ? date(body.periodNumberingFrom(), "period numbering from") : null;
++        Map<String, Integer> gradeTerms = new TreeMap<>(); // a null value removes the grade's own terms
++        if (body != null && body.gradeTerms() != null) {
++            for (Map.Entry<String, String> e : body.gradeTerms().entrySet()) {
++                if (!GRADES.contains(e.getKey())) {
++                    throw new BadRequestResponse("the grade must be A, B or C");
++                }
++                if (e.getValue() != null) {
++                    gradeTerms.put(e.getKey(), e.getValue().trim().isEmpty() ? null : days(e.getValue()));
++                }
++            }
++        }
+         try (Connection c = Database.dataSource().getConnection()) {
+             SheetController.today(c, sheet); // refuses a sheet that was never loaded
+             c.setAutoCommit(false);
+@@ -179,6 +195,26 @@ public final class SettingsController {
+                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=period-numbering-from value="
+                             + (numberingFrom == null ? "" : numberingFrom));
+                 }
++                for (Map.Entry<String, Integer> e : gradeTerms.entrySet()) {
++                    if (e.getValue() == null) {
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "DELETE FROM sheet_grade_terms WHERE sheet_id = ? AND grade = ?")) {
++                            ps.setString(1, sheet);
++                            ps.setString(2, e.getKey());
++                            ps.executeUpdate();
++                        }
++                    } else {
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "MERGE INTO sheet_grade_terms (sheet_id, grade, terms) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
++                            ps.setString(1, sheet);
++                            ps.setString(2, e.getKey());
++                            ps.setInt(3, e.getValue());
++                            ps.executeUpdate();
++                        }
++                    }
++                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=terms-" + e.getKey() + " value="
++                            + (e.getValue() == null ? "" : e.getValue()));
++                }
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -281,6 +317,26 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The grades' own terms in days, by grade; a grade without its own is left out. */
++    static Map<String, Integer> gradeTerms(Connection c, String sheet) throws SQLException {
++        Map<String, Integer> out = new TreeMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT grade, terms FROM sheet_grade_terms WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.put(rs.getString(1), rs.getInt(2));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** The terms in days for a grade: its own, else the sheet's; the sheet's when the grade is null. */
++    static int termsFor(Connection c, String sheet, String grade) throws SQLException {
++        Integer own = grade == null ? null : gradeTerms(c, sheet).get(grade);
++        return own != null ? own : terms(c, sheet);
++    }
++
+     private static void update(Connection c, String sheet, String column, BigDecimal value) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
+             ps.setBigDecimal(1, value);
+@@ -341,6 +397,6 @@ public final class SettingsController {
+                 floor(c, sheet).toPlainString(), terms(c, sheet),
+                 latePct(c, sheet).toPlainString(), roles,
+                 policyDate == null ? null : policyDate.toString(),
+-                numberingFrom == null ? null : numberingFrom.toString());
++                numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index e6074b6a..878ecc3c 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -197,17 +197,17 @@ public final class StatementController {
+     }
+ 
+     /**
+-     * What a claim's live figures are worked out from: the sheet's today, its terms in days, its late
++     * What a claim's live figures are worked out from: the sheet's today, its late
+      * percent and its policy date (the sheet's today when it has none).
+      */
+-    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policy) {
++    record Late(LocalDate today, BigDecimal pct, LocalDate policy) {
+     }
+ 
+     /** The sheet's late charge terms and policy date as the connection sees them. */
+     static Late late(Connection c, String sheet) throws SQLException {
+         LocalDate today = SheetController.today(c, sheet);
+         LocalDate policy = SettingsController.policyDate(c, sheet);
+-        return new Late(today, SettingsController.terms(c, sheet), SettingsController.latePct(c, sheet),
++        return new Late(today, SettingsController.latePct(c, sheet),
+                 policy == null ? today : policy);
+     }
+ 
+@@ -221,10 +221,10 @@ public final class StatementController {
+                 : java.math.RoundingMode.HALF_EVEN;
+     }
+ 
+-    /** Whether a claim is overdue: it is OPEN or PENDING and its due-by (its date plus the terms) is before today. */
++    /** Whether a claim is overdue: it is OPEN or PENDING and its due-by (fixed when it was created) is before today. */
+     static boolean overdue(ClaimController.Claim claim, Late late) {
+         return (claim.status().equals("OPEN") || claim.status().equals("PENDING"))
+-                && LocalDate.parse(claim.date()).plusDays(late.terms()).isBefore(late.today());
++                && LocalDate.parse(claim.dueBy()).isBefore(late.today());
+     }
+ 
+     /**
+@@ -237,7 +237,7 @@ public final class StatementController {
+             return BigDecimal.ZERO.setScale(2);
+         }
+         long days = java.time.temporal.ChronoUnit.DAYS.between(
+-                LocalDate.parse(claim.date()).plusDays(late.terms()), late.today());
++                LocalDate.parse(claim.dueBy()), late.today());
+         long periods = days / 30;
+         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
+                 .divide(BigDecimal.valueOf(100), 2, rounding(claim, late));
+diff --git a/src/main/resources/db/migration/V29__grade_terms_claim_due_by.sql b/src/main/resources/db/migration/V29__grade_terms_claim_due_by.sql
+new file mode 100644
+index 00000000..11d83822
+--- /dev/null
++++ b/src/main/resources/db/migration/V29__grade_terms_claim_due_by.sql
+@@ -0,0 +1,14 @@
++-- Terms per grade: a grade with a row here has its own terms (days after a claim's date it is due
++-- by); a grade without one uses the sheet's terms.
++CREATE TABLE sheet_grade_terms (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    grade VARCHAR(1) NOT NULL CHECK (grade IN ('A', 'B', 'C')),
++    terms INT NOT NULL,
++    PRIMARY KEY (sheet_id, grade)
++);
++-- A claim's due-by is fixed when the claim is created, from the terms of its person's grade then in
++-- force on its date; it does not change when the terms or the claim's date change later. Claims
++-- made before this take their date plus the sheet's terms.
++ALTER TABLE claim ADD COLUMN due_by DATE;
++UPDATE claim SET due_by = DATEADD(DAY, (SELECT s.terms FROM sheet s WHERE s.id = claim.sheet_id), claim_date);
++ALTER TABLE claim ALTER COLUMN due_by SET NOT NULL;
