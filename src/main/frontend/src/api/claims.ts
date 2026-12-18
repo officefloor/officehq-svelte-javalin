@@ -71,6 +71,18 @@ export function money(c: number): string {
   return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
 }
 
+/** A claim's due-by (YYYY-MM-DD): its date plus the terms in days. */
+export function dueBy(c: Claim, termsDays: number): string {
+  const d = new Date(`${c.date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + termsDays);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's today. */
+export function overdue(c: Claim, termsDays: number, today: string): boolean {
+  return c.status === 'OPEN' && dueBy(c, termsDays) < today;
+}
+
 /** The sum of the amounts of the claims that count (OPEN and SETTLED), in cents. */
 export function claimedCents(claims: Claim[]): number {
   return claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);

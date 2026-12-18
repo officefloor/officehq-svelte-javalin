@@ -1,18 +1,21 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { floor } from '../state/floor.svelte';
+  import { terms } from '../state/terms.svelte';
   import { cents } from '../api/claims';
-  import { LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
+  import { DAYS, LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', roles: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, roles: [] });
 
   // Each field shows the setting in force; only the fields typed in since are saved.
   let clerkLimit = $state('');
   let clerkLimitTyped = $state(false);
   let floorValue = $state('');
   let floorTyped = $state(false);
+  let termsValue = $state('');
+  let termsTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -29,6 +32,9 @@
     clerkLimitTyped = false;
     floorValue = s.floor;
     floorTyped = false;
+    terms.days = s.terms;
+    termsValue = String(s.terms);
+    termsTyped = false;
   }
 
   $effect(() => {
@@ -42,12 +48,17 @@
     const change: SettingsChange = {};
     if (clerkLimitTyped) change.clerkLimit = clerkLimit.trim();
     if (floorTyped) change.floor = floorValue.trim();
+    if (termsTyped) change.terms = termsValue.trim();
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
       settingsError = 'Type the clerk limit as an amount of 0.00 or more, with up to two decimals, or leave it blank.';
       return;
     }
     if (change.floor && !LIMIT.test(change.floor)) {
       settingsError = 'Type the floor as an amount of 0.00 or more, with up to two decimals, or leave it blank for 1.00.';
+      return;
+    }
+    if (change.terms && !DAYS.test(change.terms)) {
+      settingsError = 'Type the terms as a whole number of days, 0 or more, or leave them blank for 14.';
       return;
     }
     savingSettings = true;
@@ -99,6 +110,11 @@
     <label>
       Floor: the least a claim's live due can be (blank: 1.00)
       <input data-testid="setting-floor" inputmode="decimal" bind:value={floorValue} oninput={() => (floorTyped = true)} />
+    </label>
+    <p>Terms in force (days): <span data-testid="setting-terms-current">{settings.terms}</span></p>
+    <label>
+      Terms: days after its date a claim is due by (blank: 14)
+      <input data-testid="setting-terms" inputmode="numeric" bind:value={termsValue} oninput={() => (termsTyped = true)} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}

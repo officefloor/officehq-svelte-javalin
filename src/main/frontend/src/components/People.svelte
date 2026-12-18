@@ -3,13 +3,14 @@
   import { HttpError } from '../api/http';
   import { GRADES, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, cents, claimedCents, money, type Claim } from '../api/claims';
-  import { dueText, listRates, personDueCents, type Rates as GradeRates } from '../api/rates';
+  import { dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import { listPeriods, type Period } from '../api/periods';
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
+  import { terms } from '../state/terms.svelte';
 
   const sheet = session.sheet;
 
@@ -24,6 +25,14 @@
   function personDue(p: Person): number | null {
     return personDueCents(liveClaims(p), rates, p.grade, session.today, floor.cents);
   }
+
+  /** A person's overdue claims among those that count: how many, and their due-total in cents. */
+  function personOverdue(p: Person): { count: number; total: number } {
+    return overdueCents(liveClaims(p), rates, p.grade, session.today, floor.cents, terms.days);
+  }
+
+  let overdueAll = $derived(people.map(personOverdue).reduce(
+    (sum, o) => ({ count: sum.count + o.count, total: sum.total + o.total }), { count: 0, total: 0 }));
 
   // The sheet's due-total skips anyone whose grade has no rate.
   let dueTotal = $derived(people.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
@@ -126,6 +135,7 @@
       let settings: Settings;
       [people, rates, periods, settings] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet)]);
       floor.cents = cents(settings.floor);
+      terms.days = settings.terms;
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';
@@ -197,6 +207,8 @@
   <h2>People</h2>
   <p>Claimed in total: <span data-testid="rollup-claimed-total">{money(claimedTotal)}</span></p>
   <p>Due in total: <span data-testid="rollup-due-total">{money(dueTotal)}</span></p>
+  <p>Overdue: <span data-testid="rollup-overdue-count">{overdueAll.count}</span>
+    claims, due <span data-testid="rollup-overdue-total">{money(overdueAll.total)}</span></p>
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
 
   <form data-testid="person-form" onsubmit={submit} oninput={() => (error = '')}>
@@ -242,11 +254,14 @@
   {:else if shownPeople.length > 0}
     <ul data-testid="people-list">
       {#each shownPeople as p (p.id)}
+        {@const od = personOverdue(p)}
         <li data-testid="person-row-{p.id}">
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{p.grade}</span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
+          <span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>
+          <span>overdue due <span data-testid="person-overdue-total">{money(od.total)}</span></span>
           <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
           <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
           <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { floor } from '../state/floor.svelte';
+  import { terms } from '../state/terms.svelte';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, addClaim, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
+    AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import type { Grade } from '../api/people';
@@ -142,6 +143,8 @@
         <span>period <span data-testid="claim-period">{periodOf(periods, c.date)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade, floor.cents))}</span></span>
+        <span>due by <span data-testid="claim-due-by">{dueBy(c, terms.days)}</span></span>
+        <span>overdue <span data-testid="claim-overdue">{overdue(c, terms.days, session.today) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>
         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>

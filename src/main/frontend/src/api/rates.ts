@@ -1,5 +1,5 @@
 import { getJson, postJson } from './http';
-import { cents, counts, money, type Claim } from './claims';
+import { cents, counts, money, overdue, type Claim } from './claims';
 import type { Grade } from './people';
 
 /** A grade's rate: a percent with two decimals, e.g. "12.50", from a date on (null: from the
@@ -85,4 +85,18 @@ export function personDueCents(claims: Claim[], rates: Rates, grade: Grade, toda
   }
   if (!settled && rateOn(rates, grade, today) === undefined) return null;
   return sum;
+}
+
+/** The overdue claims among those that count: how many, and the sum of their due figures in cents
+ *  (a claim with no figure adds nothing). */
+export function overdueCents(claims: Claim[], rates: Rates, grade: Grade, today: string, floorCents: number,
+  termsDays: number): { count: number; total: number } {
+  let count = 0;
+  let total = 0;
+  for (const c of claims) {
+    if (!overdue(c, termsDays, today)) continue;
+    count += 1;
+    total += claimDueCents(c, rates, grade, floorCents) ?? 0;
+  }
+  return { count, total };
 }

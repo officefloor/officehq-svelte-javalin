@@ -11,15 +11,20 @@ export interface RoleRow {
 }
 
 /** A sheet's settings: its clerk limit (two decimals; null for none), its floor (two decimals: the
- *  least a claim's live due can be) and the roles given to names. */
+ *  least a claim's live due can be), its terms (days after its date a claim is due by) and the
+ *  roles given to names. */
 export interface Settings {
   clerkLimit: string | null;
   floor: string;
+  terms: number;
   roles: RoleRow[];
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
 export const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
+
+/** A whole number of days, 0 or more. */
+export const DAYS = /^\d{1,5}$/;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;
@@ -35,6 +40,8 @@ export interface SettingsChange {
   clerkLimit?: string;
   /** Blank: the default 1.00. */
   floor?: string;
+  /** Blank: the default 14 days. */
+  terms?: string;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */
