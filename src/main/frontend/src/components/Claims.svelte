@@ -92,7 +92,7 @@
       error = 'Type an amount with up to two decimals (below zero only for a correction).';
       return;
     }
-    if (input.amount.startsWith('-') && !/^\d+$/.test(input.corrects)) {
+    if (input.amount.startsWith('-') && !input.corrects) {
       error = 'A negative amount is a correction: type the number of the settled claim it corrects.';
       return;
     }
@@ -148,7 +148,7 @@
   </label>
   <label>
     Corrects claim #
-    <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} />
+    <input data-testid="claim-form-corrects" bind:value={corrects} />
   </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}

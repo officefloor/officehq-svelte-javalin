@@ -23,6 +23,9 @@ export interface Settings {
   /** YYYY-MM-DD, or null for none (then the sheet's today): a claim dated before it rounds half up,
    *  one on or after it half to even. */
   policyDate: string | null;
+  /** YYYY-MM-DD, or null for off: while the sheet's today is on or after it, a claim opened is
+   *  numbered within its period (<period name>-<n>, or X-<n> in no period). */
+  periodNumberingFrom: string | null;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -51,6 +54,8 @@ export interface SettingsChange {
   latePct?: string;
   /** Blank: none (the sheet's today). */
   policyDate?: string;
+  /** Blank: off. */
+  periodNumberingFrom?: string;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */

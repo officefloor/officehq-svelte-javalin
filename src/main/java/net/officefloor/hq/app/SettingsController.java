@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
  * saved blank) and the late percent (the percent of its figure an overdue claim's due gains for every
  * full 30 days it is overdue, two decimals; 0.00 to start with, and when saved blank) and the
  * policy date (a claim dated before it rounds half up, one on or after it half to even; none when
- * blank, and then it is the sheet's today).
+ * blank, and then it is the sheet's today) and the period numbering from (while it is a date on or
+ * before the sheet's today, a claim opened is numbered within its period; off when blank).
  */
 public final class SettingsController {
 
@@ -49,7 +50,7 @@ public final class SettingsController {
      * The floor and the late percent have two decimals; the terms are a whole number of days.
      */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
-            String policyDate) {
+            String policyDate, String periodNumberingFrom) {
     }
 
     /** The request body of a role set. */
@@ -61,7 +62,8 @@ public final class SettingsController {
      * limit means no limit, a blank floor the default 1.00 and blank terms the default 14 days
      * and a blank late percent the default 0.00 and a blank policy date none (the sheet's today).
      */
-    public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
+    public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+            String periodNumberingFrom) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -123,7 +125,9 @@ public final class SettingsController {
         boolean setLatePct = body != null && body.latePct() != null;
         BigDecimal latePct = setLatePct ? percent(body.latePct()) : null;
         boolean setPolicyDate = body != null && body.policyDate() != null;
-        LocalDate policyDate = setPolicyDate ? date(body.policyDate()) : null;
+        LocalDate policyDate = setPolicyDate ? date(body.policyDate(), "policy date") : null;
+        boolean setNumberingFrom = body != null && body.periodNumberingFrom() != null;
+        LocalDate numberingFrom = setNumberingFrom ? date(body.periodNumberingFrom(), "period numbering from") : null;
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses a sheet that was never loaded
             c.setAutoCommit(false);
@@ -163,6 +167,17 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=policy-date value="
                             + (policyDate == null ? "" : policyDate));
+                }
+                if (setNumberingFrom) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET period_numbering_from = ? WHERE id = ?")) {
+                        ps.setDate(1, numberingFrom == null ? null : java.sql.Date.valueOf(numberingFrom));
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=period-numbering-from value="
+                            + (numberingFrom == null ? "" : numberingFrom));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -210,7 +225,7 @@ public final class SettingsController {
     }
 
     /** A typed policy date (YYYY-MM-DD); blank answers none. */
-    private static LocalDate date(String typed) {
+    private static LocalDate date(String typed, String what) {
         String raw = typed.trim();
         if (raw.isEmpty()) {
             return null;
@@ -218,13 +233,24 @@ public final class SettingsController {
         try {
             return LocalDate.parse(raw);
         } catch (DateTimeParseException e) {
-            throw new BadRequestResponse("the policy date must be a date (YYYY-MM-DD), or blank");
+            throw new BadRequestResponse("the " + what + " must be a date (YYYY-MM-DD), or blank");
         }
     }
 
     /** The sheet's policy date as saved; null when there is none (it is then the sheet's today). */
     static LocalDate policyDate(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The sheet's period numbering from as saved; null when it is off. */
+    static LocalDate periodNumberingFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT period_numbering_from FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 java.sql.Date d = rs.next() ? rs.getDate(1) : null;
@@ -300,6 +326,7 @@ public final class SettingsController {
     private static Settings settings(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         LocalDate policyDate = policyDate(c, sheet);
+        LocalDate numberingFrom = periodNumberingFrom(c, sheet);
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -313,6 +340,7 @@ public final class SettingsController {
         return new Settings(limit == null ? null : limit.setScale(2).toPlainString(),
                 floor(c, sheet).toPlainString(), terms(c, sheet),
                 latePct(c, sheet).toPlainString(), roles,
-                policyDate == null ? null : policyDate.toString());
+                policyDate == null ? null : policyDate.toString(),
+                numberingFrom == null ? null : numberingFrom.toString());
     }
 }

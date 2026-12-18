@@ -9,7 +9,7 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null });
 
   // Each field shows the setting in force; only the fields entered or typed in since are saved
   // (saving a field as it is still records the setting).
@@ -23,6 +23,8 @@
   let latePctTyped = $state(false);
   let policyDateValue = $state('');
   let policyDateTyped = $state(false);
+  let numberingFromValue = $state('');
+  let numberingFromTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -48,6 +50,8 @@
     late.policyDate = s.policyDate ?? '';
     policyDateValue = s.policyDate ?? '';
     policyDateTyped = false;
+    numberingFromValue = s.periodNumberingFrom ?? '';
+    numberingFromTyped = false;
   }
 
   $effect(() => {
@@ -64,6 +68,7 @@
     if (termsTyped) change.terms = termsValue.trim();
     if (latePctTyped) change.latePct = latePctValue.trim();
     if (policyDateTyped) change.policyDate = policyDateValue.trim();
+    if (numberingFromTyped) change.periodNumberingFrom = numberingFromValue.trim();
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
       settingsError = 'Type the clerk limit as an amount of 0.00 or more, with up to two decimals, or leave it blank.';
       return;
@@ -82,6 +87,10 @@
     }
     if (change.policyDate && !(DATE.test(change.policyDate) && !Number.isNaN(Date.parse(change.policyDate)))) {
       settingsError = "Type the policy date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
+      return;
+    }
+    if (change.periodNumberingFrom && !(DATE.test(change.periodNumberingFrom) && !Number.isNaN(Date.parse(change.periodNumberingFrom)))) {
+      settingsError = 'Type the period numbering from as a date (YYYY-MM-DD), or leave it blank for off.';
       return;
     }
     savingSettings = true;
@@ -148,6 +157,11 @@
     <label>
       Policy date: a claim dated before it rounds half up, on or after it half to even (blank: the sheet's today)
       <input data-testid="setting-policy-date" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={policyDateValue} onfocus={() => (policyDateTyped = true)} oninput={() => (policyDateTyped = true)} />
+    </label>
+    <p>Period numbering from in force: <span data-testid="setting-period-numbering-from-current">{settings.periodNumberingFrom ?? ''}</span></p>
+    <label>
+      Period numbering from: once the sheet's today is on or after it, a claim opened is numbered within its period (blank: off)
+      <input data-testid="setting-period-numbering-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={numberingFromValue} onfocus={() => (numberingFromTyped = true)} oninput={() => (numberingFromTyped = true)} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
