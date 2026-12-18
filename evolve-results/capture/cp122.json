@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9dedb43d63e9d92a6f1acb300e6d48469cd3a70e",
+  "reset_sha": "",
+  "preagent_sha": "15a018d181c197d2cf373a69bef0278e06fdc90a",
+  "prev_sha": "15a018d181c197d2cf373a69bef0278e06fdc90a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.617324,
+    "input_tokens": 28,
+    "output_tokens": 8312,
+    "cache_read_tokens": 503780,
+    "cache_creation_tokens": 43777,
+    "num_turns": 15,
+    "duration_ms": 204397,
+    "duration_api_ms": 82976,
+    "model": "claude-opus-5-5",
+    "session_id": "3ad8be1c-bf77-4d7c-9506-033069f3ade3",
+    "stop_reason": "success",
+    "result_text": "Pool memberships can now carry a from-date and a to-date, and `bin/e2e` passes all 4 tests.\n\n**How it behaves**\n- **Adding a member:** each pool row has two new date fields, `pool-member-from` and `pool-member-to`, and both are optional. A to-date before the from-date is refused with the `pool-error` message, and nothing is written to the store or the audit file.\n- **Audit:** `POOL_MEMBER_ADDED` ends with `from=<date>` and/or `to=<date>`, but only for the dates that were given.\n- **Calculations:** a member whose dates don't include the sheet's today is left out entirely. Their share isn't in the total, they don't count towards the balance, and they get no cut, so the cut cell is blank, not `0.00`. A member on hold keeps their share in the total but still gets no cut, as before.\n- **Blank dates:** a blank from-date is stored as \"no start date\" rather than filled in with the sheet's today. That's how I read \"when given\", and it's what the expected audit lines show.\n\n**What changed**\n- **Database:** a new migration, `V72__pool_member_dates.sql`, adds `from_date` and `to_date` columns to `pool_member`.\n- **Server (`PoolController`):** the add-member request takes the two dates, checks them, saves them and writes them to the audit line. When it works out totals, balance and cuts, it treats each member as \"in\" or \"out\" for the sheet's today.\n- **Front end:** `api/pools.ts` gets the same in-or-out check for today, used by both `Pools.svelte` and `People.svelte` (for each person's cut total). The pool row also shows each member's date range.\n\n**One gap:** merging two people moves their pool memberships but ignores these dates. If both people are in the same pool, the shares are added together under the remaining membership's dates. The request didn't cover this, so I left it alone.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.617324,
+        "num_turns": 15,
+        "duration_ms": 204397,
+        "duration_api_ms": 82976,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
