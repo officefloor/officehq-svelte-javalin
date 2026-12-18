@@ -17,7 +17,8 @@
   type MemberForm = { person: string; error: string; saving: boolean };
 
   // The sheet's crews. `loaded` changes on every sheet load, so the list is re-read then. `people` is
-  // every person on the sheet: the ones a lead or a member is chosen from, and whose names are shown.
+  // every person on the sheet: the ones a lead or a member is chosen from, and whose names are shown;
+  // `shownNames` is each person's name as the screen shows it (with their grade), used for the lead.
   // `dueByPerson` is each person's due-total as the people list shows it (null for n/a); a crew's
   // due-total is its lead's and members' due-totals added up, n/a skipped. `crews` is bindable so
   // the header can add up the crews the signed-in user leads. `pools` is the sheet's pools: a crew cannot
@@ -26,6 +27,7 @@
     sheetId,
     loaded,
     people,
+    shownNames = new Map(),
     dueByPerson,
     pools = [],
     crews = $bindable([]),
@@ -33,6 +35,7 @@
     sheetId: string;
     loaded: number;
     people: { id: number; name: string }[];
+    shownNames?: Map<number, string>;
     dueByPerson: Map<number, number | null>;
     pools?: { name: string }[];
     crews?: Crew[];
@@ -182,7 +185,7 @@
       {@const form = forms[crew.id]}
       <li data-testid="crew-row-{crew.name}">
         <strong data-testid="crew-name">{crew.name}</strong>
-        Lead: <span data-testid="crew-lead">{crew.leadId === null ? '' : (names.get(crew.leadId) ?? crew.lead)}</span>
+        Lead: <span data-testid="crew-lead">{crew.leadId === null ? '' : (shownNames.get(crew.leadId) ?? names.get(crew.leadId) ?? crew.lead)}</span>
         Due-total: <span data-testid="crew-due-total">{showCents(dueTotal(crew))}</span>
         <ul>
           {#each crew.members as m (m.personId)}

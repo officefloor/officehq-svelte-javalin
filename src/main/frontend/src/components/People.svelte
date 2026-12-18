@@ -296,6 +296,12 @@
   function gradeNow(p: Person): Grade | undefined {
     return gradeOn(p.grades, viewToday());
   }
+  // A person's name as the screen shows it: "<name> (<grade in force today>)".
+  function shownName(p: Person): string {
+    const grade = gradeNow(p);
+    return grade === undefined ? p.name : `${p.name} (${grade})`;
+  }
+  const shownNames = $derived(new Map(people.map((p) => [p.id, shownName(p)])));
   const gradesOf = $derived(new Map(people.map((p) => [p.id, p.grades])));
   // A person's due-total: the sum of their counting claims' already-rounded figures (a settled claim's
   // frozen figure, otherwise its live one); 0.00 with nothing that counts. When their grade has no rate
@@ -1584,7 +1590,7 @@
 <Notes {sheetId} {loaded} />
 <Templates {sheetId} {loaded} bind:templates />
 <Pools {sheetId} {loaded} {people} {pot} {crews} bind:pools />
-<Crews {sheetId} {loaded} {people} {dueByPerson} {pools} bind:crews />
+<Crews {sheetId} {loaded} {people} {shownNames} {dueByPerson} {pools} bind:crews />
 
 <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onlocked={periodSaved} onopenings={(rows) => (periods = rows)} />
 
@@ -1779,7 +1785,7 @@
         <tr data-testid="person-row-{person.id}">
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
             bind:checked={selectedPeople[person.id]} onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
-          <td data-testid="person-name" style="white-space: pre">{person.name}</td>
+          <td data-testid="person-name" style="white-space: pre">{shownName(person)}</td>
           {#if columnShown('aliases')}<td data-testid="person-aliases">{(aliasesByPerson.get(person.id) ?? []).join(', ')}</td>{/if}
           <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
           <td data-testid="person-grade">{gradeNow(person) ?? ''}</td>
@@ -1807,7 +1813,7 @@
           <td data-testid="person-flag-shown">{person.flag ?? ''}</td>
           <td data-testid="person-watched">{watched.has(person.id) ? 'yes' : 'no'}</td>
           {#if columnShown('hold')}<td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>{/if}
-          {#if columnShown('patrons')}<td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((s) => `${s.patron.name} ${formatCents(s.share)}`).join(', ')}</td>{/if}
+          {#if columnShown('patrons')}<td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((s) => `${shownName(s.patron)} ${formatCents(s.share)}`).join(', ')}</td>{/if}
           {#if columnShown('backing')}<td data-testid="person-backing">{showCents(backing(person.id))}</td>{/if}
           {#each periods as p (p.id)}
             <td data-testid="person-period-{p.name}-due-total">{showCents(dueByPersonPeriod.get(p.id)?.get(person.id) ?? 0)}</td>

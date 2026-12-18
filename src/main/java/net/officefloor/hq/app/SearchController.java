@@ -5,6 +5,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -42,9 +43,14 @@ public final class SearchController {
             // Each sheet as it shows itself (as of its date, when the screen shows one).
             try (Connection c = Database.read(ctx, s)) {
                 Set<Long> matched = matching(c, s, text);
+                LocalDate today = SheetController.today(c, s);
+                Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, s);
                 for (Map.Entry<Long, Rollup.Figures> e : Rollup.now(c, s).people().entrySet()) {
                     if (matched.contains(e.getKey())) {
-                        lines.add(new Line(s, e.getValue().name(), e.getValue().dueTotal()));
+                        // The name as the screen shows it: with the grade in force on the sheet's today.
+                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
+                        String name = grade == null ? e.getValue().name() : e.getValue().name() + " (" + grade + ")";
+                        lines.add(new Line(s, name, e.getValue().dueTotal()));
                     }
                 }
             }

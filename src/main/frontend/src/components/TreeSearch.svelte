@@ -2,7 +2,7 @@
   import { getJson } from '../api/http';
 
   // Tree search: over this sheet and every other sheet of its tree, every person whose name or an
-  // alias contains the typed text (case ignored), as "<sheet id> <name> <due-total>": this sheet's
+  // alias contains the typed text (case ignored), as "<sheet id> <name> (<grade>) <due-total>": this sheet's
   // people first in list order, then the other sheets' by sheet id.
   let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
 
