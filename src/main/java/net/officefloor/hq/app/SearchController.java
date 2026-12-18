@@ -26,11 +26,44 @@ public final class SearchController {
     record Line(String sheet, String name, String dueTotal) {
     }
 
+    /** A person of the tree as their sheet shows them: name, grade in force on the sheet's today ('' when none) and due-total. */
+    record Row(long id, String sheet, String name, String grade, String dueTotal) {
+    }
+
     /** GET /api/sheets/{id}/search?q=text — the matching people of the sheet's tree. */
     public static void search(Context ctx) throws SQLException {
         String sheet = ctx.pathParam("id").trim();
         String q = ctx.queryParam("q");
         String text = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+        List<Line> lines = new ArrayList<>();
+        Map<String, Set<Long>> matched = new java.util.HashMap<>();
+        for (Row r : people(ctx, sheet)) {
+            Set<Long> m = matched.get(r.sheet());
+            if (m == null) {
+                try (Connection c = Database.read(ctx, r.sheet())) {
+                    m = matching(c, r.sheet(), text);
+                }
+                matched.put(r.sheet(), m);
+            }
+            if (m.contains(r.id())) {
+                // The name as the screen shows it: with the grade in force on the sheet's today.
+                String name = r.grade().isEmpty() ? r.name() : r.name() + " (" + r.grade() + ")";
+                lines.add(new Line(r.sheet(), name, r.dueTotal()));
+            }
+        }
+        ctx.json(lines);
+    }
+
+    /** GET /api/sheets/{id}/tree-people — every person of the sheet's tree, for the tree export. */
+    public static void treePeople(Context ctx) throws SQLException {
+        ctx.json(people(ctx, ctx.pathParam("id").trim()));
+    }
+
+    /**
+     * Every person of the sheet's tree (its ancestors and descendants), each sheet read as it shows
+     * itself: the sheet's own people first in list order, then the other sheets' by sheet id.
+     */
+    static List<Row> people(Context ctx, String sheet) throws SQLException {
         List<String> sheets = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
             if (SheetController.exists(c, sheet)) {
@@ -38,24 +71,20 @@ public final class SearchController {
             }
             sheets.addAll(PersonController.tree(c, sheet).stream().sorted().toList());
         }
-        List<Line> lines = new ArrayList<>();
+        List<Row> rows = new ArrayList<>();
         for (String s : sheets) {
             // Each sheet as it shows itself (as of its date, when the screen shows one).
             try (Connection c = Database.read(ctx, s)) {
-                Set<Long> matched = matching(c, s, text);
                 LocalDate today = SheetController.today(c, s);
                 Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, s);
                 for (Map.Entry<Long, Rollup.Figures> e : Rollup.now(c, s).people().entrySet()) {
-                    if (matched.contains(e.getKey())) {
-                        // The name as the screen shows it: with the grade in force on the sheet's today.
-                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
-                        String name = grade == null ? e.getValue().name() : e.getValue().name() + " (" + grade + ")";
-                        lines.add(new Line(s, name, e.getValue().dueTotal()));
-                    }
+                    String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
+                    rows.add(new Row(e.getKey(), s, e.getValue().name(), grade == null ? "" : grade,
+                            e.getValue().dueTotal()));
                 }
             }
         }
-        ctx.json(lines);
+        return rows;
     }
 
     /** The people of the sheet whose name or an alias contains the (lower-cased) text. */

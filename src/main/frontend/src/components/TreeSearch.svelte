@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getJson } from '../api/http';
+  import { csvValue, downloadCsv } from '../csv';
 
   // Tree search: over this sheet and every other sheet of its tree, every person whose name or an
   // alias contains the typed text (case ignored), as "<sheet id> <name> (<grade>) <due-total>": this sheet's
@@ -20,6 +21,28 @@
     lines = null;
     error = '';
   });
+
+  // The tree export: every person of the tree as "sheet,name,grade,due-total", in the search's order.
+  type Row = { sheet: string; name: string; grade: string; dueTotal: string };
+  let exporting = $state(false);
+  let exportError = $state('');
+
+  async function exportTree(): Promise<void> {
+    if (exporting) return;
+    const id = sheetId;
+    exportError = '';
+    exporting = true;
+    try {
+      const rows = await getJson<Row[]>(`/api/sheets/${encodeURIComponent(id)}/tree-people`);
+      const lines = ['sheet,name,grade,due-total'];
+      for (const r of rows) lines.push([r.sheet, r.name, r.grade, r.dueTotal].map(csvValue).join(','));
+      downloadCsv(lines, `tree-${id}.csv`);
+    } catch {
+      exportError = 'The tree could not be exported.';
+    } finally {
+      exporting = false;
+    }
+  }
 
   async function search(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -48,6 +71,8 @@
     <button data-testid="search" type="submit" disabled={searching}>Search</button>
     <span>Found: <strong data-testid="search-count">{lines ? lines.length : ''}</strong></span>
   </form>
+  <button type="button" data-testid="export-tree" onclick={exportTree} disabled={exporting}>Export tree CSV</button>
+  {#if exportError}<p data-testid="export-tree-error">{exportError}</p>{/if}
   {#if error}<p data-testid="search-error">{error}</p>{/if}
   {#if lines}
     <ul>

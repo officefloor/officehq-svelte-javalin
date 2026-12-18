@@ -146,6 +146,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/compare", ConsolidatedController::compare);
             config.routes.get("/api/sheets/{id}/duplicates", DuplicateController::list);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+            config.routes.get("/api/sheets/{id}/tree-people", SearchController::treePeople);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
             config.routes.post("/api/sheets/{id}/openings/import", OpeningController::importOpenings);
