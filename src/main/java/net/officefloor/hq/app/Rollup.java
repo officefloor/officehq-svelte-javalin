@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +37,7 @@ public final class Rollup {
     }
 
     /** The sheet's figures: each person's by id in the order added, and the sheet's totals. */
-    private record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
+    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
     }
 
     /** Wraps a change's handler so its rollup lines follow it in the audit. */
@@ -44,77 +45,94 @@ public final class Rollup {
         return ctx -> {
             String user = SheetController.user(ctx);
             String sheet = SheetController.sheetId(ctx);
-            synchronized (LOCKS.computeIfAbsent(sheet, k -> new Object())) {
+            synchronized (lock(sheet)) {
                 Snapshot before = snapshot(sheet);
                 change.handle(ctx);
-                record(sheet, user, before, snapshot(sheet));
+                lines(sheet, user, before, snapshot(sheet)).forEach(Audit::record);
             }
         };
     }
 
-    private static void record(String sheet, String user, Snapshot before, Snapshot after) {
+    /**
+     * The per-sheet lock {@link #tracked(Handler)} holds. A change made of several steps in one
+     * transaction (registered untracked) holds it itself and works out its rollup lines step by step
+     * with {@link #snapshot(Connection, String)} and {@link #lines}, writing them once it commits.
+     */
+    static Object lock(String sheet) {
+        return LOCKS.computeIfAbsent(sheet, k -> new Object());
+    }
+
+    /** The rollup lines for the figures that moved between two snapshots. */
+    static List<String> lines(String sheet, String user, Snapshot before, Snapshot after) {
+        List<String> out = new ArrayList<>();
         for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
             Figures now = e.getValue();
             Figures was = before.people().get(e.getKey());
             if (was != null && was.claimed().equals(now.claimed()) && was.dueTotal().equals(now.dueTotal())) {
                 continue;
             }
-            Audit.record("ROLLUP sheet=" + sheet + " by=" + user + " person=" + now.name()
+            out.add("ROLLUP sheet=" + sheet + " by=" + user + " person=" + now.name()
                     + " claimed=" + now.claimed() + " due-total=" + now.dueTotal());
         }
         if (!Objects.equals(before.claimedTotal(), after.claimedTotal())
                 || !Objects.equals(before.dueTotal(), after.dueTotal())) {
-            Audit.record("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
+            out.add("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
                     + " due-total=" + after.dueTotal());
         }
+        return out;
     }
 
     private static Snapshot snapshot(String sheet) throws SQLException {
+        try (Connection c = Database.dataSource().getConnection()) {
+            return snapshot(c, sheet);
+        }
+    }
+
+    /** The sheet's figures as the connection sees them (with its own uncommitted changes). */
+    static Snapshot snapshot(Connection c, String sheet) throws SQLException {
         Map<Long, Figures> people = new LinkedHashMap<>();
         long claimedTotal = 0;
         long dueTotal = 0;
-        try (Connection c = Database.dataSource().getConnection()) {
-            LocalDate today;
-            try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
-                ps.setString(1, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        return new Snapshot(people, cents(0), cents(0));
-                    }
-                    today = rs.getDate(1).toLocalDate();
+        LocalDate today;
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return new Snapshot(people, cents(0), cents(0));
                 }
+                today = rs.getDate(1).toLocalDate();
             }
-            Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
-                ps.setString(1, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        long id = rs.getLong(1);
-                        List<StatementController.Rate> rates = StatementController.rates(c, sheet, rs.getString(3));
-                        long claimed = 0;
-                        long due = 0;
-                        boolean kept = false;
-                        for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
-                            if (!claim.status().equals("OPEN") && !claim.status().equals("SETTLED")) {
-                                continue;
-                            }
-                            claimed += toCents(new BigDecimal(claim.amount()));
-                            if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
-                                kept = true;
-                            }
-                            BigDecimal figure = StatementController.figure(claim, rates);
-                            if (figure != null) {
-                                due += toCents(figure);
-                            }
+        }
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long id = rs.getLong(1);
+                    List<StatementController.Rate> rates = StatementController.rates(c, sheet, rs.getString(3));
+                    long claimed = 0;
+                    long due = 0;
+                    boolean kept = false;
+                    for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                        if (!claim.status().equals("OPEN") && !claim.status().equals("SETTLED")) {
+                            continue;
                         }
-                        boolean na = !kept && StatementController.rateOn(rates, today) == null;
-                        claimedTotal += claimed;
-                        if (!na) {
-                            dueTotal += due;
+                        claimed += toCents(new BigDecimal(claim.amount()));
+                        if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
+                            kept = true;
                         }
-                        people.put(id, new Figures(rs.getString(2), cents(claimed), na ? "n/a" : cents(due)));
+                        BigDecimal figure = StatementController.figure(claim, rates);
+                        if (figure != null) {
+                            due += toCents(figure);
+                        }
                     }
+                    boolean na = !kept && StatementController.rateOn(rates, today) == null;
+                    claimedTotal += claimed;
+                    if (!na) {
+                        dueTotal += due;
+                    }
+                    people.put(id, new Figures(rs.getString(2), cents(claimed), na ? "n/a" : cents(due)));
                 }
             }
         }

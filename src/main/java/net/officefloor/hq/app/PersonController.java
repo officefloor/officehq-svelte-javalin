@@ -138,10 +138,14 @@ public final class PersonController {
 
     /** Records a person change, once it is written: the event, sheet, user, then name, grade. */
     private static void audit(String event, String sheet, String user, PersonBody body) {
-        Audit.record(event + " sheet=" + sheet + " by=" + user + " name=" + body.name() + " grade=" + body.grade());
+        Audit.record(auditLine(event, sheet, user, body));
     }
 
-    private static PersonBody valid(PersonBody body) {
+    static String auditLine(String event, String sheet, String user, PersonBody body) {
+        return event + " sheet=" + sheet + " by=" + user + " name=" + body.name() + " grade=" + body.grade();
+    }
+
+    static PersonBody valid(PersonBody body) {
         if (body == null || body.name() == null || body.name().isBlank()) {
             throw new BadRequestResponse("a name is required");
         }
@@ -169,7 +173,7 @@ public final class PersonController {
     }
 
     /** Runs an insert or update, turning a clash on the unique name index into a refusal. */
-    private static int executeUnique(PreparedStatement ps) throws SQLException {
+    static int executeUnique(PreparedStatement ps) throws SQLException {
         try {
             return ps.executeUpdate();
         } catch (SQLException e) {

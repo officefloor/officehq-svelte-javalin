@@ -42,6 +42,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::add));
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(StatementController::take));
+            // Quick-add holds the rollup lock itself: it is two changes (a person, a claim) in one.
+            config.routes.post("/api/sheets/{id}/quick-add", ClaimController::quickAdd);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
             config.routes.get("/api/sheets/{id}/rates", RateController::list);

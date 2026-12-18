@@ -49,3 +49,15 @@ export function takeStatement(sheet: string, id: number): Promise<Person> {
 export function updatePerson(sheet: string, id: number, version: number, input: PersonInput): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}`, { ...input, version });
 }
+
+export interface QuickAddInput {
+  name: string;
+  amount: string;
+}
+
+/** Quick-add a DRAFT claim of the amount, dated the sheet's today, for the person of that name,
+ *  adding them first with grade A when the sheet has no one of that name. Answers the person as
+ *  they now are, the new claim first; a refusal changes nothing. */
+export function quickAdd(sheet: string, input: QuickAddInput): Promise<Person> {
+  return postJson<Person>(`/api/sheets/${encodeURIComponent(sheet)}/quick-add`, input);
+}

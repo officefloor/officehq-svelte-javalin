@@ -77,6 +77,94 @@ public final class ClaimController {
         }
     }
 
+    /** The request body of a quick-add: a person's name and a claim's amount. */
+    public record QuickAddBody(String name, String amount) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/quick-add — add a DRAFT claim of the amount, dated the sheet's today with
+     * an empty note, for the person of that name (compared as a person's name is: trimmed, ignoring
+     * case), first adding them with grade A when the sheet has no one of that name. The person and
+     * claim rules all apply, and the whole is one change: a refusal writes nothing at all. Answers
+     * the person as they now are, with the new claim first.
+     *
+     * Registered untracked: it holds the sheet's rollup lock itself, so its audit reads as the two
+     * changes it is made of (the person's lines and their rollup, then the claim's), written once
+     * both have committed.
+     */
+    public static void quickAdd(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        QuickAddBody body = ctx.bodyAsClass(QuickAddBody.class);
+        PersonController.PersonBody personBody = PersonController.valid(
+                new PersonController.PersonBody(body == null ? null : body.name(), "A", null));
+        BigDecimal amount = amount(new ClaimBody(body.amount(), null, null));
+        synchronized (Rollup.lock(sheet)) {
+            List<String> lines = new ArrayList<>();
+            PersonController.Person person;
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    LocalDate date = SheetController.today(c, sheet); // refuses a sheet never loaded
+                    PeriodController.requireOpenOn(c, sheet, date);
+                    Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                    Long personId = personNamed(c, sheet, personBody.name());
+                    if (personId == null) {
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                                Statement.RETURN_GENERATED_KEYS)) {
+                            ps.setString(1, sheet);
+                            ps.setString(2, personBody.name());
+                            ps.setString(3, personBody.grade());
+                            PersonController.executeUnique(ps);
+                            try (ResultSet keys = ps.getGeneratedKeys()) {
+                                keys.next();
+                                personId = keys.getLong(1);
+                            }
+                        }
+                        lines.add(PersonController.auditLine("PERSON_ADDED", sheet, user, personBody));
+                        Rollup.Snapshot added = Rollup.snapshot(c, sheet);
+                        lines.addAll(Rollup.lines(sheet, user, before, added));
+                        before = added;
+                    }
+                    String personName = requirePerson(c, sheet, personId);
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, personId);
+                        ps.setBigDecimal(3, amount);
+                        ps.setDate(4, Date.valueOf(date));
+                        ps.setString(5, "");
+                        ps.executeUpdate();
+                    }
+                    lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
+                    lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                    person = PersonController.person(c, sheet, personId);
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+            }
+            lines.forEach(Audit::record);
+            ctx.status(201).json(person);
+        }
+    }
+
+    /** The id of the person on the sheet with that name (trimmed, ignoring case), or null. */
+    private static Long personNamed(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : null;
+            }
+        }
+    }
+
     /** POST /api/sheets/{id}/claims/{claimId} — edit a claim's amount, date and note. */
     public static void update(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -341,9 +429,14 @@ public final class ClaimController {
     /** As above, with extra fields (each led by a space) at the end of the line. */
     private static void audit(String event, String sheet, String user, String person, BigDecimal amount,
             LocalDate date, Long number, String extra) {
-        Audit.record(event + " sheet=" + sheet + " by=" + user + " person=" + person
+        Audit.record(auditLine(event, sheet, user, person, amount, date, number, extra));
+    }
+
+    private static String auditLine(String event, String sheet, String user, String person, BigDecimal amount,
+            LocalDate date, Long number, String extra) {
+        return event + " sheet=" + sheet + " by=" + user + " person=" + person
                 + " amount=" + amount.setScale(2).toPlainString() + " date=" + date
-                + (number == null ? "" : " number=" + number) + extra);
+                + (number == null ? "" : " number=" + number) + extra;
     }
 
     /** The person's name; refuses a person not on the sheet. */

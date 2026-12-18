@@ -1,8 +1,8 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addPerson, listPeople, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
-  import { claimedCents, money, type Claim } from '../api/claims';
+  import { GRADES, addPerson, listPeople, quickAdd, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { AMOUNT, claimedCents, money, type Claim } from '../api/claims';
   import { dueText, listRates, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
@@ -50,6 +50,40 @@
   let grade = $state<Grade>('A');
   let error = $state('');
   let saving = $state(false);
+
+  let quickName = $state('');
+  let quickAmount = $state('');
+  let quickError = $state('');
+  let quickSaving = $state(false);
+
+  async function submitQuick(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (quickSaving) return;
+    quickError = '';
+    if (!quickName.trim()) {
+      quickError = 'Type a name.';
+      return;
+    }
+    if (!AMOUNT.test(quickAmount.trim())) {
+      quickError = 'The amount must be a number of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    quickSaving = true;
+    try {
+      const saved = await quickAdd(sheet, { name: quickName.trim(), amount: quickAmount.trim() });
+      people = people.some((p) => p.id === saved.id)
+        ? people.map((p) => (p.id === saved.id ? saved : p))
+        : [...people, saved];
+      quickName = '';
+      quickAmount = '';
+    } catch (e) {
+      quickError = e instanceof HttpError && e.status === 423
+        ? "That claim would be dated in a closed period."
+        : 'Could not quick-add this claim.';
+    } finally {
+      quickSaving = false;
+    }
+  }
 
   async function load(): Promise<void> {
     try {
@@ -145,6 +179,19 @@
       <button type="button" data-testid="person-form-cancel" onclick={reset}>Cancel</button>
     {/if}
     {#if error}<p data-testid="person-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="quick-add" onsubmit={submitQuick} oninput={() => (quickError = '')}>
+    <label>
+      Name
+      <input data-testid="quick-name" bind:value={quickName} />
+    </label>
+    <label>
+      Amount
+      <input data-testid="quick-amount" bind:value={quickAmount} inputmode="decimal" />
+    </label>
+    <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
+    {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
   </form>
 
   {#if people.length === 0}
