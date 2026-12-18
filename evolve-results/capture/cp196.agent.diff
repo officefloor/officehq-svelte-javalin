@@ -1,0 +1,77 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 04c01f14..652e6ac7 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -115,8 +115,8 @@
+    * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's) for the claim
+    * (leaving out forward-only rates saved after it was added, see rateFor); null (n/a)
+    * when none is there. An overdue OPEN claim gains, for every full 30 days it is overdue, the late
+-   * percent of that figure plus the earlier charges (compounding), each rounded like a due, added on top; then the floor in force on the claim's date
+-   * (`floor`, its dated floors) is applied last: the due is the greater of the two. A statement binds
++   * percent of its figure plus the earlier charges (compounding), each rounded like a due, added on top; the floor in force on the claim's date
++   * (`floor`, its dated floors) is applied first: the charge is worked out on the greater of the floor and the rate figure. A statement binds
+    * the due as shown, charge and floor included: a bound claim shows that figure as it is. A correction has neither. Both roundings are half up when the
+    * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
+    */
+@@ -134,8 +134,9 @@
+     const figure = dueCents(cents(claim.amount), rate, halfUp);
+     // A correction has neither floor nor late charge.
+     if (cents(claim.amount) < 0) return figure;
+-    // The floor is applied last: the greater of the floor and the figure with its late charge.
+-    return Math.max(figure + lateCents(claim, graceDueBy(claim, grades, late), figure, late, halfUp), cents(valueOn(floor, claim.date, START_FLOOR)));
++    // The floor is applied first; the late charge is worked out on the floored figure.
++    const floored = Math.max(figure, cents(valueOn(floor, claim.date, START_FLOOR)));
++    return floored + lateCents(claim, graceDueBy(claim, grades, late), floored, late, halfUp);
+   }
+ 
+   /** The days from one date (yyyy-mm-dd) to another. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f94b34d8..fff2f436 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -2497,17 +2497,19 @@ public final class ClaimController {
+         }
+ 
+         /**
+-         * A non-settled claim's due: its figure (the rate figure, or the one a statement bound) with its
+-         * late charge on top, but at least the floor (the sheet's in force on its date), applied last.
++         * A non-settled claim's due: its figure (the rate figure, or the one a statement bound) raised to at
++         * least the floor (the sheet's in force on its date), applied first, with the late charge worked out
++         * on that floored figure on top.
+          * A correction (a negative amount) has neither floor nor charge, a waived claim no charge. Null stays null.
+          */
+         BigDecimal live(String status, boolean waived, String grade, LocalDate date, LocalDate dueBy, BigDecimal amount, BigDecimal figure, BigDecimal floor, RoundingMode mode) {
+             if (figure == null || amount.signum() < 0) {
+                 return figure;
+             }
++            // The floor applies first; the late charge is worked out on the floored figure.
++            BigDecimal floored = floor == null ? figure : figure.max(floor.setScale(2));
+             // A waived claim bears no late charge, whatever its overdue state.
+-            BigDecimal charged = waived ? figure : withCharge(status, date, graced(grade, date, dueBy), figure, mode);
+-            return floor == null ? charged : charged.max(floor.setScale(2));
++            return waived ? floored : withCharge(status, date, graced(grade, date, dueBy), floored, mode);
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 523d0ba7..bf58bfc1 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -26,7 +26,7 @@ import java.util.Objects;
+  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
+  * the grade the person had on the claim's date in force on that date; none counts as 0.00),
+  * an overdue OPEN claim's with its late charge on top ({@link ClaimController.Late}), and an unsettled one at least
+- * the sheet's floor in force on the claim's date, applied last (a correction has neither). It is n/a when the grade
++ * the sheet's floor in force on the claim's date, applied first, the late charge worked on the floored figure (a correction has neither). It is n/a when the grade
+  * the person has on the sheet's today has no rate in force then and no counting claim has a figure
+  * (frozen, bound, or live at the rate of an earlier grade).</li>
+  * <li>A due-total (not n/a) above the sheet's cap (in force on its today) is the cap.</li>
+@@ -378,7 +378,7 @@ public final class Rollup {
+ 
+     /**
+      * A counting claim's figure: its frozen due, else its bound figure (as shown when bound, charge and
+-     * floor included), else its rate figure, with the late charge of an overdue OPEN claim on top and then at least the floor; null for none (also when a statement bound it to n/a).
++     * floor included), else its rate figure, at least the floor, with the late charge of an overdue OPEN claim worked on that floored figure on top; null for none (also when a statement bound it to n/a).
+      */
+     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound, boolean boundNa,
+             String grade, List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode,
