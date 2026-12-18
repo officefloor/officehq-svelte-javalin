@@ -57,6 +57,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate date = date(body, SheetController.today(c, sheet));
             String personName = requirePerson(c, sheet, personId);
+            PersonController.requireNotRetiredOn(c, sheet, personId, date);
             PeriodController.requireOpenOn(c, sheet, date);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
@@ -128,6 +129,7 @@ public final class ClaimController {
                         before = added;
                     }
                     String personName = requirePerson(c, sheet, personId);
+                    PersonController.requireNotRetiredOn(c, sheet, personId, date);
                     try (PreparedStatement ps = c.prepareStatement(
                             "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)")) {
                         ps.setString(1, sheet);
@@ -187,6 +189,7 @@ public final class ClaimController {
             // Neither the date it has nor the date it is moved to may be inside a closed period.
             PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.date()));
             PeriodController.requireOpenOn(c, sheet, date);
+            PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, amount);

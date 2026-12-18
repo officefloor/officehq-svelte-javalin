@@ -101,6 +101,8 @@
       }
       error = e instanceof HttpError && e.status === 423
         ? 'A claim dated in a closed period cannot be added or changed.'
+        : e instanceof HttpError && e.status === 422
+        ? 'This person is retired; a claim cannot be dated after their retirement date.'
         : editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
     } finally {
       saving = false;

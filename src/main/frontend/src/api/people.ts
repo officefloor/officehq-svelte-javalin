@@ -18,6 +18,9 @@ export interface Person {
   statedTotal: string | null;
   /** The sheet's today when the last statement was taken (YYYY-MM-DD); null before the first. */
   statementDate: string | null;
+  /** The date the person is retired from (YYYY-MM-DD); null when not retired. Any date set counts
+   *  as retired at once. */
+  retiredFrom: string | null;
 }
 
 export interface PersonInput {
@@ -48,6 +51,11 @@ export function takeStatement(sheet: string, id: number): Promise<Person> {
  *  whose body is the person as stored now, when someone else has saved the person since. */
 export function updatePerson(sheet: string, id: number, version: number, input: PersonInput): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}`, { ...input, version });
+}
+
+/** Retire the person from a date (blank for the sheet's today); answers the person as it now is. */
+export function retirePerson(sheet: string, id: number, from: string): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/retire`, { from });
 }
 
 export interface QuickAddInput {

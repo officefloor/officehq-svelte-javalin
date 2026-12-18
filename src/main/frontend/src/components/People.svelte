@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addPerson, listPeople, quickAdd, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, claimedCents, money, type Claim } from '../api/claims';
   import { dueText, listRates, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -28,6 +28,28 @@
 
   function setClaims(personId: number, claims: Claim[]): void {
     people = people.map((p) => (p.id === personId ? { ...p, claims } : p));
+  }
+
+  // Retired people are listed only while "show retired" is on; their claims count in every total.
+  let shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
+
+  /** The retire date typed on each person's row (blank for the sheet's today). */
+  let retireDates = $state<Record<number, string>>({});
+
+  async function retire(p: Person): Promise<void> {
+    rowError = null;
+    const from = (retireDates[p.id] ?? '').trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      rowError = { id: p.id, message: 'Type a date (YYYY-MM-DD).' };
+      return;
+    }
+    try {
+      const saved = await retirePerson(sheet, p.id, from);
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+      retireDates[p.id] = '';
+    } catch {
+      rowError = { id: p.id, message: 'Could not retire this person.' };
+    }
   }
 
   /** The person whose last row action (a statement) was refused, and why. */
@@ -79,7 +101,9 @@
     } catch (e) {
       quickError = e instanceof HttpError && e.status === 423
         ? "That claim would be dated in a closed period."
-        : 'Could not quick-add this claim.';
+        : e instanceof HttpError && e.status === 422
+          ? 'That person is retired from before this claim\'s date.'
+          : 'Could not quick-add this claim.';
     } finally {
       quickSaving = false;
     }
@@ -194,11 +218,16 @@
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
   </form>
 
+  <label>
+    <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
+    Show retired
+  </label>
+
   {#if people.length === 0}
     <p data-testid="home-empty">Nothing here yet.</p>
-  {:else}
+  {:else if shownPeople.length > 0}
     <ul data-testid="people-list">
-      {#each people as p (p.id)}
+      {#each shownPeople as p (p.id)}
         <li data-testid="person-row-{p.id}">
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{p.grade}</span>
@@ -207,8 +236,16 @@
           <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
           <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
           <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
+          <span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>
+          <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+          <label>
+            Retire from
+            <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
+          <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grade={p.grade} onchange={(claims) => setClaims(p.id, claims)} />
         </li>
