@@ -48,6 +48,8 @@ public class Application {
             // Quick-add holds the rollup lock itself: it is two changes (a person, a claim) in one.
             config.routes.post("/api/sheets/{id}/quick-add", ClaimController::quickAdd);
             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+            // Registered before the status changes, whose {action} would match it too.
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
             // Bulk open holds the rollup lock itself: each claim it opens is a change of its own.
             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);

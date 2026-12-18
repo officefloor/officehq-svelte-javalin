@@ -9,13 +9,13 @@
     CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
-  import type { GradeFrom } from '../api/people';
+  import { reassignClaim, type GradeFrom, type Person } from '../api/people';
   import { periodOf, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
 
-  let { personId, claims, rates, periods, grades, onchange }: {
+  let { personId, claims, rates, periods, grades, people, onchange, onreassign }: {
     personId: number;
     claims: Claim[];
     /** Every rate on the sheet; a claim's due uses its person's grade's rate in force on its date. */
@@ -24,8 +24,46 @@
     periods: Period[];
     /** The person's grades by from-date; a claim uses the one in force on its date. */
     grades: GradeFrom[];
+    /** Everyone on the sheet: a claim may be moved to any of them but its own person. */
+    people: Person[];
     onchange: (claims: Claim[]) => void;
+    /** Both people a claim moved between, as they now are. */
+    onreassign: (people: Person[]) => void;
   } = $props();
+
+  /** The person chosen to move each claim to, by claim id (a person id, or blank). */
+  let reassignTo = $state<Record<number, string>>({});
+
+  // The server decides whether the claim may move (only a steward moves a DRAFT, OPEN or PENDING
+  // claim), so a screen showing a stale status never refuses a move another user made allowed.
+  async function reassign(c: Claim): Promise<void> {
+    actionError = null;
+    const to = Number(reassignTo[c.id] ?? '');
+    if (!to) {
+      actionError = { id: c.id, message: 'Choose the person to move this claim to.' };
+      return;
+    }
+    try {
+      const moved = await reassignClaim(session.sheet, c.id, to);
+      delete reassignTo[c.id];
+      onreassign(moved);
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Only a steward can move a claim to another person.'
+          : e instanceof HttpError && e.status === 409
+          ? 'A settled or voided claim, or a correction, cannot move to another person.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim is dated in a closed period, so it cannot move.'
+          : e instanceof HttpError && e.status === 422
+          ? 'That person is retired before this claim\'s date.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Choose another person to move this claim to.'
+          : 'Could not move this claim.',
+      };
+    }
+  }
 
   let editingId = $state<number | null>(null);
   let amount = $state('');
@@ -197,6 +235,15 @@
         <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason to reject"
           bind:value={() => rejectReasons[c.id] ?? '', (v) => { rejectReasons[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
+        <label>
+          Move to
+          <select data-testid="claim-reassign-to"
+            bind:value={() => reassignTo[c.id] ?? '', (v) => { reassignTo[c.id] = v; if (actionError?.id === c.id) actionError = null; }}>
+            <option value="">—</option>
+            {#each people.filter((o) => o.id !== personId) as other (other.id)}<option value={String(other.id)}>{other.name}</option>{/each}
+          </select>
+        </label>
+        <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
         {#if editingId === c.id}
           <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
         {:else}

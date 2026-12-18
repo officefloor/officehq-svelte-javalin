@@ -101,6 +101,11 @@
     }
   }
 
+  /** Puts people as the server now has them in place of the ones shown. */
+  function replacePeople(saved: Person[]): void {
+    people = people.map((p) => saved.find((s) => s.id === p.id) ?? p);
+  }
+
   function setClaims(personId: number, claims: Claim[]): void {
     people = people.map((p) => (p.id === personId ? { ...p, claims } : p));
   }
@@ -431,7 +436,8 @@
           </label>
           <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
-          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} onchange={(claims) => setClaims(p.id, claims)} />
+          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people}
+            onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />
         </li>
       {/each}
     </ul>

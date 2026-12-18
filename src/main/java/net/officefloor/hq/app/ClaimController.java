@@ -361,6 +361,75 @@ public final class ClaimController {
                 new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, extra));
     }
 
+    /** The request body of a reassign: the id of the person the claim moves to. */
+    public record ReassignBody(Long personId) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/reassign — a steward moves a DRAFT, OPEN or PENDING claim
+     * to another person on the sheet. The claim keeps its number and date, loses any figure a
+     * statement bound it to (it is live until its new person's next statement), and is listed first
+     * under its new person. Refused, writing nothing: by anyone but a steward (403); a SETTLED or VOID
+     * claim, or a correction (which names a settled claim of its own person) (409); the claim's own
+     * person, or no such person (400/404); a claim dated in a closed period (423); a new person retired
+     * before the claim's date (422). Answers both people as they now are: the old, then the new.
+     */
+    public static void reassign(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        ReassignBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ReassignBody.class);
+        if (body == null || body.personId() == null) {
+            throw new BadRequestResponse("choose the person to move the claim to");
+        }
+        long toId = body.personId();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward can move a claim to another person");
+                }
+                Claim claim = requireClaim(c, sheet, claimId);
+                long fromId = claim.personId();
+                if (fromId == toId) {
+                    throw new BadRequestResponse("the claim is already this person's");
+                }
+                String fromName = requirePerson(c, sheet, fromId);
+                String toName = requirePerson(c, sheet, toId);
+                if (claim.correction()) {
+                    throw new ConflictResponse("a correction cannot move to another person");
+                }
+                LocalDate date = LocalDate.parse(claim.date());
+                PeriodController.requireOpenOn(c, sheet, date);
+                PersonController.requireNotRetiredOn(c, sheet, toId, date);
+                // The guard on the status is in the UPDATE itself, so a claim settled or voided at the
+                // same time does not move; the row stays locked until the commit.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                                + "list_order = NEXT VALUE FOR claim_list_order_seq "
+                                + "WHERE id = ? AND sheet_id = ? AND person_id = ? "
+                                + "AND status IN ('DRAFT', 'OPEN', 'PENDING')")) {
+                    ps.setLong(1, toId);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.setLong(4, fromId);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("a settled or voided claim cannot move to another person");
+                    }
+                }
+                Audit.record(auditLine("CLAIM_REASSIGNED", sheet, user, toName, new BigDecimal(claim.amount()), date,
+                        claim.number(), " from=" + fromName + " to=" + toName));
+                c.commit();
+                ctx.json(List.of(PersonController.person(c, sheet, fromId), PersonController.person(c, sheet, toId)));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The ids of the claims to take in a bulk action. */
     public record BulkBody(List<Long> claimIds) {
     }
@@ -632,7 +701,7 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
-                        + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                        + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
