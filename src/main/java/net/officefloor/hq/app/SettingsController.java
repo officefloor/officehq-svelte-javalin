@@ -53,7 +53,9 @@ import java.util.regex.Pattern;
  * while set, the default date of a new claim in place of the sheet's today ({@link #entryDefault}). The escalation gap
  * ({@code escalate-after}: a whole number of days, blank for off, not dated): reminding a claim whose previous
  * reminder was at least that many days before the sheet's today escalates it, once per claim ever
- * ({@link ClaimController#remind}). The pot
+ * ({@link ClaimController#remind}). The maximum of open claims ({@code max-open}: a whole number, blank
+ * for none, not dated): opening a claim is refused when its person already has that many OPEN or PENDING
+ * claims ({@link #refuseIfMaxOpen}). The pot
  * ({@code pot}: an amount with up to two decimals, blank for none, not dated) is shared out as cuts among
  * the members of each balanced pool (worked out by the screen). The alert threshold ({@code alert-threshold}: an amount
  * with up to two decimals, blank for off, not dated): a change that takes a person's due-total above it writes an ALERT
@@ -98,7 +100,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, Map<String, String> gradeClerkLimit, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh, String scoreLog) { // scoreLog: "on", or "" when blank; // scoreMid, scoreHigh: "" when blank; // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) { // maxOpen: "" when none; // scoreLog: "on", or "" when blank; // scoreMid, scoreHigh: "" when blank; // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -222,7 +224,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, gradeClerkLimit, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), shownInt(scoreThreshold(c, sheet, "score_mid")), shownInt(scoreThreshold(c, sheet, "score_high")), scoreLog(c, sheet) ? "on" : ""));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, gradeClerkLimit, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), shownInt(scoreThreshold(c, sheet, "score_mid")), shownInt(scoreThreshold(c, sheet, "score_high")), scoreLog(c, sheet) ? "on" : "", shownInt(maxOpen(c, sheet))));
         }
     }
 
@@ -241,6 +243,10 @@ public final class SettingsController {
         String text = rawValue == null ? "" : rawValue.toString().trim();
         if (key.equals("grace-days")) {
             setGraceDays(ctx, sheet, user, text);
+            return;
+        }
+        if (key.equals("max-open")) {
+            setMaxOpen(ctx, sheet, user, text);
             return;
         }
         if (key.equals("escalate-after")) {
@@ -680,6 +686,63 @@ public final class SettingsController {
                 }
                 BigDecimal v = rs.getBigDecimal(1);
                 return v == null ? null : v.setScale(2);
+            }
+        }
+    }
+
+    /** Save the maximum of open claims per person: a whole number, or blank for none. Not dated. */
+    private static void setMaxOpen(Context ctx, String sheet, String user, String text) throws SQLException {
+        Integer value;
+        if (text.isEmpty()) {
+            value = null;
+        } else if (DAYS.matcher(text).matches()) {
+            value = Integer.parseInt(text);
+        } else {
+            throw new BadRequestResponse("the maximum of open claims must be a whole number, or blank for none");
+        }
+        String shown = value == null ? "" : value.toString();
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET max_open = ? WHERE id = ?")) {
+                ps.setObject(1, value);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=max-open", "value=" + shown));
+            return null;
+        });
+        ctx.json(Map.of("key", "max-open", "value", shown));
+    }
+
+    /** The sheet's maximum of open claims per person; null when blank (none). */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT max_open FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    /** Refuse (422) opening a claim of a person who already has the sheet's maximum of OPEN or PENDING claims. */
+    static void refuseIfMaxOpen(Connection c, String sheet, long personId) throws SQLException {
+        Integer max = maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getLong(1) >= max) {
+                    throw new io.javalin.http.HttpResponseException(422, "a person may have at most " + max + " open claims");
+                }
             }
         }
     }

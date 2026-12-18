@@ -1218,6 +1218,10 @@ public final class ClaimController {
                 throw new ForbiddenResponse("only a steward can review a claim");
             }
             // A period's cap: the person may have at most so many OPEN or PENDING claims in it.
+            // The sheet's maximum: the person may have at most so many OPEN or PENDING claims.
+            if (t == Transition.OPEN) {
+                SettingsController.refuseIfMaxOpen(c, sheet, current.personId());
+            }
             if (t == Transition.OPEN || t == Transition.REVIEW) {
                 PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
             }

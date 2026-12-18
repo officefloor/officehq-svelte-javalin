@@ -38,7 +38,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; maxOpen?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing; a
@@ -120,6 +120,10 @@
   let escalateAfter = $state('');
   let escalateInput = $state('');
   let escalateTouched = false;
+  // The maximum of open claims per person ('' when none): opening a claim is refused when its person already has that many OPEN or PENDING claims. Not dated.
+  let maxOpen = $state('');
+  let maxOpenInput = $state('');
+  let maxOpenTouched = false;
   // The proof kinds ('' when none): a comma separated list; a claim above the proof threshold needs a proof of each before it is settled or approved.
   let proofKinds = $state('');
   let proofKindsInput = $state('');
@@ -222,6 +226,9 @@
     escalateAfter = '';
     escalateInput = '';
     escalateTouched = false;
+    maxOpen = '';
+    maxOpenInput = '';
+    maxOpenTouched = false;
     proofKinds = '';
     proofKindsInput = '';
     proofKindsTouched = false;
@@ -314,6 +321,8 @@
           if (!graceTouched) graceInput = graceDays;
           escalateAfter = s.escalateAfter ?? '';
           if (!escalateTouched) escalateInput = escalateAfter;
+          maxOpen = s.maxOpen ?? '';
+          if (!maxOpenTouched) maxOpenInput = maxOpen;
           proofKinds = s.proofKinds ?? '';
           if (!proofKindsTouched) proofKindsInput = proofKinds;
           reviewSla = s.reviewSla ?? '';
@@ -437,6 +446,11 @@
       settingsError = 'Type the escalation gap as a whole number of days, or leave it blank for off.';
       return;
     }
+    const maxOpenValue = maxOpenInput.trim();
+    if (maxOpenValue !== '' && !DAYS.test(maxOpenValue)) {
+      settingsError = 'Type the maximum of open claims as a whole number, or leave it blank for none.';
+      return;
+    }
     const proofKindsValue = proofKindsInput
       .split(',')
       .map((k) => k.trim())
@@ -531,6 +545,7 @@
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
     if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
     if (escalateTouched || escalateValue !== escalateAfter) changes.push({ key: 'escalate-after', value: escalateValue });
+    if (maxOpenTouched || maxOpenValue !== maxOpen) changes.push({ key: 'max-open', value: maxOpenValue });
     if (proofKindsTouched || proofKindsValue !== proofKinds) changes.push({ key: 'proof-kinds', value: proofKindsInput.trim() === '' ? '' : proofKindsValue });
     if (reviewSlaTouched || reviewSlaValue !== reviewSla) changes.push({ key: 'review-sla', value: reviewSlaValue });
     if (scoreMidTouched || scoreMidValue !== scoreMid) changes.push({ key: 'score-mid', value: scoreMidValue });
@@ -620,6 +635,10 @@
           escalateAfter = saved.value;
           escalateInput = saved.value;
           escalateTouched = false;
+        } else if (saved.key === 'max-open') {
+          maxOpen = saved.value;
+          maxOpenInput = saved.value;
+          maxOpenTouched = false;
         } else if (saved.key === 'proof-kinds') {
           proofKinds = saved.value;
           proofKindsInput = saved.value;
@@ -1079,6 +1098,24 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-escalate-after-current">{escalateAfter}</strong>{escalateAfter === '' ? 'off' : ''}</span>
+    <label>
+      Max open claims per person
+      <input
+        data-testid="setting-max-open"
+        placeholder="blank: none"
+        bind:value={maxOpenInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          maxOpenTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          maxOpenTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-max-open-current">{maxOpen}</strong>{maxOpen === '' ? 'none' : ''}</span>
     <label>
       Proof kinds
       <input
