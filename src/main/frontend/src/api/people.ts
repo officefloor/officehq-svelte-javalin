@@ -64,7 +64,7 @@ export interface Person {
   patrons: number[];
   /** The users watching the person, in the order they started watching. */
   watchers: string[];
-  /** The person's own terms in days (they fix a new claim's due-by ahead of their grade's and the
+  /** The person's own terms in business days (they fix a new claim's due-by ahead of their grade's and the
    *  sheet's); null for none. */
   terms: number | null;
 }

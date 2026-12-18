@@ -302,27 +302,27 @@ public final class ClaimController {
     }
 
     /**
-     * The due-by a new claim of the person dated so is given: its date plus the first of the person's own
-     * terms, the terms of their grade in force on that date, the sheet's terms (each as in force on that
-     * date), moved past the sheet's holidays then (see {@link HolidayController#pastHolidays}). It is
-     * fixed from then on.
+     * The due-by a new claim of the person dated so is given: the terms-th business day after its date
+     * (see {@link HolidayController#businessDaysAfter}), its terms the first of the person's own terms,
+     * the terms of their grade in force on that date, the sheet's terms (each as in force on that date),
+     * skipping weekends and the sheet's holidays then. It is fixed from then on.
      */
     private static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        return HolidayController.pastHolidays(c, sheet, termsDueBy(c, sheet, personId, date));
+        return HolidayController.businessDaysAfter(c, sheet, date, termsFor(c, sheet, personId, date));
     }
 
-    /** A new claim's date plus its terms, before holidays. */
-    private static LocalDate termsDueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+    /** A new claim's terms, in business days. */
+    private static int termsFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer own = PersonController.terms(c, sheet, personId);
         if (own != null) {
-            return date.plusDays(own);
+            return own;
         }
         List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
         String grade = PersonController.gradeOn(grades, date);
         if (grade == null && !grades.isEmpty()) {
             grade = grades.get(0).grade(); // dated before the person's first grade: that grade
         }
-        return date.plusDays(SettingsController.termsFor(c, sheet, grade, date));
+        return SettingsController.termsFor(c, sheet, grade, date);
     }
 
     /** The id of the person on the sheet with that name (trimmed, ignoring case), or null. */

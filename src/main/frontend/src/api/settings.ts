@@ -28,7 +28,7 @@ export interface RoleRow {
 }
 
 /** A sheet's settings: its clerk limit (two decimals; null for none), its floor (two decimals: the
- *  least a claim's live due can be), its terms (days after its date a claim is due by) and the
+ *  least a claim's live due can be), its terms (business days after its date a claim is due by) and the
  *  roles given to names; and its late percent. */
 export interface Settings {
   clerkLimit: string | null;

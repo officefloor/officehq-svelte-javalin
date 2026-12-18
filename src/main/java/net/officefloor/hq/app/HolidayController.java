@@ -16,8 +16,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The sheet's holidays. A claim's due-by, when fixed at creation, is moved past the holidays on the
- * sheet then (see {@link #pastHolidays}); a holiday added later leaves existing due-by dates as they are.
+ * The sheet's holidays. A claim's due-by, when fixed at creation, counts its terms in business days,
+ * skipping weekends and the holidays on the sheet then (see {@link #businessDaysAfter}); a holiday added
+ * later leaves existing due-by dates as they are.
  */
 public final class HolidayController {
 
@@ -77,16 +78,39 @@ public final class HolidayController {
         }
     }
 
-    /** The date, or when it is a holiday on the sheet, the next day that is not one. */
-    static LocalDate pastHolidays(Connection c, String sheet, LocalDate date) throws SQLException {
-        Set<LocalDate> holidays = dates(c, sheet);
-        while (holidays.contains(date)) {
-            date = date.plusDays(1);
-        }
-        return date;
+    /**
+     * The terms-th business day after the date: counting forward from the day after it, skipping every
+     * Saturday, Sunday and holiday on the sheet. With terms 0, the first business day on or after the date.
+     */
+    static LocalDate businessDaysAfter(Connection c, String sheet, LocalDate date, int terms) throws SQLException {
+        return businessDaysAfter(dates(c, sheet), date, terms);
     }
 
-    private static Set<LocalDate> dates(Connection c, String sheet) throws SQLException {
+    /** {@link #businessDaysAfter(Connection, String, LocalDate, int)} over the given holidays. */
+    static LocalDate businessDaysAfter(Set<LocalDate> holidays, LocalDate date, int terms) {
+        LocalDate day = date;
+        if (terms <= 0) {
+            while (!isBusinessDay(holidays, day)) {
+                day = day.plusDays(1);
+            }
+            return day;
+        }
+        int counted = 0;
+        while (counted < terms) {
+            day = day.plusDays(1);
+            if (isBusinessDay(holidays, day)) {
+                counted++;
+            }
+        }
+        return day;
+    }
+
+    private static boolean isBusinessDay(Set<LocalDate> holidays, LocalDate day) {
+        java.time.DayOfWeek dow = day.getDayOfWeek();
+        return dow != java.time.DayOfWeek.SATURDAY && dow != java.time.DayOfWeek.SUNDAY && !holidays.contains(day);
+    }
+
+    static Set<LocalDate> dates(Connection c, String sheet) throws SQLException {
         Set<LocalDate> out = new HashSet<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT holiday_date FROM holiday WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
