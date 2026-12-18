@@ -2,6 +2,7 @@
   import { money, type ClaimStatus } from '../api/claims';
   import { GRADES, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
+  import { voidReasons } from '../state/voidReasons.svelte';
 
   let { people, periods, statuses, tagDue, gradeToday, personDue, personActive, periodDue }: {
     /** Everyone on the sheet, retired or not, with their claims. */
@@ -27,6 +28,12 @@
     const on = people.filter((p) => p.retiredFrom === null && gradeToday(p) === g);
     return { grade: g, count: on.length, active: on.filter(personActive).length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
   }));
+
+  // Per reason on the sheet's list: how many VOID claims were voided with it.
+  let voidCounts = $derived(voidReasons.list.map((r) => ({
+    reason: r,
+    count: people.reduce((n, p) => n + p.claims.filter((c) => c.status === 'VOID' && c.voidReason === r).length, 0),
+  })));
 </script>
 
 <section data-testid="summary">
@@ -81,4 +88,17 @@
       {/each}
     </tbody>
   </table>
+  {#if voidCounts.length > 0}
+    <table>
+      <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>
+      <tbody>
+        {#each voidCounts as v (v.reason)}
+          <tr>
+            <td>{v.reason}</td>
+            <td data-testid="summary-void-{v.reason}-count">{v.count}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </section>

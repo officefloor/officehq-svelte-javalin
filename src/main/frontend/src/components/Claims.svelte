@@ -2,6 +2,7 @@
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
   import { session } from '../state/session.svelte';
+  import { voidReasons } from '../state/voidReasons.svelte';
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
@@ -81,6 +82,9 @@
     open: 'opened', settle: 'settled', void: 'voided', approve: 'approved', reject: 'rejected',
   };
 
+  /** The reason chosen from the sheet's list for voiding each claim, by claim id. */
+  let voidChoices = $state<Record<number, string>>({});
+
   /** The reason typed for rejecting each pending claim, by claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
@@ -90,6 +94,13 @@
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     actionError = null;
     let reason: string | undefined;
+    if (action === 'void' && voidReasons.list.length > 0) {
+      reason = voidChoices[c.id] ?? '';
+      if (!voidReasons.list.includes(reason)) {
+        actionError = { id: c.id, message: 'Choose a reason to void this claim.' };
+        return;
+      }
+    }
     if (action === 'reject') {
       reason = (rejectReasons[c.id] ?? '').trim();
       if (!reason) {
@@ -100,6 +111,7 @@
     try {
       const saved = await changeClaimStatus(session.sheet, c.id, action, reason);
       if (action === 'reject') delete rejectReasons[c.id];
+      if (action === 'void') delete voidChoices[c.id];
       onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
     } catch (e) {
       actionError = {
@@ -112,6 +124,8 @@
           ? `This claim's due is above the proof threshold, so it needs a proof before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(c, session.today)
           ? `This claim is deferred until ${c.deferredUntil}, so it cannot be settled yet.`
+          : e instanceof HttpError && e.status === 400 && action === 'void'
+          ? 'Choose a reason from the sheet\'s list to void this claim.'
           : e instanceof HttpError && e.status === 409 && action === 'void' && c.status === 'SETTLED'
           ? 'A settled claim can be voided only within 7 days of its settlement.'
           : e instanceof HttpError && e.status === 409
@@ -558,6 +572,14 @@
           bind:value={() => splitAmounts[c.id] ?? '', (v) => { splitAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
         <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
+        <label>
+          Void reason
+          <select data-testid="claim-void-reason"
+            bind:value={() => voidChoices[c.id] ?? '', (v) => { voidChoices[c.id] = v; if (actionError?.id === c.id) actionError = null; }}>
+            <option value="">—</option>
+            {#each voidReasons.list as r (r)}<option value={r}>{r}</option>{/each}
+          </select>
+        </label>
         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
         <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
         <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason to reject"

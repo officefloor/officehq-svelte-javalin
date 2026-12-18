@@ -57,6 +57,8 @@ export interface Claim {
   /** The claim's tags: trimmed, lower-cased, repeats dropped, sorted and joined by commas (no
    *  spaces); null when it has none. A claim split off another carries the original's. */
   tags: string | null;
+  /** The reason a VOID claim was voided with, from the sheet's list; null when none was given. */
+  voidReason: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle

@@ -51,7 +51,7 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags) {
+            String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags, String voidReason) {
 
         /**
          * The claim with the grace days given: those in force on its date for the grade its person
@@ -60,7 +60,7 @@ public final class ClaimController {
         Claim withGrace(int days) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, correctsDate, dueBy, log, deferredUntil, deferred, proofs, splitFrom,
-                    lockedBy, lateEntry, remindedOn, days, ref, tags);
+                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason);
         }
 
         /** The day the claim's lateness counts from: its due-by plus its grace days. */
@@ -507,7 +507,7 @@ public final class ClaimController {
             "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
             "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"));
 
-    /** The request body of a status change: a reject's reason (ignored by any other change). */
+    /** The request body of a status change: a reject's reason, or a void's (from the sheet's list; ignored by any other change). */
     public record ActionBody(String reason) {
     }
 
@@ -523,6 +523,8 @@ public final class ClaimController {
      * SETTLED claim may be voided only by a steward (else 403) and only while the sheet's today is
      * within 7 days of its latest SETTLED status-log date (else 409); its frozen figure then leaves
      * every total, it keeps its number, and CLAIM_VOIDED ends with reversed=<the frozen figure>.
+     * While the sheet has void reasons (see {@link VoidReasonController}), a void must name one of them
+     * (else 400); it is kept on the claim and CLAIM_VOIDED ends with reason=<it>.
      */
     public static void changeStatus(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -539,6 +541,9 @@ public final class ClaimController {
             if (reason.isEmpty()) {
                 throw new BadRequestResponse("a reject must give a reason");
             }
+        } else if (t.event().equals("CLAIM_VOIDED")) {
+            ActionBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ActionBody.class);
+            reason = body == null || body.reason() == null ? "" : body.reason().trim();
         }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
@@ -579,6 +584,17 @@ public final class ClaimController {
             case "CLAIM_SETTLED" -> SettingsController.requireAllowed(c, sheet, user, "settle");
             case "CLAIM_VOIDED" -> SettingsController.requireAllowed(c, sheet, user, "void");
             default -> {
+            }
+        }
+        // While the sheet's list of void reasons is not empty, a void must name one on it.
+        String voidReason = null;
+        if (t.event().equals("CLAIM_VOIDED")) {
+            List<String> reasons = VoidReasonController.reasons(c, sheet);
+            if (!reasons.isEmpty()) {
+                if (reason == null || !reasons.contains(reason)) {
+                    throw new BadRequestResponse("a void must give a reason from the sheet's list");
+                }
+                voidReason = reason;
             }
         }
         // The guard on the current status is in the UPDATE itself, so two users at once cannot
@@ -661,6 +677,16 @@ public final class ClaimController {
         }
         if (reversed != null) {
             extra = " reversed=" + reversed;
+        }
+        if (voidReason != null) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET void_reason = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, voidReason);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            extra += " reason=" + voidReason;
         }
         logStatus(c, sheet, user, claimId);
         Claim claim = requireClaim(c, sheet, claimId);
@@ -904,7 +930,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason());
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1396,7 +1422,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1422,7 +1448,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason "
                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
@@ -1490,7 +1516,7 @@ public final class ClaimController {
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16),
                 rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
-                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23));
+                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24));
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -1500,7 +1526,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason "
                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);

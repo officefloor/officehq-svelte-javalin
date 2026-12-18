@@ -8,6 +8,7 @@
   import Settings from '../components/Settings.svelte';
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
+  import VoidReasons from '../components/VoidReasons.svelte';
 </script>
 
 {#if !session.user}
@@ -22,6 +23,7 @@
       <Settings />
       <Delegations />
       <Holidays />
+      <VoidReasons />
       <People />
     {/key}
   {/if}
