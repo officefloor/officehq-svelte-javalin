@@ -1,0 +1,211 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index eb93e90a..b0cfa388 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -3,7 +3,8 @@
+   // `from` is the date the rate applies from (yyyy-mm-dd); null when it applies from the start.
+   // `to` is the date it applies through; null (or absent) when it has no end.
+   // `version` is the rate's version count: setting it again for the same grade and from-date adds a version.
+-  // `level` is absent (0) for a rate set on this sheet, 1 for one set on its parent, 2 on the parent's parent, 3 above that.
++  // `level` is absent (0) for a rate set on this sheet, 1 for one set on its parent, 2 on the parent's parent, 3 above that;
++  // a cloned sheet's levels go on with the sheet it was cloned from (its own, its parents', then its source's, and so on).
+   // `after` is set on a forward-only rate (saved with a from-date on or after the sheet's today): it applies
+   // only to claims added after it was saved, those whose `added` number is greater; null applies to every claim.
+   // `older` are the versions it replaced, oldest first: a claim added before a forward-only version goes by
+@@ -25,7 +26,8 @@
+ 
+   /**
+    * The percent of the grade's rate in force on `date`: the sheet's own when one is in force, else its
+-   * parent's, then the parent's parent, up to LEVELS levels up; undefined when none is.
++   * parent's, then the parent's parent, up to LEVELS levels up, then (for a clone) the sheet it was cloned
++   * from and so on; undefined when none is.
+    */
+   export function rateOn(rates: Rate[], grade: Grade, date: string): string | undefined {
+     return rateFor(rates, grade, date, undefined);
+@@ -38,7 +40,8 @@
+    */
+   export function rateFor(rates: Rate[], grade: Grade, date: string, added: number | undefined): string | undefined {
+     const applying = added === undefined ? rates : rates.flatMap((r) => versionFor(r, added));
+-    for (let level = 0; level <= LEVELS; level++) {
++    const top = applying.reduce((m, r) => Math.max(m, r.level ?? 0), 0);
++    for (let level = 0; level <= top; level++) {
+       const pct = rateAt(applying, grade, date, level);
+       if (pct !== undefined) return pct;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index c08e9228..fbcedc14 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -86,7 +86,7 @@ final class AsOf {
+         Map<String, List<Rollup.Rate>> rates = new HashMap<>();
+         rates(c, sheet, date, 0, rates);
+         int level = 1;
+-        for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
++        for (String ancestor : Rates.chain(c, sheet)) {
+             rates(c, ancestor, date, level++, rates);
+         }
+         return rates;
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 4ab82079..3d28af9b 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -33,6 +33,9 @@ import java.util.Map;
+  * (no claim is bound, every statement count starts at 0), nor are references, settle batches,
+  * watches, delegations and closed-period totals.
+  *
++ * <p>The clone records this sheet as its source: a grade with no rate in force on the clone nor on
++ * its parents goes by this sheet's (see {@link Rates#chain}).
++ *
+  * <p>This sheet writes SHEET_CLONE_MADE {@code to=<id>}; the clone SHEET_CLONED
+  * {@code from=<id>}, followed by a ROLLUP line for every person and its TOTALS line.
+  */
+@@ -63,6 +66,11 @@ public final class CloneController {
+             }
+             copySheet(c, sheet, to, user);
+             copySheetTables(c, sheet, to);
++            try (PreparedStatement ps = c.prepareStatement("INSERT INTO sheet_source (sheet_id, source_id) VALUES (?, ?)")) {
++                ps.setString(1, to);
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
+             Map<Long, Long> people = copyPeople(c, sheet, to);
+             Map<Long, Long> periods = copyPeriods(c, sheet, to);
+             copyPools(c, sheet, to, people);
+diff --git a/src/main/java/net/officefloor/hq/app/Database.java b/src/main/java/net/officefloor/hq/app/Database.java
+index 64b3730e..d2fff3c4 100644
+--- a/src/main/java/net/officefloor/hq/app/Database.java
++++ b/src/main/java/net/officefloor/hq/app/Database.java
+@@ -60,7 +60,7 @@ public final class Database {
+             c.setAutoCommit(false);
+             AsOfView.rewind(c, sheet, asof);
+             // The rates the sheet inherits are its ancestors' as they stood then too.
+-            for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
++            for (String ancestor : Rates.chain(c, sheet)) {
+                 AsOfView.rewind(c, ancestor, asof);
+             }
+         } catch (SQLException | RuntimeException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index d1257e8a..07fe3f7f 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -106,7 +106,7 @@ public final class RateController {
+         List<Inherited> rates = new ArrayList<>();
+         try (Connection c = Database.read(ctx, sheet)) {
+             int level = 1;
+-            for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
++            for (String ancestor : Rates.chain(c, sheet)) {
+                 for (Rate r : stored(c, ancestor)) {
+                     rates.add(new Inherited(r.grade(), r.from(), r.pct(), r.to(), level, r.after(), r.older()));
+                 }
+diff --git a/src/main/java/net/officefloor/hq/app/Rates.java b/src/main/java/net/officefloor/hq/app/Rates.java
+index 5bb2baa1..227d6532 100644
+--- a/src/main/java/net/officefloor/hq/app/Rates.java
++++ b/src/main/java/net/officefloor/hq/app/Rates.java
+@@ -15,6 +15,8 @@ import java.util.Map;
+  * The rates a sheet goes by. A sheet may name a parent sheet ({@code parent}, see
+  * {@link SettingsController}): when a grade has no rate in force on a date on the sheet, the parent's
+  * rate for that grade and date is used, then the parent's parent, up to {@link #LEVELS} levels up.
++ * When none of those has one in force, a sheet that was cloned goes by the sheet it was cloned from
++ * (its {@code source}): that sheet's own, then its parents', then its own source's, and so on.
+  */
+ public final class Rates {
+ 
+@@ -34,6 +36,41 @@ public final class Rates {
+         }
+     }
+ 
++    /** The sheet the sheet was cloned from; null when it was not cloned. */
++    static String source(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT source_id FROM sheet_source WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    /**
++     * The sheets whose rates the sheet falls back on, in the order they are looked at (the sheet itself
++     * left out): its ancestors (up to {@link #LEVELS}), then the sheet it was cloned from and that
++     * sheet's ancestors, then that sheet's source, and so on. Each sheet appears once.
++     */
++    static List<String> chain(Connection c, String sheet) throws SQLException {
++        List<String> out = new ArrayList<>();
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        seen.add(sheet);
++        String at = sheet;
++        while (true) {
++            for (String a : ancestors(c, at, LEVELS)) {
++                if (seen.add(a)) {
++                    out.add(a);
++                }
++            }
++            String src = source(c, at);
++            if (src == null || !seen.add(src)) {
++                return out;
++            }
++            out.add(src);
++            at = src;
++        }
++    }
++
+     /** The sheet's ancestors, nearest first, up to {@code max} of them. */
+     static List<String> ancestors(Connection c, String sheet, int max) throws SQLException {
+         List<String> chain = new ArrayList<>();
+@@ -49,13 +86,13 @@ public final class Rates {
+         return chain;
+     }
+ 
+-    /** Every grade's rates: the sheet's own (level 0) and those of its ancestors (level 1 to {@link #LEVELS}). */
++    /** Every grade's rates: the sheet's own (level 0) and those of the sheets of its {@link #chain} (level 1 on). */
+     static Map<String, List<Rollup.Rate>> layered(Connection c, String sheet) throws SQLException {
+         Map<String, List<Rollup.Rate>> rates = new HashMap<>();
+         own(c, sheet, 0, rates);
+         int level = 1;
+-        for (String ancestor : ancestors(c, sheet, LEVELS)) {
+-            own(c, ancestor, level++, rates);
++        for (String other : chain(c, sheet)) {
++            own(c, other, level++, rates);
+         }
+         return rates;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index c8d1d93d..523d0ba7 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -161,7 +161,8 @@ public final class Rollup {
+ 
+     /**
+      * The rate in force on the date: the sheet's own, else (when it has none in force) its parent's,
+-     * then the parent's parent, up to {@link Rates#LEVELS} levels up; null when none is. This is the
++     * then the parent's parent, up to {@link Rates#LEVELS} levels up, then the sheets it was cloned from
++     * ({@link Rates#chain}); null when none is. This is the
+      * rate as the rates panel shows it, without regard to forward-only rates.
+      */
+     static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+@@ -173,7 +174,11 @@ public final class Rollup {
+      * versions saved after it was added (null: none left out).
+      */
+     static BigDecimal rateFor(List<Rate> rates, LocalDate date, Long added) {
+-        for (int level = 0; level <= Rates.LEVELS; level++) {
++        int top = 0;
++        for (Rate r : rates) {
++            top = Math.max(top, r.level());
++        }
++        for (int level = 0; level <= top; level++) {
+             BigDecimal pct = rateOn(rates, date, level, added);
+             if (pct != null) {
+                 return pct;
+diff --git a/src/main/resources/db/migration/V105__sheet_source.sql b/src/main/resources/db/migration/V105__sheet_source.sql
+new file mode 100644
+index 00000000..a0aadf84
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__sheet_source.sql
+@@ -0,0 +1,7 @@
++-- A cloned sheet records the sheet it was cloned from, not dated: a grade with no rate in force on a
++-- date on the clone nor on its parents takes the source's (then the source's parents', then its
++-- source's, and so on). Like the parent, it carries no as-of trigger.
++CREATE TABLE sheet_source (
++    sheet_id  VARCHAR(200) PRIMARY KEY REFERENCES sheet (id),
++    source_id VARCHAR(200) NOT NULL REFERENCES sheet (id)
++);
