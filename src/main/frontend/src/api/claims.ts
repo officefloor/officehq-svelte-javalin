@@ -1,4 +1,4 @@
-import { postJson } from './http';
+import { getJson, postJson } from './http';
 
 export interface Claim {
   id: number;
@@ -54,6 +54,9 @@ export interface Claim {
   /** The claim's external reference, trimmed; null when it has none. Used at most once per sheet,
    *  compared without regard to case. */
   ref: string | null;
+  /** The claim's tags: trimmed, lower-cased, repeats dropped, sorted and joined by commas (no
+   *  spaces); null when it has none. A claim split off another carries the original's. */
+  tags: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -96,6 +99,18 @@ export interface ClaimInput {
   corrects: string;
   /** The claim's external reference; blank for none. */
   ref: string;
+  /** The claim's tags, comma separated; blank for none. */
+  tags: string;
+}
+
+/** A claim's tags, sorted; empty when it has none. */
+export function tagList(c: Claim): string[] {
+  return c.tags ? c.tags.split(',') : [];
+}
+
+/** Every tag ever given to a claim on the sheet, sorted. */
+export function listTags(sheet: string): Promise<string[]> {
+  return getJson<string[]>(`${sheetBase(sheet)}/tags`);
 }
 
 function sheetBase(sheet: string): string {

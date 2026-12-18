@@ -2,7 +2,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
+  import { AMOUNT, bulkOpen, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -22,6 +22,8 @@
   let loadError = $state('');
   let rates = $state<GradeRates>([]);
   let periods = $state<Period[]>([]);
+  /** Every tag ever given to a claim on the sheet, as the store held them when the sheet was loaded. */
+  let tagsUsed = $state<string[]>([]);
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p, session.today)), 0));
@@ -78,6 +80,22 @@
 
   // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
   let dueTotal = $derived(trimmedSum(people.map(personDue).filter((d): d is number => d !== null)));
+
+  // Per tag ever used on the sheet (those stored, and any a claim shown carries), sorted: the due
+  // figures of the claims that count which carry it, everyone's added up (a claim with two tags
+  // counts in both).
+  let tagDue = $derived.by(() => {
+    const all = new Set(tagsUsed);
+    for (const p of people) for (const c of p.claims) for (const t of tagList(c)) all.add(t);
+    return [...all].sort().map((tag) => ({
+      tag,
+      due: people.reduce((sum, p) => {
+        const s = settledOpenCents(liveClaims(p, session.today).filter((c) => tagList(c).includes(tag)),
+          rates, p.grades, floor.dated, lateTerms);
+        return sum + s.settled + s.open;
+      }, 0),
+    }));
+  });
 
   // Every claim on the sheet, retired people's included, counted per status.
   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
@@ -440,7 +458,7 @@
   async function load(): Promise<void> {
     try {
       let settings: Settings;
-      [people, rates, periods, settings] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet)]);
+      [people, rates, periods, settings, tagsUsed] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet)]);
       floor.dated = settings.floorDated;
       late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
@@ -544,7 +562,7 @@
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
 <Rates {rates} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
-<Summary {people} {periods} {statuses} {gradeToday} {personDue}
+<Summary {people} {periods} {statuses} {tagDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 

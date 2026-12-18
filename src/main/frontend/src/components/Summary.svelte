@@ -3,12 +3,14 @@
   import { GRADES, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
 
-  let { people, periods, statuses, gradeToday, personDue, personActive, periodDue }: {
+  let { people, periods, statuses, tagDue, gradeToday, personDue, personActive, periodDue }: {
     /** Everyone on the sheet, retired or not, with their claims. */
     people: Person[];
     periods: Period[];
     /** Every claim on the sheet counted per status. */
     statuses: { status: ClaimStatus; count: number }[];
+    /** Per tag ever used on the sheet, sorted: the due-total in cents of the counting claims carrying it. */
+    tagDue: { tag: string; due: number }[];
     /** The grade a person's row shows. */
     gradeToday: (p: Person) => Grade;
     /** A person's due-total in cents as their row shows it; null for n/a. */
@@ -50,6 +52,19 @@
           <tr>
             <td>{p.name}</td>
             <td data-testid="summary-period-{p.name}-due-total">{money(periodDue(p))}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+  {#if tagDue.length > 0}
+    <table>
+      <thead><tr><th>Tag</th><th>Due</th></tr></thead>
+      <tbody>
+        {#each tagDue as t (t.tag)}
+          <tr>
+            <td>{t.tag}</td>
+            <td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td>
           </tr>
         {/each}
       </tbody>

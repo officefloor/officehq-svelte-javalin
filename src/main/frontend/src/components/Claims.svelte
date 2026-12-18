@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -70,6 +70,7 @@
   let note = $state('');
   let corrects = $state('');
   let ref = $state('');
+  let tags = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -304,7 +305,7 @@
       return;
     }
     try {
-      const saved = await updateClaim(session.sheet, c.id, { amount: value, date: c.date, note: c.note, corrects, ref: c.ref ?? '' });
+      const saved = await updateClaim(session.sheet, c.id, { amount: value, date: c.date, note: c.note, corrects, ref: c.ref ?? '', tags: c.tags ?? '' });
       delete inlineAmounts[c.id];
       if (editingId === c.id) reset();
       onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
@@ -350,6 +351,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     error = '';
     try {
       const fresh = await lockClaim(session.sheet, c.id);
@@ -386,6 +388,7 @@
     note = c.note;
     corrects = c.corrects === null ? '' : String(c.corrects);
     ref = c.ref ?? '';
+    tags = c.tags ?? '';
     error = '';
   }
 
@@ -418,6 +421,7 @@
     note = '';
     corrects = '';
     ref = '';
+    tags = '';
     error = '';
   }
 
@@ -426,7 +430,7 @@
     if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
     actionError = null;
-    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim() };
+    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim(), tags: tags.trim() };
     if (!CLAIM_AMOUNT.test(input.amount)) {
       error = 'Type an amount with up to two decimals (below zero only for a correction).';
       return;
@@ -504,6 +508,10 @@
     Reference
     <input data-testid="claim-form-ref" disabled={locking !== null} bind:value={ref} />
   </label>
+  <label>
+    Tags
+    <input data-testid="claim-form-tags" disabled={locking !== null} placeholder="comma separated" bind:value={tags} />
+  </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -522,6 +530,7 @@
         <span>period <span data-testid="claim-period">{periodOf(periods, c.dueBy)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
         <span>ref <span data-testid="claim-ref">{c.ref ?? ''}</span></span>
+        <span>tags <span data-testid="claim-tags">{tagList(c).join(', ')}</span></span>
         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>

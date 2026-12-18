@@ -51,7 +51,7 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref) {
+            String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags) {
 
         /**
          * The claim with the grace days given: those in force on its date for the grade its person
@@ -60,7 +60,7 @@ public final class ClaimController {
         Claim withGrace(int days) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, correctsDate, dueBy, log, deferredUntil, deferred, proofs, splitFrom,
-                    lockedBy, lateEntry, remindedOn, days, ref);
+                    lockedBy, lateEntry, remindedOn, days, ref, tags);
         }
 
         /** The day the claim's lateness counts from: its due-by plus its grace days. */
@@ -80,7 +80,7 @@ public final class ClaimController {
     }
 
     /** The request body of an add or an edit. */
-    public record ClaimBody(String amount, String date, String note, String corrects, String ref) {
+    public record ClaimBody(String amount, String date, String note, String corrects, String ref, String tags) {
     }
 
     /** POST /api/sheets/{id}/people/{personId}/claims — add a claim to a person. */
@@ -100,8 +100,9 @@ public final class ClaimController {
             String corrects = requireCorrects(c, sheet, personId, amount, body);
             String ref = ref(body);
             requireRefFree(c, sheet, ref, null);
+            String tags = tags(body);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 boolean lateEntry = PeriodController.softClosedOn(c, sheet, dueBy);
                 ps.setString(1, sheet);
@@ -113,11 +114,13 @@ public final class ClaimController {
                 ps.setDate(7, Date.valueOf(dueBy));
                 ps.setBoolean(8, lateEntry);
                 ps.setString(9, ref);
+                ps.setString(10, tags);
                 executeRefUnique(ps);
+                recordTags(c, sheet, tags);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     logStatus(c, sheet, user, keys.getLong(1));
-                    audit("CLAIM_ADDED", sheet, user, personName, amount, date, null, refField(ref));
+                    audit("CLAIM_ADDED", sheet, user, personName, amount, date, null, refField(ref) + tagsField(tags));
                     if (lateEntry) {
                         audit("LATE_ENTRY", sheet, user, personName, amount, date, null);
                     }
@@ -148,7 +151,7 @@ public final class ClaimController {
         QuickAddBody body = ctx.bodyAsClass(QuickAddBody.class);
         PersonController.PersonBody personBody = PersonController.valid(
                 new PersonController.PersonBody(body == null ? null : body.name(), "A", null, null, null));
-        BigDecimal amount = amount(new ClaimBody(body.amount(), null, null, null, null));
+        BigDecimal amount = amount(new ClaimBody(body.amount(), null, null, null, null, null));
         if (amount.signum() < 0) {
             throw new BadRequestResponse("a quick-add cannot add a correction");
         }
@@ -273,7 +276,7 @@ public final class ClaimController {
                 }
                 String[] noteRef = pastedNoteAndRef(fields.length > 3 ? fields[3] : null);
                 ClaimBody claim = new ClaimBody(fields[1], fields.length > 2 ? fields[2] : null,
-                        noteRef[0], null, noteRef[1]);
+                        noteRef[0], null, noteRef[1], null);
                 BigDecimal amount = amount(claim);
                 LocalDate date = date(claim, today);
                 Long personId = personNamed(c, sheet, name);
@@ -392,20 +395,23 @@ public final class ClaimController {
             String corrects = requireCorrects(c, sheet, before.personId(), amount, body);
             String ref = ref(body);
             requireRefFree(c, sheet, ref, claimId);
+            String tags = tags(body);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, locked_by = NULL "
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, locked_by = NULL "
                             + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, amount);
                 ps.setDate(2, Date.valueOf(date));
                 ps.setString(3, note);
                 ps.setObject(4, corrects);
                 ps.setString(5, ref);
-                ps.setLong(6, claimId);
-                ps.setString(7, sheet);
+                ps.setString(6, tags);
+                ps.setLong(7, claimId);
+                ps.setString(8, sheet);
                 if (executeRefUnique(ps) == 0) {
                     throw new ConflictResponse("only a draft claim can be edited");
                 }
             }
+            recordTags(c, sheet, tags);
             audit("CLAIM_EDITED", sheet, user, personName, amount, date, before.number());
             ctx.json(requireClaim(c, sheet, claimId));
         }
@@ -836,7 +842,7 @@ public final class ClaimController {
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, opened_by, "
-                                + "claim_number, split_from, late_entry) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)",
+                                + "claim_number, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, before.personId());
@@ -848,6 +854,7 @@ public final class ClaimController {
                     ps.setString(8, number);
                     ps.setString(9, before.number());
                     ps.setBoolean(10, before.lateEntry()); // judged by the original claim alone
+                    ps.setString(11, before.tags()); // carries the original's tags
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
@@ -897,7 +904,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags());
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1389,7 +1396,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1415,7 +1422,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags "
                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
@@ -1483,7 +1490,7 @@ public final class ClaimController {
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16),
                 rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
-                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22));
+                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23));
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -1493,7 +1500,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags "
                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);
@@ -1620,6 +1627,57 @@ public final class ClaimController {
         } catch (java.sql.SQLIntegrityConstraintViolationException e) {
             throw refTaken("");
         }
+    }
+
+    /**
+     * A claim's tags from the body: comma separated, each trimmed and lower-cased, blanks and repeats
+     * dropped, sorted and joined by commas; null when there are none.
+     */
+    static String tags(ClaimBody body) {
+        String raw = body == null || body.tags() == null ? "" : body.tags();
+        java.util.TreeSet<String> out = new java.util.TreeSet<>();
+        for (String part : raw.split(",")) {
+            String tag = part.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!tag.isEmpty()) {
+                out.add(tag);
+            }
+        }
+        return out.isEmpty() ? null : String.join(",", out);
+    }
+
+    /** Keeps each of the tags (as stored on a claim; null for none) among the sheet's tags ever used. */
+    private static void recordTags(Connection c, String sheet, String tags) throws SQLException {
+        if (tags == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)")) {
+            for (String tag : tags.split(",")) {
+                ps.setString(1, sheet);
+                ps.setString(2, tag);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /** GET /api/sheets/{id}/tags — every tag ever given to a claim on the sheet, sorted. */
+    public static void tagsUsed(Context ctx) throws SQLException {
+        String sheet = SheetController.sheetId(ctx);
+        List<String> out = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        ctx.json(out);
+    }
+
+    /** The tags field of a CLAIM_ADDED line: " tags=<tags>", or nothing without any. */
+    private static String tagsField(String tags) {
+        return tags == null ? "" : " tags=" + tags;
     }
 
     /** The ref field of a CLAIM_ADDED line: " ref=<reference>", or nothing without one. */
