@@ -1,0 +1,64 @@
+{
+  "checkpoint": 221,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp221_watched-total",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The header shows the signed-in user the due-totals of the people they watch, added up (0.00 when\nwatching no one).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe header shows the signed-in user the due-totals of the people they watch, added up (0.00 when\nwatching no one).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e458f256bb7ffd1737d0e8b03f08d1b9602e4090",
+  "reset_sha": "",
+  "preagent_sha": "b265d68c9869e1b8720d5b78414c6399458e96ed",
+  "prev_sha": "b265d68c9869e1b8720d5b78414c6399458e96ed",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.39106120000000005,
+    "input_tokens": 6,
+    "output_tokens": 447,
+    "cache_read_tokens": 84936,
+    "cache_creation_tokens": 1588,
+    "num_turns": 2,
+    "duration_ms": 6516,
+    "duration_api_ms": 36204,
+    "model": "claude-opus-5-5",
+    "session_id": "3f76d08e-4da7-429c-b80b-ca2cc6d3607d",
+    "stop_reason": "success",
+    "result_text": "The header now shows a \"Watched due\" figure (`watched-due-total`): the due-totals of the people the signed-in user watches, added up. It shows 0.00 when they watch no one. `bin/e2e` passes all 4 tests.\n\nThis was a front-end-only change. The server already stores each user's watches (`person_watch`), and the page already loads them along with each person's due-total.\n\n- **`components/People.svelte`**: a new derived value `watchedDue` adds up the due-totals of the watched people. It updates straight away when the user watches or unwatches someone, and re-reads from the store when the sheet is loaded again.\n- **`components/Header.svelte`**: the new figure is passed in and shown in the same locale format as the other header totals.\n\nA watched person whose due-total shows as n/a counts as 0 in the sum, the same way the sheet's other totals treat it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.39106120000000005,
+        "num_turns": 2,
+        "duration_ms": 6516,
+        "duration_api_ms": 36204,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp221.agent.jsonl",
+  "agent_diff_file": "cp221.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

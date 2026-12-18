@@ -1,0 +1,52 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 535ec77d..e11551aa 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -14,6 +14,7 @@
+     myOverdue,
+     myCrewDue,
+     myReviews,
++    watchedDue,
+   }: {
+     peopleCount: number; // every person on the sheet, retired included
+     statusCounts: Map<string, number>; // claims by status, as the summary counts them
+@@ -23,6 +24,7 @@
+     myOverdue: string; // the signed-in user's own person's overdue-total, shown; '' with no such person
+     myCrewDue: string; // the due-totals of the crews the user's person leads, added up, shown; '' when none
+     myReviews: number; // the REVIEW claims assigned to the signed-in user
++    watchedDue: number; // the due-totals of the people the signed-in user watches, added up, in cents
+   } = $props();
+ </script>
+ 
+@@ -37,6 +39,7 @@
+   <span>My overdue: <strong data-testid="my-overdue-total">{fig(myOverdue)}</strong></span>
+   <span>My crews' due: <strong data-testid="my-crew-due-total">{fig(myCrewDue)}</strong></span>
+   <span>My reviews: <strong data-testid="my-reviews-count">{myReviews}</strong></span>
++  <span>Watched due: <strong data-testid="watched-due-total">{showCents(watchedDue)}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index aff2157d..abbb3ac2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -614,6 +614,10 @@
+     return led.length ? formatCents(led.reduce((sum, k) => sum + crewDueTotal(k, dueByPerson), 0)) : '';
+   });
+ 
++  // The signed-in user's watched total: the due-totals of the people they watch, added up (an n/a
++  // due-total counting as nothing); 0 when they watch no one.
++  const watchedDue = $derived([...watched].reduce((sum, id) => sum + (dueByPerson.get(id) ?? 0), 0));
++
+   // The summary's figures: each person not retired with their grade today and due-total, and the
+   // sheet's claims counted by status.
+   // The rows as shown: list order, or sorted by the chosen key (names as names are compared, without
+@@ -1768,7 +1772,7 @@
+   }
+ </script>
+ 
+-<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} {myReviews} />
++<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} {myReviews} {watchedDue} />
+ <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} gradeRows={summaryGrades} {statusCounts} />
+ <Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
+ <TreeSearch {sheetId} {loaded} />
