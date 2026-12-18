@@ -1,5 +1,5 @@
 import { getJson, postJson } from './http';
-import { cents, correction, counts, dueBy, money, overdue, type Claim } from './claims';
+import { cents, correction, counts, dueBy, isOpen, money, overdue, type Claim } from './claims';
 import { gradeOn, type Grade, type GradeFrom } from './people';
 
 /** A grade's rate: a percent with two decimals, e.g. "12.50", from a date on (null: from the
@@ -187,4 +187,22 @@ export function overdueCents(claims: Claim[], rates: Rates, grades: GradeFrom[],
     total += claimDueCents(c, rates, grades, floor, late) ?? 0;
   }
   return { count, total };
+}
+
+/** The due figures in cents of the OPEN and PENDING claims among those that count, split by the
+ *  claim's age on the sheet's today (days from its date): 0 to 30, 31 to 60, and 61 or more. A
+ *  claim dated after today is 0 to 30; a claim with no figure adds nothing. */
+export function agedCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floor: DatedValue[],
+  late: Late): { upTo30: number; upTo60: number; over60: number } {
+  const today = Date.parse(late.today + 'T00:00:00Z');
+  const out = { upTo30: 0, upTo60: 0, over60: 0 };
+  for (const c of claims) {
+    if (!isOpen(c)) continue;
+    const due = claimDueCents(c, rates, grades, floor, late) ?? 0;
+    const age = Math.round((today - Date.parse(c.date + 'T00:00:00Z')) / 86_400_000);
+    if (age <= 30) out.upTo30 += due;
+    else if (age <= 60) out.upTo60 += due;
+    else out.over60 += due;
+  }
+  return out;
 }

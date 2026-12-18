@@ -4,7 +4,7 @@
   import { GRADES, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
-  import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
+  import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -645,6 +645,7 @@
     <ul data-testid="people-list">
       {#each shownPeople as p (p.id)}
         {@const od = personOverdue(p)}
+        {@const aged = agedCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms)}
         <li data-testid="person-row-{p.id}">
           <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
@@ -658,6 +659,9 @@
           {/each}
           <span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>
           <span>overdue due <span data-testid="person-overdue-total">{money(od.total)}</span></span>
+          <span>aged 0-30 <span data-testid="person-aged-0-30">{money(aged.upTo30)}</span></span>
+          <span>31-60 <span data-testid="person-aged-31-60">{money(aged.upTo60)}</span></span>
+          <span>61+ <span data-testid="person-aged-61">{money(aged.over60)}</span></span>
           <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
           <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
           <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
