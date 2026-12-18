@@ -545,7 +545,9 @@ public final class ClaimController {
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
             "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"),
             "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
-            "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"));
+            "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
+            "delete", new Transition(List.of("DRAFT"), "DELETED", "CLAIM_DELETED"),
+            "restore", new Transition(List.of("DELETED"), "DRAFT", "CLAIM_RESTORED"));
 
     /** The request body of a status change: a reject's reason, or a void's (from the sheet's list; ignored by any other change). */
     public record ActionBody(String reason) {
@@ -564,7 +566,9 @@ public final class ClaimController {
      * within 7 days of its latest SETTLED status-log date (else 409); its frozen figure then leaves
      * every total, it keeps its number, and CLAIM_VOIDED ends with reversed=<the frozen figure>.
      * While the sheet has void reasons (see {@link VoidReasonController}), a void must name one of them
-     * (else 400); it is kept on the claim and CLAIM_VOIDED ends with reason=<it>.
+     * (else 400); it is kept on the claim and CLAIM_VOIDED ends with reason=<it>. A DRAFT claim may be
+     * deleted (to DELETED: it counts nowhere and can be neither edited, opened nor voided); a DELETED
+     * claim may be restored to DRAFT only on the sheet's today it was deleted (else 409).
      */
     public static void changeStatus(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -656,6 +660,12 @@ public final class ClaimController {
                         + VOID_SETTLED_DAYS + " days of its settlement");
             }
             reversed = was.settledDue() == null ? "n/a" : was.settledDue();
+        }
+        if (t.event().equals("CLAIM_RESTORED") && was.status().equals("DELETED")) {
+            LocalDate deletedOn = lastLogged(c, sheet, claimId, "DELETED");
+            if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
+                throw new ConflictResponse("a deleted claim can be restored only on the day it was deleted");
+            }
         }
         if (settling && !approving && requireClaim(c, sheet, claimId).deferred()) {
             throw new ConflictResponse("a deferred claim cannot be settled until its deferred-until date");
@@ -1535,7 +1545,7 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/proof — raises the claim's proofs count by one. Refused,
-     * writing nothing: a SETTLED or VOID claim (409); a claim whose due-by is in a closed period (423).
+     * writing nothing: a SETTLED, VOID or DELETED claim (409); a claim whose due-by is in a closed period (423).
      */
     public static void addProof(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -1545,14 +1555,15 @@ public final class ClaimController {
             c.setAutoCommit(false);
             try {
                 Claim before = requireClaim(c, sheet, claimId);
-                if (before.status().equals("SETTLED") || before.status().equals("VOID")) {
-                    throw new ConflictResponse("a settled or void claim cannot gain a proof");
+                if (before.status().equals("SETTLED") || before.status().equals("VOID")
+                        || before.status().equals("DELETED")) {
+                    throw new ConflictResponse("a settled, void or deleted claim cannot gain a proof");
                 }
                 PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.dueBy()));
                 // The guard on the status is in the UPDATE itself; the row stays locked until the commit.
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? "
-                                + "AND status NOT IN ('SETTLED', 'VOID')")) {
+                                + "AND status NOT IN ('SETTLED', 'VOID', 'DELETED')")) {
                     ps.setLong(1, claimId);
                     ps.setString(2, sheet);
                     if (ps.executeUpdate() == 0) {
@@ -1647,10 +1658,16 @@ public final class ClaimController {
 
     /** The date of the claim's latest SETTLED line in its status log; null with none. */
     private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
+        return lastLogged(c, sheet, claimId, "SETTLED");
+    }
+
+    /** The latest status-log date on which the claim took the status; null when it never did. */
+    private static LocalDate lastLogged(Connection c, String sheet, long claimId, String status) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT MAX(log_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'")) {
+                "SELECT MAX(log_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = ?")) {
             ps.setString(1, sheet);
             ps.setLong(2, claimId);
+            ps.setString(3, status);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
             }

@@ -82,6 +82,7 @@
 
   const DONE: Record<ClaimAction, string> = {
     open: 'opened', settle: 'settled', void: 'voided', approve: 'approved', reject: 'rejected',
+    delete: 'deleted', restore: 'restored',
   };
 
   /** The reason chosen from the sheet's list for voiding each claim, by claim id. */
@@ -130,6 +131,8 @@
           ? 'Choose a reason from the sheet\'s list to void this claim.'
           : e instanceof HttpError && e.status === 409 && action === 'void' && c.status === 'SETTLED'
           ? 'A settled claim can be voided only within 7 days of its settlement.'
+          : e instanceof HttpError && e.status === 409 && action === 'restore' && c.status === 'DELETED'
+          ? 'A deleted claim can be restored only on the day it was deleted.'
           : e instanceof HttpError && e.status === 409
           ? `This claim's status does not allow it to be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
@@ -660,6 +663,8 @@
           </select>
         </label>
         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
+        <button type="button" data-testid="claim-delete" onclick={() => act(c, 'delete')}>Delete</button>
+        <button type="button" data-testid="claim-restore" onclick={() => act(c, 'restore')}>Restore</button>
         <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
         <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason to reject"
           bind:value={() => rejectReasons[c.id] ?? '', (v) => { rejectReasons[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />

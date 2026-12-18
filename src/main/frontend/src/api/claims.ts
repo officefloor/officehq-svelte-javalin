@@ -70,11 +70,12 @@ export interface Claim {
   settleBatch: number | null;
 }
 
-/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
+/** DRAFT when added; DRAFT -> OPEN -> SETTLED, DRAFT -> DELETED (back to DRAFT on the sheet-today it
+ *  was deleted; a DELETED claim counts nowhere), and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
  *  above the clerk limit makes it PENDING instead; a steward approves it (SETTLED) or rejects it (OPEN). */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
-/** The statuses claims are counted by (PENDING is listed though no claim reaches it yet). */
+/** The statuses claims are counted by (PENDING is listed though no claim reaches it yet; a DELETED claim counts nowhere). */
 export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
 /** How many of the given claims have each status, in STATUSES order. */
@@ -83,7 +84,7 @@ export function statusCounts(claims: Claim[]): { status: ClaimStatus; count: num
 }
 
 /** A status change a claim's buttons ask for. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore';
 
 /** Whether a claim is open: OPEN, or PENDING a steward's approval. */
 export function isOpen(c: Claim): boolean {
@@ -160,7 +161,7 @@ export function lockedBy(body: unknown): string | null {
   return typeof details?.lockedBy === 'string' ? details.lockedBy : null;
 }
 
-/** Open, settle, void, approve or reject (with a reason) a claim; the server refuses a change its
+/** Open, settle, void, approve, reject (with a reason), delete or restore a claim; the server refuses a change its
  *  status does not allow. */
 export function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
