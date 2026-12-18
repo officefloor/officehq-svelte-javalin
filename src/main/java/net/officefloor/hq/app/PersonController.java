@@ -1248,20 +1248,97 @@ public final class PersonController {
             if (toDate != null && toDate.isBefore(from)) {
                 throw new HttpResponseException(422, "the to-date is before the from-date");
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person_hold (person_id, from_date, to_date, made_on) VALUES (?, ?, ?, ?)")) {
-                ps.setLong(1, personId);
-                ps.setDate(2, java.sql.Date.valueOf(from));
-                ps.setDate(3, toDate == null ? null : java.sql.Date.valueOf(toDate));
-                ps.setDate(4, java.sql.Date.valueOf(SheetController.today(c, sheet)));
-                ps.executeUpdate();
-            }
+            insertHold(c, sheet, personId, from, toDate);
             Person after = find(c, sheet, personId);
             Audit.recordAndCommit(c, Rollup.withLines(Audit.change("PERSON_HELD",
                     sheet, user, "name=" + person.name(), "from=" + from), c, sheet, user, before));
             return after;
         });
         ctx.json(saved);
+    }
+
+    /** Add a hold on the person from a date to an optional date (null: open-ended). */
+    private static void insertHold(Connection c, String sheet, long personId, LocalDate from, LocalDate to)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_hold (person_id, from_date, to_date, made_on) VALUES (?, ?, ?, ?)")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, java.sql.Date.valueOf(from));
+            ps.setDate(3, to == null ? null : java.sql.Date.valueOf(to));
+            ps.setDate(4, java.sql.Date.valueOf(SheetController.today(c, sheet)));
+            ps.executeUpdate();
+        }
+    }
+
+    record BulkHoldResult(int held, List<Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-hold {ids, from, to} — hold the chosen people together, in list
+     * order, each exactly as the row's hold would (from the sheet's today when the from-date is blank,
+     * open-ended when the to-date is blank), with its PERSON_HELD line and its rollup lines. All in one
+     * change: a refusal (an unknown date, a to-date before the from-date, or a person not on the sheet)
+     * changes nothing. Answers how many were held and the people as they now are; a viewer's holds no one.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        LocalDate fromDate = optionalDate(body.get("from"), "from");
+        LocalDate toDate = optionalDate(body.get("to"), "to");
+        if (!(body.get("ids") instanceof List<?> raw) || raw.isEmpty()) {
+            throw new BadRequestResponse("ids must be a non-empty list of person ids");
+        }
+        java.util.Set<Long> chosen = new java.util.HashSet<>();
+        for (Object o : raw) {
+            try {
+                chosen.add(Long.valueOf(String.valueOf(o).trim()));
+            } catch (NumberFormatException e) {
+                throw new BadRequestResponse("ids must be a list of person ids");
+            }
+        }
+        // A viewer's bulk hold goes through with nothing done: no one is held.
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user)) {
+                ctx.json(new BulkHoldResult(0, List.of()));
+                return;
+            }
+        }
+        List<Person> held = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            List<Long> ordered = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (chosen.contains(rs.getLong(1))) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+            if (ordered.size() != chosen.size()) {
+                throw new NotFoundResponse("no such person on this sheet");
+            }
+            LocalDate from = fromDate != null ? fromDate : SheetController.today(c, sheet);
+            if (toDate != null && toDate.isBefore(from)) {
+                throw new HttpResponseException(422, "the to-date is before the from-date");
+            }
+            List<String> lines = new ArrayList<>();
+            List<Person> result = new ArrayList<>();
+            for (long personId : ordered) {
+                Person person = find(c, sheet, personId);
+                insertHold(c, sheet, personId, from, toDate);
+                lines.add(Audit.change("PERSON_HELD", sheet, user, "name=" + person.name(), "from=" + from));
+                lines.addAll(Rollup.lines(c, sheet, user, before));
+                before = Rollup.now(c, sheet);
+                result.add(find(c, sheet, personId));
+            }
+            Audit.recordAndCommit(c, lines);
+            return result;
+        });
+        ctx.json(new BulkHoldResult(held.size(), held));
     }
 
     /**

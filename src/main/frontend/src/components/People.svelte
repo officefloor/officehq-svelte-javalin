@@ -215,6 +215,13 @@
   let bulkRetired = $state<number | null>(null);
   let bulkRetireError = $state('');
   let bulkRetiring = $state(false);
+  // The from- and to-dates (blank from: the sheet's today; blank to: open-ended) to hold the ticked
+  // people with; the last bulk hold's count, cleared while the next one runs.
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  let bulkHeld = $state<number | null>(null);
+  let bulkHoldError = $state('');
+  let bulkHolding = $state(false);
   // Retired people are kept (their settled and statement-bound claims count in every total; their other open
   // ones too until their retirement date is reached) but listed only when asked for.
   const shownPeople = $derived(showRetired ? people : people.filter((p) => p.retiredFrom === null));
@@ -1071,6 +1078,40 @@
     }
   }
 
+  // Holds every ticked person from the chosen date to the chosen one; the server holds them in list
+  // order, each as the row's hold would, and refuses the whole change if it cannot.
+  async function bulkHold(): Promise<void> {
+    if (bulkHolding) return;
+    bulkHeld = null;
+    bulkHoldError = '';
+    const from = bulkHoldFrom.trim();
+    const to = bulkHoldTo.trim();
+    if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      bulkHoldError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    const ids = shownPeople.filter((p) => selectedPeople[p.id]).map((p) => p.id);
+    // Holding a person is the next action on their row: an error left there is gone.
+    for (const id of ids) delete personErrors[id];
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-hold`;
+    const sheetPath = base;
+    bulkHolding = true;
+    try {
+      const result = await postJson<{ held: number; people: Person[] }>(path, { ids, from, to });
+      if (sheetPath !== base) return;
+      const byId = new Map(result.people.map((p) => [p.id, p]));
+      people = people.map((p) => byId.get(p.id) ?? p);
+      selectedPeople = {};
+      bulkHoldFrom = '';
+      bulkHoldTo = '';
+      bulkHeld = result.held;
+    } catch {
+      if (sheetPath === base) bulkHoldError = 'The people could not be held.';
+    } finally {
+      bulkHolding = false;
+    }
+  }
+
   async function quickAdd(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (quickSaving) return; // a second submit before the first has answered
@@ -1673,6 +1714,10 @@
     bulkRetireFrom = '';
     bulkRetired = null;
     bulkRetireError = '';
+    bulkHoldFrom = '';
+    bulkHoldTo = '';
+    bulkHeld = null;
+    bulkHoldError = '';
     resetForm();
     Promise.all([getJson<Person[]>(path), getJson<Claim[]>(claimsPath), getJson<Rate[]>(ratesPath), getJson<Period[]>(periodsPath), getJson<Patron[]>(patronsPath), getJson<number[]>(watchesPath), getJson<string[]>(tagsPath), getJson<{ lastBatch: number }>(batchPath), getJson<Alias[]>(aliasesPath), getJson<Plan[]>(plansPath)])
       .then(([list, claimList, rateRows, periodRows, patronRows, watchIds, tagList, batch, aliasRows, planRows]) => {
@@ -2011,6 +2056,13 @@
     <button type="button" data-testid="bulk-retire" onclick={bulkRetire} disabled={bulkRetiring}>Retire selected people</button>
     {#if bulkRetired !== null}<span>Retired <strong data-testid="bulk-retired">{bulkRetired}</strong></span>{/if}
     {#if bulkRetireError}<p data-testid="person-error">{bulkRetireError}</p>{/if}
+    <input data-testid="bulk-hold-from" placeholder="yyyy-mm-dd (empty: today)" aria-label="Hold from"
+      bind:value={bulkHoldFrom} oninput={() => (bulkHoldError = '')} />
+    <input data-testid="bulk-hold-to" placeholder="yyyy-mm-dd (empty: open-ended)" aria-label="Hold to"
+      bind:value={bulkHoldTo} oninput={() => (bulkHoldError = '')} />
+    <button type="button" data-testid="bulk-hold" onclick={bulkHold} disabled={bulkHolding}>Hold selected people</button>
+    {#if bulkHeld !== null}<span>Held <strong data-testid="bulk-held">{bulkHeld}</strong></span>{/if}
+    {#if bulkHoldError}<p data-testid="person-error">{bulkHoldError}</p>{/if}
   </div>
 
   <label>Sort by
@@ -2038,7 +2090,7 @@
       {#each listedPeople as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
-            bind:checked={selectedPeople[person.id]} onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
+            bind:checked={selectedPeople[person.id]} onchange={() => { bulkGradeError = ''; bulkRetireError = ''; bulkHoldError = ''; }} /></td>
           <td data-testid="person-name" style="white-space: pre">{shownName(person)}</td>
           {#if columnShown('aliases')}<td data-testid="person-aliases">{(aliasesByPerson.get(person.id) ?? []).join(', ')}</td>{/if}
           <td data-testid="person-clashing">{person.clashing ? 'yes' : 'no'}</td>
