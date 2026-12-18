@@ -49,15 +49,15 @@ export function periodOf(periods: Period[], date: string): Period | undefined {
   return periods.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A period's due-total in cents: for a closed period, the total fixed when it was closed; else the due figures of the counting claims dated in it (a claim with
+/** A period's due-total in cents: for a closed period, the total fixed when it was closed; else the due figures (live ones at least the floor) of the counting claims dated in it (a claim with
  *  no figure adds nothing). */
-export function periodDueCents(period: Period, people: Person[], rates: Rates): number {
+export function periodDueCents(period: Period, people: Person[], rates: Rates, floorCents: number): number {
   if (period.closedTotal !== null) return cents(period.closedTotal);
   let sum = 0;
   for (const p of people) {
     for (const c of liveClaims(p)) {
       if (!counts(c) || c.date < period.from || c.date > period.to) continue;
-      sum += claimDueCents(c, rates, p.grade) ?? 0;
+      sum += claimDueCents(c, rates, p.grade, floorCents) ?? 0;
     }
   }
   return sum;

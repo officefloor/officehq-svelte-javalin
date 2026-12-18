@@ -320,7 +320,7 @@ public final class ClaimController {
     /**
      * Fixes a claim's due as it is now: its amount times its person's grade's rate in force on the
      * claim's date (the one with the latest from-date on or before it), divided by 100,
-     * rounded half to even to the cent. With no rate for the grade nothing is fixed and null is answered.
+     * rounded half to even to the cent, at least the sheet's floor. With no rate for the grade nothing is fixed and null is answered.
      * A claim bound by its person's last statement fixes the figure it was bound to instead.
      */
     private static BigDecimal fixDue(Connection c, String sheet, long claimId) throws SQLException {
@@ -373,7 +373,8 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such claim");
                 }
-                return rs.getBoolean(3) ? rs.getBigDecimal(4) : due(rs.getBigDecimal(1), rs.getBigDecimal(2));
+                return rs.getBoolean(3) ? rs.getBigDecimal(4)
+                        : liveDue(rs.getBigDecimal(1), rs.getBigDecimal(2), SettingsController.floor(c, sheet));
             }
         }
     }
@@ -381,6 +382,12 @@ public final class ClaimController {
     /** An amount times a rate percent, divided by 100, rounded half to even to the cent; null with no rate. */
     static BigDecimal due(BigDecimal amount, BigDecimal pct) {
         return pct == null ? null : amount.multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+    }
+
+    /** A claim's live due: its due (see {@link #due}), at least the sheet's floor; null with no rate. */
+    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor) {
+        BigDecimal due = due(amount, pct);
+        return due == null || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
     private static void setNumber(Connection c, String sheet, long claimId, Long number) throws SQLException {

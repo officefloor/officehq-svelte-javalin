@@ -2,12 +2,14 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, claimedCents, money, type Claim } from '../api/claims';
+  import { AMOUNT, cents, claimedCents, money, type Claim } from '../api/claims';
   import { dueText, listRates, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import { listPeriods, type Period } from '../api/periods';
+  import { getSettings, type Settings } from '../api/settings';
+  import { floor } from '../state/floor.svelte';
 
   const sheet = session.sheet;
 
@@ -20,7 +22,7 @@
   /** A person's due-total in cents: the sum of their counting claims' due figures; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDue(p: Person): number | null {
-    return personDueCents(liveClaims(p), rates, p.grade, session.today);
+    return personDueCents(liveClaims(p), rates, p.grade, session.today, floor.cents);
   }
 
   // The sheet's due-total skips anyone whose grade has no rate.
@@ -121,7 +123,9 @@
 
   async function load(): Promise<void> {
     try {
-      [people, rates, periods] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet)]);
+      let settings: Settings;
+      [people, rates, periods, settings] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet)]);
+      floor.cents = cents(settings.floor);
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';

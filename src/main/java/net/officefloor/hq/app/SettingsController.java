@@ -15,13 +15,15 @@ import java.util.regex.Pattern;
 
 /**
  * A sheet's settings: the role of each user name (clerk, the default for any name, or steward) and
- * the clerk limit (the highest due a clerk may settle, two decimals; none when blank).
+ * the clerk limit (the highest due a clerk may settle, two decimals; none when blank) and the floor
+ * (the least a claim's live due can be, two decimals; 1.00 to start with, and when saved blank).
  */
 public final class SettingsController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     private SettingsController() {
@@ -31,16 +33,22 @@ public final class SettingsController {
     public record Role(String user, String role) {
     }
 
-    /** The sheet's settings as the front end sees them; the clerk limit is null when there is none. */
-    public record Settings(String clerkLimit, List<Role> roles) {
+    /**
+     * The sheet's settings as the front end sees them; the clerk limit is null when there is none.
+     * The floor has two decimals.
+     */
+    public record Settings(String clerkLimit, String floor, List<Role> roles) {
     }
 
     /** The request body of a role set. */
     public record RoleBody(String user, String role) {
     }
 
-    /** The request body of a settings save; a blank or missing clerk limit means no limit. */
-    public record SettingsBody(String clerkLimit) {
+    /**
+     * The request body of a settings save. A missing key leaves that setting as it is; a blank clerk
+     * limit means no limit, and a blank floor the default 1.00.
+     */
+    public record SettingsBody(String clerkLimit, String floor) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -88,31 +96,29 @@ public final class SettingsController {
         }
     }
 
-    /** POST /api/sheets/{id}/settings — save the sheet's clerk limit. */
+    /** POST /api/sheets/{id}/settings — save the settings the body has: the clerk limit, the floor. */
     public static void save(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
-        String raw = body == null || body.clerkLimit() == null ? "" : body.clerkLimit().trim();
-        BigDecimal limit = null;
-        if (!raw.isEmpty()) {
-            if (!LIMIT.matcher(raw).matches()) {
-                throw new BadRequestResponse("the clerk limit must be an amount of 0.00 or more, with up to two decimals");
-            }
-            limit = new BigDecimal(raw).setScale(2);
-        }
+        boolean setLimit = body != null && body.clerkLimit() != null;
+        boolean setFloor = body != null && body.floor() != null;
+        BigDecimal limit = setLimit ? amount(body.clerkLimit(), null, "clerk limit") : null;
+        BigDecimal floor = setFloor ? amount(body.floor(), DEFAULT_FLOOR, "floor") : null;
         try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.today(c, sheet); // refuses a sheet that was never loaded
             c.setAutoCommit(false);
             try {
-                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET clerk_limit = ? WHERE id = ?")) {
-                    ps.setBigDecimal(1, limit);
-                    ps.setString(2, sheet);
-                    if (ps.executeUpdate() == 0) {
-                        throw new NotFoundResponse("no such sheet");
-                    }
+                if (setLimit) {
+                    update(c, sheet, "clerk_limit", limit);
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=clerk-limit value="
+                            + (limit == null ? "" : limit.toPlainString()));
                 }
-                Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=clerk-limit value="
-                        + (limit == null ? "" : limit.toPlainString()));
+                if (setFloor) {
+                    update(c, sheet, "floor", floor);
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=floor value="
+                            + floor.toPlainString());
+                }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -121,6 +127,28 @@ public final class SettingsController {
                 c.setAutoCommit(true);
             }
             ctx.json(settings(c, sheet));
+        }
+    }
+
+    /** A typed amount of 0.00 or more with up to two decimals, at scale 2; blank answers the fallback. */
+    private static BigDecimal amount(String typed, BigDecimal blank, String what) {
+        String raw = typed.trim();
+        if (raw.isEmpty()) {
+            return blank;
+        }
+        if (!LIMIT.matcher(raw).matches()) {
+            throw new BadRequestResponse("the " + what + " must be an amount of 0.00 or more, with up to two decimals");
+        }
+        return new BigDecimal(raw).setScale(2);
+    }
+
+    private static void update(Connection c, String sheet, String column, BigDecimal value) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
+            ps.setBigDecimal(1, value);
+            ps.setString(2, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("no such sheet");
+            }
         }
     }
 
@@ -146,6 +174,16 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's floor: the least a claim's live due can be (1.00 for a sheet never loaded). */
+    static BigDecimal floor(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT floor FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1).setScale(2) : DEFAULT_FLOOR;
+            }
+        }
+    }
+
     private static Settings settings(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -158,6 +196,7 @@ public final class SettingsController {
                 }
             }
         }
-        return new Settings(limit == null ? null : limit.setScale(2).toPlainString(), roles);
+        return new Settings(limit == null ? null : limit.setScale(2).toPlainString(),
+                floor(c, sheet).toPlainString(), roles);
     }
 }

@@ -1,12 +1,18 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
-  import { LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings } from '../api/settings';
+  import { floor } from '../state/floor.svelte';
+  import { cents } from '../api/claims';
+  import { LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, roles: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', roles: [] });
 
+  // Each field shows the setting in force; only the fields typed in since are saved.
   let clerkLimit = $state('');
+  let clerkLimitTyped = $state(false);
+  let floorValue = $state('');
+  let floorTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -15,23 +21,38 @@
   let roleError = $state('');
   let savingRole = $state(false);
 
+  /** Show the settings in force, in the fields as well. */
+  function show(s: Settings): void {
+    settings = s;
+    floor.cents = cents(s.floor);
+    clerkLimit = s.clerkLimit ?? '';
+    clerkLimitTyped = false;
+    floorValue = s.floor;
+    floorTyped = false;
+  }
+
   $effect(() => {
-    getSettings(sheet).then((s) => (settings = s)).catch(() => (settingsError = 'Could not load the settings.'));
+    getSettings(sheet).then(show).catch(() => (settingsError = 'Could not load the settings.'));
   });
 
   async function submitSettings(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (savingSettings) return;
     settingsError = '';
-    const wanted = clerkLimit.trim();
-    if (wanted && !LIMIT.test(wanted)) {
+    const change: SettingsChange = {};
+    if (clerkLimitTyped) change.clerkLimit = clerkLimit.trim();
+    if (floorTyped) change.floor = floorValue.trim();
+    if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
       settingsError = 'Type the clerk limit as an amount of 0.00 or more, with up to two decimals, or leave it blank.';
+      return;
+    }
+    if (change.floor && !LIMIT.test(change.floor)) {
+      settingsError = 'Type the floor as an amount of 0.00 or more, with up to two decimals, or leave it blank for 1.00.';
       return;
     }
     savingSettings = true;
     try {
-      settings = await saveSettings(sheet, wanted);
-      clerkLimit = '';
+      show(await saveSettings(sheet, change));
     } catch {
       settingsError = 'Could not save the settings.';
     } finally {
@@ -72,7 +93,12 @@
     <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
     <label>
       Clerk limit (blank: no limit)
-      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={clerkLimit} />
+      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={clerkLimit} oninput={() => (clerkLimitTyped = true)} />
+    </label>
+    <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
+    <label>
+      Floor: the least a claim's live due can be (blank: 1.00)
+      <input data-testid="setting-floor" inputmode="decimal" bind:value={floorValue} oninput={() => (floorTyped = true)} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}

@@ -10,9 +10,11 @@ export interface RoleRow {
   role: Role;
 }
 
-/** A sheet's settings: its clerk limit (two decimals; null for none) and the roles given to names. */
+/** A sheet's settings: its clerk limit (two decimals; null for none), its floor (two decimals: the
+ *  least a claim's live due can be) and the roles given to names. */
 export interface Settings {
   clerkLimit: string | null;
+  floor: string;
   roles: RoleRow[];
 }
 
@@ -27,9 +29,17 @@ export function getSettings(sheet: string): Promise<Settings> {
   return getJson<Settings>(`${base(sheet)}/settings`);
 }
 
-/** Save the clerk limit (blank: no limit); answers the settings as they now are. */
-export function saveSettings(sheet: string, clerkLimit: string): Promise<Settings> {
-  return postJson<Settings>(`${base(sheet)}/settings`, { clerkLimit });
+/** The settings a save changes; a key left out stays as it is. */
+export interface SettingsChange {
+  /** Blank: no limit. */
+  clerkLimit?: string;
+  /** Blank: the default 1.00. */
+  floor?: string;
+}
+
+/** Save the settings in the change; answers the settings as they now are. */
+export function saveSettings(sheet: string, change: SettingsChange): Promise<Settings> {
+  return postJson<Settings>(`${base(sheet)}/settings`, change);
 }
 
 /** Give a user name a role; answers the settings as they now are. */

@@ -56,6 +56,7 @@ public final class StatementController {
                     }
                 }
                 List<Rate> rates = rates(c, sheet, grade);
+                BigDecimal floor = SettingsController.floor(c, sheet);
                 long total = 0; // in cents
                 boolean kept = false;
                 int count = 0;
@@ -68,7 +69,7 @@ public final class StatementController {
                         BigDecimal figure = null;
                         if (counts) {
                             count++;
-                            figure = figure(claim, rates);
+                            figure = figure(claim, rates, floor);
                             if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
                                 kept = true;
                             }
@@ -165,14 +166,17 @@ public final class StatementController {
         return best == null ? null : best.pct();
     }
 
-    /** The figure a claim has now: its settled due, else its bound figure, else its live due (null: n/a). */
-    static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates) {
+    /**
+     * The figure a claim has now: its settled due, else its bound figure, else its live due, at least
+     * the sheet's floor (null: n/a).
+     */
+    static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates, BigDecimal floor) {
         if (claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
         if (claim.stated()) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        return ClaimController.due(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())));
+        return ClaimController.liveDue(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())), floor);
     }
 }

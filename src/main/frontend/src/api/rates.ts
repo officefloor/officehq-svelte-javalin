@@ -64,23 +64,24 @@ export function dueText(c: number | null): string {
 
 /** A claim's due in cents: the figure fixed when it was settled, or else the figure its person's
  *  last statement bound it to, or else (live) its amount times its person's grade's rate in force on
- *  its date; null when it has none. */
-export function claimDueCents(c: Claim, rates: Rates, grade: Grade): number | null {
+ *  its date, at least the sheet's floor (in cents); null when it has none. */
+export function claimDueCents(c: Claim, rates: Rates, grade: Grade, floorCents: number): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
-  return dueCents(cents(c.amount), rateOn(rates, grade, c.date));
+  const due = dueCents(cents(c.amount), rateOn(rates, grade, c.date));
+  return due === null ? null : Math.max(due, floorCents);
 }
 
 /** A person's due-total in cents: the sum of the due figures of their claims that count (0 with
  *  none). Null (n/a) when their grade has no rate on `today`, unless a counting claim keeps a
  *  settled or stated figure: then it is the sum of the figures there are. */
-export function personDueCents(claims: Claim[], rates: Rates, grade: Grade, today: string): number | null {
+export function personDueCents(claims: Claim[], rates: Rates, grade: Grade, today: string, floorCents: number): number | null {
   let sum = 0;
   let settled = false;
   for (const c of claims) {
     if (!counts(c)) continue;
     if (c.settledDue !== null || (c.stated && c.statedDue !== null)) settled = true;
-    sum += claimDueCents(c, rates, grade) ?? 0;
+    sum += claimDueCents(c, rates, grade, floorCents) ?? 0;
   }
   if (!settled && rateOn(rates, grade, today) === undefined) return null;
   return sum;

@@ -103,6 +103,7 @@ public final class Rollup {
                 today = rs.getDate(1).toLocalDate();
             }
         }
+        BigDecimal floor = SettingsController.floor(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -122,7 +123,7 @@ public final class Rollup {
                         if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
                             kept = true;
                         }
-                        BigDecimal figure = StatementController.figure(claim, rates);
+                        BigDecimal figure = StatementController.figure(claim, rates, floor);
                         if (figure != null) {
                             due += toCents(figure);
                         }
