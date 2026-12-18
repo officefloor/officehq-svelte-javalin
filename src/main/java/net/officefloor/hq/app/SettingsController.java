@@ -1150,8 +1150,11 @@ public final class SettingsController {
         return n;
     }
 
-    /** A policy version as listed: its number, from-date ("" for none), setting, value ("" for blank) and claim count. */
-    public record PolicyVersion(int version, String from, String key, String value, int claims) {
+    /**
+     * A policy version as listed: its number, from-date ("" for none), setting, value ("" for blank), claim count,
+     * and the due of its claims that count (see {@link PersonController#countsClaimed}), added up.
+     */
+    public record PolicyVersion(int version, String from, String key, String value, int claims, String dueTotal) {
     }
 
     /**
@@ -1164,12 +1167,27 @@ public final class SettingsController {
         try (Connection c = Database.read(ctx, sheet)) {
             List<LocalDate> froms = policyFroms(c, sheet);
             int[] counts = new int[froms.size() + 1];
-            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
+            BigDecimal[] dues = new BigDecimal[froms.size() + 1];
+            java.util.Arrays.fill(dues, BigDecimal.ZERO.setScale(2));
+            List<long[]> counting = new ArrayList<>(); // claim id, policy version
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT c.claim_date, c.id, CASE WHEN " + PersonController.countsClaimed("c")
+                            + " THEN TRUE ELSE FALSE END FROM claim c WHERE c.sheet_id = ?")) {
                 ps.setString(1, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        counts[policyOn(froms, rs.getDate(1).toLocalDate())]++;
+                        int on = policyOn(froms, rs.getDate(1).toLocalDate());
+                        counts[on]++;
+                        if (rs.getBoolean(3)) {
+                            counting.add(new long[] {rs.getLong(2), on});
+                        }
                     }
+                }
+            }
+            for (long[] claim : counting) {
+                String due = Rollup.claimDue(c, sheet, claim[0]);
+                if (!"n/a".equals(due)) {
+                    dues[(int) claim[1]] = dues[(int) claim[1]].add(new BigDecimal(due));
                 }
             }
             List<PolicyVersion> versions = new ArrayList<>();
@@ -1183,7 +1201,8 @@ public final class SettingsController {
                         String value = rs.getString(4);
                         versions.add(new PolicyVersion(version, from == null ? "" : from.toLocalDate().toString(),
                                 rs.getString(3), value == null ? "" : value,
-                                version < counts.length ? counts[version] : 0));
+                                version < counts.length ? counts[version] : 0,
+                                ClaimController.money(version < dues.length ? dues[version] : BigDecimal.ZERO)));
                     }
                 }
             }
