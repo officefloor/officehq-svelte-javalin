@@ -1,0 +1,123 @@
+diff --git a/src/main/frontend/src/components/PolicyVersions.svelte b/src/main/frontend/src/components/PolicyVersions.svelte
+index db07a046..e1ead188 100644
+--- a/src/main/frontend/src/components/PolicyVersions.svelte
++++ b/src/main/frontend/src/components/PolicyVersions.svelte
+@@ -1,12 +1,15 @@
+ <script lang="ts">
+   import { getJson } from '../api/http';
++  import { csvValue, downloadCsv } from '../csv';
+ 
+   // The sheet's policy versions, oldest first: each version's number, its from-date ('start' for
+   // none: it counts always), the setting it saved and how many claims it is the policy version of.
+-  // Read fresh from the store each time Show is pressed; `loaded` changes on every sheet load.
++  // The export downloads them as "version,from,key,value,claims,due-total", the due-total being the
++  // due of the version's claims that count, added up.
++  // Read fresh from the store each time Show (or Export) is pressed; `loaded` changes on every sheet load.
+   let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
+ 
+-  type PolicyVersion = { version: number; from: string; key: string; value: string; claims: number };
++  type PolicyVersion = { version: number; from: string; key: string; value: string; claims: number; dueTotal: string };
+ 
+   let versions = $state<PolicyVersion[] | null>(null);
+   let error = $state('');
+@@ -18,8 +21,31 @@
+     void loaded;
+     versions = null;
+     error = '';
++    exportError = '';
+   });
+ 
++  let exporting = $state(false);
++  let exportError = $state('');
++
++  async function exportPolicy(): Promise<void> {
++    if (exporting) return;
++    const id = sheetId;
++    exportError = '';
++    exporting = true;
++    try {
++      const list = await getJson<PolicyVersion[]>(`/api/sheets/${encodeURIComponent(id)}/policy-versions`);
++      const lines = ['version,from,key,value,claims,due-total'];
++      for (const v of list) {
++        lines.push([String(v.version), v.from, v.key, v.value, String(v.claims), v.dueTotal].map(csvValue).join(','));
++      }
++      downloadCsv(lines, `policy-${id}.csv`);
++    } catch {
++      if (id === sheetId) exportError = 'The policy versions could not be exported.';
++    } finally {
++      exporting = false;
++    }
++  }
++
+   async function show(): Promise<void> {
+     const path = base;
+     error = '';
+@@ -35,6 +61,8 @@
+ <section data-testid="policy-versions">
+   <h3>Policy versions</h3>
+   <button type="button" data-testid="policy-show" onclick={show}>Show policy versions</button>
++  <button type="button" data-testid="export-policy" onclick={exportPolicy} disabled={exporting}>Export policy CSV</button>
++  {#if exportError}<p data-testid="export-policy-error">{exportError}</p>{/if}
+   {#if error}<p data-testid="policy-error">{error}</p>{/if}
+   {#if versions}
+     <ul>
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 3ef7382b..a5118e2b 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -1150,8 +1150,11 @@ public final class SettingsController {
+         return n;
+     }
+ 
+-    /** A policy version as listed: its number, from-date ("" for none), setting, value ("" for blank) and claim count. */
+-    public record PolicyVersion(int version, String from, String key, String value, int claims) {
++    /**
++     * A policy version as listed: its number, from-date ("" for none), setting, value ("" for blank), claim count,
++     * and the due of its claims that count (see {@link PersonController#countsClaimed}), added up.
++     */
++    public record PolicyVersion(int version, String from, String key, String value, int claims, String dueTotal) {
+     }
+ 
+     /**
+@@ -1164,14 +1167,29 @@ public final class SettingsController {
+         try (Connection c = Database.read(ctx, sheet)) {
+             List<LocalDate> froms = policyFroms(c, sheet);
+             int[] counts = new int[froms.size() + 1];
+-            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
++            BigDecimal[] dues = new BigDecimal[froms.size() + 1];
++            java.util.Arrays.fill(dues, BigDecimal.ZERO.setScale(2));
++            List<long[]> counting = new ArrayList<>(); // claim id, policy version
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT c.claim_date, c.id, CASE WHEN " + PersonController.countsClaimed("c")
++                            + " THEN TRUE ELSE FALSE END FROM claim c WHERE c.sheet_id = ?")) {
+                 ps.setString(1, sheet);
+                 try (ResultSet rs = ps.executeQuery()) {
+                     while (rs.next()) {
+-                        counts[policyOn(froms, rs.getDate(1).toLocalDate())]++;
++                        int on = policyOn(froms, rs.getDate(1).toLocalDate());
++                        counts[on]++;
++                        if (rs.getBoolean(3)) {
++                            counting.add(new long[] {rs.getLong(2), on});
++                        }
+                     }
+                 }
+             }
++            for (long[] claim : counting) {
++                String due = Rollup.claimDue(c, sheet, claim[0]);
++                if (!"n/a".equals(due)) {
++                    dues[(int) claim[1]] = dues[(int) claim[1]].add(new BigDecimal(due));
++                }
++            }
+             List<PolicyVersion> versions = new ArrayList<>();
+             try (PreparedStatement ps = c.prepareStatement(
+                     "SELECT version, from_date, setting_key, setting FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+@@ -1183,7 +1201,8 @@ public final class SettingsController {
+                         String value = rs.getString(4);
+                         versions.add(new PolicyVersion(version, from == null ? "" : from.toLocalDate().toString(),
+                                 rs.getString(3), value == null ? "" : value,
+-                                version < counts.length ? counts[version] : 0));
++                                version < counts.length ? counts[version] : 0,
++                                ClaimController.money(version < dues.length ? dues[version] : BigDecimal.ZERO)));
+                     }
+                 }
+             }
