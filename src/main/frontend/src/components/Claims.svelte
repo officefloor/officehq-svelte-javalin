@@ -4,7 +4,7 @@
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW'; // REVIEW: opened above the review threshold, awaiting a steward's review; counted nowhere // DELETED: a deleted draft, counted nowhere
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
-    number: string | null; // given when opened ("7", or "P2-1"/"X-1" while period numbering is on); none for a draft
+    number: string | null; // given when settled or approved ("FY2026-1", or "P2-1"/"X-1" while period numbering is on); none before
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
     openedBy: string | null; // the user who opened it; none for a draft; a voided claim keeps it
     stated: boolean; // bound to a figure by its person's last statement
