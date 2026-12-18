@@ -17,8 +17,9 @@ import java.util.Set;
 
 /**
  * The sheet's holidays. A claim's due-by, when fixed at creation, counts its terms in business days,
- * skipping weekends and the holidays on the sheet then (see {@link #businessDaysAfter}); a holiday added
- * later leaves existing due-by dates as they are.
+ * skipping weekends and the holidays on the sheet then (see {@link #businessDaysAfter}). Adding a holiday
+ * re-fixes the due-by of every claim not SETTLED or VOID whose due-by is on or after it: worked out again
+ * from the claim's date, with the terms it was fixed with, over the holidays now on the sheet.
  */
 public final class HolidayController {
 
@@ -66,6 +67,7 @@ public final class HolidayController {
                     ps.setDate(2, Date.valueOf(date));
                     ps.executeUpdate();
                 }
+                redate(c, sheet, date);
                 Audit.record("HOLIDAY_ADDED sheet=" + sheet + " by=" + user + " date=" + date);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -75,6 +77,33 @@ public final class HolidayController {
                 c.setAutoCommit(true);
             }
             ctx.json(holidays(c, sheet));
+        }
+    }
+
+    /** Re-fixes the due-by of each claim not SETTLED or VOID whose due-by is on or after the holiday. */
+    private static void redate(Connection c, String sheet, LocalDate holiday) throws SQLException {
+        Set<LocalDate> days = dates(c, sheet);
+        record Due(long id, LocalDate date, int terms) {
+        }
+        List<Due> dues = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, claim_date, terms FROM claim WHERE sheet_id = ? AND due_by >= ? "
+                        + "AND status NOT IN ('SETTLED', 'VOID') FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(holiday));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    dues.add(new Due(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3)));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?")) {
+            for (Due due : dues) {
+                ps.setDate(1, Date.valueOf(businessDaysAfter(days, due.date(), due.terms())));
+                ps.setLong(2, due.id());
+                ps.addBatch();
+            }
+            ps.executeBatch();
         }
     }
 

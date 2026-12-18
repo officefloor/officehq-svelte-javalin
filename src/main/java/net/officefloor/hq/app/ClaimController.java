@@ -41,7 +41,7 @@ public final class ClaimController {
      * Stated is whether the person's last statement bound the claim; the stated due is the figure it
      * was bound to (null when it had none, or when it is not bound). A correction's corrects date is
      * the date of the claim it corrects (null for any other claim): it rounds by that date. The due-by
-     * was fixed when the claim was created (see {@link #dueByFor}). The log is the claim's status log,
+     * was fixed when the claim was created (see {@link #termsFor}). The log is the claim's status log,
      * oldest first (see {@link #logStatus}). The deferred-until is the date an OPEN claim was deferred to
      * (null when never deferred); deferred is whether the sheet's today is still before it — a deferred
      * claim counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
@@ -99,14 +99,15 @@ public final class ClaimController {
             LocalDate date = date(body, SettingsController.entryDay(c, sheet));
             String personName = requirePerson(c, sheet, personId);
             PersonController.requireNotRetiredOn(c, sheet, personId, date);
-            LocalDate dueBy = dueByFor(c, sheet, personId, date);
+            int terms = termsFor(c, sheet, personId, date);
+            LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
             PeriodController.requireOpenOn(c, sheet, dueBy);
             String corrects = requireCorrects(c, sheet, personId, amount, body);
             String ref = ref(body);
             requireRefFree(c, sheet, ref, null);
             String tags = tags(body);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ext_ref, tags, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 boolean lateEntry = PeriodController.softClosedOn(c, sheet, dueBy);
                 ps.setString(1, sheet);
@@ -119,6 +120,7 @@ public final class ClaimController {
                 ps.setBoolean(8, lateEntry);
                 ps.setString(9, ref);
                 ps.setString(10, tags);
+                ps.setInt(11, terms);
                 executeRefUnique(ps);
                 recordTags(c, sheet, tags);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -189,11 +191,12 @@ public final class ClaimController {
                     }
                     String personName = requirePerson(c, sheet, personId);
                     PersonController.requireNotRetiredOn(c, sheet, personId, date);
-                    LocalDate dueBy = dueByFor(c, sheet, personId, date);
+                    int terms = termsFor(c, sheet, personId, date);
+                    LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
                     PeriodController.requireOpenOn(c, sheet, dueBy);
                     boolean lateEntry = PeriodController.softClosedOn(c, sheet, dueBy);
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setLong(2, personId);
@@ -202,6 +205,7 @@ public final class ClaimController {
                         ps.setString(5, "");
                         ps.setDate(6, Date.valueOf(dueBy));
                         ps.setBoolean(7, lateEntry);
+                        ps.setInt(8, terms);
                         ps.executeUpdate();
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
@@ -237,7 +241,7 @@ public final class ClaimController {
 
     /** One checked line of a paste, ready to write. */
     private record PasteLine(long personId, String personName, BigDecimal amount, LocalDate date, String note,
-            LocalDate dueBy, String ref) {
+            LocalDate dueBy, int terms, String ref) {
     }
 
     /**
@@ -289,7 +293,8 @@ public final class ClaimController {
                 }
                 String personName = requirePerson(c, sheet, personId);
                 PersonController.requireNotRetiredOn(c, sheet, personId, date);
-                LocalDate dueBy = dueByFor(c, sheet, personId, date);
+                int terms = termsFor(c, sheet, personId, date);
+                LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
                 PeriodController.requireOpenOn(c, sheet, dueBy);
                 requireCorrects(c, sheet, personId, amount, claim);
                 String ref = ref(claim);
@@ -297,14 +302,14 @@ public final class ClaimController {
                 if (ref != null && !refs.add(ref.toLowerCase())) {
                     throw refTaken(ref); // a repeat within the paste itself
                 }
-                checked.add(new PasteLine(personId, personName, amount, date, note(claim), dueBy, ref));
+                checked.add(new PasteLine(personId, personName, amount, date, note(claim), dueBy, terms, ref));
             }
             c.setAutoCommit(false);
             try {
                 for (PasteLine line : checked) {
                     boolean lateEntry = PeriodController.softClosedOn(c, sheet, line.dueBy());
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ext_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, ext_ref, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setLong(2, line.personId());
@@ -314,6 +319,7 @@ public final class ClaimController {
                         ps.setDate(6, Date.valueOf(line.dueBy()));
                         ps.setBoolean(7, lateEntry);
                         ps.setString(8, line.ref());
+                        ps.setInt(9, line.terms());
                         executeRefUnique(ps);
                         try (ResultSet keys = ps.getGeneratedKeys()) {
                             keys.next();
@@ -338,16 +344,11 @@ public final class ClaimController {
     }
 
     /**
-     * The due-by a new claim of the person dated so is given: the terms-th business day after its date
-     * (see {@link HolidayController#businessDaysAfter}), its terms the first of the person's own terms,
-     * the terms of their grade in force on that date, the sheet's terms (each as in force on that date),
-     * skipping weekends and the sheet's holidays then. It is fixed from then on.
+     * A new claim's terms, in business days: the first of the person's own terms, the terms of their
+     * grade in force on its date, the sheet's terms (each as in force on that date). Its due-by is the
+     * terms-th business day after its date (see {@link HolidayController#businessDaysAfter}); the terms
+     * are kept with the claim, so the due-by is worked out again when a holiday is added.
      */
-    private static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        return HolidayController.businessDaysAfter(c, sheet, date, termsFor(c, sheet, personId, date));
-    }
-
-    /** A new claim's terms, in business days. */
     private static int termsFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer own = PersonController.terms(c, sheet, personId);
         if (own != null) {
@@ -874,12 +875,13 @@ public final class ClaimController {
                         throw new ConflictResponse("only an open claim can be split");
                     }
                 }
-                LocalDate newDueBy = dueByFor(c, sheet, before.personId(), date);
+                int newTerms = termsFor(c, sheet, before.personId(), date);
+                LocalDate newDueBy = HolidayController.businessDaysAfter(c, sheet, date, newTerms);
                 String number = nextNumber(c, sheet, newDueBy);
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, opened_by, "
-                                + "claim_number, split_from, late_entry, tags) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)",
+                                + "claim_number, split_from, late_entry, tags, terms) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, sheet);
                     ps.setLong(2, before.personId());
@@ -892,6 +894,7 @@ public final class ClaimController {
                     ps.setString(9, before.number());
                     ps.setBoolean(10, before.lateEntry()); // judged by the original claim alone
                     ps.setString(11, before.tags()); // carries the original's tags
+                    ps.setInt(12, newTerms);
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         keys.next();
