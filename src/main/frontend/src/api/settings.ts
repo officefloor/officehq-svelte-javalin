@@ -49,7 +49,7 @@ export interface Settings {
   cap: string | null;
   /** Every floor recorded, by from-date (a claim takes the one in force on its date). */
   floorDated: DatedValue[];
-  /** Every late percent recorded, by from-date (a claim takes the one in force on its date). */
+  /** Every late percent recorded, by from-date (each 30-day boundary past a due-by takes the one in force on it). */
   latePctDated: DatedValue[];
   /** Two decimals, or null for none: the proof threshold in force on the sheet's today (a claim
    *  whose due is above the one in force on its date needs a proof to be settled or approved). */

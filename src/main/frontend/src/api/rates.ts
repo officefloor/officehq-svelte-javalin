@@ -98,7 +98,7 @@ export const START_FLOOR = '1.00';
 export const START_LATE_PCT = '0.00';
 
 /** What a claim's live figures are worked out from: the sheet's today, its late
- *  percents (a claim takes the one in force on its date) and its policy date ('' for none: the
+ *  percents (each 30-day boundary past a due-by takes the one in force on it) and its policy date ('' for none: the
  *  sheet's today). */
 export interface Late {
   today: string;
@@ -113,13 +113,21 @@ export function rounding(c: Claim, late: Late): Rounding {
   return (c.correctsDate ?? c.date) < policy ? 'half-up' : 'half-even';
 }
 
-/** A claim's late charge in cents on its figure: the late percent (in force on its date) of the figure for every full 30
- *  days it is overdue, rounded by the policy date (see rounding); 0 when it is not overdue or is a correction. */
+/** A claim's late charge in cents on its figure: for each full 30 days it is overdue, the late
+ *  percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each
+ *  rounded by the policy date (see rounding), added up; 0 when it is not overdue or is a correction. */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
   if (correction(c) || !overdue(c, late.today)) return 0;
-  const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - Date.parse(`${dueBy(c)}T00:00:00Z`)) / 86_400_000);
+  const due = Date.parse(`${dueBy(c)}T00:00:00Z`);
+  const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - due) / 86_400_000);
   const periods = Math.floor(days / 30);
-  return dueCents(figureCents * periods, valueOn(late.pct, c.date, START_LATE_PCT), rounding(c, late)) ?? 0;
+  const mode = rounding(c, late);
+  let total = 0;
+  for (let k = 1; k <= periods; k++) {
+    const boundary = new Date(due + k * 30 * 86_400_000).toISOString().slice(0, 10);
+    total += dueCents(figureCents, valueOn(late.pct, boundary, START_LATE_PCT), mode) ?? 0;
+  }
+  return total;
 }
 
 /** The rate percent in force on a date for the grade a person has in force on that date. */

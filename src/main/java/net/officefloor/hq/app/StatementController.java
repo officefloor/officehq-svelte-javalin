@@ -204,7 +204,7 @@ public final class StatementController {
 
     /**
      * What a claim's live figures are worked out from: the sheet's today, its late
-     * percents (a claim takes the one in force on its date) and its policy date (the sheet's today
+     * percents (each 30-day boundary past a due-by takes the one in force on it) and its policy date (the sheet's today
      * when it has none).
      */
     record Late(LocalDate today, SettingsController.Dated pct, LocalDate policy) {
@@ -235,19 +235,24 @@ public final class StatementController {
     }
 
     /**
-     * A claim's late charge on a figure: the late percent of the figure for every full 30 days the
-     * claim is overdue (the late percent in force on the claim's date), rounded to the cent by the policy date (see {@link #rounding}); zero when it is not overdue, has no figure
-     * or is a correction.
+     * A claim's late charge on a figure: for each full 30 days the claim is overdue, the late percent
+     * in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded
+     * to the cent by the policy date (see {@link #rounding}), added up; a boundary whose percent is
+     * 0.00 adds nothing. Zero when it is not overdue, has no figure or is a correction.
      */
     static BigDecimal lateCharge(ClaimController.Claim claim, BigDecimal figure, Late late) {
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
         if (figure == null || claim.correction() || !overdue(claim, late)) {
-            return BigDecimal.ZERO.setScale(2);
+            return total;
         }
-        long days = java.time.temporal.ChronoUnit.DAYS.between(
-                LocalDate.parse(claim.dueBy()), late.today());
-        long periods = days / 30;
-        return figure.multiply(late.pct().on(LocalDate.parse(claim.date()))).multiply(BigDecimal.valueOf(periods))
-                .divide(BigDecimal.valueOf(100), 2, rounding(claim, late));
+        LocalDate dueBy = LocalDate.parse(claim.dueBy());
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
+        java.math.RoundingMode mode = rounding(claim, late);
+        for (long k = 1; k <= periods; k++) {
+            BigDecimal pct = late.pct().on(dueBy.plusDays(30 * k));
+            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
+        }
+        return total;
     }
 
     /** A claim's due now: its figure (see {@link #figure}) with its late charge on top; null: n/a. */
