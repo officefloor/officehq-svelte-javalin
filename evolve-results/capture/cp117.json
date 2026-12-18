@@ -1,0 +1,64 @@
+{
+  "checkpoint": 117,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp117_list-positions",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople have a position in the list. Up and down buttons on the row swap the person with the one\nabove or below (PERSON_MOVED name=<name> position=<new position, counting from 1>); the top row\ncannot move up nor the bottom row down (refused with an error on the row). The list, the rollup lines\nand every action that works in list order follow the positions. New people go to the end.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0d70f77d6c436ee57b511502ca8f3f0c084d3f3c",
+  "reset_sha": "",
+  "preagent_sha": "20160b88d5cbbec6786a161ecceddde09dd96fc3",
+  "prev_sha": "20160b88d5cbbec6786a161ecceddde09dd96fc3",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2355788000000003,
+    "input_tokens": 12,
+    "output_tokens": 2155,
+    "cache_read_tokens": 431389,
+    "cache_creation_tokens": 4444,
+    "num_turns": 5,
+    "duration_ms": 219231,
+    "duration_api_ms": 157136,
+    "model": "claude-opus-5-5",
+    "session_id": "df0dee6a-25c6-4464-840b-4bda17f26267",
+    "stop_reason": "success",
+    "result_text": "People now have a position in the list, and each row has up and down buttons that swap the person with their neighbour. All 4 tests in `bin/e2e` pass.\n\n- **Stored data:** a new migration, `V70__person_list_order.sql`, gives each person a `list_order` value. A new person gets the next value from a sequence, so they go to the end.\n- **Server:** the new endpoint is `POST /api/sheets/{id}/people/{personId}/move`, which takes `{direction: \"up\"|\"down\"}`. It swaps the two people's positions in one transaction and writes `PERSON_MOVED \u2026 name=<name> position=<n>`, counting from 1. Moving the top row up or the bottom row down is refused with a 422, and nothing is written. It's registered like the other person changes, so the existing checks for viewers, archived sheets and as-of views apply to it too.\n- **What follows the positions:** the people list, the ROLLUP audit lines, per-period totals, and the bulk actions (open, settle, reassign, grade), which take people in list order. So bulk-opened claims are now numbered in list order. CSV export follows too, since it uses the list as loaded.\n- **Front end:** the buttons are `person-move-up` and `person-move-down` in `People.svelte`. A refusal shows the row's `person-error`, and after a move the list re-renders in the new order.\n\n**Extra fix:** in the first run, a refused move left its error showing on the row. The bulk-grade step then read that leftover `person-error` as its own refusal and failed. The row's error now clears when one of its claims changes, when its checkbox is ticked or unticked, or when bulk grade is applied, as AGENTS.md requires.\n\n**Decision for you:** a move swaps with the next person in the stored list, even when that person is retired and hidden. With \"show retired\" off, such a move changes nothing you can see. If you'd rather it swap with the next visible person, that's a small change; I haven't made it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2355788000000003,
+        "num_turns": 5,
+        "duration_ms": 219231,
+        "duration_api_ms": 157136,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp117.agent.jsonl",
+  "agent_diff_file": "cp117.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
