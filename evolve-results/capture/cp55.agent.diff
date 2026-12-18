@@ -1,0 +1,379 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 95a2c490..8c044242 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -57,6 +57,9 @@ export interface Settings {
+   /** The roles that may take each action, comma separated, by action; an action left out keeps
+    *  the standing rule (see STANDING). Not dated. */
+   permissions: Partial<Record<PermAction, string>>;
++  /** A whole number of days, or null for off: when the sheet's today is changed, every open period
++   *  whose to-date plus them is before the new today is closed. Not dated. */
++  graceDays: number | null;
+ }
+ 
+ /** An amount of 0.00 or more with up to two decimals. */
+@@ -104,6 +107,8 @@ export interface SettingsChange {
+   proofThresholdFrom?: string;
+   /** The roles that may take an action, comma separated; blank: the standing rule. Not dated. */
+   permissions?: Partial<Record<PermAction, string>>;
++  /** A whole number of days; blank: off. Not dated. */
++  graceDays?: string;
+ }
+ 
+ /** Save the settings in the change; answers the settings as they now are. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5a700bde..ace46eaf 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -342,6 +342,16 @@
+     }
+   }
+ 
++  // A change of the sheet's today may close periods past their grace days: re-read them.
++  let periodsToday = '';
++  $effect(() => {
++    const today = session.today;
++    if (periodsToday !== '' && today !== periodsToday) {
++      listPeriods(sheet).then((ps) => (periods = ps)).catch(() => {});
++    }
++    periodsToday = today;
++  });
++
+   $effect(() => {
+     selection.ids = []; // a selection never carries from one loaded sheet to the next
+     load();
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 4d92f143..0785a09d 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -10,7 +10,7 @@
+ 
+   const sheet = session.sheet;
+ 
+-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, permissions: {} });
++  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, permissions: {}, graceDays: null });
+ 
+   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
+   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold';
+@@ -41,6 +41,8 @@
+   const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+   let permValue = $state<Record<PermAction, string>>({ ...NO_PERMS });
+   let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
++  let graceDaysValue = $state('');
++  let graceDaysTyped = $state(false);
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+ 
+@@ -80,6 +82,8 @@
+       permValue[a] = s.permissions[a] ?? '';
+       permTyped[a] = false;
+     }
++    graceDaysValue = s.graceDays === null ? '' : String(s.graceDays);
++    graceDaysTyped = false;
+     fromValue = { ...NO_FROM };
+   }
+ 
+@@ -134,6 +138,7 @@
+       change.proofThreshold = proofThresholdValue.trim();
+       change.proofThresholdFrom = fromOf('proof-threshold');
+     }
++    if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
+     const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
+     if (typedPerms.length > 0) {
+       change.permissions = Object.fromEntries(typedPerms.map((a) => [a, permValue[a].trim()]));
+@@ -190,6 +195,10 @@
+       settingsError = 'Type the period numbering from as a date (YYYY-MM-DD), or leave it blank for off.';
+       return;
+     }
++    if (change.graceDays && !DAYS.test(change.graceDays)) {
++      settingsError = 'Type the grace days as a whole number of days, 0 or more, or leave them blank for off.';
++      return;
++    }
+     savingSettings = true;
+     try {
+       show(await saveSettings(sheet, change));
+@@ -305,6 +314,11 @@
+       Proof threshold from (blank: the sheet's today)
+       <input data-testid="setting-proof-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['proof-threshold']} oninput={() => (proofThresholdTyped = true)} />
+     </label>
++    <p>Grace days in force (blank: off): <span data-testid="setting-grace-days-current">{settings.graceDays ?? ''}</span></p>
++    <label>
++      Grace days: when the sheet's today is changed, every open period whose to-date plus them is before it is closed (blank: off)
++      <input data-testid="setting-grace-days" inputmode="numeric" bind:value={graceDaysValue} onfocus={() => (graceDaysTyped = true)} oninput={() => (graceDaysTyped = true)} />
++    </label>
+     <fieldset>
+       <legend>Permissions: the roles that may take each action, comma separated (blank: the standing rule)</legend>
+       {#each PERM_ACTIONS as a (a)}
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 5a153d00..3d89a5ef 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -154,32 +154,7 @@ public final class PeriodController {
+                         to = rs.getDate(3).toLocalDate();
+                     }
+                 }
+-                Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
+-                BigDecimal total = BigDecimal.ZERO.setScale(2);
+-                for (BigDecimal t : perPerson.values()) {
+-                    total = total.add(t);
+-                }
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
+-                    ps.setBigDecimal(1, total);
+-                    ps.setLong(2, periodId);
+-                    ps.setString(3, sheet);
+-                    if (ps.executeUpdate() == 0) {
+-                        throw new ConflictResponse("the period is already closed");
+-                    }
+-                }
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+-                    for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
+-                        ps.setLong(1, periodId);
+-                        ps.setLong(2, e.getKey());
+-                        ps.setBigDecimal(3, e.getValue());
+-                        ps.addBatch();
+-                    }
+-                    ps.executeBatch();
+-                }
+-                Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name
+-                        + " total=" + total.toPlainString());
++                closeLocked(c, sheet, user, periodId, name, from, to, false);
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -191,6 +166,71 @@ public final class PeriodController {
+         }
+     }
+ 
++    /**
++     * Closes an open period whose row the caller holds locked, inside the caller's transaction:
++     * fixes its due-total and each person's due-total for it, and audits PERIOD_CLOSED (with
++     * auto=yes at its end when it was closed by a change of the sheet's today).
++     */
++    private static void closeLocked(Connection c, String sheet, String user, long periodId, String name,
++            LocalDate from, LocalDate to, boolean auto) throws SQLException {
++        Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        for (BigDecimal t : perPerson.values()) {
++            total = total.add(t);
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
++            ps.setBigDecimal(1, total);
++            ps.setLong(2, periodId);
++            ps.setString(3, sheet);
++            if (ps.executeUpdate() == 0) {
++                throw new ConflictResponse("the period is already closed");
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
++            for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
++                ps.setLong(1, periodId);
++                ps.setLong(2, e.getKey());
++                ps.setBigDecimal(3, e.getValue());
++                ps.addBatch();
++            }
++            ps.executeBatch();
++        }
++        Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name
++                + " total=" + total.toPlainString() + (auto ? " auto=yes" : ""));
++    }
++
++    /**
++     * Closes, inside the caller's transaction and after the sheet's today was set to {@code today},
++     * every open period whose to-date plus the sheet's grace days is before it, in the order of their
++     * to-dates, each as a close by hand would. Does nothing while the grace days are off.
++     */
++    static void autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
++        Integer grace = SettingsController.graceDays(c, sheet);
++        if (grace == null) {
++            return;
++        }
++        record Due(long id, String name, LocalDate from, LocalDate to) {
++        }
++        List<Due> due = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE AND to_date < ?"
++                        + " ORDER BY to_date, id FOR UPDATE")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(today.minusDays(grace)));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    due.add(new Due(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(),
++                            rs.getDate(4).toLocalDate()));
++                }
++            }
++        }
++        for (Due d : due) {
++            closeLocked(c, sheet, user, d.id(), d.name(), d.from(), d.to(), true);
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/periods/{periodId}/reopen — reopen a closed period, by a steward only
+      * (anyone else is refused with 403). Its fixed due-total is dropped, so it is live again.
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 6e1586bd..9b0bfdcc 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -34,7 +34,9 @@ import java.util.regex.Pattern;
+  * none when blank) and the proof threshold (a claim whose due is above the one in force on its date
+  * cannot be settled or approved while it has no proofs, two decimals; none when blank) and the
+  * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
+- * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated).
++ * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated)
++ * and the grace days (a whole number of days; when the sheet's today is changed, every open period
++ * whose to-date plus them is before the new today is closed; off when blank; not dated).
+  *
+  * The settings that carry a figure (the clerk limit, the floor, the terms, the late percent, the terms
+  * per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
+@@ -78,7 +80,7 @@ public final class SettingsController {
+     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
+             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
+             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
+-            Map<String, String> permissions) {
++            Map<String, String> permissions, Integer graceDays) {
+     }
+ 
+     /** The request body of a role set. */
+@@ -95,7 +97,8 @@ public final class SettingsController {
+     public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, String clerkLimitFrom,
+             String floorFrom, String termsFrom, String latePctFrom, Map<String, String> gradeTermsFrom,
+-            String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions) {
++            String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions,
++            String graceDays) {
+     }
+ 
+     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
+@@ -149,7 +152,7 @@ public final class SettingsController {
+         String sheet = SheetController.sheetId(ctx);
+         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
+         if (body == null) {
+-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
++            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+         }
+         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
+         List<String[]> dated = new ArrayList<>();
+@@ -207,6 +210,14 @@ public final class SettingsController {
+                 }
+             }
+         }
++        boolean setGraceDays = body.graceDays() != null;
++        Integer graceDays = null;
++        if (setGraceDays && !body.graceDays().trim().isEmpty()) {
++            if (!DAYS.matcher(body.graceDays().trim()).matches()) {
++                throw new BadRequestResponse("the grace days must be a whole number of days, 0 or more, or blank");
++            }
++            graceDays = Integer.parseInt(body.graceDays().trim());
++        }
+         for (String[] d : dated) {
+             date(d[2] == null ? "" : d[2], d[0] + " from-date");
+         }
+@@ -265,6 +276,21 @@ public final class SettingsController {
+                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=perm-" + p.getKey()
+                             + " value=" + p.getValue());
+                 }
++                if (setGraceDays) {
++                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
++                        if (graceDays == null) {
++                            ps.setNull(1, java.sql.Types.INTEGER);
++                        } else {
++                            ps.setInt(1, graceDays);
++                        }
++                        ps.setString(2, sheet);
++                        if (ps.executeUpdate() == 0) {
++                            throw new NotFoundResponse("no such sheet");
++                        }
++                    }
++                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=grace-days value="
++                            + (graceDays == null ? "" : graceDays));
++                }
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -421,6 +447,20 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The sheet's grace days as saved; null when they are off. */
++    static Integer graceDays(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                int v = rs.getInt(1);
++                return rs.wasNull() ? null : v;
++            }
++        }
++    }
++
+     /** Typed terms: a whole number of days, 0 or more; blank answers the default 14. */
+     private static int days(String typed) {
+         String raw = typed.trim();
+@@ -581,6 +621,7 @@ public final class SettingsController {
+                 policyDate == null ? null : policyDate.toString(),
+                 numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet, today),
+                 cap == null ? null : cap.toPlainString(), floor.list(), latePct.list(),
+-                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet));
++                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet),
++                graceDays(c, sheet));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index bb51f5a3..fc234add 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -78,7 +78,7 @@ public final class SheetController {
+ 
+     /** POST /api/sheets/{id}/today — change the sheet's today; body {@code {"today":"YYYY-MM-DD"}}. */
+     public static void setToday(Context ctx) throws SQLException {
+-        user(ctx);
++        String user = user(ctx);
+         String id = sheetId(ctx);
+         TodayBody body = ctx.bodyAsClass(TodayBody.class);
+         LocalDate today;
+@@ -87,12 +87,24 @@ public final class SheetController {
+         } catch (DateTimeParseException e) {
+             throw new BadRequestResponse("today must be a date (YYYY-MM-DD)");
+         }
+-        try (Connection c = Database.dataSource().getConnection();
+-                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+-            ps.setDate(1, Date.valueOf(today));
+-            ps.setString(2, id);
+-            if (ps.executeUpdate() == 0) {
+-                throw new NotFoundResponse("no such sheet");
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++                    ps.setDate(1, Date.valueOf(today));
++                    ps.setString(2, id);
++                    if (ps.executeUpdate() == 0) {
++                        throw new NotFoundResponse("no such sheet");
++                    }
++                }
++                // Every open period past its grace days is closed, after the new today is set.
++                PeriodController.autoClose(c, id, user, today);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
+             }
+             ctx.json(sheet(id, today));
+         }
+diff --git a/src/main/resources/db/migration/V40__sheet_grace_days.sql b/src/main/resources/db/migration/V40__sheet_grace_days.sql
+new file mode 100644
+index 00000000..ee7a0f26
+--- /dev/null
++++ b/src/main/resources/db/migration/V40__sheet_grace_days.sql
+@@ -0,0 +1,3 @@
++-- A sheet's grace days: when the sheet's today is changed, every open period whose to-date plus the
++-- grace days is before the new today is closed. None (null) means off. Not dated.
++ALTER TABLE sheet ADD COLUMN grace_days INT;
