@@ -1,11 +1,11 @@
 <script lang="ts" module>
   export type CrewMember = { personId: number; name: string };
-  export type Crew = { id: number; name: string; leadId: number; lead: string; members: CrewMember[] };
+  export type Crew = { id: number; name: string; leadId: number | null; lead: string | null; members: CrewMember[] };
 
   // A crew's due-total: its lead's and members' due-totals added up, n/a skipped.
   export function crewDueTotal(crew: Crew, dueByPerson: Map<number, number | null>): number {
     let sum = 0;
-    for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) sum += dueByPerson.get(id) ?? 0;
+    for (const id of [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)]) sum += dueByPerson.get(id) ?? 0;
     return sum;
   }
 </script>
@@ -182,7 +182,7 @@
       {@const form = forms[crew.id]}
       <li data-testid="crew-row-{crew.name}">
         <strong data-testid="crew-name">{crew.name}</strong>
-        Lead: <span data-testid="crew-lead">{names.get(crew.leadId) ?? crew.lead}</span>
+        Lead: <span data-testid="crew-lead">{crew.leadId === null ? '' : (names.get(crew.leadId) ?? crew.lead)}</span>
         Due-total: <span data-testid="crew-due-total">{showCents(dueTotal(crew))}</span>
         <ul>
           {#each crew.members as m (m.personId)}

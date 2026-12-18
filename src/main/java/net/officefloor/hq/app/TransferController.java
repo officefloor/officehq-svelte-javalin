@@ -400,8 +400,10 @@ public final class TransferController {
 
     /** Everything else of the person on this sheet is dropped, and then the person. */
     private static void drop(Connection c, long personId) throws SQLException {
-        if (CrewController.leads(c, sheetOf(c, personId), personId)) {
-            throw new ConflictResponse("the person leads a crew");
+        // A crew the person leads stays on the sheet, without a lead.
+        try (PreparedStatement ps = c.prepareStatement("UPDATE crew SET lead_id = NULL WHERE lead_id = ?")) {
+            ps.setLong(1, personId);
+            ps.executeUpdate();
         }
         PlanController.drop(c, personId);
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?")) {

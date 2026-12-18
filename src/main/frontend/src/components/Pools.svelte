@@ -25,7 +25,7 @@
     loaded: number;
     people: { id: number; name: string; retiredFrom: string | null; holds: { from: string; to: string | null }[] }[];
     pot?: string;
-    crews?: { id: number; name: string; leadId: number; lead: string; members: { personId: number; name: string }[] }[];
+    crews?: { id: number; name: string; leadId: number | null; lead: string | null; members: { personId: number; name: string }[] }[];
     pools?: Pool[];
   } = $props();
 

@@ -116,6 +116,11 @@
   const sorted = $derived(
     rates.filter((r) => (r.level ?? 0) === 0).sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '')),
   );
+  // The rate calendar: the first day of each month of the sheet's today's calendar year (yyyy-mm-01).
+  const months = $derived(
+    Array.from({ length: 12 }, (_, i) => `${today.slice(0, 4)}-${String(i + 1).padStart(2, '0')}-01`),
+  );
+
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/rates`);
 
   // The preview: what a candidate rate for a grade would change in the open claims' dues. Nothing is saved.
@@ -306,6 +311,26 @@
         <tr>
           <td>{g}</td>
           <td data-testid="rate-current-{g}">{fig(rateOn(rates, g, today) ?? 'n/a')}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+
+  <table data-testid="rate-calendar">
+    <caption>Rate on the first of each month of {today.slice(0, 4)} (%)</caption>
+    <thead>
+      <tr>
+        <th>Grade</th>
+        {#each months as m (m)}<th>{m.slice(0, 7)}</th>{/each}
+      </tr>
+    </thead>
+    <tbody>
+      {#each grades as g (g)}
+        <tr>
+          <td>{g}</td>
+          {#each months as m (m)}
+            <td data-testid="rate-month-{g}-{m.slice(0, 7)}">{fig(rateOn(rates, g, m) ?? 'n/a')}</td>
+          {/each}
         </tr>
       {/each}
     </tbody>

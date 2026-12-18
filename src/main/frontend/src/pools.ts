@@ -28,13 +28,14 @@ export function splitShares(n: number): number[] {
 }
 
 // Every crew as a pool under its name, after the sheet's own pools: the lead then the members in the
-// order added, at equal shares (the remainder on the lead). Its id is the crew's id negated, so it
+// order added, at equal shares (the remainder on the lead, or on the first member of a crew left
+// without a lead). Its id is the crew's id negated, so it
 // never meets a pool's id.
 export function crewPools(
-  crews: { id: number; name: string; leadId: number; lead: string; members: { personId: number; name: string }[] }[],
+  crews: { id: number; name: string; leadId: number | null; lead: string | null; members: { personId: number; name: string }[] }[],
 ): Pool[] {
   return crews.map((k) => {
-    const people = [{ personId: k.leadId, name: k.lead }, ...k.members];
+    const people = [...(k.leadId === null ? [] : [{ personId: k.leadId, name: k.lead ?? '' }]), ...k.members];
     const shares = splitShares(people.length);
     return {
       id: -k.id,
