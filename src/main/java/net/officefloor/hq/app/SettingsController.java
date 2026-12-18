@@ -1021,7 +1021,7 @@ public final class SettingsController {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.endsWith("/locale") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-grade")
+        if (path.endsWith("/load") || path.endsWith("/locale") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-void") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-grade")
                 || path.endsWith("/bulk-retire") || path.endsWith("/plans/generate")) {
             return;
         }

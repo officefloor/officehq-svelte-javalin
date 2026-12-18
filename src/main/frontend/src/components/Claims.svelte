@@ -253,6 +253,8 @@
   let voidChoices = $state<Record<number, string>>({});
   // The date typed to defer each claim until, by claim id.
   let deferDates = $state<Record<number, string>>({});
+  // The date typed to settle each claim as of (blank: as of the sheet's today), by claim id.
+  let settleDates = $state<Record<number, string>>({});
   // The new date typed to re-date each claim to, by claim id.
   let redateDates = $state<Record<number, string>>({});
   // The comment typed for each claim, by claim id.
@@ -409,19 +411,27 @@
       actionErrors[claim.id] = 'Choose the reason for voiding it.';
       return;
     }
+    const settleOn = action === 'settle' ? (settleDates[claim.id] ?? '').trim() : '';
     changing.add(claim.id);
     const path = base;
     try {
-      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/${action}`, action === 'reject' ? { reason } : action === 'void' && voidReason ? { reason: voidReason } : {});
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/${action}`, action === 'reject' ? { reason } : action === 'void' && voidReason ? { reason: voidReason } : settleOn ? { on: settleOn } : {});
       if (path === base) {
         if (action === 'reject') delete rejectReasons[claim.id];
+        if (action === 'settle') delete settleDates[claim.id];
         if (action === 'void') delete voidChoices[claim.id];
         onsaved(saved);
       }
     } catch (e) {
       if (path === base)
         actionErrors[claim.id] =
-          e instanceof HttpError && e.status === 403 && (action === 'settle' || action === 'approve') && e.detail.includes('last edited')
+          e instanceof HttpError && e.status === 400 && action === 'settle' && settleOn
+            ? 'Type the date to settle it as of as yyyy-mm-dd.'
+            : e instanceof HttpError && e.status === 422 && action === 'settle' && e.detail.includes('after the sheet')
+            ? "A claim cannot be settled as of a date after the sheet's today."
+            : e instanceof HttpError && e.status === 422 && action === 'settle' && e.detail.includes('did not exist')
+            ? 'The claim did not exist yet on that date.'
+            : e instanceof HttpError && e.status === 403 && (action === 'settle' || action === 'approve') && e.detail.includes('last edited')
             ? `You last edited this claim, so someone else must ${action} it.`
             : e instanceof HttpError && e.status === 403 && action === 'settle'
             ? 'You opened this claim, so someone else must settle it.'
@@ -1064,6 +1074,8 @@
       <span data-testid="claim-reminded">{claim.reminded ?? ''}</span>
       <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
+      <input data-testid="claim-settle-date" aria-label="Settle as of" placeholder="yyyy-mm-dd"
+        bind:value={settleDates[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
       <button type="button" data-testid="claim-review" onclick={() => changeStatus(claim, 'review')}>Review</button>
       <button type="button" data-testid="claim-approve" onclick={() => changeStatus(claim, 'approve')}>Approve</button>

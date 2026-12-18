@@ -855,7 +855,74 @@ public final class ClaimController {
             Object raw = ctx.body().isBlank() ? null : ctx.bodyAsClass(Map.class).get("reason");
             reason = raw == null ? "" : raw.toString().strip();
         }
+        // Settling as of a date: the date typed beside the settle button; blank settles as of today.
+        LocalDate on = null;
+        if (t == Transition.SETTLE && !ctx.body().isBlank()) {
+            Object raw = ctx.bodyAsClass(Map.class).get("on");
+            String typed = raw == null ? "" : raw.toString().strip();
+            if (!typed.isEmpty()) {
+                try {
+                    on = LocalDate.parse(typed);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new BadRequestResponse("the settle date must be a date (yyyy-mm-dd)");
+                }
+            }
+        }
+        if (on != null) {
+            LocalDate asOf = on;
+            String why = reason;
+            ctx.json(Database.transaction(c -> {
+                String due = dueAsOf(c, sheet, claimId, asOf);
+                StatusChange change = applyStatus(c, sheet, user, claimId, t, why, null, false, new SettleOn(asOf, due));
+                Audit.recordAndCommit(c, change.lines());
+                return change.claim();
+            }));
+            return;
+        }
         ctx.json(changeStatus(sheet, user, claimId, t, reason));
+    }
+
+    /** A settle as of a date: the date, and the claim's due as it stood at the end of it ("n/a" when none). */
+    private record SettleOn(LocalDate on, String due) {
+    }
+
+    /**
+     * The claim's due as it stood at the end of a date on or before the sheet's today, as the as-of view
+     * works it out ({@link AsOfView#rewind}), the sheet rewound on {@code c} and rolled back at once.
+     * Refused (422) for a date after the sheet's today, or a claim not on the sheet at the end of it.
+     */
+    private static String dueAsOf(Connection c, String sheet, long claimId, LocalDate on) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such claim on this sheet");
+                }
+            }
+        }
+        if (on.isAfter(SheetController.today(c, sheet))) {
+            throw new HttpResponseException(422, "a claim cannot be settled as of a date after the sheet's today");
+        }
+        Savepoint rewound = c.setSavepoint();
+        try {
+            AsOfView.rewind(c, sheet, on);
+            for (String ancestor : Rates.chain(c, sheet)) {
+                AsOfView.rewind(c, ancestor, on);
+            }
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM claim WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new HttpResponseException(422, "the claim did not exist at the end of the settle date");
+                    }
+                }
+            }
+            return Rollup.claimDue(c, sheet, claimId);
+        } finally {
+            c.rollback(rewound);
+        }
     }
 
     record BulkResult(int opened, int refused, List<Claim> claims) {
@@ -1094,6 +1161,16 @@ public final class ClaimController {
      */
     private static StatusChange applyStatus(Connection c, String sheet, String user, long claimId, Transition t,
             String reason, int[] batch, boolean judgedElsewhere) throws SQLException {
+        return applyStatus(c, sheet, user, claimId, t, reason, batch, judgedElsewhere, null);
+    }
+
+    /**
+     * As {@link #applyStatus(Connection, String, String, long, Transition, String, int[], boolean)};
+     * {@code settleOn}, for a settle as of a date, gives the figure it freezes (the claim's due as it
+     * stood then) and the date its CLAIM_SETTLED line ends with ({@code on=<date>}); null otherwise.
+     */
+    private static StatusChange applyStatus(Connection c, String sheet, String user, long claimId, Transition t,
+            String reason, int[] batch, boolean judgedElsewhere, SettleOn settleOn) throws SQLException {
         {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Claim current;
@@ -1241,7 +1318,9 @@ public final class ClaimController {
             boolean freezes = t == Transition.SETTLE || t == Transition.APPROVE;
             // Re-settling freezes the figure the claim would have today as an open claim bound by
             // no statement: today's rates, grades, floor and late charge.
-            BigDecimal frozen = t == Transition.RESETTLE
+            BigDecimal frozen = settleOn != null
+                    ? (NA.equals(settleOn.due()) ? null : new BigDecimal(settleOn.due())) // as it stood at the end of the date
+                    : t == Transition.RESETTLE
                     ? Late.of(c, sheet).live("OPEN", waived, PersonController.gradeOn(c, current.personId(), LocalDate.parse(current.date())), LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
                             new BigDecimal(current.amount()), due(new BigDecimal(current.amount()), pct, mode),
                             SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode)
@@ -1311,6 +1390,9 @@ public final class ClaimController {
                     "person=" + person, "amount=" + current.amount(), "date=" + current.date()), number);
             if (freezes && "SETTLED".equals(to)) {
                 line += " due=" + (frozen == null ? "n/a" : frozen.toPlainString());
+                if (settleOn != null) {
+                    line += " on=" + settleOn.on();
+                }
             }
             if (t == Transition.RESETTLE) {
                 line += " old=" + (current.due() == null ? NA : current.due()) + " new=" + (frozen == null ? NA : frozen.toPlainString());
