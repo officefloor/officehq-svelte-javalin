@@ -40,7 +40,9 @@ import java.util.Set;
  * (a plan still paused has none).
  *
  * <p>A plan's amount can be changed (PLAN_CHANGED; an amount the claim form would refuse is refused,
- * 400): the claims generated from then on are of the new amount, those already made keep theirs. Each
+ * 400): the claims generated from then on are of the new amount; of those already made, each still a
+ * DRAFT is edited to it as the claim form would (CLAIM_EDITED; one the form refuses is skipped), and
+ * claims in any other status keep theirs. Each
  * listed plan carries its changes, oldest first, as "&lt;date&gt; amount=&lt;amount&gt;".
  *
  * <p>A plan may name one of the sheet's descendants ({@code sheet}; any other sheet is refused, 409;
@@ -77,8 +79,8 @@ public final class PlanController {
 
     /**
      * POST /api/sheets/{id}/plans/{planId}/amount {amount} — change a plan's amount (as a claim's;
-     * 400 otherwise). Claims generated from then on are of the new amount; those already made keep
-     * theirs (PLAN_CHANGED).
+     * 400 otherwise). Claims generated from then on are of the new amount; those already made that
+     * are still DRAFT are edited to it (PLAN_CHANGED, then CLAIM_EDITED for each), others keep theirs.
      */
     public static void changeAmount(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
@@ -116,11 +118,64 @@ public final class PlanController {
                 ps.executeUpdate();
             }
             String person = PersonController.find(c, sheet, personId).name();
-            Audit.recordAndCommit(c, Audit.change("PLAN_CHANGED", sheet, user,
+            List<String> lines = new ArrayList<>();
+            lines.add(Audit.change("PLAN_CHANGED", sheet, user,
                     "name=" + person, "start=" + start, "amount=" + ClaimController.money(amount)));
+            lines.addAll(editDrafts(c, sheet, user, planId, amount));
+            Audit.recordAndCommit(c, lines);
             return plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow();
         });
         ctx.json(plan);
+    }
+
+    /**
+     * Edit each DRAFT the plan generated (on whichever sheet it was made) to {@code amount}, oldest
+     * plan date first, as the claim form's amount edit would (CLAIM_EDITED, then that sheet's rollup
+     * lines). A DRAFT already of that amount is left as it is, and one the form refuses to edit is
+     * skipped; claims in any other status keep theirs. Answers the audit lines, not yet written.
+     */
+    private static List<String> editDrafts(Connection c, String sheet, String user, long planId, BigDecimal amount)
+            throws SQLException {
+        List<Map.Entry<String, Long>> drafts = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.sheet_id, k.claim_id FROM plan_claim k JOIN plan p ON p.id = k.plan_id "
+                        + "JOIN claim c ON c.id = k.claim_id "
+                        + "WHERE k.plan_id = ? AND p.sheet_id = ? AND c.status = 'DRAFT' AND c.amount <> ? "
+                        + "ORDER BY k.plan_date, k.claim_id")) {
+            ps.setLong(1, planId);
+            ps.setString(2, sheet);
+            ps.setBigDecimal(3, amount);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    drafts.add(Map.entry(rs.getString(1), rs.getLong(2)));
+                }
+            }
+        }
+        Map<String, Rollup.Snapshot> before = new java.util.LinkedHashMap<>();
+        Map<String, List<String>> edited = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, Long> d : drafts) {
+            String on = d.getKey();
+            if (!before.containsKey(on)) {
+                before.put(on, Rollup.before(c, on));
+                edited.put(on, new ArrayList<>());
+            }
+            Savepoint sp = c.setSavepoint();
+            try {
+                ClaimController.Fields f = ClaimController.withAmount(c, on, d.getValue(), amount.toPlainString());
+                ClaimController.Edited e = ClaimController.editOn(c, on, user, d.getValue(), f, false);
+                edited.get(on).add(e.line());
+                c.releaseSavepoint(sp);
+            } catch (HttpResponseException refused) {
+                c.rollback(sp);
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, List<String>> e : edited.entrySet()) {
+            if (!e.getValue().isEmpty()) {
+                out.addAll(Rollup.withLines(e.getValue(), c, e.getKey(), user, before.get(e.getKey())));
+            }
+        }
+        return out;
     }
 
     /** A pause: from {@code from} (inclusive) to {@code to} (exclusive; null while still paused). */

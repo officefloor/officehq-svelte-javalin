@@ -13,8 +13,9 @@
   import { AMOUNT } from '../money';
 
   // One person's plans and the form that adds one; `onadded` hands a new plan to the sheet's list,
-  // `onchanged` a paused or resumed one.
-  let { sheetId, personId, plans, onadded, onchanged }: { sheetId: string; personId: number; plans: Plan[]; onadded: (p: Plan) => void; onchanged: (p: Plan) => void } = $props();
+  // `onchanged` a paused or resumed one, `onamountchanged` one whose amount changed (its DRAFT claims
+  // changed with it).
+  let { sheetId, personId, plans, onadded, onchanged, onamountchanged }: { sheetId: string; personId: number; plans: Plan[]; onadded: (p: Plan) => void; onchanged: (p: Plan) => void; onamountchanged: (p: Plan) => void } = $props();
 
   // Each plan row's own error (a refused pause or resume), keyed by plan id.
   let rowErrors = $state<Record<number, string>>({});
@@ -50,7 +51,7 @@
     busy.add(p.id);
     try {
       const changed = await postJson<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${p.id}/amount`, { amount: value });
-      onchanged(changed);
+      onamountchanged(changed);
       newAmounts[p.id] = '';
     } catch (e) {
       if (e instanceof HttpError && e.status === 400) rowErrors[p.id] = 'The amount must be a number of 0.00 or more with up to two decimals.';

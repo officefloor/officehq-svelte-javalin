@@ -510,26 +510,32 @@ public final class ClaimController {
      */
     public static void updateAmount(Context ctx) throws SQLException {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
-        ctx.json(edit(ctx, (c, sheet, claimId) -> {
-            Map<String, Object> stored = new java.util.HashMap<>();
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT claim_date, note, corrects, ref, tags FROM claim WHERE id = ? AND sheet_id = ?")) {
-                ps.setLong(1, claimId);
-                ps.setString(2, sheet);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        throw new NotFoundResponse("no such claim on this sheet");
-                    }
-                    stored.put("date", rs.getDate(1).toLocalDate().toString());
-                    stored.put("note", rs.getString(2));
-                    stored.put("corrects", rs.getString(3));
-                    stored.put("ref", rs.getString(4));
-                    stored.put("tags", rs.getString(5));
+        ctx.json(edit(ctx, (c, sheet, claimId) -> withAmount(c, sheet, claimId, body.get("amount")), false));
+    }
+
+    /**
+     * The fields of the claim's editor with its date, note, corrects, reference and tags kept as they
+     * are stored and {@code amount} as its amount, checked by the claim form's rules.
+     */
+    static Fields withAmount(Connection c, String sheet, long claimId, Object amount) throws SQLException {
+        Map<String, Object> stored = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_date, note, corrects, ref, tags FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such claim on this sheet");
                 }
+                stored.put("date", rs.getDate(1).toLocalDate().toString());
+                stored.put("note", rs.getString(2));
+                stored.put("corrects", rs.getString(3));
+                stored.put("ref", rs.getString(4));
+                stored.put("tags", rs.getString(5));
             }
-            stored.put("amount", body.get("amount"));
-            return fields(stored, SheetController.today(c, sheet));
-        }, false));
+        }
+        stored.put("amount", amount);
+        return fields(stored, SheetController.today(c, sheet));
     }
 
     /** The fields an edit saves, read in the edit's transaction. */

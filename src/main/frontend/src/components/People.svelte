@@ -798,6 +798,18 @@
     plans = plans.map((p) => (p.id === changed.id ? changed : p));
   }
 
+  // A plan's amount changed, and with it its DRAFT claims: re-read the claims.
+  async function planAmountChanged(changed: Plan): Promise<void> {
+    planChanged(changed);
+    const path = base;
+    try {
+      const claimList = await getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
+      if (path === base) claims = claimList;
+    } catch {
+      // The plan's change went through; the claims show as re-read on the next load.
+    }
+  }
+
   // Make the plans' due claims, then re-read the claims and the plans.
   async function generatePlans(): Promise<void> {
     if (planGenerating) return;
@@ -2150,7 +2162,7 @@
             />
             <button type="button" data-testid="person-transfer" onclick={() => transfer(person)}>Transfer</button>
             <button type="button" data-testid="person-transfer-undo" onclick={() => undoTransfer(person)}>Undo transfer</button>
-            <Plans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []} onadded={planAdded} onchanged={planChanged} />
+            <Plans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []} onadded={planAdded} onchanged={planChanged} onamountchanged={planAmountChanged} />
             {#if patronErrors[person.id]}<p data-testid="person-patron-error">{patronErrors[person.id]}</p>{/if}
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
