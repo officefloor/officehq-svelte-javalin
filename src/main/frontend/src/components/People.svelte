@@ -15,6 +15,7 @@
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
+  import TreeSearch from './TreeSearch.svelte';
   import { session, viewToday } from '../session.svelte';
   import { csvValue, downloadCsv } from '../csv';
 
@@ -1397,6 +1398,7 @@
 
 <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} />
 <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
+<TreeSearch {sheetId} {loaded} />
 
 <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
 
