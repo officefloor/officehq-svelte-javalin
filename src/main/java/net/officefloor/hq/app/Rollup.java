@@ -53,7 +53,8 @@ public final class Rollup {
     record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score) { // score: as the screen shows it
     }
 
-    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
+    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
+            int overdueCount) { // overdueCount: the sheet's overdue claims that count, as the screen counts them
     }
 
     /** Lock the sheet for this change and take its rollup as it stands before the change. */
@@ -494,8 +495,11 @@ public final class Rollup {
                         // Overdue: open (OPEN or PENDING) and its due-by plus its grade's grace before the sheet's today, as the screen shows.
                         if (late.overdue(status, grade, date, dueBy)) {
                             a.overdue = a.overdue.add(figure);
-                            a.overdueCount++;
                         }
+                    }
+                    // An overdue claim that counts is counted, as the screen counts it, with a figure or none (n/a).
+                    if (late.overdue(status, grade, date, dueBy)) {
+                        a.overdueCount++;
                     }
                 }
             }
@@ -504,8 +508,10 @@ public final class Rollup {
         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
         List<BigDecimal> dues = new ArrayList<>();
         List<BigDecimal> overdues = new ArrayList<>();
+        int overdueCount = 0;
         for (Map.Entry<Long, Acc> e : people.entrySet()) {
             Acc a = e.getValue();
+            overdueCount += a.overdueCount;
             boolean hasRate = rateOn(rates.getOrDefault(PersonController.gradeOn(a.grades, today), List.of()), today) != null;
             boolean shown = hasRate || a.kept;
             BigDecimal due = SettingsController.capped(a.due, cap);
@@ -518,7 +524,7 @@ public final class Rollup {
             }
         }
         return new Snapshot(figures, ClaimController.money(claimedTotal), ClaimController.money(trimmedSum(dues)),
-                ClaimController.money(trimmedSum(overdues)));
+                ClaimController.money(trimmedSum(overdues)), overdueCount);
     }
 
     /**

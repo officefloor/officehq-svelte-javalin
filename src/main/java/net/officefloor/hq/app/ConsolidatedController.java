@@ -39,10 +39,10 @@ public final class ConsolidatedController {
     private ConsolidatedController() {
     }
 
-    /** The descendants' figures, summed: people count, due-total and overdue-total. */
+    /** The descendants' figures, summed: people count, due-total and overdue-total; and their overdue claims that count. */
     record Figures(List<String> sheets, int peopleCount, String dueTotal, String overdueTotal,
             Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
-            int treePeopleCount, String treeDueTotal, String treeOverdueTotal) {
+            int treePeopleCount, String treeDueTotal, String treeOverdueTotal, int overdueCount) {
     }
 
     /** GET /api/sheets/{id}/consolidated — the figures of the sheet's descendants (itself excluded). */
@@ -57,6 +57,7 @@ public final class ConsolidatedController {
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
         Map<String, BigDecimal> gradeDues = new TreeMap<>();
         Map<String, Integer> statuses = new TreeMap<>();
+        int overdueCount = 0;
         for (String d : descendants) {
             // Each descendant read as the screen reads its own sheet: as of the screen's date, when set.
             try (Connection c = Database.read(ctx, d)) {
@@ -64,6 +65,7 @@ public final class ConsolidatedController {
                 people += s.people().size();
                 due = due.add(new BigDecimal(s.dueTotal()));
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+                overdueCount += s.overdueCount();
                 addGradeDues(c, d, s, gradeDues);
                 addStatusCounts(c, d, statuses);
             }
@@ -73,7 +75,7 @@ public final class ConsolidatedController {
         Tree tree = tree(ctx, sheet, descendants);
         ctx.json(new Figures(descendants, people, ClaimController.money(due), ClaimController.money(overdue),
                 gradeDueTotals, statuses, tree.people(), ClaimController.money(tree.due()),
-                ClaimController.money(tree.overdue())));
+                ClaimController.money(tree.overdue()), overdueCount));
     }
 
     /** Another sheet's per-grade due-totals, for comparing with this one; none when it does not exist. */

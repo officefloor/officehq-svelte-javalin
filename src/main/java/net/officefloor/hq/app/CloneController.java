@@ -80,7 +80,7 @@ public final class CloneController {
             List<String> lines = new ArrayList<>();
             lines.add(Audit.change("SHEET_CLONE_MADE", sheet, user, "to=" + to));
             lines.addAll(Rollup.withLines(Audit.change("SHEET_CLONED", to, user, "from=" + sheet), c, to, user,
-                    new Rollup.Snapshot(Map.of(), null, null, null)));
+                    new Rollup.Snapshot(Map.of(), null, null, null, 0)));
             Audit.recordAndCommit(c, lines);
             return periods;
         });
