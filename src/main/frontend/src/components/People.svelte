@@ -2,7 +2,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, bulkOpen, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
+  import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -418,6 +418,33 @@
     }
   }
 
+  /** The person the selected claims move to (a person id, or blank); how the last bulk move went. */
+  let reassignTo = $state('');
+  let reassignResult = $state<BulkReassigned | null>(null);
+  let reassignError = $state('');
+
+  async function reassignSelected(): Promise<void> {
+    if (bulkRunning) return;
+    reassignResult = null;
+    reassignError = '';
+    const to = Number(reassignTo);
+    if (!to) {
+      reassignError = 'Choose the person to move the selected claims to.';
+      return;
+    }
+    bulkRunning = true;
+    try {
+      const result = await bulkReassign(sheet, selection.ids, to);
+      selection.ids = [];
+      await load();
+      reassignResult = result;
+    } catch {
+      reassignError = 'Could not move the selected claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
   /** The people selected (by their checkboxes) for a bulk grade, by id. */
   let selectedPeople = $state<number[]>([]);
   let bulkGradeValue = $state<Grade>('A');
@@ -593,6 +620,21 @@
         refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></p>
     {/if}
     {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
+    <label>
+      Move selected to
+      <select data-testid="bulk-reassign-to" bind:value={reassignTo} onchange={() => (reassignError = '')}>
+        <option value="">—</option>
+        {#each people as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+      </select>
+    </label>
+    <button type="button" data-testid="bulk-reassign" disabled={bulkRunning} onclick={reassignSelected}>
+      Move selected ({selection.ids.length})
+    </button>
+    {#if reassignResult}
+      <p>Moved <span data-testid="bulk-reassigned">{reassignResult.reassigned}</span>,
+        refused <span data-testid="bulk-reassign-refused">{reassignResult.refused}</span></p>
+    {/if}
+    {#if reassignError}<p data-testid="bulk-reassign-error" role="alert">{reassignError}</p>{/if}
     <div data-testid="bulk-grade-form" oninput={() => (bulkGradeError = '')}>
       <label>
         Grade selected people

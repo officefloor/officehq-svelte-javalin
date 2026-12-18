@@ -1063,36 +1063,8 @@ public final class ClaimController {
             c.setAutoCommit(false);
             try {
                 SettingsController.requireAllowed(c, sheet, user, "reassign");
-                Claim claim = requireClaim(c, sheet, claimId);
-                long fromId = claim.personId();
-                if (fromId == toId) {
-                    throw new BadRequestResponse("the claim is already this person's");
-                }
-                String fromName = requirePerson(c, sheet, fromId);
-                String toName = requirePerson(c, sheet, toId);
-                if (claim.correction()) {
-                    throw new ConflictResponse("a correction cannot move to another person");
-                }
-                LocalDate date = LocalDate.parse(claim.date());
-                PeriodController.requireOpenOn(c, sheet, LocalDate.parse(claim.dueBy()));
-                PersonController.requireNotRetiredOn(c, sheet, toId, date);
-                // The guard on the status is in the UPDATE itself, so a claim settled or voided at the
-                // same time does not move; the row stays locked until the commit.
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
-                                + "list_order = NEXT VALUE FOR claim_list_order_seq "
-                                + "WHERE id = ? AND sheet_id = ? AND person_id = ? "
-                                + "AND status IN ('DRAFT', 'OPEN', 'PENDING')")) {
-                    ps.setLong(1, toId);
-                    ps.setLong(2, claimId);
-                    ps.setString(3, sheet);
-                    ps.setLong(4, fromId);
-                    if (ps.executeUpdate() == 0) {
-                        throw new ConflictResponse("a settled or voided claim cannot move to another person");
-                    }
-                }
-                Audit.record(auditLine("CLAIM_REASSIGNED", sheet, user, toName, new BigDecimal(claim.amount()), date,
-                        claim.number(), " from=" + fromName + " to=" + toName));
+                long fromId = requireClaim(c, sheet, claimId).personId();
+                Audit.record(move(c, sheet, user, claimId, toId, false));
                 c.commit();
                 ctx.json(List.of(PersonController.person(c, sheet, fromId), PersonController.person(c, sheet, toId)));
             } catch (RuntimeException | SQLException e) {
@@ -1102,6 +1074,118 @@ public final class ClaimController {
                 c.setAutoCommit(true);
             }
         }
+    }
+
+    /**
+     * Moves one claim to another person by the rules of {@link #reassign}, inside the caller's
+     * transaction; answers its CLAIM_REASSIGNED line. A refusal is thrown as its HTTP response. With
+     * {@code sameAllowed}, a claim already the person's is relisted first under them rather than refused.
+     */
+    private static String move(Connection c, String sheet, String user, long claimId, long toId, boolean sameAllowed)
+            throws SQLException {
+        SettingsController.requireAllowed(c, sheet, user, "reassign");
+        Claim claim = requireClaim(c, sheet, claimId);
+        long fromId = claim.personId();
+        if (!sameAllowed && fromId == toId) {
+            throw new BadRequestResponse("the claim is already this person's");
+        }
+        String fromName = requirePerson(c, sheet, fromId);
+        String toName = requirePerson(c, sheet, toId);
+        if (claim.correction()) {
+            throw new ConflictResponse("a correction cannot move to another person");
+        }
+        LocalDate date = LocalDate.parse(claim.date());
+        PeriodController.requireOpenOn(c, sheet, LocalDate.parse(claim.dueBy()));
+        PersonController.requireNotRetiredOn(c, sheet, toId, date);
+        // The guard on the status is in the UPDATE itself, so a claim settled or voided at the
+        // same time does not move; the row stays locked until the commit.
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                        + "list_order = NEXT VALUE FOR claim_list_order_seq "
+                        + "WHERE id = ? AND sheet_id = ? AND person_id = ? "
+                        + "AND status IN ('DRAFT', 'OPEN', 'PENDING')")) {
+            ps.setLong(1, toId);
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.setLong(4, fromId);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("a settled or voided claim cannot move to another person");
+            }
+        }
+        return auditLine("CLAIM_REASSIGNED", sheet, user, toName, new BigDecimal(claim.amount()), date,
+                claim.number(), " from=" + fromName + " to=" + toName);
+    }
+
+    /** The request body of a bulk reassign: the claims selected and the person they move to. */
+    public record BulkReassignBody(List<Long> claimIds, Long personId) {
+    }
+
+    /** How a bulk reassign went: how many claims were moved and how many refused. */
+    public record BulkReassigned(int reassigned, int refused) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-reassign — moves each selected claim, in list order, to the chosen
+     * person by exactly the rules of moving one claim (see {@link #reassign}); each that cannot move is
+     * refused and left as it is. Each claim is its own change, with its own audit and rollup lines.
+     * Registered untracked, as {@link #bulkOpen}.
+     */
+    public static void bulkReassign(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        BulkReassignBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkReassignBody.class);
+        List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
+        if (body == null || body.personId() == null) {
+            throw new BadRequestResponse("choose the person to move the claims to");
+        }
+        long toId = body.personId();
+        synchronized (Rollup.lock(sheet)) {
+            int done = 0;
+            int refused = 0;
+            try (Connection c = Database.dataSource().getConnection()) {
+                if (SheetController.archived(c, sheet)) {
+                    ctx.json(new BulkReassigned(0, (int) selected.stream().distinct().count()));
+                    return;
+                }
+                List<Long> ordered = listOrder(c, sheet, selected);
+                refused += (int) selected.stream().distinct().filter(id -> !ordered.contains(id)).count();
+                for (long claimId : ordered) {
+                    c.setAutoCommit(false);
+                    try {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        List<String> lines = new ArrayList<>();
+                        lines.add(move(c, sheet, user, claimId, toId, true));
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                        c.commit();
+                        lines.forEach(Audit::record);
+                        done++;
+                    } catch (HttpResponseException e) {
+                        c.rollback();
+                        refused++;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+            }
+            ctx.json(new BulkReassigned(done, refused));
+        }
+    }
+
+    /** The selected claims in list order: people in the order added, each person's newest claim first. */
+    private static List<Long> listOrder(Connection c, String sheet, List<Long> selected) throws SQLException {
+        List<Long> ordered = new ArrayList<>();
+        Map<Long, List<Claim>> byPerson = claimsByPerson(c, sheet);
+        byPerson.keySet().stream().sorted().forEach(personId -> {
+            for (Claim claim : byPerson.get(personId)) {
+                if (selected.contains(claim.id())) {
+                    ordered.add(claim.id());
+                }
+            }
+        });
+        return ordered;
     }
 
     /** The ids of the claims to take in a bulk action. */
@@ -1158,15 +1242,7 @@ public final class ClaimController {
                     // An archived sheet refuses every change: each selected claim is refused.
                     return new int[] {0, (int) selected.stream().distinct().count()};
                 }
-                List<Long> ordered = new ArrayList<>();
-                Map<Long, List<Claim>> byPerson = claimsByPerson(c, sheet);
-                byPerson.keySet().stream().sorted().forEach(personId -> {
-                    for (Claim claim : byPerson.get(personId)) {
-                        if (selected.contains(claim.id())) {
-                            ordered.add(claim.id());
-                        }
-                    }
-                });
+                List<Long> ordered = listOrder(c, sheet, selected);
                 refused += (int) selected.stream().distinct().filter(id -> !ordered.contains(id)).count();
                 for (long claimId : ordered) {
                     c.setAutoCommit(false);

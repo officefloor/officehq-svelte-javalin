@@ -269,6 +269,17 @@ export function bulkSettle(sheet: string, claimIds: number[]): Promise<BulkSettl
   return postJson<BulkSettled>(`${sheetBase(sheet)}/bulk-settle`, { claimIds });
 }
 
+/** How a bulk reassign went: how many of the selected claims were moved and how many refused. */
+export interface BulkReassigned {
+  reassigned: number;
+  refused: number;
+}
+
+/** Move the selected claims, in list order, to a person by the rules of moving one; the rest are left as they are. */
+export function bulkReassign(sheet: string, claimIds: number[], personId: number): Promise<BulkReassigned> {
+  return postJson<BulkReassigned>(`${sheetBase(sheet)}/bulk-reassign`, { claimIds, personId });
+}
+
 /** How a paste went: how many DRAFT claims it added. */
 export interface Pasted {
   added: number;

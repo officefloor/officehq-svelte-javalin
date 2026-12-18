@@ -94,6 +94,7 @@ public class Application {
             // Bulk open holds the rollup lock itself: each claim it opens is a change of its own.
             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
+            config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
             // Bulk grade holds the rollup lock itself: each person it grades is a change of its own.
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
@@ -135,7 +136,7 @@ public class Application {
         }
         String path = ctx.path();
         if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")
-                || path.endsWith("/bulk-grade")) {
+                || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-grade")) {
             return;
         }
         String user = ctx.header(SheetController.USER_HEADER);
@@ -155,7 +156,8 @@ public class Application {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
+        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")
+                || path.endsWith("/bulk-reassign")) {
             return;
         }
         String sheet = SheetController.sheetId(ctx);
