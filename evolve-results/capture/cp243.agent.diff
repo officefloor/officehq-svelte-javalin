@@ -1,0 +1,38 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0d995f56..728f1df5 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -857,6 +857,25 @@
+     downloadCsv(lines, `statement-${sheetId}-${person.id}.csv`);
+   }
+ 
++  // Downloads the person's row: one line per cell, with the value as the row shows it.
++  async function exportPerson(person: Person): Promise<void> {
++    delete personErrors[person.id];
++    await settled();
++    const cells: [string, string][] = [
++      ['person-name', shownName(person)],
++      ['person-grade', gradeNow(person) ?? ''],
++      ['person-claimed', showCents(claimedByPerson.get(person.id) ?? 0)],
++      ['person-due-total', String(fig(showDue(dueByPerson.get(person.id))))],
++      ['person-statement-count', String(person.statementCount)],
++      ['person-overdue-total', showCents(overdueByPerson.get(person.id)?.total ?? 0)],
++      ['person-hold', person.holds.length > 0 ? 'yes' : 'no'],
++      ['person-retired', person.retiredFrom === null ? 'no' : 'yes'],
++      ['person-aliases', (aliasesByPerson.get(person.id) ?? []).join(', ')],
++      ['person-score', String(score(person.id))],
++    ];
++    downloadCsv(['cell,value', ...cells.map((c) => c.map(csvValue).join(','))], `person-${sheetId}-${person.id}.csv`);
++  }
++
+   function rateSet(saved: Rate): void {
+     ownRates = [...ownRates.filter((r) => !sameKey(r, saved)), saved];
+   }
+@@ -2209,6 +2228,7 @@
+             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
+             <button type="button" data-testid="person-unstate" onclick={() => cancelStatement(person)}>Cancel statement</button>
+             <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(person)}>Export statement</button>
++            <button type="button" data-testid="person-export" onclick={() => exportPerson(person)}>Export row</button>
+             <input
+               data-testid="person-retire-date"
+               placeholder="yyyy-mm-dd"
