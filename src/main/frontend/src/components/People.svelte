@@ -1,5 +1,6 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
+  import { HttpError } from '../api/http';
   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
 
   const sheet = session.sheet;
@@ -50,15 +51,17 @@
     saving = true;
     try {
       if (editingId === null) {
-        const added = await addPerson(sheet, { name, grade });
+        const added = await addPerson(sheet, { name: name.trim(), grade });
         people = [...people, added];
       } else {
-        const saved = await updatePerson(sheet, editingId, { name, grade });
+        const saved = await updatePerson(sheet, editingId, { name: name.trim(), grade });
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       reset();
-    } catch {
-      error = editingId === null ? 'Could not add this person.' : 'Could not save this person.';
+    } catch (e) {
+      error = e instanceof HttpError && e.status === 409
+        ? 'That name is already in use on this sheet.'
+        : editingId === null ? 'Could not add this person.' : 'Could not save this person.';
     } finally {
       saving = false;
     }

@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.sql.Connection;
@@ -44,13 +45,14 @@ public final class PersonController {
         PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            requireUniqueName(c, sheet, body.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
-                ps.executeUpdate();
+                executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade()));
@@ -72,7 +74,8 @@ public final class PersonController {
             ps.setString(2, body.grade());
             ps.setLong(3, personId);
             ps.setString(4, sheet);
-            if (ps.executeUpdate() == 0) {
+            requireUniqueName(c, sheet, body.name(), personId);
+            if (executeUnique(ps) == 0) {
                 throw new NotFoundResponse("no such person");
             }
             ctx.json(new Person(personId, body.name(), body.grade()));
@@ -87,7 +90,35 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("the grade must be A, B or C");
         }
-        return new PersonBody(body.name(), grade);
+        return new PersonBody(body.name().trim(), grade);
+    }
+
+    /** Refuses a name already used on the sheet by someone else (case-insensitive, trimmed). */
+    private static void requireUniqueName(Connection c, String sheet, String name, Long exceptId)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setLong(3, exceptId == null ? -1 : exceptId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new ConflictResponse("the name is already in use on this sheet");
+                }
+            }
+        }
+    }
+
+    /** Runs an insert or update, turning a clash on the unique name index into a refusal. */
+    private static int executeUnique(PreparedStatement ps) throws SQLException {
+        try {
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) { // unique index violation: a concurrent same name
+                throw new ConflictResponse("the name is already in use on this sheet");
+            }
+            throw e;
+        }
     }
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
