@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/components/Duplicates.svelte b/src/main/frontend/src/components/Duplicates.svelte
+new file mode 100644
+index 00000000..5d37304d
+--- /dev/null
++++ b/src/main/frontend/src/components/Duplicates.svelte
+@@ -0,0 +1,51 @@
++<script lang="ts">
++  import { fig } from '../locale.svelte';
++  import { getJson } from '../api/http';
++
++  // Duplicate claims: per person, each date and amount with two or more claims (VOID and DELETED
++  // left out). Read from the server each time the button is pressed.
++  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
++
++  type Duplicate = { personId: number; name: string; date: string; amount: string; count: number };
++  let lines = $state<Duplicate[] | null>(null);
++  let error = $state('');
++  let ticket = 0;
++
++  // A (re-)loaded sheet hides the lines until they are asked for again.
++  $effect(() => {
++    void loaded;
++    void sheetId;
++    ticket++;
++    lines = null;
++    error = '';
++  });
++
++  async function show(): Promise<void> {
++    const mine = ++ticket;
++    lines = null;
++    error = '';
++    try {
++      const found = await getJson<Duplicate[]>(`/api/sheets/${encodeURIComponent(sheetId)}/duplicates`);
++      if (mine === ticket) lines = found;
++    } catch {
++      if (mine === ticket) error = 'The duplicate claims could not be loaded.';
++    }
++  }
++</script>
++
++<section data-testid="dups">
++  <h3>Duplicate claims</h3>
++  <button type="button" data-testid="dups-show" onclick={show}>Show duplicates</button>
++  {#if lines}
++    {#if lines.length === 0}
++      <p data-testid="dups-empty">No duplicate claims.</p>
++    {:else}
++      <ul>
++        {#each lines as d (`${d.personId} ${d.date} ${d.amount}`)}
++          <li data-testid="dup-line">{d.name} {d.date} {fig(d.amount)} x{d.count}</li>
++        {/each}
++      </ul>
++    {/if}
++  {/if}
++  {#if error}<p data-testid="dups-error">{error}</p>{/if}
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index f0ceba2f..537d6634 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -5,6 +5,7 @@
+   import People from '../components/People.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import Activity from '../components/Activity.svelte';
++  import Duplicates from '../components/Duplicates.svelte';
+ 
+   let nameInput = $state('');
+   let signinError = $state('');
+@@ -251,6 +252,8 @@
+ 
+     <People sheetId={session.sheetId} {loaded} {showRetired} onloaded={(id) => (shownSheetId = id)} />
+ 
++    <Duplicates sheetId={session.sheetId} {loaded} />
++
+     <AuditViewer sheetId={session.sheetId} {loaded} />
+     <Activity sheetId={session.sheetId} {loaded} />
+   {:else}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 61feba83..5f06c752 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -132,6 +132,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+             config.routes.get("/api/sheets/{id}/consolidated", ConsolidatedController::get);
++            config.routes.get("/api/sheets/{id}/duplicates", DuplicateController::list);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+diff --git a/src/main/java/net/officefloor/hq/app/DuplicateController.java b/src/main/java/net/officefloor/hq/app/DuplicateController.java
+new file mode 100644
+index 00000000..cfb25435
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/DuplicateController.java
+@@ -0,0 +1,45 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Duplicate claims: for each person, each date and amount with two or more claims (VOID and DELETED
++ * claims left out), with how many. People in list order, then by date, then by amount. While the
++ * screen shows an as-of date, the sheet is read as it stood then.
++ */
++public final class DuplicateController {
++
++    private DuplicateController() {
++    }
++
++    record Duplicate(long personId, String name, String date, String amount, int count) {
++    }
++
++    /** GET /api/sheets/{id}/duplicates — the duplicate claims of the sheet. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        List<Duplicate> out = new ArrayList<>();
++        try (Connection c = Database.read(ctx, sheet);
++             PreparedStatement ps = c.prepareStatement(
++                     "SELECT p.id, p.name, c.claim_date, c.amount, COUNT(*) FROM claim c "
++                             + "JOIN person p ON p.id = c.person_id "
++                             + "WHERE c.sheet_id = ? AND c.status NOT IN ('VOID', 'DELETED') "
++                             + "GROUP BY p.id, p.name, p.list_position, c.claim_date, c.amount HAVING COUNT(*) >= 2 "
++                             + "ORDER BY p.list_position, p.id, c.claim_date, c.amount")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new Duplicate(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
++                            ClaimController.money(rs.getBigDecimal(4)), rs.getInt(5)));
++                }
++            }
++        }
++        ctx.json(out);
++    }
++}
