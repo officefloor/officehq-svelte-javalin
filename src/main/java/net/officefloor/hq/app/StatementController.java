@@ -132,10 +132,10 @@ public final class StatementController {
         return out;
     }
 
-    private record Rate(BigDecimal pct, LocalDate from) {
+    record Rate(BigDecimal pct, LocalDate from) {
     }
 
-    private static List<Rate> rates(Connection c, String sheet, String grade) throws SQLException {
+    static List<Rate> rates(Connection c, String sheet, String grade) throws SQLException {
         List<Rate> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT pct, from_date FROM rate WHERE sheet_id = ? AND grade = ?")) {
@@ -152,7 +152,7 @@ public final class StatementController {
     }
 
     /** The rate percent in force on a date: the latest from-date on or before it (none counts as earliest). */
-    private static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+    static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
         Rate best = null;
         for (Rate r : rates) {
             if (r.from() != null && r.from().isAfter(date)) {
@@ -166,7 +166,7 @@ public final class StatementController {
     }
 
     /** The figure a claim has now: its settled due, else its bound figure, else its live due (null: n/a). */
-    private static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates) {
+    static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates) {
         if (claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
