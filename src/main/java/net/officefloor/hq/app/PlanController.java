@@ -133,7 +133,9 @@ public final class PlanController {
             LocalDate today = SheetController.today(c, sheet);
             List<String> lines = new ArrayList<>();
             int count = 0;
-            for (Plan plan : plans(c, sheet)) {
+            // A viewer's generate goes through with every plan date refused: it makes nothing.
+            List<Plan> due = SettingsController.isViewer(c, sheet, user) ? List.of() : plans(c, sheet);
+            for (Plan plan : due) {
                 Set<LocalDate> done = madeDates(c, plan.id());
                 LocalDate start = LocalDate.parse(plan.start());
                 LocalDate last = LocalDate.parse(plan.end());

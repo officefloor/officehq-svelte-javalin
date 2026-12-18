@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { getJson } from '../api/http';
   import { cents, formatCents } from '../money';
   import { session } from '../session.svelte';
@@ -67,8 +68,8 @@
   <h3>Consolidated (this sheet and its descendants)</h3>
   {#if current}
     <span>People: <strong data-testid="consolidated-people-count">{own.people + current.people}</strong></span>
-    <span>Due: <strong data-testid="consolidated-due-total">{formatCents(own.due + current.due)}</strong></span>
-    <span>Overdue: <strong data-testid="consolidated-overdue-total">{formatCents(own.overdue + current.overdue)}</strong></span>
+    <span>Due: <strong data-testid="consolidated-due-total">{showCents(own.due + current.due)}</strong></span>
+    <span>Overdue: <strong data-testid="consolidated-overdue-total">{showCents(own.overdue + current.overdue)}</strong></span>
   {/if}
   {#if error}<p data-testid="consolidated-error">{error}</p>{/if}
 </section>

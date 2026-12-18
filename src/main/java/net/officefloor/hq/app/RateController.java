@@ -16,7 +16,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The rate for each grade on a sheet: a percent from 0.00 to 100.00 with up to two decimals,
+ * The rate for each grade on a sheet: a percent of 0.00 or more (up to eight whole digits) with up to two decimals,
  * travelling as a string with two decimals. A rate may carry a from-date (yyyy-mm-dd); one without
  * applies from the beginning of time. A grade may have several rates with different from-dates;
  * setting a rate for a grade and from-date that already exist keeps the value it replaces as an older
@@ -26,8 +26,7 @@ import java.util.regex.Pattern;
 public final class RateController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
-    private static final Pattern PCT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
-    private static final BigDecimal MAX = new BigDecimal("100");
+    private static final Pattern PCT = Pattern.compile("\\d{1,8}(\\.\\d{1,2})?");
 
     private RateController() {
     }
@@ -132,9 +131,6 @@ public final class RateController {
             throw new BadRequestResponse("rate must be a percent with up to two decimals");
         }
         BigDecimal pct = new BigDecimal(text).setScale(2);
-        if (pct.compareTo(MAX) > 0) {
-            throw new BadRequestResponse("rate must be 100.00 or less");
-        }
         String fromText = rawFrom == null ? "" : rawFrom.toString().trim();
         LocalDate from;
         if (fromText.isEmpty()) {
@@ -327,9 +323,6 @@ public final class RateController {
             throw new BadRequestResponse("rate must be a percent with up to two decimals");
         }
         BigDecimal pct = new BigDecimal(text).setScale(2);
-        if (pct.compareTo(MAX) > 0) {
-            throw new BadRequestResponse("rate must be 100.00 or less");
-        }
         try (Connection c = Database.read(ctx, sheet)) {
             ctx.json(Rollup.preview(c, sheet, grade, pct));
         }

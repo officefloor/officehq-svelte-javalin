@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
   import Claims, { byListOrder, claimDueCents, counts, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
@@ -1514,13 +1515,13 @@
 
   {#if listError}<p data-testid="people-error">{listError}</p>{/if}
 
-  <p>Claimed in total: <strong data-testid="rollup-claimed-total">{formatCents(claimedTotal)}</strong></p>
-  <p>Due in total: <strong data-testid="rollup-due-total">{formatCents(dueTotal)}</strong></p>
+  <p>Claimed in total: <strong data-testid="rollup-claimed-total">{showCents(claimedTotal)}</strong></p>
+  <p>Due in total: <strong data-testid="rollup-due-total">{showCents(dueTotal)}</strong></p>
   <p>Overdue: <strong data-testid="rollup-overdue-count">{overdueCount}</strong> claims,
-    <strong data-testid="rollup-overdue-total">{formatCents(overdueTotal)}</strong> due</p>
-  <p>Settled in total: <strong data-testid="rollup-settled-total">{formatCents(settledTotal)}</strong></p>
-  <p>Open in total: <strong data-testid="rollup-open-total">{formatCents(openTotal)}</strong></p>
-  <p>Cuts in total: <strong data-testid="rollup-cut-total">{formatCents(cutTotal)}</strong></p>
+    <strong data-testid="rollup-overdue-total">{showCents(overdueTotal)}</strong> due</p>
+  <p>Settled in total: <strong data-testid="rollup-settled-total">{showCents(settledTotal)}</strong></p>
+  <p>Open in total: <strong data-testid="rollup-open-total">{showCents(openTotal)}</strong></p>
+  <p>Cuts in total: <strong data-testid="rollup-cut-total">{showCents(cutTotal)}</strong></p>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
@@ -1609,19 +1610,19 @@
           <td data-testid="person-contact">{person.contact ?? ''}</td>
           <td data-testid="person-tags">{personTags(person).join(', ')}</td>
           <td data-testid="person-origin">{person.origin ?? ''}</td>
-          <td data-testid="person-claimed">{formatCents(claimedByPerson.get(person.id) ?? 0)}</td>
-          <td data-testid="person-due-total">{showDue(dueByPerson.get(person.id))}</td>
-          <td data-testid="person-settled-total">{formatCents(splitByPerson.get(person.id)?.settled ?? 0)}</td>
-          <td data-testid="person-open-total">{formatCents(splitByPerson.get(person.id)?.open ?? 0)}</td>
-          <td data-testid="person-excess">{formatCents(excess(person.id))}</td>
-          <td data-testid="person-cut-total">{formatCents(cutByPerson.get(person.id) ?? 0)}</td>
+          <td data-testid="person-claimed">{showCents(claimedByPerson.get(person.id) ?? 0)}</td>
+          <td data-testid="person-due-total">{fig(showDue(dueByPerson.get(person.id)))}</td>
+          <td data-testid="person-settled-total">{showCents(splitByPerson.get(person.id)?.settled ?? 0)}</td>
+          <td data-testid="person-open-total">{showCents(splitByPerson.get(person.id)?.open ?? 0)}</td>
+          <td data-testid="person-excess">{showCents(excess(person.id))}</td>
+          <td data-testid="person-cut-total">{showCents(cutByPerson.get(person.id) ?? 0)}</td>
           <td data-testid="person-overdue-count">{overdueByPerson.get(person.id)?.count ?? 0}</td>
-          <td data-testid="person-overdue-total">{formatCents(overdueByPerson.get(person.id)?.total ?? 0)}</td>
-          <td data-testid="person-aged-0-30">{formatCents(agedByPerson.get(person.id)?.[0] ?? 0)}</td>
-          <td data-testid="person-aged-31-60">{formatCents(agedByPerson.get(person.id)?.[1] ?? 0)}</td>
-          <td data-testid="person-aged-61">{formatCents(agedByPerson.get(person.id)?.[2] ?? 0)}</td>
+          <td data-testid="person-overdue-total">{showCents(overdueByPerson.get(person.id)?.total ?? 0)}</td>
+          <td data-testid="person-aged-0-30">{showCents(agedByPerson.get(person.id)?.[0] ?? 0)}</td>
+          <td data-testid="person-aged-31-60">{showCents(agedByPerson.get(person.id)?.[1] ?? 0)}</td>
+          <td data-testid="person-aged-61">{showCents(agedByPerson.get(person.id)?.[2] ?? 0)}</td>
           <td data-testid="person-statement-count">{person.statementCount}</td>
-          <td data-testid="person-stated-total">{person.statedTotal ?? ''}</td>
+          <td data-testid="person-stated-total">{fig(person.statedTotal ?? '')}</td>
           <td data-testid="person-statement-date">{person.statementDate ?? ''}</td>
           <td data-testid="person-retired">{person.retiredFrom === null ? 'no' : 'yes'}</td>
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
@@ -1629,9 +1630,9 @@
           <td data-testid="person-watched">{watched.has(person.id) ? 'yes' : 'no'}</td>
           <td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>
           <td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((s) => `${s.patron.name} ${formatCents(s.share)}`).join(', ')}</td>
-          <td data-testid="person-backing">{formatCents(backing(person.id))}</td>
+          <td data-testid="person-backing">{showCents(backing(person.id))}</td>
           {#each periods as p (p.id)}
-            <td data-testid="person-period-{p.name}-due-total">{formatCents(dueByPersonPeriod.get(p.id)?.get(person.id) ?? 0)}</td>
+            <td data-testid="person-period-{p.name}-due-total">{showCents(dueByPersonPeriod.get(p.id)?.get(person.id) ?? 0)}</td>
           {/each}
           <td>
             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>

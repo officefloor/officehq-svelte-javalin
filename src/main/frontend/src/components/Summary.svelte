@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { formatCents } from '../money';
   import { grades, type Grade } from './Rates.svelte';
   import type { Period } from './Periods.svelte';
@@ -63,7 +64,7 @@
         <tr>
           <td>{g}</td>
           <td data-testid="summary-grade-{g}-count">{byGrade.get(g)?.count ?? 0}</td>
-          <td data-testid="summary-grade-{g}-due-total">{formatCents(byGrade.get(g)?.due ?? 0)}</td>
+          <td data-testid="summary-grade-{g}-due-total">{showCents(byGrade.get(g)?.due ?? 0)}</td>
           <td data-testid="summary-grade-{g}-active">{byGrade.get(g)?.active ?? 0}</td>
         </tr>
       {/each}
@@ -75,8 +76,8 @@
       {#each periods as p (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="summary-period-{p.name}-due-total">{formatCents(dueByPeriod.get(p.id) ?? 0)}</td>
-          <td data-testid="summary-period-{p.name}-change">{changeByPeriod.has(p.id) ? formatCents(changeByPeriod.get(p.id) ?? 0) : ''}</td>
+          <td data-testid="summary-period-{p.name}-due-total">{showCents(dueByPeriod.get(p.id) ?? 0)}</td>
+          <td data-testid="summary-period-{p.name}-change">{changeByPeriod.has(p.id) ? showCents(changeByPeriod.get(p.id) ?? 0) : ''}</td>
         </tr>
       {/each}
     </tbody>
@@ -109,7 +110,7 @@
       {#each tagDues as [tag, due] (tag)}
         <tr>
           <td>{tag}</td>
-          <td data-testid="tag-{tag}-due-total">{formatCents(due)}</td>
+          <td data-testid="tag-{tag}-due-total">{showCents(due)}</td>
         </tr>
       {/each}
     </tbody>
@@ -120,7 +121,7 @@
       {#each monthDues as [month, due] (month)}
         <tr>
           <td>{month}</td>
-          <td data-testid="month-{month}-due-total">{formatCents(due)}</td>
+          <td data-testid="month-{month}-due-total">{showCents(due)}</td>
         </tr>
       {/each}
     </tbody>
@@ -135,12 +136,12 @@
       {#each periods as p (p.id)}
         <tr>
           <td>{p.name}</td>
-          <td data-testid="classic-period-{p.name}-due-total">{formatCents(classicDueByPeriod.get(p.id) ?? 0)}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{showCents(classicDueByPeriod.get(p.id) ?? 0)}</td>
         </tr>
       {/each}
     </tbody>
     <tfoot>
-      <tr><th>Sheet</th><td data-testid="classic-due-total">{formatCents(classicDueTotal)}</td></tr>
+      <tr><th>Sheet</th><td data-testid="classic-due-total">{showCents(classicDueTotal)}</td></tr>
     </tfoot>
   </table>
 </section>

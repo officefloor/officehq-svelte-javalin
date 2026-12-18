@@ -24,6 +24,9 @@ export function formatCents(total: number): string {
   return `${total < 0 ? '-' : ''}${whole}.${frac}`;
 }
 
+/** A grade's rate the user may type: a percent of 0.00 or more (up to eight whole digits) with up to two decimals. */
+export const RATE = /^\d{1,8}(\.\d{1,2})?$/;
+
 /** A rate the user may type: a percent from 0.00 to 100.00 with up to two decimals. */
 export const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
 

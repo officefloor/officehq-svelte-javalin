@@ -22,6 +22,7 @@
 </script>
 
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { HttpError, postJson } from '../api/http';
   import { formatCents } from '../money';
 
@@ -291,8 +292,8 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</td>
-          <td data-testid="period-cap">{p.cap ?? ''}</td>
-          <td data-testid="period-due-total">{formatCents(dueByPeriod.get(p.id) ?? 0)}</td>
+          <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
+          <td data-testid="period-due-total">{showCents(dueByPeriod.get(p.id) ?? 0)}</td>
           <td data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</td>
           <td>
             {#if !p.closed || p.soft}

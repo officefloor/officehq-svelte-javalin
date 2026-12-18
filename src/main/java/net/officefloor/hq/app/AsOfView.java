@@ -41,9 +41,9 @@ final class AsOfView {
         }
     }
 
-    /** Before every change to a sheet (any POST under /api/sheets/{id}/ but the load): refuse (409) one made from an as-of view. */
+    /** Before every change to a sheet (any POST under /api/sheets/{id}/ but the load and the user's locale): refuse (409) one made from an as-of view. */
     static void refuseChanges(Context ctx) {
-        if (!ctx.method().name().equals("POST") || ctx.path().endsWith("/load")) {
+        if (!ctx.method().name().equals("POST") || ctx.path().endsWith("/load") || ctx.path().endsWith("/locale")) {
             return;
         }
         if (date(ctx) != null) {

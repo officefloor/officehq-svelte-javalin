@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { postJson, HttpError } from '../api/http';
   import { AMOUNT } from '../money';
 
@@ -71,7 +72,7 @@
   <ul>
     {#each plans as p (p.id)}
       <li data-testid="plan-row-{p.id}">
-        <span data-testid="plan-amount-shown">{p.amount}</span>
+        <span data-testid="plan-amount-shown">{fig(p.amount)}</span>
         {#if p.day !== null}monthly on day <span data-testid="plan-day">{p.day}</span>,{:else}every <span data-testid="plan-every">{p.every}</span> days,{/if}
         <span data-testid="plan-start">{p.start}</span> to <span data-testid="plan-end">{p.end}</span>;
         made <span data-testid="plan-generated">{p.generated}</span>;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson } from '../api/http';
   import { START_FLOOR, START_LATE_PCT, type Dated } from './Claims.svelte';
 
@@ -600,7 +601,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-clerk-limit-current">{clerkLimit ?? ''}</strong>{clerkLimit === null ? 'no limit' : ''}</span>
+    <span>Now: <strong data-testid="setting-clerk-limit-current">{fig(clerkLimit ?? '')}</strong>{clerkLimit === null ? 'no limit' : ''}</span>
     {@render fromField('clerk-limit')}
     <label>
       Cap
@@ -620,7 +621,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-cap-current">{cap}</strong>{cap === '' ? 'no cap' : ''}</span>
+    <span>Now: <strong data-testid="setting-cap-current">{fig(cap)}</strong>{cap === '' ? 'no cap' : ''}</span>
     {@render fromField('cap')}
     <label>
       Proof threshold
@@ -640,7 +641,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-proof-threshold-current">{proofThreshold}</strong>{proofThreshold === '' ? 'none' : ''}</span>
+    <span>Now: <strong data-testid="setting-proof-threshold-current">{fig(proofThreshold)}</strong>{proofThreshold === '' ? 'none' : ''}</span>
     {@render fromField('proof-threshold')}
     {#each GRADES as g (g)}
       <label>
@@ -661,7 +662,7 @@
           }}
         />
       </label>
-      <span>Now: <strong data-testid="setting-proof-threshold-{g}-current">{gradeThreshold[g] ?? ''}</strong>{(gradeThreshold[g] ?? '') === '' ? "the sheet's" : ''}</span>
+      <span>Now: <strong data-testid="setting-proof-threshold-{g}-current">{fig(gradeThreshold[g] ?? '')}</strong>{(gradeThreshold[g] ?? '') === '' ? "the sheet's" : ''}</span>
       {@render fromField(`proof-threshold-${g}`)}
     {/each}
     <label>
@@ -682,7 +683,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-note-threshold-current">{noteThreshold}</strong>{noteThreshold === '' ? 'none' : ''}</span>
+    <span>Now: <strong data-testid="setting-note-threshold-current">{fig(noteThreshold)}</strong>{noteThreshold === '' ? 'none' : ''}</span>
     {@render fromField('note-threshold')}
     <label>
       Review threshold
@@ -702,7 +703,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-review-threshold-current">{reviewThreshold}</strong>{reviewThreshold === '' ? 'none' : ''}</span>
+    <span>Now: <strong data-testid="setting-review-threshold-current">{fig(reviewThreshold)}</strong>{reviewThreshold === '' ? 'none' : ''}</span>
     {@render fromField('review-threshold')}
     <label>
       Floor
@@ -722,7 +723,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-floor-current">{floor}</strong></span>
+    <span>Now: <strong data-testid="setting-floor-current">{fig(floor)}</strong></span>
     {@render fromField('floor')}
     <label>
       Terms (days)
@@ -784,7 +785,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-late-pct-current">{latePct}</strong></span>
+    <span>Now: <strong data-testid="setting-late-pct-current">{fig(latePct)}</strong></span>
     {@render fromField('late-pct')}
     {#each GRADES as g (g)}
       <label>
@@ -805,7 +806,7 @@
           }}
         />
       </label>
-      <span>Now: <strong data-testid="setting-grace-{g}-current">{gradeGrace[g] ?? ''}</strong>{(gradeGrace[g] ?? '') === '' ? 'none' : ''}</span>
+      <span>Now: <strong data-testid="setting-grace-{g}-current">{fig(gradeGrace[g] ?? '')}</strong>{(gradeGrace[g] ?? '') === '' ? 'none' : ''}</span>
       {@render fromField(`grace-${g}`)}
     {/each}
     <label>
@@ -936,7 +937,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-pot-current">{pot}</strong>{pot === '' ? 'none' : ''}</span>
+    <span>Now: <strong data-testid="setting-pot-current">{fig(pot)}</strong>{pot === '' ? 'none' : ''}</span>
     <label>
       Alert threshold
       <input
@@ -955,7 +956,7 @@
         }}
       />
     </label>
-    <span>Now: <strong data-testid="setting-alert-threshold-current">{alertThreshold}</strong>{alertThreshold === '' ? 'off' : ''}</span>
+    <span>Now: <strong data-testid="setting-alert-threshold-current">{fig(alertThreshold)}</strong>{alertThreshold === '' ? 'off' : ''}</span>
     <label>
       Parent sheet
       <input

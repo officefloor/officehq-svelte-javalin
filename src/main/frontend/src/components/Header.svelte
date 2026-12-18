@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { formatCents } from '../money';
   import { statuses } from './Summary.svelte';
 
@@ -26,10 +27,10 @@
   {#each statuses as s (s)}
     <span>{s}: <strong data-testid="header-claims-{s}-count">{statusCounts.get(s) ?? 0}</strong></span>
   {/each}
-  <span>Due: <strong data-testid="header-due-total">{formatCents(dueTotal)}</strong></span>
-  <span>Overdue: <strong data-testid="header-overdue-total">{formatCents(overdueTotal)}</strong></span>
-  <span>My due: <strong data-testid="my-due-total">{myDue}</strong></span>
-  <span>My overdue: <strong data-testid="my-overdue-total">{myOverdue}</strong></span>
+  <span>Due: <strong data-testid="header-due-total">{showCents(dueTotal)}</strong></span>
+  <span>Overdue: <strong data-testid="header-overdue-total">{showCents(overdueTotal)}</strong></span>
+  <span>My due: <strong data-testid="my-due-total">{fig(myDue)}</strong></span>
+  <span>My overdue: <strong data-testid="my-overdue-total">{fig(myOverdue)}</strong></span>
 </header>
 
 <style>

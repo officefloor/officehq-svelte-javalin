@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson, HttpError } from '../api/http';
   import { AMOUNT } from '../money';
 
@@ -99,7 +100,7 @@
     {#each templates as t (t.name)}
       <li data-testid="template-row-{t.name}">
         <span data-testid="template-name">{t.name}</span>
-        <span data-testid="template-amount">{t.amount}</span>
+        <span data-testid="template-amount">{fig(t.amount)}</span>
         <span data-testid="template-note">{t.note}</span>
       </li>
     {/each}

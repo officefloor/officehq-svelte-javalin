@@ -43,6 +43,8 @@ public class Application {
             // REST endpoints.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
+            config.routes.get("/api/sheets/{id}/locale", LocaleController::get);
+            config.routes.post("/api/sheets/{id}/locale", LocaleController::set);
             config.routes.post("/api/sheets/{id}/archive", SheetController::archive);
             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);

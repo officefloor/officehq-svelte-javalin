@@ -186,6 +186,7 @@
 </script>
 
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { untrack } from 'svelte';
   import { HttpError, postJson } from '../api/http';
   import { AMOUNT, SIGNED_AMOUNT, formatCents } from '../money';
@@ -912,14 +913,14 @@
   {#each claims as claim (claim.id)}
     <li data-testid="claim-row-{claim.id}">
       <input type="checkbox" data-testid="claim-select" aria-label="Select claim" bind:checked={selected[claim.id]} />
-      <span data-testid="claim-amount">{claim.amount}</span>
+      <span data-testid="claim-amount">{fig(claim.amount)}</span>
       <span data-testid="claim-date">{claim.date}</span>
       <span data-testid="claim-note">{claim.note}</span>
       <span data-testid="claim-ref">{claim.ref ?? ''}</span>
       <span data-testid="claim-tags">{tagsOf(claim).join(', ')}</span>
       <span data-testid="claim-period">{periodOf(periods, claim.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span>
-      <span data-testid="claim-due">{dueOf(claim)}</span>
+      <span data-testid="claim-due">{fig(dueOf(claim))}</span>
       <span data-testid="claim-due-by">{claim.dueBy}</span>
       <span data-testid="claim-overdue">{overdue(claim, grades, lateOf) ? 'yes' : 'no'}</span>
       <span data-testid="claim-corrects">{claim.corrects ?? ''}</span>

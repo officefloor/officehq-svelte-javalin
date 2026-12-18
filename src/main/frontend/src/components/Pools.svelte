@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson, HttpError } from '../api/http';
   import { cents, formatCents } from '../money';
   import { viewToday } from '../session.svelte';
@@ -202,16 +203,16 @@
       {@const cuts = allCuts.get(pool.id) ?? new Map<string, number>()}
       <li data-testid="pool-row-{pool.name}">
         <strong data-testid="pool-name">{pool.name}</strong>
-        Total share: <span data-testid="pool-total-share">{formatCents(total)}</span>
+        Total share: <span data-testid="pool-total-share">{showCents(total)}</span>
         Balanced: <span data-testid="pool-balanced">{total === 10000 ? 'yes' : 'no'}</span>
         <ul>
           {#each pool.members as m (keyOf(m))}
             {@const key = keyOf(m)}
             <li data-testid="pool-member-{pool.name}-{key}">
               <span data-testid="pool-member-name">{m.poolId !== null ? `pool:${m.name}` : m.name}</span>
-              <span data-testid="pool-share">{m.share}</span>
+              <span data-testid="pool-share">{fig(m.share)}</span>
               {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? 'open'}</span>{/if}
-              <span data-testid="pool-cut">{cuts.has(key) ? formatCents(cuts.get(key) ?? 0) : ''}</span>
+              <span data-testid="pool-cut">{cuts.has(key) ? showCents(cuts.get(key) ?? 0) : ''}</span>
               {#if m.personId !== null && retired.has(m.personId)}<span data-testid="pool-member-retired">(retired)</span>{/if}
             </li>
           {/each}

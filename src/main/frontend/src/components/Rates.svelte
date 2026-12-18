@@ -92,8 +92,9 @@
 </script>
 
 <script lang="ts">
+  import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson } from '../api/http';
-  import { PERCENT } from '../money';
+  import { RATE } from '../money';
 
   // The sheet's rates, the one in force on the sheet's today for each grade, and the form that sets
   // one. `rates` holds the sheet's own and those inherited from its ancestors (each with its level);
@@ -144,8 +145,8 @@
     previewError = '';
     previewResult = null;
     const pct = previewPct.trim();
-    if (!PERCENT.test(pct) || Number(pct) > 100) {
-      previewError = 'Type a percent from 0.00 to 100.00, with up to two decimals.';
+    if (!RATE.test(pct)) {
+      previewError = 'Type a percent of 0.00 or more, with up to two decimals.';
       return;
     }
     const path = `${base}/preview?grade=${encodeURIComponent(previewGrade)}&pct=${encodeURIComponent(pct)}`;
@@ -199,8 +200,8 @@
     if (saving) return; // a second submit before the first has answered
     formError = '';
     const pct = formPct.trim();
-    if (!PERCENT.test(pct) || Number(pct) > 100) {
-      formError = 'Type a percent from 0.00 to 100.00, with up to two decimals.';
+    if (!RATE.test(pct)) {
+      formError = 'Type a percent of 0.00 or more, with up to two decimals.';
       return;
     }
     const from = formFrom.trim();
@@ -290,7 +291,7 @@
     {#if previewResult}
       <p>
         Claims whose due would change: <span data-testid="rate-preview-count">{previewResult.count}</span>;
-        difference: <span data-testid="rate-preview-diff">{previewResult.diff}</span>
+        difference: <span data-testid="rate-preview-diff">{fig(previewResult.diff)}</span>
       </p>
     {/if}
     {#if previewError}<p data-testid="rate-preview-error">{previewError}</p>{/if}
@@ -304,7 +305,7 @@
       {#each grades as g (g)}
         <tr>
           <td>{g}</td>
-          <td data-testid="rate-current-{g}">{rateOn(rates, g, today) ?? 'n/a'}</td>
+          <td data-testid="rate-current-{g}">{fig(rateOn(rates, g, today) ?? 'n/a')}</td>
         </tr>
       {/each}
     </tbody>
@@ -314,7 +315,7 @@
     {#each sorted as r (`${r.grade}-${r.from ?? 'start'}`)}
       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
         <span>{r.grade}</span> {r.from === null ? 'from the start' : `from ${r.from}`}:
-        <span data-testid="rate-pct">{r.pct}</span>%{#if r.to}, through <span data-testid="rate-to">{r.to}</span>{/if}
+        <span data-testid="rate-pct">{fig(r.pct)}</span>%{#if r.to}, through <span data-testid="rate-to">{r.to}</span>{/if}
         (version <span data-testid="rate-version">{r.version ?? 1}</span>)
       </li>
     {/each}

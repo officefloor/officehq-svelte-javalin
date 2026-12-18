@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, signIn } from '../session.svelte';
-  import { postJson } from '../api/http';
+  import { getJson, postJson } from '../api/http';
+  import { LOCALES, locale, type Locale } from '../locale.svelte';
   import People from '../components/People.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
 
@@ -25,6 +26,9 @@
   // The id typed to clone the sheet to, and the last clone this screen made of the loaded sheet.
   let cloneInput = $state('');
   let clonedTo = $state('');
+  // The locale chosen in the select; the one in use is locale.current (saved per user, per sheet).
+  let localeInput = $state<Locale>('en');
+  let localeError = $state('');
 
   function submitSignIn(event: SubmitEvent): void {
     event.preventDefault();
@@ -47,7 +51,11 @@
     const ticket = ++loading;
     try {
       const sheet = await postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
+      const saved = await getJson<{ locale: Locale }>(`/api/sheets/${encodeURIComponent(sheet.id)}/locale`);
       if (ticket === loading) {
+        locale.current = saved.locale;
+        localeInput = saved.locale;
+        localeError = '';
         session.sheetId = sheet.id;
         session.today = sheet.today;
         archived = sheet.archived;
@@ -112,6 +120,18 @@
     loaded++;
   }
 
+  async function saveLocale(): Promise<void> {
+    localeError = '';
+    const id = session.sheetId;
+    const ticket = ++loading;
+    try {
+      const saved = await postJson<{ locale: Locale }>(`/api/sheets/${encodeURIComponent(id)}/locale`, { locale: localeInput });
+      if (ticket === loading && id === session.sheetId) locale.current = saved.locale;
+    } catch {
+      if (ticket === loading) localeError = 'The locale could not be saved.';
+    }
+  }
+
   async function archiveSheet(): Promise<void> {
     sheetError = '';
     const id = session.sheetId;
@@ -170,6 +190,17 @@
 
   {#if session.sheetId}
     <p>Sheet: <strong data-testid="sheet-current-id">{shownSheetId}</strong></p>
+    <p>
+      Locale: <strong data-testid="user-locale-current">{locale.current}</strong>
+      <label>
+        Show figures as
+        <select data-testid="user-locale" bind:value={localeInput} onchange={() => (localeError = '')}>
+          {#each LOCALES as l (l)}<option value={l}>{l}</option>{/each}
+        </select>
+      </label>
+      <button type="button" data-testid="user-locale-save" onclick={saveLocale}>Save locale</button>
+      {#if localeError}<span data-testid="user-locale-error">{localeError}</span>{/if}
+    </p>
     <form data-testid="sheet-today-form" onsubmit={submitToday}>
       Today: <strong data-testid="sheet-today">{session.today}</strong>
       <label>
