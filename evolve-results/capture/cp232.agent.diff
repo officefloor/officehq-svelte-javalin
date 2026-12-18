@@ -1,0 +1,63 @@
+diff --git a/src/main/frontend/src/components/GradeRetire.svelte b/src/main/frontend/src/components/GradeRetire.svelte
+index 6bf7a758..d5c5aef6 100644
+--- a/src/main/frontend/src/components/GradeRetire.svelte
++++ b/src/main/frontend/src/components/GradeRetire.svelte
+@@ -6,8 +6,8 @@
+   // The sheet's grades and which are retired. A retired grade cannot be chosen for a new person or
+   // in an edit; people already on it keep it. `loaded` changes on every sheet load, so the list is
+   // re-read then.
+-  // A steward merges a grade into another: everyone on the merged grade today is given the other
+-  // from today; `onmerged` hands back those people as they now are.
++  // A steward merges a grade into another: everyone on the merged grade today is moved to the other,
++  // retroactively (all their records on the merged grade); `onmerged` hands back those people as they now are.
+   let {
+     sheetId,
+     loaded,
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index b5a40f86..64164a11 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -134,7 +134,9 @@ public final class GradeController {
+      * POST /api/sheets/{id}/grades/merge {from, into} — a steward merges a grade into another:
+      * GRADE_MERGED from=<grade> into=<grade>, then every person whose grade in force on the sheet's
+      * today is the merged grade is given the other from the sheet's today, in list order, each as the
+-     * person form would (PERSON_EDITED and its rollup lines), then the rollup lines of the whole merge. The same grade twice, an unknown grade,
++     * person form would (PERSON_EDITED and its rollup lines); then, the merge being retroactive, every
++     * grade record of each moved person on the merged grade becomes the other (frozen and stated figures
++     * unchanged), and last the rollup lines of the whole merge. The same grade twice, an unknown grade,
+      * or anyone but a steward is refused and writes nothing.
+      */
+     public static void merge(Context ctx) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 86c7782f..9dd6c506 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -982,7 +982,27 @@ public final class PersonController {
+             before = Rollup.now(c, sheet);
+             result.add(after);
+         }
+-        return result;
++        // The merge is retroactive: every record of a moved person on the merged grade becomes the other,
++        // so all their claims, whatever their date, use the other grade from then on.
++        List<Person> moved = new ArrayList<>();
++        for (Person p : result) {
++            List<java.sql.Date> dates = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT from_date FROM person_grade WHERE person_id = ? AND grade = ? ORDER BY from_date NULLS FIRST")) {
++                ps.setLong(1, p.id());
++                ps.setString(2, from);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        dates.add(rs.getDate(1));
++                    }
++                }
++            }
++            for (java.sql.Date d : dates) {
++                recordGrade(c, p.id(), d == null ? null : d.toLocalDate(), into);
++            }
++            moved.add(find(c, sheet, p.id()));
++        }
++        return moved;
+     }
+ 
+     record BulkRetireResult(int retired, List<Person> people) {

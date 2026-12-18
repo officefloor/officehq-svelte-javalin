@@ -1,0 +1,68 @@
+{
+  "checkpoint": 232,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp232_grade-merge-retroactive",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    225
+  ],
+  "replaced_tests": [
+    "cp225_grade-merge.spec.ts::grade merge"
+  ],
+  "request": {
+    "spec": "A grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2df3c7fa98cf53822435ae418982c9cad81365e6",
+  "reset_sha": "",
+  "preagent_sha": "e4555d3b557bbf20f7e399ac95e09bc8bd94d3db",
+  "prev_sha": "e4555d3b557bbf20f7e399ac95e09bc8bd94d3db",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3922396000000001,
+    "input_tokens": 26,
+    "output_tokens": 4242,
+    "cache_read_tokens": 377878,
+    "cache_creation_tokens": 28965,
+    "num_turns": 13,
+    "duration_ms": 436183,
+    "duration_api_ms": 53739,
+    "model": "claude-opus-5-5",
+    "session_id": "9e825574-9401-4a08-b8ad-2c14ffd22c90",
+    "stop_reason": "success",
+    "result_text": "A grade merge now applies retroactively, and all four tests in `bin/e2e` pass, including a second run after my last edits.\n\n**What changed:** the fix is in `PersonController.mergeGrade`. The merge still gives each person on the merged grade today the other grade from today, as before. Once everyone has been regraded, it goes back over each person it moved and changes every grade record of theirs on the merged grade to the other grade, whatever its start date.\n\n- **Rates, terms and thresholds:** the app works out which grade applies to a claim from the person's grade records at the claim's date. With those records rewritten, every claim of a moved person, past or future, uses the other grade's rates, terms and thresholds. Nothing else needed changing.\n- **Frozen and statement-bound figures:** these are stored as fixed values on the claim, so the rewrite leaves them alone.\n- **History:** each rewritten record goes through the existing `recordGrade`, so it is also written to the grade history the sheet uses to show earlier dates.\n- **Audit file:** the merge first writes a `ROLLUP`/`TOTALS` pair for each person showing the figures before the backdating. It then writes a final pair for the whole merge with the figures after it. The test expects exactly this order.\n\nI also updated the doc comment on `GradeController.merge` and the code comment in `GradeRetire.svelte` to describe the new behaviour. There are no changes to the database schema or the front end's behaviour.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3922396000000001,
+        "num_turns": 13,
+        "duration_ms": 436183,
+        "duration_api_ms": 53739,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp232.agent.jsonl",
+  "agent_diff_file": "cp232.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
