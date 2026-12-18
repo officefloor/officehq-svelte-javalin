@@ -1,8 +1,8 @@
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson, HttpError, settled } from '../api/http';
-  import { AMOUNT, cents, formatCents, sharePart } from '../money';
-  import Claims, { byListOrder, claimDueCents, counts, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
+  import { AMOUNT, cents, formatCents } from '../money';
+  import Claims, { byListOrder, claimDueCents, counts, holderPart, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -300,9 +300,14 @@
     }
     return by;
   });
+  // A holder's part (in cents) of a shared claim whose figure is `due`: see holderPart; null when the
+  // holder's grade has no rate on the claim's date (the part is then 0.00).
+  function partOf(c: Claim, due: number, holderId: number, share: string): number | null {
+    return holderPart(c, due, share, rateList, gradesOf.get(holderId) ?? [], late, roundingOf(c));
+  }
   // What the claim's own person counts of its figure (in cents): all of it less its holders' parts.
   function ownPart(c: Claim, due: number): number {
-    return (c.shares ?? []).reduce((rest, s) => rest - sharePart(due, s.share), due);
+    return (c.shares ?? []).reduce((rest, s) => rest - (partOf(c, due, s.personId, s.share) ?? 0), due);
   }
   // Each person's figures (in cents) of the claims that count for them: their own claims at their own
   // part, and the claims they hold a share of at that part; null for a claim with no figure.
@@ -316,7 +321,7 @@
     for (const { claim: c, share } of sharesByHolder.get(p.id) ?? []) {
       if (!live(c)) continue;
       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c));
-      out.push({ claim: c, due: due === null ? null : sharePart(due, share) });
+      out.push({ claim: c, due: due === null ? null : partOf(c, due, p.id, share) });
     }
     return out;
   }

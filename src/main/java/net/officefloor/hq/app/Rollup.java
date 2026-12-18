@@ -474,14 +474,27 @@ public final class Rollup {
                             rounding.mode(rs.getDate(8).toLocalDate()), rs.getLong(12), rs.getBoolean(13));
                     if (figure != null) {
                         a.kept = true;
-                        // A shared claim's holders each count their part; its own person counts the rest.
+                        // A shared claim's holders each count their part (at their own grade's rate on the claim's
+                        // date; a settled claim's frozen due split by share); its own person counts the rest.
                         BigDecimal own = figure;
                         for (ClaimController.Share sh : shares.getOrDefault(rs.getLong(15), List.of())) {
                             Acc h = people.get(sh.personId());
                             if (h == null) {
                                 continue;
                             }
-                            BigDecimal part = ClaimController.part(figure, new BigDecimal(sh.share()));
+                            BigDecimal part;
+                            if (settled != null) { // a settled claim keeps its parts as frozen
+                                part = ClaimController.part(figure, new BigDecimal(sh.share()));
+                            } else {
+                                String holderGrade = PersonController.gradeOn(h.grades, date);
+                                part = ClaimController.holderPart(amount, new BigDecimal(sh.share()),
+                                        holderGrade == null ? null
+                                                : rateFor(rates.getOrDefault(holderGrade, List.of()), date, rs.getLong(12)),
+                                        rounding.mode(rs.getDate(8).toLocalDate()));
+                            }
+                            if (part == null) { // the holder's grade has no rate: their part is 0.00
+                                continue;
+                            }
                             own = own.subtract(part);
                             h.kept = true;
                             h.due = h.due.add(part);

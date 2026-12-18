@@ -52,3 +52,17 @@ export function dueCents(amountCents: number, pct: string, halfUp = false): numb
 export function sharePart(figureCents: number, share: string): number {
   return dueCents(figureCents, share);
 }
+
+/**
+ * A holder's part (whole cents) of an unsettled shared claim: the claim's amount `amountCents` times
+ * `share` divided by 100, times `pct` (the rate of the holder's own grade) divided by 100, rounded once
+ * like the claim: half up (away from zero) when `halfUp`, otherwise half to even.
+ */
+export function holderPartCents(amountCents: number, share: string, pct: string, halfUp = false): number {
+  if (amountCents < 0) return -holderPartCents(-amountCents, share, pct, halfUp);
+  const product = BigInt(amountCents) * BigInt(cents(share)) * BigInt(cents(pct)); // in 1/10^8 of a cent
+  const whole = product / 100000000n;
+  const rest = product % 100000000n;
+  const up = rest > 50000000n || (rest === 50000000n && (halfUp || whole % 2n === 1n));
+  return Number(up ? whole + 1n : whole);
+}

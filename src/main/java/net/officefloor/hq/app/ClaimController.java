@@ -383,6 +383,15 @@ public final class ClaimController {
         return figure.multiply(share).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
     }
 
+    /**
+     * A holder's part of an unsettled shared claim: the claim's amount times their share divided by 100,
+     * times the rate of the holder's own grade in force on the claim's date divided by 100, rounded like
+     * the claim ({@code mode}); null when their grade has no rate (the part is then 0.00).
+     */
+    static BigDecimal holderPart(BigDecimal amount, BigDecimal share, BigDecimal pct, RoundingMode mode) {
+        return pct == null ? null : amount.multiply(share).multiply(pct).movePointLeft(4).setScale(2, mode);
+    }
+
     /** The claim with its status log loaded. */
     static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
         return withLogs(c, sheet, List.of(claim)).get(0);
@@ -1886,9 +1895,12 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/share {personId, share} — share a claim with another person
-     * on the sheet at a percent (up to two decimals, more than 0.00). Each holder's due-total counts the
-     * claim's due times their share divided by 100, rounded half to even, and the claim's own person's the
-     * rest ({@link Rollup}). Refused when the share is not a percent above 0.00 (400), the claim is
+     * on the sheet at a percent (up to two decimals, more than 0.00). Each holder's due-total counts their
+     * part: the claim's amount times their share divided by 100, times the rate of the holder's own grade
+     * in force on the claim's date divided by 100, rounded like the claim (0.00 when their grade has no
+     * rate) ({@link #holderPart}); a SETTLED claim keeps its parts as frozen, its frozen due times the
+     * share divided by 100, rounded half to even ({@link #part}). The claim's own person's counts the
+     * claim's due less those parts ({@link Rollup}). Refused when the share is not a percent above 0.00 (400), the claim is
      * SETTLED, VOID or DELETED (409), or the person is the claim's own, already holds a share of it, or
      * the shares would total more than 100.00 (422). Writes CLAIM_SHARED naming the claim and ending
      * {@code with=<person> share=<share>}, and the rollup lines.

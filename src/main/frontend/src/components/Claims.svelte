@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { cents, dueCents } from '../money';
+  import { cents, dueCents, holderPartCents, sharePart } from '../money';
   import { gradeOn, rateFor, type DatedGrade, type Rate } from './Rates.svelte';
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW'; // REVIEW: opened above the review threshold, awaiting a steward's review; counted nowhere // DELETED: a deleted draft, counted nowhere
@@ -125,10 +125,30 @@
    * the due as shown, charge and floor included: a bound claim shows that figure as it is. A correction has neither. Both roundings are half up when the
    * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
    */
+  /** Whether the claim rounds half up (see {@link claimDueCents}). */
+  function roundsHalfUp(late: Late, rounding: string): boolean {
+    const mode = valueOn(late.rounding ?? [], rounding, '');
+    return mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
+  }
+
+  /**
+   * A holder's part (cents) of a shared claim whose figure is `figure` (cents, see {@link claimDueCents}):
+   * a settled claim keeps its parts as frozen, its frozen due times the share divided by 100, rounded half
+   * to even; otherwise the claim's amount times the share divided by 100, times the rate of the holder's own
+   * grade (`holderGrades`) in force on the claim's date divided by 100, rounded like the claim. Null when
+   * the holder's grade has no rate then (the part is 0.00).
+   */
+  export function holderPart(claim: Claim, figure: number, share: string, rates: Rate[], holderGrades: DatedGrade[], late: Late, rounding: string): number | null {
+    if (claim.due !== null) return sharePart(figure, share);
+    const grade = gradeOn(holderGrades, claim.date);
+    const rate = grade === undefined ? undefined : rateFor(rates, grade, claim.date, claim.added);
+    if (rate === undefined) return null;
+    return holderPartCents(cents(claim.amount), share, rate, roundsHalfUp(late, rounding));
+  }
+
   export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: Dated, late: Late, rounding: string): number | null {
     if (claim.due !== null) return cents(claim.due);
-    const mode = valueOn(late.rounding ?? [], rounding, '');
-    const halfUp = mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
+    const halfUp = roundsHalfUp(late, rounding);
     // A claim bound to n/a (its rate had ended) has no figure, nor a late charge to add to.
     if (claim.stated && claim.statedDue === 'n/a') return null;
     // A statement binds the due as shown, late charge and floor included: it shows as it was bound.
