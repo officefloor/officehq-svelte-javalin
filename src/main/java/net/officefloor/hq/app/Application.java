@@ -132,6 +132,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.get("/api/sheets/{id}/consolidated", ConsolidatedController::get);
+            config.routes.get("/api/sheets/{id}/duplicates", DuplicateController::list);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);

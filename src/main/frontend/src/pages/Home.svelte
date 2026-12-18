@@ -5,6 +5,7 @@
   import People from '../components/People.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import Activity from '../components/Activity.svelte';
+  import Duplicates from '../components/Duplicates.svelte';
 
   let nameInput = $state('');
   let signinError = $state('');
@@ -250,6 +251,8 @@
     </label>
 
     <People sheetId={session.sheetId} {loaded} {showRetired} onloaded={(id) => (shownSheetId = id)} />
+
+    <Duplicates sheetId={session.sheetId} {loaded} />
 
     <AuditViewer sheetId={session.sheetId} {loaded} />
     <Activity sheetId={session.sheetId} {loaded} />
