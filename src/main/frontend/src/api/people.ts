@@ -254,3 +254,9 @@ export function patronShares(patrons: number[]): { id: number; share: number }[]
 export function shareOf(cents: number, share: number): number {
   return cents < 0 ? -divHalfEven(-cents * share, 10000) : divHalfEven(cents * share, 10000);
 }
+
+/** Retire the selected people, in list order, from a date (blank for the sheet's today), each
+ *  exactly as the row's retire would; answers how many were retired. */
+export function bulkRetire(sheet: string, personIds: number[], from: string): Promise<{ retired: number }> {
+  return postJson<{ retired: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-retire`, { personIds, from });
+}

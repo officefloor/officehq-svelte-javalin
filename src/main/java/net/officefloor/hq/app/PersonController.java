@@ -566,6 +566,83 @@ public final class PersonController {
         }
     }
 
+    /** The request body of a bulk retire: the selected people's ids and the from-date (blank for the sheet's today). */
+    public record BulkRetireBody(List<Long> personIds, String from) {
+    }
+
+    /** How a bulk retire went: how many people were retired. */
+    public record BulkRetired(int retired) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-retire — retires each selected person, in list order, from the
+     * from-date (the sheet's today when blank), exactly as the row's retire does: each is its own
+     * change, with its PERSON_RETIRED line followed by its rollup lines. Holds the sheet's rollup lock
+     * itself (registered untracked). Ids not on the sheet are skipped; a viewer's bulk retire retires
+     * nobody.
+     */
+    public static void bulkRetire(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        BulkRetireBody body = ctx.bodyAsClass(BulkRetireBody.class);
+        String raw = body == null || body.from() == null ? "" : body.from().trim();
+        LocalDate typed = null;
+        if (!raw.isEmpty()) {
+            try {
+                typed = LocalDate.parse(raw);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("the date must be a date (YYYY-MM-DD)");
+            }
+        }
+        List<Long> selected = body == null || body.personIds() == null ? List.of() : body.personIds();
+        synchronized (Rollup.lock(sheet)) {
+            int retired = 0;
+            try (Connection c = Database.dataSource().getConnection()) {
+                LocalDate from = typed != null ? typed : SheetController.today(c, sheet);
+                boolean viewer = SettingsController.isViewer(c, sheet, user);
+                List<Long> ordered = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (!viewer && selected.contains(rs.getLong(1))) {
+                                ordered.add(rs.getLong(1));
+                            }
+                        }
+                    }
+                }
+                for (long personId : ordered) {
+                    c.setAutoCommit(false);
+                    try {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        Person current = person(c, sheet, personId);
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?")) {
+                            ps.setDate(1, Date.valueOf(from));
+                            ps.setLong(2, personId);
+                            ps.setString(3, sheet);
+                            ps.executeUpdate();
+                        }
+                        List<String> lines = new ArrayList<>();
+                        lines.add("PERSON_RETIRED sheet=" + sheet + " by=" + user + " name=" + current.name()
+                                + " from=" + from);
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                        c.commit();
+                        lines.forEach(Audit::record);
+                        retired++;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+            }
+            ctx.json(new BulkRetired(retired));
+        }
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId}/retire — retire a person from a date (the sheet's today
      * when blank). Retiring again moves the date. From the day the date is reached (the sheet's today on

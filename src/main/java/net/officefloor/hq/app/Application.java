@@ -49,7 +49,7 @@ public class Application {
             // A viewer may change nothing: every change on a sheet is refused (403) before it runs,
             // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
             // each selected claim by its own rules (a viewer's role is allowed no action); a viewer's
-            // bulk grade goes through and grades nobody.
+            // bulk grade goes through and grades nobody, and their bulk retire retires nobody.
             config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
             // An archived sheet stays visible and refuses every change (409) before it runs, writing
             // nothing. A bulk action goes through, refusing each selected claim.
@@ -104,6 +104,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
             // Bulk grade holds the rollup lock itself: each person it grades is a change of its own.
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
+            config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
             config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
@@ -151,7 +152,8 @@ public class Application {
         }
         String path = ctx.path();
         if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")
-                || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-grade")) {
+                || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-grade")
+                || path.endsWith("/bulk-retire")) {
             return;
         }
         String user = ctx.header(SheetController.USER_HEADER);
