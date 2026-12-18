@@ -1,0 +1,43 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8334d07b..f60d2bbc 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -34,7 +34,7 @@ public final class Rollup {
+     }
+ 
+     /** A person's figures: claimed (two decimals) and due-total (two decimals or n/a). */
+-    private record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
++    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+     }
+ 
+     /** The sheet's figures: each person's by id in the order added, and the sheet's totals. */
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 841e8cdc..b5c89955 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -156,6 +156,11 @@ public final class SheetController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
++                // Before the change takes effect, each person's due-total on the day being left is
++                // written, in list order, ahead of any period closes and the change's rollup lines.
++                if (!today.equals(today(c, id))) {
++                    snapshot(c, id, user);
++                }
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                     ps.setDate(1, Date.valueOf(today));
+                     ps.setString(2, id);
+@@ -178,6 +183,13 @@ public final class SheetController {
+         }
+     }
+ 
++    /** Writes a SNAPSHOT line per person, in list order, with the due-total as it stands now. */
++    private static void snapshot(Connection c, String id, String user) throws SQLException {
++        Rollup.Snapshot now = Rollup.snapshot(c, id);
++        now.people().values().forEach(f -> Audit.record("SNAPSHOT sheet=" + id + " by=" + user
++                + " name=" + f.name() + " due-total=" + f.dueTotal()));
++    }
++
+     /** The request body of {@link #setToday(Context)}. */
+     public record TodayBody(String today) {
+     }
