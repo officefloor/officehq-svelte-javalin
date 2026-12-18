@@ -35,14 +35,14 @@ public final class PersonController {
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
-            List<Long> patrons, List<GradeFrom> grades, List<Hold> holds) {
+            List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers) {
 
         /** The person with their grade history; their grade is the one in force on {@code today}. */
         Person(long id, String name, List<GradeFrom> grades, LocalDate today, long version,
                 List<ClaimController.Claim> claims, StatementController.Summary s, String retiredFrom, List<Hold> holds,
-                List<Long> patrons) {
+                List<Long> patrons, List<String> watchers) {
             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
-                    !holds.isEmpty(), patrons, grades, holds);
+                    !holds.isEmpty(), patrons, grades, holds, watchers);
         }
     }
 
@@ -97,7 +97,7 @@ public final class PersonController {
                     recordGrade(c, sheet, id, body.grade(), null);
                     audit("PERSON_ADDED", sheet, user, body);
                     ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
-                            1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of()));
+                            1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of()));
                 }
             }
         }
@@ -255,6 +255,72 @@ public final class PersonController {
             Audit.record("PERSON_HELD sheet=" + sheet + " by=" + user + " name=" + current.name() + " from=" + from);
             ctx.json(person(c, sheet, personId));
         }
+    }
+
+    /** The request body of a watch: true to start watching, false to stop. */
+    public record WatchBody(Boolean on) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/watch — the signed-in user starts (on) or stops watching
+     * a person. Watching is per user; a person's watchers are kept in the order they started watching.
+     * Asking for the state already held changes nothing and writes nothing.
+     */
+    public static void watch(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        WatchBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(WatchBody.class);
+        if (body == null || body.on() == null) {
+            throw new BadRequestResponse("say whether to watch");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            Person current = person(c, sheet, personId);
+            if (current == null) {
+                throw new NotFoundResponse("no such person");
+            }
+            boolean watching = current.watchers().contains(user);
+            if (body.on() && !watching) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setString(3, user);
+                    ps.executeUpdate();
+                }
+                Audit.record("PERSON_WATCHED sheet=" + sheet + " by=" + user + " name=" + current.name());
+            } else if (!body.on() && watching) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND user_name = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setString(3, user);
+                    ps.executeUpdate();
+                }
+                Audit.record("PERSON_UNWATCHED sheet=" + sheet + " by=" + user + " name=" + current.name());
+            }
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    /** The users watching a person, in the order they started watching. */
+    static List<String> watchers(Connection c, String sheet, long personId) throws SQLException {
+        return watchersByPerson(c, sheet).getOrDefault(personId, List.of());
+    }
+
+    /** Each person's watchers on the sheet, by person id, in the order they started watching. */
+    static Map<Long, List<String>> watchersByPerson(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, user_name FROM person_watch WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return out;
     }
 
     /** Each person's holds on the sheet, by person id, by from-date; a person with none is absent. */
@@ -453,7 +519,8 @@ public final class PersonController {
                         ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of()),
                         StatementController.summaries(c, sheet).getOrDefault(personId, StatementController.Summary.NONE),
                         dateText(rs.getDate(4)), holdsByPerson(c, sheet).getOrDefault(personId, List.of()),
-                        patronsByPerson(c, sheet).getOrDefault(personId, List.of()));
+                        patronsByPerson(c, sheet).getOrDefault(personId, List.of()),
+                        watchers(c, sheet, personId));
             }
         }
     }
@@ -513,6 +580,7 @@ public final class PersonController {
         Map<Long, List<Long>> patrons = patronsByPerson(c, sheet);
         Map<Long, List<GradeFrom>> grades = gradesByPerson(c, sheet);
         Map<Long, List<Hold>> holds = holdsByPerson(c, sheet);
+        Map<Long, List<String>> watchers = watchersByPerson(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
@@ -523,7 +591,8 @@ public final class PersonController {
                     out.add(new Person(id, rs.getString(2), grades.getOrDefault(id, List.of()), today, rs.getLong(4),
                             claims.getOrDefault(id, List.of()),
                             statements.getOrDefault(id, StatementController.Summary.NONE),
-                            dateText(rs.getDate(5)), holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of())));
+                            dateText(rs.getDate(5)), holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()),
+                            watchers.getOrDefault(id, List.of())));
                 }
             }
         }

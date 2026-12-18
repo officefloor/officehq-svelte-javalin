@@ -62,6 +62,8 @@ export interface Person {
   holds: Hold[];
   /** The ids of the people on the sheet the person has named as their patrons. */
   patrons: number[];
+  /** The users watching the person, in the order they started watching. */
+  watchers: string[];
 }
 
 /** The person's claims that count in the live totals on the sheet's today: OPEN, PENDING and SETTLED
@@ -123,6 +125,11 @@ export function holdPerson(sheet: string, id: number, from: string, to: string):
  *  Refused (422) for the person themselves, (409) for someone already their patron. */
 export function addPatron(sheet: string, id: number, patronId: number): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId });
+}
+
+/** Start (true) or stop (false) watching a person as the signed-in user. */
+export function watchPerson(sheet: string, id: number, on: boolean): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/watch`, { on });
 }
 
 export interface QuickAddInput {

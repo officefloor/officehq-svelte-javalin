@@ -391,7 +391,7 @@ public final class ClaimController {
             try {
                 Changed changed = transition(c, sheet, user, claimId, t, reason);
                 // Recorded while the rows are still locked, so audit lines follow the order of the changes.
-                Audit.record(changed.line());
+                changed.lines().forEach(Audit::record);
                 c.commit();
                 ctx.json(changed.claim());
             } catch (RuntimeException | SQLException e) {
@@ -403,8 +403,8 @@ public final class ClaimController {
         }
     }
 
-    /** A claim as a status change left it, and the audit line of the change. */
-    private record Changed(Claim claim, String line) {
+    /** A claim as a status change left it, and the audit lines of the change (its own, then any NOTIFY). */
+    private record Changed(Claim claim, List<String> lines) {
     }
 
     /**
@@ -490,8 +490,27 @@ public final class ClaimController {
         logStatus(c, sheet, user, claimId);
         Claim claim = requireClaim(c, sheet, claimId);
         String personName = requirePerson(c, sheet, claim.personId());
-        return new Changed(claim, auditLine(event, sheet, user, personName,
+        List<String> lines = new ArrayList<>();
+        lines.add(auditLine(event, sheet, user, personName,
                 new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, extra));
+        if (event.equals("CLAIM_SETTLED") || event.equals("CLAIM_APPROVED")) {
+            lines.addAll(notifyLines(c, sheet, user, claim.personId(), personName, number));
+        }
+        return new Changed(claim, lines);
+    }
+
+    /**
+     * One NOTIFY line per user watching the person, in the order they started watching, for a
+     * settled, approved or re-settled claim of theirs.
+     */
+    private static List<String> notifyLines(Connection c, String sheet, String user, long personId,
+            String personName, String number) throws SQLException {
+        List<String> out = new ArrayList<>();
+        for (String watcher : PersonController.watchers(c, sheet, personId)) {
+            out.add("NOTIFY sheet=" + sheet + " by=" + user + " user=" + watcher + " person=" + personName
+                    + " number=" + number);
+        }
+        return out;
     }
 
     /** The request body of a defer: the date (YYYY-MM-DD) the claim is deferred until. */
@@ -686,6 +705,7 @@ public final class ClaimController {
                         LocalDate.parse(claim.date()), claim.number(),
                         " old=" + (before.settledDue() == null ? "n/a" : before.settledDue())
                                 + " new=" + (due == null ? "n/a" : due.toPlainString())));
+                notifyLines(c, sheet, user, claim.personId(), personName, claim.number()).forEach(Audit::record);
                 c.commit();
                 ctx.json(claim);
             } catch (RuntimeException | SQLException e) {
@@ -830,7 +850,7 @@ public final class ClaimController {
                         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                         Changed changed = transition(c, sheet, user, claimId, t, null);
                         List<String> lines = new ArrayList<>();
-                        lines.add(changed.line());
+                        lines.addAll(changed.lines());
                         lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
                         c.commit();
                         lines.forEach(Audit::record);
