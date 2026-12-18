@@ -25,8 +25,32 @@ public final class Audit {
     private Audit() {
     }
 
+    /** The steward the current request's user acts for under a delegation; null when none. */
+    private static final ThreadLocal<String> ACTING_FOR = new ThreadLocal<>();
+
+    /**
+     * Set (or, with null, clear) the steward the current request's user acts for under a
+     * delegation: every record of the change then ends with {@code for=<steward>}, except the
+     * lines that only report figures (ROLLUP, TOTALS, ALERT).
+     */
+    static void actingFor(String steward) {
+        if (steward == null) {
+            ACTING_FOR.remove();
+        } else {
+            ACTING_FOR.set(steward);
+        }
+    }
+
+    private static boolean reportsFigures(String entry) {
+        return entry.startsWith("ROLLUP ") || entry.startsWith("TOTALS ") || entry.startsWith("ALERT ");
+    }
+
     /** Append one audit record. Tests assert the exact line(s) in the file. */
     public static synchronized void record(String entry) {
+        String steward = ACTING_FOR.get();
+        if (steward != null && !reportsFigures(entry)) {
+            entry = entry + " for=" + steward;
+        }
         try {
             Path parent = FILE.toAbsolutePath().getParent();
             if (parent != null) {

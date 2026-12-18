@@ -40,6 +40,10 @@ public class Application {
             // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
             // each selected claim by its own rules (a viewer's role is allowed no action).
             config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
+            // A change by a user acting under a delegation of the steward role is recorded for the
+            // steward who delegated.
+            config.routes.before("/api/sheets/{id}/*", Application::delegation);
+            config.routes.after("/api/sheets/{id}/*", ctx -> Audit.actingFor(null));
 
             // REST endpoints. Every change is wrapped with Rollup.tracked, so its rollup lines
             // follow it in the audit.
@@ -73,6 +77,8 @@ public class Application {
             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
             config.routes.post("/api/sheets/{id}/settings", Rollup.tracked(SettingsController::save));
             config.routes.post("/api/sheets/{id}/roles", Rollup.tracked(SettingsController::setRole));
+            config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
+            config.routes.post("/api/sheets/{id}/delegations", Rollup.tracked(DelegationController::add));
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", Rollup.tracked(PeriodController::add));
             config.routes.post("/api/sheets/{id}/periods/generate", Rollup.tracked(PeriodController::generate));
@@ -101,6 +107,23 @@ public class Application {
         try (Connection c = Database.dataSource().getConnection()) {
             if (SettingsController.isViewer(c, sheet, user.trim())) {
                 throw new ForbiddenResponse("a viewer may change nothing on this sheet");
+            }
+        }
+    }
+
+    private static void delegation(Context ctx) throws java.sql.SQLException {
+        Audit.actingFor(null);
+        if (ctx.method() != HandlerType.POST) {
+            return;
+        }
+        String user = ctx.header(SheetController.USER_HEADER);
+        String sheet = ctx.pathParam("id").trim();
+        if (user == null || user.isBlank() || sheet.isEmpty()) {
+            return;
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (!SettingsController.STEWARD.equals(SettingsController.ownRoleOf(c, sheet, user.trim()))) {
+                Audit.actingFor(DelegationController.delegator(c, sheet, user.trim()));
             }
         }
     }
