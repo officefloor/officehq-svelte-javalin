@@ -7,7 +7,8 @@
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
-  import { listPeriods, type Period } from '../api/periods';
+  import Summary from './Summary.svelte';
+  import { listPeriods, periodDueCents, type Period } from '../api/periods';
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
   import { terms } from '../state/terms.svelte';
@@ -277,6 +278,8 @@
 
 <Rates {rates} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
+<Summary {people} {periods} {gradeToday} {personDue}
+  periodDue={(pd) => periodDueCents(pd, people, rates, floor.cents, lateTerms)} />
 
 <section data-testid="people">
   <h2>People</h2>
