@@ -23,6 +23,8 @@ export interface Person {
   retiredFrom: string | null;
   /** Whether the person is on hold: while held, their OPEN claims count in no live total. */
   held: boolean;
+  /** The ids of the people on the sheet the person has named as their patrons. */
+  patrons: number[];
 }
 
 /** The person's claims that count in the live totals: OPEN and SETTLED ones, but only the SETTLED
@@ -69,6 +71,12 @@ export function retirePerson(sheet: string, id: number, from: string): Promise<P
 /** Put the person on hold (true) or take them off it (false); answers the person as it now is. */
 export function holdPerson(sheet: string, id: number, held: boolean): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
+}
+
+/** Name another person on the sheet as the person's patron; answers the person as it now is.
+ *  Refused (422) for the person themselves, (409) for someone already their patron. */
+export function addPatron(sheet: string, id: number, patronId: number): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId });
 }
 
 export interface QuickAddInput {

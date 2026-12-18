@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, cents, claimedCents, money, type Claim } from '../api/claims';
   import { dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -40,6 +40,60 @@
   // The sheet's due-total skips anyone whose grade has no rate.
   let dueTotal = $derived(people.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
 
+  /** The names of a person's patrons, sorted, comma and space separated. */
+  function patronNames(p: Person): string {
+    return p.patrons
+      .map((id) => people.find((x) => x.id === id)?.name)
+      .filter((n): n is string => n !== undefined)
+      .sort((a, b) => a.localeCompare(b))
+      .join(', ');
+  }
+
+  /** A person's backing in cents: their patrons' due-totals added up, skipping any that are n/a. */
+  function backing(p: Person): number {
+    return p.patrons.reduce((sum, id) => {
+      const patron = people.find((x) => x.id === id);
+      return sum + (patron ? personDue(patron) ?? 0 : 0);
+    }, 0);
+  }
+
+  /** The patron chosen on each person's row (a person id, as text; blank for none). */
+  let patronChoices = $state<Record<number, string>>({});
+  /** The person whose last patron add was refused, and why. */
+  let patronError = $state<{ id: number; message: string } | null>(null);
+
+  async function submitPatron(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    const patronId = Number(patronChoices[p.id] ?? '');
+    if (!patronId) {
+      patronError = { id: p.id, message: 'Choose a patron.' };
+      return;
+    }
+    if (patronId === p.id) {
+      patronError = { id: p.id, message: 'A person cannot be their own patron.' };
+      return;
+    }
+    if (p.patrons.includes(patronId)) {
+      patronError = { id: p.id, message: 'That person is already a patron.' };
+      return;
+    }
+    try {
+      const saved = await addPatron(sheet, p.id, patronId);
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+      patronChoices[p.id] = '';
+    } catch (e) {
+      patronError = {
+        id: p.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'That person is already a patron.'
+          : e instanceof HttpError && e.status === 422
+            ? 'A person cannot be their own patron.'
+            : 'Could not add this patron.',
+      };
+    }
+  }
+
   function setClaims(personId: number, claims: Claim[]): void {
     people = people.map((p) => (p.id === personId ? { ...p, claims } : p));
   }
@@ -52,6 +106,7 @@
 
   async function retire(p: Person): Promise<void> {
     rowError = null;
+    patronError = null;
     const from = (retireDates[p.id] ?? '').trim();
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
       rowError = { id: p.id, message: 'Type a date (YYYY-MM-DD).' };
@@ -68,6 +123,7 @@
 
   async function hold(p: Person): Promise<void> {
     rowError = null;
+    patronError = null;
     try {
       const saved = await holdPerson(sheet, p.id, !p.held);
       people = people.map((x) => (x.id === saved.id ? saved : x));
@@ -81,6 +137,7 @@
 
   async function statement(p: Person): Promise<void> {
     rowError = null;
+    patronError = null;
     try {
       const saved = await takeStatement(sheet, p.id);
       people = people.map((x) => (x.id === saved.id ? saved : x));
@@ -152,6 +209,7 @@
 
   function startEdit(p: Person): void {
     rowError = null;
+    patronError = null;
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
@@ -272,6 +330,18 @@
           <span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>
           <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
           <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
+          <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
+          <span>backing <span data-testid="person-backing">{money(backing(p))}</span></span>
+          <label>
+            Patron
+            <select data-testid="person-patron-select" bind:value={patronChoices[p.id]}
+              onchange={() => { if (patronError?.id === p.id) patronError = null; }}>
+              <option value="">—</option>
+              {#each people as other (other.id)}<option value={String(other.id)}>{other.name}</option>{/each}
+            </select>
+          </label>
+          <button type="button" data-testid="person-patron-add" onclick={() => submitPatron(p)}>Add patron</button>
+          {#if patronError?.id === p.id}<p data-testid="person-patron-error" role="alert">{patronError.message}</p>{/if}
           <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
