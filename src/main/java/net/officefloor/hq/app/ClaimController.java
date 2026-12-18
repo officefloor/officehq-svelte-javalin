@@ -90,7 +90,9 @@ import java.util.regex.Pattern;
  *
  * <p>Corrections: a claim with a negative amount is a correction. It must name ({@code corrects}),
  * by number, a SETTLED claim of the same person that it corrects; otherwise it is refused (422) and
- * writes nothing. A claim of 0.00 or more names none. A correction's due is its amount at the rate,
+ * writes nothing. Nor may it exceed what remains of that claim: its amount less the corrections
+ * already made against it, VOID and DELETED ones left out (refused 422). A claim of 0.00 or more
+ * names none. A correction's due is its amount at the rate,
  * rounded like any claim, with no floor and no late charge. It is numbered, opened and settled like
  * any claim and counts in every total.
  *
@@ -524,7 +526,7 @@ public final class ClaimController {
             if (lined != null && lined.compareTo(f.amount()) != 0) {
                 throw new HttpResponseException(422, "a claim with lines has their total as its amount");
             }
-            refuseUnlessCorrects(c, sheet, personId, f);
+            refuseUnlessCorrects(c, sheet, personId, f, claimId);
             refuseIfRefUsed(c, sheet, f.ref(), claimId);
             // Saving the editor releases its lock.
             try (PreparedStatement ps = c.prepareStatement(
@@ -2188,6 +2190,16 @@ public final class ClaimController {
      * a claim of 0.00 or more that names one.
      */
     static void refuseUnlessCorrects(Connection c, String sheet, long personId, Fields f) throws SQLException {
+        refuseUnlessCorrects(c, sheet, personId, f, null);
+    }
+
+    /**
+     * As {@link #refuseUnlessCorrects(Connection, String, long, Fields)}, and refuse (422) a correction
+     * larger than what remains of the claim it corrects: its amount less the corrections already made
+     * against it (VOID and DELETED ones left out, as is {@code excluding}, the claim being changed).
+     */
+    static void refuseUnlessCorrects(Connection c, String sheet, long personId, Fields f, Long excluding)
+            throws SQLException {
         if (f.amount().signum() >= 0) {
             if (f.corrects() != null) {
                 throw new HttpResponseException(422, "only a claim with a negative amount corrects another");
@@ -2205,6 +2217,25 @@ public final class ClaimController {
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new HttpResponseException(422, "claim " + f.corrects() + " is not a settled claim of this person");
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT t.amount + COALESCE((SELECT SUM(k.amount) FROM claim k WHERE k.sheet_id = t.sheet_id "
+                        + "AND k.person_id = t.person_id AND k.corrects = t.number AND k.status NOT IN ('VOID', 'DELETED') "
+                        + "AND k.id <> ?), 0) FROM claim t WHERE t.sheet_id = ? AND t.person_id = ? AND t.number = ? "
+                        + "AND t.status = 'SETTLED'")) {
+            ps.setLong(1, excluding == null ? -1L : excluding);
+            ps.setString(2, sheet);
+            ps.setLong(3, personId);
+            ps.setString(4, f.corrects());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    BigDecimal remains = rs.getBigDecimal(1);
+                    if (f.amount().negate().compareTo(remains) > 0) {
+                        throw new HttpResponseException(422, "a correction may not exceed what remains of claim "
+                                + f.corrects() + " (" + money(remains.max(BigDecimal.ZERO)) + ")");
+                    }
                 }
             }
         }

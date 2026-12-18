@@ -77,9 +77,9 @@ public final class PasteController {
                 body.put("note", note);
                 body.put("ref", ref);
                 ClaimController.Fields f = ClaimController.fields(body, defaultDate);
-                ClaimController.refuseUnlessCorrects(c, sheet, person.id(), f);
                 // Nothing is written until every line is checked, so this sees the claims as before the paste.
                 Long match = match(c, sheet, person.id(), f);
+                ClaimController.refuseUnlessCorrects(c, sheet, person.id(), f, match);
                 ClaimController.refuseIfRefUsed(c, sheet, f.ref(), match);
                 if (f.ref() != null && !refs.add(f.ref().toLowerCase(java.util.Locale.ROOT))) {
                     throw new io.javalin.http.ConflictResponse("reference " + f.ref() + " is given twice in the paste");
