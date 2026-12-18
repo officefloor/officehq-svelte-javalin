@@ -942,6 +942,48 @@ public final class PersonController {
         ctx.json(new BulkGradeResult(graded.size(), graded));
     }
 
+    /**
+     * Give every person on the sheet whose grade in force on the sheet's today is {@code from} the
+     * grade {@code into} from the sheet's today, in list order, each exactly as saving the person
+     * form with that grade (from-date blank) would: its PERSON_EDITED line and its rollup lines are
+     * added to {@code lines}. Answers the people as they now are.
+     */
+    static List<Person> mergeGrade(Connection c, String sheet, String user, String from, String into,
+            Rollup.Snapshot before, List<String> lines) throws SQLException {
+        List<Long> ordered = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ordered.add(rs.getLong(1));
+                }
+            }
+        }
+        LocalDate today = SheetController.today(c, sheet);
+        List<Person> result = new ArrayList<>();
+        for (long personId : ordered) {
+            Person was = find(c, sheet, personId);
+            if (!from.equals(gradeOn(was.grades(), today))) {
+                continue;
+            }
+            GradeController.requireChoosable(c, sheet, into);
+            recordGrade(c, personId, today, into);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Person after = find(c, sheet, personId);
+            lines.add(Audit.change("PERSON_EDITED", sheet, user, "name=" + after.name(), "grade=" + after.grade()));
+            lines.addAll(Rollup.lines(c, sheet, user, before));
+            before = Rollup.now(c, sheet);
+            result.add(after);
+        }
+        return result;
+    }
+
     record BulkRetireResult(int retired, List<Person> people) {
     }
 

@@ -1014,6 +1014,13 @@
     }
   }
 
+  // A grade merged into another: the people it regraded, as they now are, replace their rows.
+  function gradeMerged(list: unknown[]): void {
+    const byId = new Map((list as Person[]).map((p) => [p.id, p]));
+    for (const id of byId.keys()) delete personErrors[id];
+    people = people.map((p) => byId.get(p.id) ?? p);
+  }
+
   // Retires every ticked person from the chosen date; the server retires them in list order, each
   // as the row's retire would, and refuses the whole change if it cannot.
   async function bulkRetire(): Promise<void> {
@@ -1799,7 +1806,7 @@
 <Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth bind:scoreMid bind:scoreHigh />
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
-<GradeRetire {sheetId} {loaded} />
+<GradeRetire {sheetId} {loaded} onmerged={gradeMerged} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Notes {sheetId} {loaded} />
 <Templates {sheetId} {loaded} bind:templates />

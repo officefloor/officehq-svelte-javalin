@@ -5,7 +5,13 @@
   // The sheet's grades and which are retired. A retired grade cannot be chosen for a new person or
   // in an edit; people already on it keep it. `loaded` changes on every sheet load, so the list is
   // re-read then.
-  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
+  // A steward merges a grade into another: everyone on the merged grade today is given the other
+  // from today; `onmerged` hands back those people as they now are.
+  let {
+    sheetId,
+    loaded,
+    onmerged,
+  }: { sheetId: string; loaded: number; onmerged?: (people: unknown[]) => void } = $props();
 
   type Row = { grade: Grade; retired: boolean };
 
@@ -13,6 +19,10 @@
   let choice = $state<Grade>('A');
   let error = $state('');
   let saving = $state(false);
+  let mergeFrom = $state<Grade>('A');
+  let mergeInto = $state<Grade>('B');
+  // How many people the last merge regraded; null until one is done (and while one runs).
+  let merged = $state<number | null>(null);
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
@@ -22,6 +32,7 @@
     let current = true;
     rows = [];
     error = '';
+    merged = null;
     getJson<Row[]>(`${path}/grades`)
       .then((list) => {
         if (current) rows = list;
@@ -57,6 +68,34 @@
       saving = false;
     }
   }
+
+  async function merge(): Promise<void> {
+    if (saving) return;
+    error = '';
+    merged = null;
+    const from = mergeFrom;
+    const into = mergeInto;
+    if (from === into) {
+      error = 'A grade cannot be merged into itself.';
+      return;
+    }
+    const path = base;
+    saving = true;
+    try {
+      const result = await postJson<{ merged: number; people: unknown[] }>(`${path}/grades/merge`, { from, into });
+      if (path !== base) return;
+      merged = result.merged;
+      onmerged?.(result.people);
+    } catch (e) {
+      if (path === base)
+        error =
+          e instanceof HttpError && e.status === 403
+            ? 'Only a steward can merge grades.'
+            : 'The grade could not be merged.';
+    } finally {
+      saving = false;
+    }
+  }
 </script>
 
 <section data-testid="grades">
@@ -68,6 +107,20 @@
     </select>
   </label>
   <button type="button" data-testid="grade-retire" disabled={saving} onclick={retire}>Retire grade</button>
+  <label>
+    Merge grade
+    <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
+      {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+    </select>
+  </label>
+  <label>
+    into
+    <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
+      {#each grades as g (g)}<option value={g}>{g}</option>{/each}
+    </select>
+  </label>
+  <button type="button" data-testid="grade-merge" disabled={saving} onclick={merge}>Merge grade</button>
+  <span data-testid="grade-merged">{merged ?? ''}</span>
   {#if error}<p data-testid="grade-error">{error}</p>{/if}
   <table data-testid="grade-list">
     <thead><tr><th>Grade</th><th>Retired</th></tr></thead>

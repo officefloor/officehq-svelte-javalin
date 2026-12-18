@@ -3,6 +3,8 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HttpResponseException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -67,6 +69,44 @@ public final class GradeController {
             return null;
         });
         ctx.status(201).json(new Grade(grade, true));
+    }
+
+    record MergeResult(String from, String into, int merged, List<PersonController.Person> people) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades/merge {from, into} — a steward merges a grade into another:
+     * GRADE_MERGED from=<grade> into=<grade>, then every person whose grade in force on the sheet's
+     * today is the merged grade is given the other from the sheet's today, in list order, each as the
+     * person form would (PERSON_EDITED and its rollup lines), then the rollup lines of the whole merge. The same grade twice, an unknown grade,
+     * or anyone but a steward is refused and writes nothing.
+     */
+    public static void merge(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String from = body.get("from") == null ? "" : body.get("from").toString().trim();
+        String into = body.get("into") == null ? "" : body.get("into").toString().trim();
+        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+            throw new BadRequestResponse("grades must be A, B or C");
+        }
+        if (from.equals(into)) {
+            throw new HttpResponseException(422, "a grade cannot be merged into itself");
+        }
+        MergeResult result = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward may merge grades");
+            }
+            List<String> lines = new ArrayList<>();
+            lines.add(Audit.change("GRADE_MERGED", sheet, user, "from=" + from, "into=" + into));
+            List<PersonController.Person> people = PersonController.mergeGrade(c, sheet, user, from, into, before, lines);
+            // Then the merge's own rollup lines: what moved over the whole merge.
+            lines.addAll(Rollup.lines(c, sheet, user, before));
+            Audit.recordAndCommit(c, lines);
+            return new MergeResult(from, into, people.size(), people);
+        });
+        ctx.json(result);
     }
 
     /** The grades retired on the sheet. */
