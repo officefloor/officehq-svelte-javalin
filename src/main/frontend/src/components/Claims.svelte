@@ -30,7 +30,10 @@
     added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
     held?: boolean; // held on its own: shown only; it still counts in every total
     waived?: boolean; // its late charge was waived by a steward: it bears none, whatever its overdue state
+    shares?: Share[]; // the other people holding a share of it, in the order they were added
   };
+  // A person's share of a claim: the holder and their percent (two decimals).
+  export type Share = { personId: number; name: string; share: string };
 
   /** A claim's tags, sorted; none when it has none. */
   export function tagsOf(claim: Claim): string[] {
@@ -192,7 +195,7 @@
   import { fig, showCents } from '../locale.svelte';
   import { untrack } from 'svelte';
   import { HttpError, getJson, postJson } from '../api/http';
-  import { AMOUNT, SIGNED_AMOUNT, formatCents } from '../money';
+  import { AMOUNT, PERCENT, SIGNED_AMOUNT, formatCents } from '../money';
   import { periodOf, type Period } from './Periods.svelte';
   import { session } from '../session.svelte';
   import type { Template } from './Templates.svelte';
@@ -258,6 +261,9 @@
   let settleDates = $state<Record<number, string>>({});
   // The new date typed to re-date each claim to, by claim id.
   let redateDates = $state<Record<number, string>>({});
+  // The person chosen and the percent typed to share each claim with, by claim id.
+  let shareWith = $state<Record<number, string>>({});
+  let sharePcts = $state<Record<number, string>>({});
   // The comment typed for each claim, by claim id.
   let commentTexts = $state<Record<number, string>>({});
   // The proof kind chosen on each claim's row ('' for none: a receipt, written without a kind).
@@ -841,6 +847,53 @@
     }
   }
 
+  // Share the claim with another person at a percent; the server refuses the claim's own person, a
+  // person already holding a share, shares totalling more than 100.00, and a SETTLED, VOID or DELETED claim.
+  async function share(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const to = Number(shareWith[claim.id] ?? '');
+    const pct = (sharePcts[claim.id] ?? '').trim();
+    if (!to) {
+      actionErrors[claim.id] = 'Choose the person to share it with.';
+      return;
+    }
+    if (!PERCENT.test(pct) || cents(pct) <= 0) {
+      actionErrors[claim.id] = 'Type a share above 0.00 with up to two decimals.';
+      return;
+    }
+    if (to === claim.personId) {
+      actionErrors[claim.id] = "A claim cannot be shared with its own person.";
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/share`, { personId: to, share: pct });
+      if (path === base) {
+        delete shareWith[claim.id];
+        delete sharePcts[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'Your role may not share a claim on this sheet.'
+            : e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim cannot be shared.`
+            : e instanceof HttpError && e.status === 422 && e.detail.includes('already')
+            ? 'That person already holds a share of the claim.'
+            : e instanceof HttpError && e.status === 422 && e.detail.includes('100.00')
+            ? 'The shares would total more than 100.00.'
+            : e instanceof HttpError && e.status === 422
+            ? 'A claim cannot be shared with its own person.'
+            : 'The claim could not be shared.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
   // Change a draft's amount in its row, by the claim form's rules; the server refuses a claim that
   // cannot be edited, one another user has locked, one in a closed period, and a viewer.
   async function saveInlineAmount(claim: Claim): Promise<void> {
@@ -1106,6 +1159,15 @@
         {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
       </select>
       <button type="button" data-testid="claim-reassign" onclick={() => reassign(claim)}>Move</button>
+      <span data-testid="claim-shares">{(claim.shares ?? []).map((s) => `${s.name} ${s.share}`).join(', ')}</span>
+      <select data-testid="claim-share-select" aria-label="Share with" bind:value={shareWith[claim.id]}
+        onchange={() => delete actionErrors[claim.id]}>
+        <option value="">Share with…</option>
+        {#each people as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+      </select>
+      <input data-testid="claim-share-pct" aria-label="Share percent" inputmode="decimal" placeholder="share %"
+        bind:value={sharePcts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-share-add" onclick={() => share(claim)}>Share</button>
       <input data-testid="claim-split-amount" aria-label="Amount to split off" inputmode="decimal" placeholder="amount"
         bind:value={splitAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>

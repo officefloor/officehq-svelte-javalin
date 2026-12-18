@@ -156,22 +156,25 @@ public final class ClaimController {
             boolean reviewLate, // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
             boolean waived, // its late charge was waived by a steward: it bears none
             int photoProofs, // how many of its proofs are photos (the rest are receipts)
-            boolean held) { // held on its own ({@link #hold}): it still counts in every total
+            boolean held, // held on its own ({@link #hold}): it still counts in every total
+            List<Share> shares) { // the other people holding a share of it, in the order they were added ({@link #share})
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of());
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
-                Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs, boolean held) {
+                Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs, boolean held,
+                List<Share> shares) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
-                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs, held);
+                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs, held,
+                    List.copyOf(shares));
         }
     }
 
@@ -295,6 +298,7 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, List<Share>> shares = shares(c, sheet);
         // Review-late: a REVIEW claim whose review day plus the sheet's review SLA is before its today.
         java.util.Set<Long> reviewLate = new java.util.HashSet<>();
         Integer sla = SettingsController.reviewSla(c, sheet);
@@ -320,9 +324,39 @@ public final class ClaimController {
                     comments.getOrDefault(claim.id(), List.of()), batches.get(claim.id()),
                     lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added()),
                     reviewLate.contains(claim.id()) && "REVIEW".equals(claim.status()), waived.contains(claim.id()),
-                    photos.getOrDefault(claim.id(), 0), held.contains(claim.id())));
+                    photos.getOrDefault(claim.id(), 0), held.contains(claim.id()),
+                    shares.getOrDefault(claim.id(), List.of())));
         }
         return loaded;
+    }
+
+    /** A person's share of a claim: the holder, by id and name, and their percent (two decimals). */
+    record Share(long personId, String name, String share) {
+    }
+
+    /** Every claim's shares on the sheet, by claim id, each claim's in the order they were added. */
+    static Map<Long, List<Share>> shares(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Share>> shares = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT s.claim_id, s.person_id, p.name, s.share FROM claim_share s JOIN person p ON p.id = s.person_id "
+                        + "WHERE s.sheet_id = ? ORDER BY s.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    shares.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new Share(rs.getLong(2), rs.getString(3), rs.getBigDecimal(4).setScale(2).toPlainString()));
+                }
+            }
+        }
+        return shares;
+    }
+
+    /**
+     * A holder's part of a claim's figure: the figure times their share divided by 100, rounded half to
+     * even to whole cents.
+     */
+    static BigDecimal part(BigDecimal figure, BigDecimal share) {
+        return figure.multiply(share).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
     }
 
     /** The claim with its status log loaded. */
@@ -1808,6 +1842,95 @@ public final class ClaimController {
         ctx.json(toggled);
     }
 
+    private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/share {personId, share} — share a claim with another person
+     * on the sheet at a percent (up to two decimals, more than 0.00). Each holder's due-total counts the
+     * claim's due times their share divided by 100, rounded half to even, and the claim's own person's the
+     * rest ({@link Rollup}). Refused when the share is not a percent above 0.00 (400), the claim is
+     * SETTLED, VOID or DELETED (409), or the person is the claim's own, already holds a share of it, or
+     * the shares would total more than 100.00 (422). Writes CLAIM_SHARED naming the claim and ending
+     * {@code with=<person> share=<share>}, and the rollup lines.
+     */
+    public static void share(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
+        long withId;
+        try {
+            withId = Long.parseLong(String.valueOf(body.get("personId")).trim());
+        } catch (NumberFormatException e) {
+            throw new BadRequestResponse("personId must name a person on the sheet");
+        }
+        String rawShare = body.get("share") == null ? "" : String.valueOf(body.get("share")).trim();
+        if (!SHARE.matcher(rawShare).matches()) {
+            throw new BadRequestResponse("share must be a percent with up to two decimals");
+        }
+        BigDecimal share = new BigDecimal(rawShare).setScale(2);
+        if (share.signum() <= 0) {
+            throw new BadRequestResponse("share must be more than 0.00");
+        }
+        Claim shared = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Claim current;
+            String person;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    current = claim(rs);
+                    person = rs.getString(16);
+                }
+            }
+            if (List.of("SETTLED", "VOID", "DELETED").contains(current.status())) {
+                throw new ConflictResponse("a " + current.status() + " claim cannot be shared");
+            }
+            String with = personName(c, sheet, withId);
+            if (current.personId() == withId) {
+                throw new HttpResponseException(422, "a claim cannot be shared with its own person");
+            }
+            BigDecimal total = share;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id, share FROM claim_share WHERE claim_id = ? AND sheet_id = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (rs.getLong(1) == withId) {
+                            throw new HttpResponseException(422, "the person already holds a share of the claim");
+                        }
+                        total = total.add(rs.getBigDecimal(2));
+                    }
+                }
+            }
+            if (total.compareTo(BigDecimal.valueOf(100)) > 0) {
+                throw new HttpResponseException(422, "the shares would total more than 100.00");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, claimId);
+                ps.setLong(3, withId);
+                ps.setBigDecimal(4, share);
+                ps.executeUpdate();
+            }
+            String line = withNumber(Audit.change("CLAIM_SHARED", sheet, user,
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
+                    + " with=" + with + " share=" + share.toPlainString();
+            Claim changed = withLog(c, sheet, current);
+            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+            return changed;
+        });
+        ctx.json(shared);
+    }
+
     /**
      * POST /api/sheets/{id}/claims/{claimId}/waive — a steward waives an OPEN or PENDING claim's late
      * charge: from then on it bears none, whatever its overdue state (it may still be overdue). Refused
@@ -2559,7 +2682,7 @@ public final class ClaimController {
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false);
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of());
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

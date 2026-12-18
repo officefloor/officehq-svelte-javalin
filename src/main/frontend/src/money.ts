@@ -44,3 +44,11 @@ export function dueCents(amountCents: number, pct: string, halfUp = false): numb
   const up = rest > 5000n || (rest === 5000n && (halfUp || whole % 2n === 1n));
   return Number(up ? whole + 1n : whole);
 }
+
+/**
+ * A holder's part (whole cents) of a shared claim's figure `dueCents` at `share` (a percent string with
+ * two decimals): the figure times the share divided by 100, rounded half to even.
+ */
+export function sharePart(figureCents: number, share: string): number {
+  return dueCents(figureCents, share);
+}

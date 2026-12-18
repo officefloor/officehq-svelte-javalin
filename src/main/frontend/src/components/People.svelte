@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson, HttpError, settled } from '../api/http';
-  import { AMOUNT, cents, formatCents } from '../money';
+  import { AMOUNT, cents, formatCents, sharePart } from '../money';
   import Claims, { byListOrder, claimDueCents, counts, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
@@ -280,6 +280,38 @@
     }
     return by;
   });
+  // The shares each person holds in other people's claims, by holder id.
+  const sharesByHolder = $derived.by(() => {
+    const by = new Map<number, { claim: Claim; share: string }[]>();
+    for (const c of claims) {
+      for (const s of c.shares ?? []) {
+        const list = by.get(s.personId);
+        if (list) list.push({ claim: c, share: s.share });
+        else by.set(s.personId, [{ claim: c, share: s.share }]);
+      }
+    }
+    return by;
+  });
+  // What the claim's own person counts of its figure (in cents): all of it less its holders' parts.
+  function ownPart(c: Claim, due: number): number {
+    return (c.shares ?? []).reduce((rest, s) => rest - sharePart(due, s.share), due);
+  }
+  // Each person's figures (in cents) of the claims that count for them: their own claims at their own
+  // part, and the claims they hold a share of at that part; null for a claim with no figure.
+  function figuresOf(p: Person): { claim: Claim; due: number | null }[] {
+    const out: { claim: Claim; due: number | null }[] = [];
+    for (const c of claimsByPerson.get(p.id) ?? []) {
+      if (!live(c)) continue;
+      const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c));
+      out.push({ claim: c, due: due === null ? null : ownPart(c, due) });
+    }
+    for (const { claim: c, share } of sharesByHolder.get(p.id) ?? []) {
+      if (!live(c)) continue;
+      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c));
+      out.push({ claim: c, due: due === null ? null : sharePart(due, share) });
+    }
+    return out;
+  }
   // The date a claim rounds by (a correction: the date of the claim it corrects).
   function roundingOf(c: Claim): string {
     return roundOn(c, claimsByPerson.get(c.personId) ?? []);
@@ -314,9 +346,7 @@
     for (const p of people) {
       let sum = 0;
       let frozen = false;
-      for (const c of claimsByPerson.get(p.id) ?? []) {
-        if (!live(c)) continue;
-        const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c));
+      for (const { due } of figuresOf(p)) {
         if (due !== null) frozen = true;
         sum += due ?? 0;
       }
@@ -332,9 +362,8 @@
     const by = new Map<number, { settled: number; open: number; scored: number }>();
     for (const p of people) {
       const acc = { settled: 0, open: 0, scored: 0 }; // scored: the settled figures less corrections
-      for (const c of claimsByPerson.get(p.id) ?? []) {
-        if (!live(c)) continue;
-        const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c)) ?? 0;
+      for (const { claim: c, due: figure } of figuresOf(p)) {
+        const due = figure ?? 0;
         if (c.status === 'SETTLED') {
           acc.settled += due;
           if (c.corrects === null) acc.scored += due;

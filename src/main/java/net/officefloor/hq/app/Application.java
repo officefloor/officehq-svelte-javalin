@@ -95,6 +95,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/amount", ClaimController::updateAmount);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/share", ClaimController::share);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);

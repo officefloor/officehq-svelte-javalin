@@ -444,9 +444,10 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects, c.added_seq, c.waived, "
-                        + "CASE WHEN " + PersonController.countsLive("c") + " THEN TRUE ELSE FALSE END FROM claim c "
+                        + "CASE WHEN " + PersonController.countsLive("c") + " THEN TRUE ELSE FALSE END, c.id FROM claim c "
                         + "WHERE c.sheet_id = ? AND " + PersonController.countsClaimed("c"))) {
             ps.setString(1, sheet);
+            Map<Long, List<ClaimController.Share>> shares = ClaimController.shares(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Acc a = people.get(rs.getLong(1));
@@ -471,9 +472,24 @@ public final class Rollup {
                             rounding.mode(rs.getDate(8).toLocalDate()), rs.getLong(12), rs.getBoolean(13));
                     if (figure != null) {
                         a.kept = true;
-                        a.due = a.due.add(figure);
+                        // A shared claim's holders each count their part; its own person counts the rest.
+                        BigDecimal own = figure;
+                        for (ClaimController.Share sh : shares.getOrDefault(rs.getLong(15), List.of())) {
+                            Acc h = people.get(sh.personId());
+                            if (h == null) {
+                                continue;
+                            }
+                            BigDecimal part = ClaimController.part(figure, new BigDecimal(sh.share()));
+                            own = own.subtract(part);
+                            h.kept = true;
+                            h.due = h.due.add(part);
+                            if ("SETTLED".equals(status) && rs.getString(11) == null) {
+                                h.settled = h.settled.add(part);
+                            }
+                        }
+                        a.due = a.due.add(own);
                         if ("SETTLED".equals(status) && rs.getString(11) == null) { // a correction is left out of the score
-                            a.settled = a.settled.add(figure);
+                            a.settled = a.settled.add(own);
                         }
                         // Overdue: open (OPEN or PENDING) and its due-by plus its grade's grace before the sheet's today, as the screen shows.
                         if (late.overdue(status, grade, date, dueBy)) {

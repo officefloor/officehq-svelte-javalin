@@ -418,6 +418,7 @@ public final class TransferController {
                     "DELETE FROM claim_log WHERE claim_id = ?",
                     "DELETE FROM claim_comment WHERE claim_id = ?",
                     "DELETE FROM claim_line WHERE claim_id = ?",
+                    "DELETE FROM claim_share WHERE claim_id = ?",
                     "DELETE FROM claim_history WHERE claim_id = ?",
                     "DELETE FROM claim WHERE id = ?")) {
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
@@ -477,6 +478,7 @@ public final class TransferController {
                 "DELETE FROM person_alias WHERE person_id = ?",
                 "DELETE FROM period_person_total WHERE person_id = ?",
                 "DELETE FROM period_person_opening WHERE person_id = ?",
+                "DELETE FROM claim_share WHERE person_id = ?",
                 "DELETE FROM statement WHERE person_id = ?",
                 "DELETE FROM person_hold WHERE person_id = ?",
                 "DELETE FROM person_snapshot WHERE person_id = ?",

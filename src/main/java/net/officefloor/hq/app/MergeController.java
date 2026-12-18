@@ -256,6 +256,7 @@ public final class MergeController {
     /** Everything else of the merged person is dropped, and then the person. */
     private static void drop(Connection c, long fromId) throws SQLException {
         for (String sql : List.of(
+                "DELETE FROM claim_share WHERE person_id = ?",
                 "DELETE FROM period_person_total WHERE person_id = ?",
                 "DELETE FROM period_person_opening WHERE person_id = ?",
                 "DELETE FROM statement WHERE person_id = ?",
