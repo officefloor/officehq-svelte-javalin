@@ -45,11 +45,12 @@ public final class ClaimController {
      * (null when never deferred); deferred is whether the sheet's today is still before it — a deferred
      * claim counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
      * The locked-by is the user whose open editor holds the claim (see {@link #lock}); null when none.
+     * The reminded-on is the last sheet-today a reminder was written for the claim (see {@link #remind}); null when none.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry) {
+            String lockedBy, boolean lateEntry, String remindedOn) {
 
         /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
         LocalDate roundingDate() {
@@ -700,6 +701,46 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/remind — reminds an OPEN or PENDING claim: REMIND is
+     * written and the claim's reminded-on becomes the sheet's today. Refused, writing nothing: a claim
+     * in any other status, or one already reminded on the sheet's today (409).
+     */
+    public static void remind(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                requireClaim(c, sheet, claimId);
+                LocalDate today = SheetController.today(c, sheet);
+                // The guards are in the UPDATE itself; the row stays locked until the commit.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING') "
+                                + "AND (reminded_on IS NULL OR reminded_on <> ?)")) {
+                    ps.setDate(1, Date.valueOf(today));
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.setDate(4, Date.valueOf(today));
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("only an open or pending claim, not yet reminded today, can be reminded");
+                    }
+                }
+                Claim claim = requireClaim(c, sheet, claimId);
+                Audit.record(auditLine("REMIND", sheet, user, requirePerson(c, sheet, claim.personId()),
+                        new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number(), ""));
+                c.commit();
+                ctx.json(claim);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The request body of a split: the amount split off the claim. */
     public record SplitBody(String amount) {
     }
@@ -818,7 +859,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn());
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1310,7 +1351,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1336,7 +1377,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on "
                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
@@ -1401,7 +1442,8 @@ public final class ClaimController {
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16),
-                rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20));
+                rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
+                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString());
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -1411,7 +1453,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on "
                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);

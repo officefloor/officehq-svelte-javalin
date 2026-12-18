@@ -45,6 +45,8 @@ export interface Claim {
   lockedBy: string | null;
   /** Whether the claim was added while the period its due-by falls in was soft-closed (a split-off claim keeps its original's). */
   lateEntry: boolean;
+  /** YYYY-MM-DD: the last sheet-today a reminder was written for the claim; null when never reminded. */
+  remindedOn: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -121,6 +123,11 @@ export function lockedBy(body: unknown): string | null {
  *  status does not allow. */
 export function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
+}
+
+/** Remind an OPEN or PENDING claim (once per sheet-today); the server refuses any other. */
+export function remindClaim(sheet: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/remind`, {});
 }
 
 /** Defer an OPEN claim until a date after the sheet's today; the server refuses any other. */

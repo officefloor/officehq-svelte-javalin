@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, lockClaim, unlockClaim, lockedBy, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, lockClaim, unlockClaim, lockedBy, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -155,6 +155,27 @@
           : e instanceof HttpError && e.status === 400
           ? 'A claim can only be deferred to a date after today.'
           : 'Could not defer this claim.',
+      };
+    }
+  }
+
+  // The server decides whether the claim may be reminded (only an OPEN or PENDING claim, once per
+  // sheet-today), as for a status change.
+  async function remind(c: Claim): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await remindClaim(session.sheet, c.id);
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? (c.remindedOn === session.today
+            ? 'This claim was already reminded today.'
+            : 'Only an open or pending claim can be reminded.')
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not remind a claim on this sheet.'
+          : 'Could not remind this claim.',
       };
     }
   }
@@ -457,6 +478,8 @@
         <input type="date" data-testid="claim-defer-date" aria-label="Defer until"
           bind:value={() => deferDates[c.id] ?? '', (v) => { deferDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+        <span>reminded <span data-testid="claim-reminded">{c.remindedOn ?? ''}</span></span>
+        <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
         <input type="date" data-testid="claim-date-new" aria-label="New date"
           bind:value={() => redateDates[c.id] ?? '', (v) => { redateDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
