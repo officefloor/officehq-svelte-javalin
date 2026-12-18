@@ -1,0 +1,214 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 33e23824..38838ba0 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -36,7 +36,7 @@
+   let numberingFrom = $state('');
+ 
+   type Role = { user: string; role: string };
+-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
++  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+ 
+   const ROLES = ['clerk', 'steward'];
+   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
+@@ -51,7 +51,7 @@
+   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
+   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+   // The dated settings, each with a from-date input of its own.
+-  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), 'rounding'];
++  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), 'rounding', ...GRADES.map((g) => `clerk-limit-${g}`)];
+   // The from-date typed for each dated setting ('' for the sheet's today).
+   let fromInput = $state<Record<string, string>>({});
+ 
+@@ -72,6 +72,9 @@
+   let gradeThreshold = $state<Record<string, string>>({});
+   let gradeThresholdInput = $state<Record<string, string>>({});
+   let gradeThresholdTouched: Record<string, boolean> = {};
++  let gradeLimit = $state<Record<string, string>>({});
++  let gradeLimitInput = $state<Record<string, string>>({});
++  let gradeLimitTouched: Record<string, boolean> = {};
+   let noteThreshold = $state('');
+   let noteThresholdInput = $state('');
+   let noteThresholdTouched = false;
+@@ -170,6 +173,9 @@
+     gradeThreshold = {};
+     gradeThresholdInput = {};
+     gradeThresholdTouched = {};
++    gradeLimit = {};
++    gradeLimitInput = {};
++    gradeLimitTouched = {};
+     noteThreshold = '';
+     noteThresholdInput = '';
+     noteThresholdTouched = false;
+@@ -265,6 +271,8 @@
+           if (!thresholdTouched) thresholdInput = s.proofThreshold;
+           gradeThreshold = Object.fromEntries(GRADES.map((g) => [g, s.gradeProofThreshold?.[g] ?? '']));
+           for (const g of GRADES) if (!gradeThresholdTouched[g]) gradeThresholdInput[g] = gradeThreshold[g];
++          gradeLimit = Object.fromEntries(GRADES.map((g) => [g, s.gradeClerkLimit?.[g] ?? '']));
++          for (const g of GRADES) if (!gradeLimitTouched[g]) gradeLimitInput[g] = gradeLimit[g];
+           noteThreshold = s.noteThreshold ?? '';
+           if (!noteThresholdTouched) noteThresholdInput = noteThreshold;
+           reviewThreshold = s.reviewThreshold ?? '';
+@@ -314,6 +322,13 @@
+       settingsError = 'Type the clerk limit as a number with up to two decimals, or leave it blank for no limit.';
+       return;
+     }
++    for (const g of GRADES) {
++      const v = (gradeLimitInput[g] ?? '').trim();
++      if (v !== '' && !LIMIT.test(v)) {
++        settingsError = `Type grade ${g}'s clerk limit as a number with up to two decimals, or leave it blank for the sheet's.`;
++        return;
++      }
++    }
+     const capValue = capInput.trim();
+     if (capValue !== '' && !LIMIT.test(capValue)) {
+       settingsError = 'Type the cap as a number with up to two decimals, or leave it blank for no cap.';
+@@ -449,6 +464,10 @@
+     const dated = (key: string) => (fromInput[key] ?? '').trim() !== '';
+     const changes: { key: string; value: string; from?: string }[] = [];
+     if (limitTouched || dated('clerk-limit') || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
++    for (const g of GRADES) {
++      const v = (gradeLimitInput[g] ?? '').trim();
++      if (gradeLimitTouched[g] || dated(`clerk-limit-${g}`) || v !== (gradeLimit[g] ?? '')) changes.push({ key: `clerk-limit-${g}`, value: v });
++    }
+     if (capTouched || dated('cap') || capValue !== cap) changes.push({ key: 'cap', value: capValue });
+     if (thresholdTouched || dated('proof-threshold') || thresholdValue !== proofThreshold) changes.push({ key: 'proof-threshold', value: thresholdValue });
+     for (const g of GRADES) {
+@@ -499,6 +518,11 @@
+           clerkLimit = saved.value === '' ? null : saved.value;
+           limitInput = saved.value;
+           limitTouched = false;
++        } else if (saved.key.startsWith('clerk-limit-')) {
++          const g = saved.key.slice('clerk-limit-'.length);
++          gradeLimit[g] = saved.value;
++          gradeLimitInput[g] = saved.value;
++          gradeLimitTouched[g] = false;
+         } else if (saved.key === 'cap') {
+           cap = saved.value;
+           capInput = saved.value;
+@@ -682,6 +706,28 @@
+     </label>
+     <span>Now: <strong data-testid="setting-clerk-limit-current">{fig(clerkLimit ?? '')}</strong>{clerkLimit === null ? 'no limit' : ''}</span>
+     {@render fromField('clerk-limit')}
++    {#each GRADES as g (g)}
++      <label>
++        Clerk limit for grade {g}
++        <input
++          data-testid="setting-clerk-limit-{g}"
++          inputmode="decimal"
++          placeholder="blank: the sheet's"
++          bind:value={gradeLimitInput[g]}
++          onbeforeinput={() => {
++            // also when clearing a field that is already blank, which changes no value
++            settingsError = '';
++            gradeLimitTouched[g] = true;
++          }}
++          oninput={() => {
++            settingsError = '';
++            gradeLimitTouched[g] = true;
++          }}
++        />
++      </label>
++      <span>Now: <strong data-testid="setting-clerk-limit-{g}-current">{fig(gradeLimit[g] ?? '')}</strong>{(gradeLimit[g] ?? '') === '' ? "the sheet's" : ''}</span>
++      {@render fromField(`clerk-limit-${g}`)}
++    {/each}
+     <label>
+       Cap
+       <input
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 03ec6a48..d4101296 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1274,7 +1274,7 @@ public final class ClaimController {
+             String to = toReview ? "REVIEW" : t.to;
+             String event = toReview ? "CLAIM_REVIEW" : t.event;
+             if (t == Transition.SETTLE && frozen != null && !steward) {
+-                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
++                BigDecimal limit = SettingsController.clerkLimit(c, sheet, current.personId());
+                 if (limit != null && frozen.compareTo(limit) > 0) {
+                     to = "PENDING";
+                     event = "CLAIM_PENDING";
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 4d76f5a3..ca21c046 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -77,6 +77,7 @@ public final class SettingsController {
+     private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
+     private static final Pattern GRADE_GRACE = Pattern.compile("grace-[ABC]");
+     private static final Pattern GRADE_PROOF_THRESHOLD = Pattern.compile("proof-threshold-[ABC]");
++    private static final Pattern GRADE_CLERK_LIMIT = Pattern.compile("clerk-limit-[ABC]");
+     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
+     /** The actions of the permission matrix ({@code perm-<action>}), and those the standing rule keeps to stewards. */
+@@ -93,12 +94,12 @@ public final class SettingsController {
+     record Entry(String from, String value) {
+     }
+ 
+-    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
++    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, Map<String, String> gradeClerkLimit, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
+             Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) { // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+     }
+ 
+     /** The dated settings: those that carry a figure. */
+-    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold");
++    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold", "clerk-limit-A", "clerk-limit-B", "clerk-limit-C");
+ 
+     /**
+      * A dated setting's recorded values, by from-date (a value is null for blank), and its starting
+@@ -173,6 +174,11 @@ public final class SettingsController {
+                 BigDecimal v = dated(c, sheet, "proof-threshold-" + g).moneyOn(today);
+                 gradeProofThreshold.put(g, v == null ? "" : ClaimController.money(v));
+             }
++            Map<String, String> gradeClerkLimit = new TreeMap<>();
++            for (String g : List.of("A", "B", "C")) {
++                BigDecimal v = dated(c, sheet, "clerk-limit-" + g).moneyOn(today);
++                gradeClerkLimit.put(g, v == null ? "" : ClaimController.money(v));
++            }
+             String latePct = ClaimController.money(latePcts(c, sheet).moneyOn(today));
+             LocalDate policy = policyDate(c, sheet);
+             String rounding = dated(c, sheet, "rounding").on(today);
+@@ -213,7 +219,7 @@ public final class SettingsController {
+             for (String action : ACTIONS) {
+                 permissions.put(action, permissionSet(c, sheet, action));
+             }
+-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet)));
++            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, gradeClerkLimit, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet)));
+         }
+     }
+ 
+@@ -827,7 +833,7 @@ public final class SettingsController {
+     /** A money setting's value as typed: null for a blank clerk limit or cap. */
+     private static BigDecimal money(String key, String text) {
+         BigDecimal value;
+-        if (text.isEmpty() && (key.equals("clerk-limit") || key.equals("cap") || key.equals("proof-threshold") || GRADE_PROOF_THRESHOLD.matcher(key).matches() || key.equals("note-threshold") || key.equals("review-threshold"))) {
++        if (text.isEmpty() && (key.equals("clerk-limit") || key.equals("cap") || key.equals("proof-threshold") || GRADE_PROOF_THRESHOLD.matcher(key).matches() || GRADE_CLERK_LIMIT.matcher(key).matches() || key.equals("note-threshold") || key.equals("review-threshold"))) {
+             value = null;
+         } else if (LIMIT.matcher(text).matches()) {
+             value = new BigDecimal(text).setScale(2);
+@@ -837,6 +843,8 @@ public final class SettingsController {
+             throw new BadRequestResponse("the proof threshold must be a number with up to two decimals, or blank");
+         } else if (GRADE_PROOF_THRESHOLD.matcher(key).matches()) {
+             throw new BadRequestResponse("a grade's proof threshold must be a number with up to two decimals, or blank for the sheet's");
++        } else if (GRADE_CLERK_LIMIT.matcher(key).matches()) {
++            throw new BadRequestResponse("a grade's clerk limit must be a number with up to two decimals, or blank for the sheet's");
+         } else if (key.equals("note-threshold")) {
+             throw new BadRequestResponse("the note threshold must be a number with up to two decimals, or blank");
+         } else if (key.equals("review-threshold")) {
+@@ -884,6 +892,17 @@ public final class SettingsController {
+         return dated(c, sheet, "clerk-limit").moneyOn(SheetController.today(c, sheet));
+     }
+ 
++    /**
++     * The clerk limit in force for a claim of a person: the limit of the person's grade ({@code clerk-limit-A}
++     * etc.) in force on the sheet's today when one is set, else the sheet's; null for none.
++     */
++    static BigDecimal clerkLimit(Connection c, String sheet, long personId) throws SQLException {
++        LocalDate today = SheetController.today(c, sheet);
++        String grade = PersonController.gradeOn(c, personId, today);
++        BigDecimal own = grade == null ? null : dated(c, sheet, "clerk-limit-" + grade.trim()).moneyOn(today);
++        return own != null ? own : clerkLimit(c, sheet);
++    }
++
+     /** The sheet's cap in force on its today: the most a person's due-total may be; null when there is none. */
+     static BigDecimal cap(Connection c, String sheet) throws SQLException {
+         return dated(c, sheet, "cap").moneyOn(SheetController.today(c, sheet));
