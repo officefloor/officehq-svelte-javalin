@@ -447,6 +447,7 @@
         <span>deferred <span data-testid="claim-deferred">{deferred(c, session.today) ? 'yes' : 'no'}</span></span>
         <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
         <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
+        <span>late entry <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span></span>
         <span>proofs <span data-testid="claim-proofs">{c.proofs}</span></span>
         <button type="button" data-testid="claim-proof" onclick={() => addProof(c)}>Add proof</button>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>

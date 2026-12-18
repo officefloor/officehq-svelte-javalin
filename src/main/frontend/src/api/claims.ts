@@ -43,6 +43,8 @@ export interface Claim {
   /** The user whose open editor holds the claim: no other user may open its editor until that user
    *  saves or cancels it, or the sheet's today changes; null when none does. */
   lockedBy: string | null;
+  /** Whether the claim was added while the period its date falls in was soft-closed. */
+  lateEntry: boolean;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle

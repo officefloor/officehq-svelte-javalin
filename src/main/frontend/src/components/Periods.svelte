@@ -7,7 +7,7 @@
   import type { Person } from '../api/people';
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
-  import { addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
@@ -41,6 +41,22 @@
           : e instanceof HttpError && e.status === 409
           ? 'This period is already closed.'
           : 'Could not close this period.',
+      };
+    }
+  }
+
+  async function softClose(p: Period): Promise<void> {
+    actionError = null;
+    try {
+      onchange(await softClosePeriod(session.sheet, p.id));
+    } catch (e) {
+      actionError = {
+        id: p.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Your role may not close a period on this sheet.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This period is already closed or soft-closed.'
+          : 'Could not soft-close this period.',
       };
     }
   }
@@ -138,8 +154,9 @@
           <span data-testid="period-name">{p.name}</span>
           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
           <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.dated, lateTerms))}</span></span>
-          <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
+          <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</span></span>
           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
+          <button type="button" data-testid="period-soft-close" onclick={() => softClose(p)}>Soft-close</button>
           <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
           {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}
         </li>

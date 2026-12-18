@@ -18,6 +18,9 @@ export interface Period {
   /** Each person's due-total for the period fixed when it was closed, by person id, two decimals;
    *  a person absent was added since and has 0.00. Null while it is open. */
   closedPeople: Record<string, string> | null;
+  /** Whether the period is soft-closed: its figures are fixed (closedTotal, closedPeople) as when it
+   *  was soft-closed, but claims dated in it can still be added and changed. */
+  softClosed: boolean;
 }
 
 /** A period as typed: a blank from-date takes the sheet's today. */
@@ -55,7 +58,14 @@ export function closePeriod(sheet: string, id: number): Promise<Period[]> {
   return postJson<Period[]>(`${base(sheet)}/${id}/close`, {});
 }
 
-/** Reopen a closed period (by a role the sheet's permissions allow: a steward by default), making its
+/** Soft-close an open period (by a role allowed to close), fixing its figures while its claims stay
+ *  open to change; answers every period as it now is. Refused (403) for a role that may not close,
+ *  (409) when it is already closed or soft-closed. */
+export function softClosePeriod(sheet: string, id: number): Promise<Period[]> {
+  return postJson<Period[]>(`${base(sheet)}/${id}/soft-close`, {});
+}
+
+/** Reopen a closed or soft-closed period (by a role the sheet's permissions allow: a steward by default), making its
  *  due-total live again; answers every period as it now is. Refused (403) for any other role, (409)
  *  when it is not closed. */
 export function reopenPeriod(sheet: string, id: number): Promise<Period[]> {
@@ -67,7 +77,7 @@ export function periodOf(periods: Period[], date: string): Period | undefined {
   return periods.find((p) => p.from <= date && date <= p.to);
 }
 
-/** A person's due-total for a period in cents: for a closed period, the figure fixed for them when
+/** A person's due-total for a period in cents: for a closed or soft-closed period, the figure fixed for them when
  *  it was closed (0 for someone added since); else the due figures now (live ones at least the floor)
  *  of their claims dated in it that counted by the status they had at the end of its last day (a
  *  claim with no figure adds nothing). */
