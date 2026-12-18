@@ -13,6 +13,8 @@ export interface Claim {
   number: number | null;
   /** The due fixed when the claim was settled, two decimals; null when it has none (its due is live). */
   settledDue: string | null;
+  /** The signed-in user who opened the claim; null until it is opened. That user may not settle it. */
+  openedBy: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */

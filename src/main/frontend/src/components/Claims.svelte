@@ -40,7 +40,9 @@
         id: c.id,
         message: e instanceof HttpError && e.status === 409
           ? `This claim's status does not allow it to be ${DONE[action]}.`
-          : `Could not change this claim's status.`,
+          : e instanceof HttpError && e.status === 403
+            ? `You opened this claim, so someone else must settle it.`
+            : `Could not change this claim's status.`,
       };
     }
   }
@@ -121,6 +123,7 @@
         <span data-testid="claim-note">{c.note}</span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade))}</span></span>
         <span data-testid="claim-status">{c.status}</span>
+        <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
