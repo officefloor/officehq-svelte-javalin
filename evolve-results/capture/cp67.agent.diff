@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index e3e99907..249eabf3 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -1,5 +1,5 @@
+ import { getJson, postJson } from './http';
+-import { deferred, type Claim } from './claims';
++import { deferred, isOpen, type Claim } from './claims';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+ export const GRADES: Grade[] = ['A', 'B', 'C'];
+@@ -77,6 +77,18 @@ export function liveClaims(p: Person, today: string): Claim[] {
+     || !((c.status === 'OPEN' || c.status === 'PENDING') && p.holds.some((h) => holdCovers(h, c.date)))));
+ }
+ 
++/** How many days up to and including the sheet's today a claim's date may lie in for the person to be active. */
++export const ACTIVE_DAYS = 30;
++
++/** Whether a person is active on the sheet's today: they have an open (OPEN or PENDING) claim that
++ *  counts (see liveClaims) dated within the ACTIVE_DAYS days up to and including today. */
++export function isActive(p: Person, today: string): boolean {
++  const start = new Date(`${today}T00:00:00Z`);
++  start.setUTCDate(start.getUTCDate() - (ACTIVE_DAYS - 1));
++  const from = start.toISOString().slice(0, 10);
++  return liveClaims(p, today).some((c) => isOpen(c) && c.date >= from && c.date <= today);
++}
++
+ export interface PersonInput {
+   name: string;
+   grade: Grade;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b186ec7d..64f97ceb 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+-  import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
++  import { GRADES, gradeOn, isActive, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
+@@ -461,6 +461,7 @@
+ <Rates {rates} onchange={(r) => (rates = r)} />
+ <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
+ <Summary {people} {periods} {statuses} {gradeToday} {personDue}
++  personActive={(p) => isActive(p, session.today)}
+   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
+ 
+ <section data-testid="people">
+@@ -572,6 +573,7 @@
+           <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
+           <span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>
+           <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
++          <span>active <span data-testid="person-active">{isActive(p, session.today) ? 'yes' : 'no'}</span></span>
+           <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
+           <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
+           <span>backing <span data-testid="person-backing">{money(backing(p))}</span></span>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index ca6cf076..1696d8c9 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -3,7 +3,7 @@
+   import { GRADES, type Grade, type Person } from '../api/people';
+   import type { Period } from '../api/periods';
+ 
+-  let { people, periods, statuses, gradeToday, personDue, periodDue }: {
++  let { people, periods, statuses, gradeToday, personDue, personActive, periodDue }: {
+     /** Everyone on the sheet, retired or not, with their claims. */
+     people: Person[];
+     periods: Period[];
+@@ -15,24 +15,28 @@
+     personDue: (p: Person) => number | null;
+     /** A period's due-total in cents as its row shows it. */
+     periodDue: (p: Period) => number;
++    /** Whether a person is active on the sheet's today. */
++    personActive: (p: Person) => boolean;
+   } = $props();
+ 
+-  // Per grade: the people on it today, retired people excluded, and their due-totals (n/a as none).
++  // Per grade: the people on it today, retired people excluded, how many of them are active, and
++  // their due-totals (n/a as none).
+   let grades = $derived(GRADES.map((g) => {
+     const on = people.filter((p) => p.retiredFrom === null && gradeToday(p) === g);
+-    return { grade: g, count: on.length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
++    return { grade: g, count: on.length, active: on.filter(personActive).length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
+   }));
+ </script>
+ 
+ <section data-testid="summary">
+   <h2>Summary</h2>
+   <table>
+-    <thead><tr><th>Grade</th><th>People</th><th>Due</th></tr></thead>
++    <thead><tr><th>Grade</th><th>People</th><th>Active</th><th>Due</th></tr></thead>
+     <tbody>
+       {#each grades as g (g.grade)}
+         <tr>
+           <td>{g.grade}</td>
+           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
++          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
+           <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
+         </tr>
+       {/each}
