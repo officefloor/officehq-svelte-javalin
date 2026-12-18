@@ -184,6 +184,99 @@ public final class ClaimController {
         }
     }
 
+    /** The request body of a paste: lines of name,amount,date,note. */
+    public record PasteBody(String text) {
+    }
+
+    /** How a paste went: how many claims it added. */
+    public record Pasted(int added) {
+    }
+
+    /** One checked line of a paste, ready to write. */
+    private record PasteLine(long personId, String personName, BigDecimal amount, LocalDate date, String note) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/paste-claims — adds a DRAFT claim per line of name,amount,date,note (the
+     * note may hold commas and may be absent; a blank date is the sheet's today), in order, for the
+     * person of that name (compared as a person's name is). Every line is checked first by exactly the
+     * rules of adding one claim; if any fails, the paste is refused and nothing is written. Blank lines
+     * are skipped; a paste with no lines is refused. Registered tracked: it is one change.
+     */
+    public static void paste(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        PasteBody body = ctx.bodyAsClass(PasteBody.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        List<String[]> rows = new ArrayList<>();
+        for (String raw : text.split("\\r?\\n")) {
+            if (raw.isBlank()) {
+                continue;
+            }
+            String[] fields = raw.split(",", 4);
+            if (fields.length < 2) {
+                throw new BadRequestResponse("each line must be name,amount,date,note");
+            }
+            rows.add(fields);
+        }
+        if (rows.isEmpty()) {
+            throw new BadRequestResponse("paste at least one line");
+        }
+        List<String> lines = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate today = SheetController.today(c, sheet);
+            List<PasteLine> checked = new ArrayList<>();
+            for (String[] fields : rows) {
+                String name = fields[0].trim();
+                if (name.isEmpty()) {
+                    throw new BadRequestResponse("each line must name a person");
+                }
+                ClaimBody claim = new ClaimBody(fields[1], fields.length > 2 ? fields[2] : null,
+                        fields.length > 3 ? fields[3] : null, null);
+                BigDecimal amount = amount(claim);
+                LocalDate date = date(claim, today);
+                Long personId = personNamed(c, sheet, name);
+                if (personId == null) {
+                    throw new NotFoundResponse("no person on the sheet is named " + name);
+                }
+                String personName = requirePerson(c, sheet, personId);
+                PersonController.requireNotRetiredOn(c, sheet, personId, date);
+                PeriodController.requireOpenOn(c, sheet, date);
+                requireCorrects(c, sheet, personId, amount, claim);
+                checked.add(new PasteLine(personId, personName, amount, date, note(claim)));
+            }
+            c.setAutoCommit(false);
+            try {
+                for (PasteLine line : checked) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                            Statement.RETURN_GENERATED_KEYS)) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, line.personId());
+                        ps.setBigDecimal(3, line.amount());
+                        ps.setDate(4, Date.valueOf(line.date()));
+                        ps.setString(5, line.note());
+                        ps.setDate(6, Date.valueOf(dueByFor(c, sheet, line.personId(), line.date())));
+                        ps.executeUpdate();
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            keys.next();
+                            logStatus(c, sheet, user, keys.getLong(1));
+                        }
+                    }
+                    lines.add(auditLine("CLAIM_ADDED", sheet, user, line.personName(), line.amount(), line.date(), null, ""));
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            lines.forEach(Audit::record);
+            ctx.status(201).json(new Pasted(checked.size()));
+        }
+    }
+
     /**
      * The due-by a new claim of the person dated so is given: its date plus the terms of the person's
      * grade in force on that date (the grade's own terms, else the sheet's, each as in force on that date). It is fixed from then on.

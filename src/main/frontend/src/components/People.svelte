@@ -2,7 +2,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, bulkOpen, bulkSettle, cents, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
+  import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -251,6 +251,40 @@
     }
   }
 
+  let pasteText = $state('');
+  /** How many claims the last paste added; cleared while the next one runs. */
+  let pasteAdded = $state<number | null>(null);
+  let pasteError = $state('');
+  let pasting = $state(false);
+
+  async function submitPaste(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (pasting) return;
+    pasteAdded = null;
+    pasteError = '';
+    if (!pasteText.trim()) {
+      pasteError = 'Paste at least one line of name,amount,date,note.';
+      return;
+    }
+    pasting = true;
+    try {
+      const result = await pasteClaims(sheet, pasteText);
+      await load();
+      pasteText = '';
+      pasteAdded = result.added;
+    } catch (e) {
+      pasteError = e instanceof HttpError && e.status === 423
+        ? 'A line would be dated in a closed period; nothing was added.'
+        : e instanceof HttpError && e.status === 422
+          ? 'A line names a person retired from before its date; nothing was added.'
+          : e instanceof HttpError && e.status === 404
+            ? 'A line names someone not on the sheet; nothing was added.'
+            : 'A line is not a valid claim; nothing was added.';
+    } finally {
+      pasting = false;
+    }
+  }
+
   /** How the last bulk open went; cleared while the next one runs. */
   let bulkResult = $state<BulkOpened | null>(null);
   let bulkError = $state('');
@@ -444,6 +478,16 @@
     </label>
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+  </form>
+
+  <form data-testid="paste-box" onsubmit={submitPaste} oninput={() => (pasteError = '')}>
+    <label>
+      Paste claims (name,amount,date,note per line)
+      <textarea data-testid="paste-claims" bind:value={pasteText} rows="4"></textarea>
+    </label>
+    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
+    {#if pasteAdded !== null}<p>Added <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
+    {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
   </form>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>

@@ -154,3 +154,13 @@ export interface BulkSettled {
 export function bulkSettle(sheet: string, claimIds: number[]): Promise<BulkSettled> {
   return postJson<BulkSettled>(`${sheetBase(sheet)}/bulk-settle`, { claimIds });
 }
+
+/** How a paste went: how many DRAFT claims it added. */
+export interface Pasted {
+  added: number;
+}
+
+/** Add a DRAFT claim per line of name,amount,date,note; refused whole if any line fails. */
+export function pasteClaims(sheet: string, text: string): Promise<Pasted> {
+  return postJson<Pasted>(`${sheetBase(sheet)}/paste-claims`, { text });
+}
