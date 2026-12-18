@@ -771,8 +771,9 @@ public final class PersonController {
             // editor shows them) are left as they are: a save that does not change them records nothing.
             boolean termsKept = f.termsFrom() == null && java.util.Objects.equals(stored.terms(), f.terms());
             boolean termsChanged = termsKept ? false
+                    // terms typed other than those shown, with no from-date: the save sets the base terms
                     : f.termsFrom() == null
-                    ? !java.util.Objects.equals(baseBefore, f.terms())
+                    ? true
                     : !datedTerms(c, personId, f.termsFrom()).equals(java.util.Optional.of(java.util.Optional.ofNullable(f.terms())));
             String contactBefore = stored.contact();
             try (PreparedStatement ps = c.prepareStatement(
