@@ -1,0 +1,575 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index baa5c082..87d56f3c 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -23,6 +23,9 @@ export interface Claim {
+   /** For a correction (a negative amount): the number of the SETTLED claim of the same person it
+    *  corrects; null for any other claim. */
+   corrects: number | null;
++  /** For a correction: the date (YYYY-MM-DD) of the claim it corrects, which it rounds by; null
++   *  for any other claim. */
++  correctsDate: string | null;
+ }
+ 
+ /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index 86396d48..1bb5bd63 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -46,9 +46,12 @@ export function rateOn(rates: Rates, grade: Grade, date: string): string | undef
+   return best?.pct;
+ }
+ 
+-/** An amount in cents times a rate, divided by 100, in cents rounded half to even; null with no
+- *  rate. */
+-export function dueCents(amountCents: number, pct: string | undefined): number | null {
++/** How a figure rounds to the cent: half up, or half to even. */
++export type Rounding = 'half-up' | 'half-even';
++
++/** An amount in cents times a rate, divided by 100, in cents rounded as given (half to even by
++ *  default); null with no rate. */
++export function dueCents(amountCents: number, pct: string | undefined, rounding: Rounding = 'half-even'): number | null {
+   if (pct === undefined) return null;
+   // cents × hundredths of a percent = 1/10000 of a cent; BigInt keeps it exact.
+   // Rounded on the size, then signed, so a negative amount rounds as a positive one does.
+@@ -56,7 +59,8 @@ export function dueCents(amountCents: number, pct: string | undefined): number |
+   const scaled = signed < 0n ? -signed : signed;
+   const q = scaled / 10000n;
+   const r = scaled % 10000n;
+-  const rounded = Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
++  const up = r > 5000n || (r === 5000n && (rounding === 'half-up' || q % 2n === 1n));
++  const rounded = Number(up ? q + 1n : q);
+   return signed < 0n ? -rounded : rounded;
+ }
+ 
+@@ -65,21 +69,29 @@ export function dueText(c: number | null): string {
+   return c === null ? 'n/a' : money(c);
+ }
+ 
+-/** What a late charge is worked out from: the sheet's today, its terms in days and its late
+- *  percent (two decimals). */
++/** What a claim's live figures are worked out from: the sheet's today, its terms in days, its late
++ *  percent (two decimals) and its policy date ('' for none: the sheet's today). */
+ export interface Late {
+   today: string;
+   termsDays: number;
+   pct: string;
++  policyDate: string;
++}
++
++/** How a claim's live figures round: half up when it is dated before the policy date, half to
++ *  even on or after it. A correction goes by the date of the claim it corrects. */
++export function rounding(c: Claim, late: Late): Rounding {
++  const policy = late.policyDate || late.today;
++  return (c.correctsDate ?? c.date) < policy ? 'half-up' : 'half-even';
+ }
+ 
+ /** A claim's late charge in cents on its figure: the late percent of the figure for every full 30
+- *  days it is overdue, rounded half to even; 0 when it is not overdue or is a correction. */
++ *  days it is overdue, rounded by the policy date (see rounding); 0 when it is not overdue or is a correction. */
+ export function lateCents(c: Claim, figureCents: number, late: Late): number {
+   if (correction(c) || !overdue(c, late.termsDays, late.today)) return 0;
+   const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - Date.parse(`${dueBy(c, late.termsDays)}T00:00:00Z`)) / 86_400_000);
+   const periods = Math.floor(days / 30);
+-  return dueCents(figureCents * periods, late.pct) ?? 0;
++  return dueCents(figureCents * periods, late.pct, rounding(c, late)) ?? 0;
+ }
+ 
+ /** The rate percent in force on a date for the grade a person has in force on that date. */
+@@ -92,10 +104,10 @@ export function personRateOn(rates: Rates, grades: GradeFrom[], date: string): s
+  *  last statement bound it to, or else (live) its amount times the rate in force on its date of the
+  *  grade its person has in force on its date, at least the sheet's floor (in cents; a correction
+  *  has no floor); null when it has none. */
+-export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number): number | null {
++export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
+   if (c.settledDue !== null) return cents(c.settledDue);
+   if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
+-  const due = dueCents(cents(c.amount), personRateOn(rates, grades, c.date));
++  const due = dueCents(cents(c.amount), personRateOn(rates, grades, c.date), rounding(c, late));
+   return due === null || correction(c) ? due : Math.max(due, floorCents);
+ }
+ 
+@@ -103,7 +115,7 @@ export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], fl
+  *  statement (it follows the sheet's today); a settled claim's fixed figure already has it in. Null
+  *  when it has no figure. */
+ export function claimDueCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
+-  const figure = claimFigureCents(c, rates, grades, floorCents);
++  const figure = claimFigureCents(c, rates, grades, floorCents, late);
+   return figure === null ? null : figure + lateCents(c, figure, late);
+ }
+ 
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 94d0d123..85f027c1 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -20,6 +20,9 @@ export interface Settings {
+   /** Two decimals: the percent of its figure an overdue claim's due gains per full 30 days overdue. */
+   latePct: string;
+   roles: RoleRow[];
++  /** YYYY-MM-DD, or null for none (then the sheet's today): a claim dated before it rounds half up,
++   *  one on or after it half to even. */
++  policyDate: string | null;
+ }
+ 
+ /** An amount of 0.00 or more with up to two decimals. */
+@@ -46,6 +49,8 @@ export interface SettingsChange {
+   terms?: string;
+   /** Blank: the default 0.00. */
+   latePct?: string;
++  /** Blank: none (the sheet's today). */
++  policyDate?: string;
+ }
+ 
+ /** Save the settings in the change; answers the settings as they now are. */
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index e39ac9ad..7c98552e 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -12,7 +12,7 @@
+   import { periodOf, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
++  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
+ 
+   let { personId, claims, rates, periods, grades, onchange }: {
+     personId: number;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 7e156ba5..6403adec 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -21,7 +21,7 @@
+   let rates = $state<GradeRates>([]);
+   let periods = $state<Period[]>([]);
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
++  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
+   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p)), 0));
+ 
+   /** The grade a person has in force on the sheet's today: the one their row shows. */
+@@ -205,6 +205,7 @@
+       floor.cents = cents(settings.floor);
+       terms.days = settings.terms;
+       late.pct = settings.latePct;
++      late.policyDate = settings.policyDate ?? '';
+       loadError = '';
+     } catch {
+       loadError = 'Could not load the people on this sheet.';
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index a2155b51..7c1af8a8 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -11,7 +11,7 @@
+   import { addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
++  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
+ 
+   let { periods, people, rates, onchange }: {
+     periods: Period[];
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 90088c00..a4ec3d9f 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -4,12 +4,12 @@
+   import { terms } from '../state/terms.svelte';
+   import { late } from '../state/late.svelte';
+   import { cents } from '../api/claims';
+-  import { PCT } from '../api/rates';
++  import { DATE, PCT } from '../api/rates';
+   import { DAYS, LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
+ 
+   const sheet = session.sheet;
+ 
+-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [] });
++  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null });
+ 
+   // Each field shows the setting in force; only the fields entered or typed in since are saved
+   // (saving a field as it is still records the setting).
+@@ -21,6 +21,8 @@
+   let termsTyped = $state(false);
+   let latePctValue = $state('');
+   let latePctTyped = $state(false);
++  let policyDateValue = $state('');
++  let policyDateTyped = $state(false);
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+ 
+@@ -43,6 +45,9 @@
+     late.pct = s.latePct;
+     latePctValue = s.latePct;
+     latePctTyped = false;
++    late.policyDate = s.policyDate ?? '';
++    policyDateValue = s.policyDate ?? '';
++    policyDateTyped = false;
+   }
+ 
+   $effect(() => {
+@@ -58,6 +63,7 @@
+     if (floorTyped) change.floor = floorValue.trim();
+     if (termsTyped) change.terms = termsValue.trim();
+     if (latePctTyped) change.latePct = latePctValue.trim();
++    if (policyDateTyped) change.policyDate = policyDateValue.trim();
+     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
+       settingsError = 'Type the clerk limit as an amount of 0.00 or more, with up to two decimals, or leave it blank.';
+       return;
+@@ -74,6 +80,10 @@
+       settingsError = 'Type the late percent as a percent of 0.00 or more, with up to two decimals, or leave it blank for 0.00.';
+       return;
+     }
++    if (change.policyDate && !(DATE.test(change.policyDate) && !Number.isNaN(Date.parse(change.policyDate)))) {
++      settingsError = "Type the policy date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
++      return;
++    }
+     savingSettings = true;
+     try {
+       show(await saveSettings(sheet, change));
+@@ -134,6 +144,11 @@
+       Late percent: added to an overdue claim's due for every full 30 days overdue (blank: 0.00)
+       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePctValue} onfocus={() => (latePctTyped = true)} oninput={() => (latePctTyped = true)} />
+     </label>
++    <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate ?? ''}</span></p>
++    <label>
++      Policy date: a claim dated before it rounds half up, on or after it half to even (blank: the sheet's today)
++      <input data-testid="setting-policy-date" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={policyDateValue} onfocus={() => (policyDateTyped = true)} oninput={() => (policyDateTyped = true)} />
++    </label>
+     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
+     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+   </form>
+diff --git a/src/main/frontend/src/state/late.svelte.ts b/src/main/frontend/src/state/late.svelte.ts
+index 364e4d9e..828bca7f 100644
+--- a/src/main/frontend/src/state/late.svelte.ts
++++ b/src/main/frontend/src/state/late.svelte.ts
+@@ -3,5 +3,7 @@
+ //
+ //   import { late } from './state/late.svelte';
+ //   late.pct   // two decimals, e.g. "10.00"; set whenever the sheet's settings are read or saved
++//   late.policyDate   // YYYY-MM-DD, or '' for none (then the sheet's today): a claim dated before it
++//                     // rounds half up, one on or after it half to even
+ 
+-export const late = $state({ pct: '0.00' });
++export const late = $state({ pct: '0.00', policyDate: '' });
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4de0bdc1..2d68170a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -38,10 +38,17 @@ public final class ClaimController {
+      * A claim as the front end sees it; the amount has two decimals. The settled due is the due fixed
+      * when the claim was settled, with two decimals; null when it has none (its due is then live).
+      * Stated is whether the person's last statement bound the claim; the stated due is the figure it
+-     * was bound to (null when it had none, or when it is not bound).
++     * was bound to (null when it had none, or when it is not bound). A correction's corrects date is
++     * the date of the claim it corrects (null for any other claim): it rounds by that date.
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+-            Long number, String settledDue, String openedBy, boolean stated, String statedDue, Long corrects) {
++            Long number, String settledDue, String openedBy, boolean stated, String statedDue, Long corrects,
++            String correctsDate) {
++
++        /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
++        LocalDate roundingDate() {
++            return LocalDate.parse(correctsDate != null ? correctsDate : date);
++        }
+ 
+         /** Whether the claim is a correction: its amount is below zero. */
+         boolean correction() {
+@@ -80,8 +87,7 @@ public final class ClaimController {
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     audit("CLAIM_ADDED", sheet, user, personName, amount, date, null);
+-                    ctx.status(201).json(new Claim(keys.getLong(1), personId, amount.toPlainString(),
+-                            date.toString(), note, "DRAFT", null, null, null, false, null, corrects));
++                    ctx.status(201).json(requireClaim(c, sheet, keys.getLong(1)));
+                 }
+             }
+         }
+@@ -334,7 +340,7 @@ public final class ClaimController {
+     /**
+      * Fixes a claim's due as it is now: its amount times its person's grade's rate in force on the
+      * claim's date (the one with the latest from-date on or before it), divided by 100,
+-     * rounded half to even to the cent, at least the sheet's floor. With no rate for the grade nothing is fixed and null is answered.
++     * rounded to the cent by the sheet's policy date (see StatementController.rounding), at least the sheet's floor. With no rate for the grade nothing is fixed and null is answered.
+      * A claim bound by its person's last statement fixes the figure it was bound to instead. An
+      * overdue claim's late charge as it is today is fixed in on top.
+      */
+@@ -391,23 +397,24 @@ public final class ClaimController {
+         }
+         // Worked out as the claim is before it is settled: OPEN, so its late charge counts.
+         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+-                claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects());
++                claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
++                claim.correctsDate());
+         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
+                 PersonController.grades(c, sheet, claim.personId()),
+                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
+     }
+ 
+-    /** An amount times a rate percent, divided by 100, rounded half to even to the cent; null with no rate. */
+-    static BigDecimal due(BigDecimal amount, BigDecimal pct) {
+-        return pct == null ? null : amount.multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
++    /** An amount times a rate percent, divided by 100, rounded to the cent as given; null with no rate. */
++    static BigDecimal due(BigDecimal amount, BigDecimal pct, RoundingMode rounding) {
++        return pct == null ? null : amount.multiply(pct).divide(BigDecimal.valueOf(100), 2, rounding);
+     }
+ 
+     /**
+      * A claim's live due: its due (see {@link #due}), at least the sheet's floor; null with no rate.
+      * A correction's (a negative amount's) due has no floor.
+      */
+-    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor) {
+-        BigDecimal due = due(amount, pct);
++    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode rounding) {
++        BigDecimal due = due(amount, pct, rounding);
+         return due == null || amount.signum() < 0 || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
+     }
+ 
+@@ -423,7 +430,9 @@ public final class ClaimController {
+ 
+     private static Claim requireClaim(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE id = ? AND sheet_id = ?")) {
++                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
++                        + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
++                        + "AND k.claim_number = claim.corrects) FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -442,14 +451,17 @@ public final class ClaimController {
+                 rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString(),
+                 rs.getString(9), rs.getBoolean(10),
+                 rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
+-                rs.getObject(12, Long.class));
++                rs.getObject(12, Long.class),
++                rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString());
+     }
+ 
+     /** Every claim on the sheet by person id, each person's newest first. */
+     static Map<Long, List<Claim>> claimsByPerson(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Claim>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
++                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
++                        + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
++                        + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 71326839..6b420d3b 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -8,6 +8,8 @@ import java.sql.Connection;
+ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.Set;
+@@ -19,7 +21,9 @@ import java.util.regex.Pattern;
+  * (the least a claim's live due can be, two decimals; 1.00 to start with, and when saved blank)
+  * and the terms (the number of days after its date a claim is due by; 14 to start with, and when
+  * saved blank) and the late percent (the percent of its figure an overdue claim's due gains for every
+- * full 30 days it is overdue, two decimals; 0.00 to start with, and when saved blank).
++ * full 30 days it is overdue, two decimals; 0.00 to start with, and when saved blank) and the
++ * policy date (a claim dated before it rounds half up, one on or after it half to even; none when
++ * blank, and then it is the sheet's today).
+  */
+ public final class SettingsController {
+ 
+@@ -44,7 +48,8 @@ public final class SettingsController {
+      * The sheet's settings as the front end sees them; the clerk limit is null when there is none.
+      * The floor and the late percent have two decimals; the terms are a whole number of days.
+      */
+-    public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles) {
++    public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
++            String policyDate) {
+     }
+ 
+     /** The request body of a role set. */
+@@ -54,9 +59,9 @@ public final class SettingsController {
+     /**
+      * The request body of a settings save. A missing key leaves that setting as it is; a blank clerk
+      * limit means no limit, a blank floor the default 1.00 and blank terms the default 14 days
+-     * and a blank late percent the default 0.00.
++     * and a blank late percent the default 0.00 and a blank policy date none (the sheet's today).
+      */
+-    public record SettingsBody(String clerkLimit, String floor, String terms, String latePct) {
++    public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
+     }
+ 
+     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
+@@ -117,6 +122,8 @@ public final class SettingsController {
+         int terms = setTerms ? days(body.terms()) : DEFAULT_TERMS;
+         boolean setLatePct = body != null && body.latePct() != null;
+         BigDecimal latePct = setLatePct ? percent(body.latePct()) : null;
++        boolean setPolicyDate = body != null && body.policyDate() != null;
++        LocalDate policyDate = setPolicyDate ? date(body.policyDate()) : null;
+         try (Connection c = Database.dataSource().getConnection()) {
+             SheetController.today(c, sheet); // refuses a sheet that was never loaded
+             c.setAutoCommit(false);
+@@ -146,6 +153,17 @@ public final class SettingsController {
+                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=late-pct value="
+                             + latePct.toPlainString());
+                 }
++                if (setPolicyDate) {
++                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET policy_date = ? WHERE id = ?")) {
++                        ps.setDate(1, policyDate == null ? null : java.sql.Date.valueOf(policyDate));
++                        ps.setString(2, sheet);
++                        if (ps.executeUpdate() == 0) {
++                            throw new NotFoundResponse("no such sheet");
++                        }
++                    }
++                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=policy-date value="
++                            + (policyDate == null ? "" : policyDate));
++                }
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -191,6 +209,30 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** A typed policy date (YYYY-MM-DD); blank answers none. */
++    private static LocalDate date(String typed) {
++        String raw = typed.trim();
++        if (raw.isEmpty()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(raw);
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("the policy date must be a date (YYYY-MM-DD), or blank");
++        }
++    }
++
++    /** The sheet's policy date as saved; null when there is none (it is then the sheet's today). */
++    static LocalDate policyDate(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
++                return d == null ? null : d.toLocalDate();
++            }
++        }
++    }
++
+     /** Typed terms: a whole number of days, 0 or more; blank answers the default 14. */
+     private static int days(String typed) {
+         String raw = typed.trim();
+@@ -257,6 +299,7 @@ public final class SettingsController {
+ 
+     private static Settings settings(Connection c, String sheet) throws SQLException {
+         BigDecimal limit = clerkLimit(c, sheet);
++        LocalDate policyDate = policyDate(c, sheet);
+         List<Role> roles = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
+@@ -269,6 +312,7 @@ public final class SettingsController {
+         }
+         return new Settings(limit == null ? null : limit.setScale(2).toPlainString(),
+                 floor(c, sheet).toPlainString(), terms(c, sheet),
+-                latePct(c, sheet).toPlainString(), roles);
++                latePct(c, sheet).toPlainString(), roles,
++                policyDate == null ? null : policyDate.toString());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 95ec8c68..910cc37e 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -71,7 +71,7 @@ public final class StatementController {
+                         BigDecimal figure = null;
+                         if (counts) {
+                             count++;
+-                            figure = figure(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor);
++                            figure = figure(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor, late);
+                             if (figure != null) {
+                                 kept = true;
+                                 // The statement binds the figure; its due-total shows the late charge on top.
+@@ -183,26 +183,42 @@ public final class StatementController {
+ 
+     /**
+      * The figure a claim has now: its settled due, else its bound figure, else its live due, at least
+-     * the sheet's floor (null: n/a).
++     * the sheet's floor (null: n/a). A live due rounds by the sheet's policy date (see {@link #rounding}).
+      */
+-    static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates, BigDecimal floor) {
++    static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates, BigDecimal floor, Late late) {
+         if (claim.settledDue() != null) {
+             return new BigDecimal(claim.settledDue());
+         }
+         if (claim.stated()) {
+             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+         }
+-        return ClaimController.liveDue(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())), floor);
++        return ClaimController.liveDue(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())), floor,
++                rounding(claim, late));
+     }
+ 
+-    /** What a late charge is worked out from: the sheet's today, its terms in days and its late percent. */
+-    record Late(LocalDate today, int terms, BigDecimal pct) {
++    /**
++     * What a claim's live figures are worked out from: the sheet's today, its terms in days, its late
++     * percent and its policy date (the sheet's today when it has none).
++     */
++    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policy) {
+     }
+ 
+-    /** The sheet's late charge terms as the connection sees them. */
++    /** The sheet's late charge terms and policy date as the connection sees them. */
+     static Late late(Connection c, String sheet) throws SQLException {
+-        return new Late(SheetController.today(c, sheet), SettingsController.terms(c, sheet),
+-                SettingsController.latePct(c, sheet));
++        LocalDate today = SheetController.today(c, sheet);
++        LocalDate policy = SettingsController.policyDate(c, sheet);
++        return new Late(today, SettingsController.terms(c, sheet), SettingsController.latePct(c, sheet),
++                policy == null ? today : policy);
++    }
++
++    /**
++     * How a claim's live figures round to the cent: half up when it is dated before the policy date,
++     * half to even when on or after it. A correction goes by the date of the claim it corrects.
++     */
++    static java.math.RoundingMode rounding(ClaimController.Claim claim, Late late) {
++        return claim.roundingDate().isBefore(late.policy())
++                ? java.math.RoundingMode.HALF_UP
++                : java.math.RoundingMode.HALF_EVEN;
+     }
+ 
+     /** Whether a claim is overdue: it is OPEN and its due-by (its date plus the terms) is before today. */
+@@ -213,7 +229,7 @@ public final class StatementController {
+ 
+     /**
+      * A claim's late charge on a figure: the late percent of the figure for every full 30 days the
+-     * claim is overdue, rounded half to even to the cent; zero when it is not overdue, has no figure
++     * claim is overdue, rounded to the cent by the policy date (see {@link #rounding}); zero when it is not overdue, has no figure
+      * or is a correction.
+      */
+     static BigDecimal lateCharge(ClaimController.Claim claim, BigDecimal figure, Late late) {
+@@ -224,12 +240,12 @@ public final class StatementController {
+                 LocalDate.parse(claim.date()).plusDays(late.terms()), late.today());
+         long periods = days / 30;
+         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
+-                .divide(BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_EVEN);
++                .divide(BigDecimal.valueOf(100), 2, rounding(claim, late));
+     }
+ 
+     /** A claim's due now: its figure (see {@link #figure}) with its late charge on top; null: n/a. */
+     static BigDecimal due(ClaimController.Claim claim, List<Rate> rates, BigDecimal floor, Late late) {
+-        BigDecimal figure = figure(claim, rates, floor);
++        BigDecimal figure = figure(claim, rates, floor, late);
+         return figure == null ? null : figure.add(lateCharge(claim, figure, late));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V25__sheet_policy_date.sql b/src/main/resources/db/migration/V25__sheet_policy_date.sql
+new file mode 100644
+index 00000000..5762dadb
+--- /dev/null
++++ b/src/main/resources/db/migration/V25__sheet_policy_date.sql
+@@ -0,0 +1,3 @@
++-- A sheet's policy date: a claim dated before it rounds half up, one dated on or after it half to
++-- even (a correction by the date of the claim it corrects). None (null) means the sheet's today.
++ALTER TABLE sheet ADD COLUMN policy_date DATE;
