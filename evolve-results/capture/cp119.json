@@ -1,0 +1,64 @@
+{
+  "checkpoint": 119,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp119_cut-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f6cb3fe801e955f76499c16a98e6eabb4e5ea554",
+  "reset_sha": "",
+  "preagent_sha": "224b3ce7c4d6c41a82367db61714368862db0488",
+  "prev_sha": "224b3ce7c4d6c41a82367db61714368862db0488",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4922776,
+    "input_tokens": 22,
+    "output_tokens": 4481,
+    "cache_read_tokens": 367128,
+    "cache_creation_tokens": 41143,
+    "num_turns": 11,
+    "duration_ms": 177560,
+    "duration_api_ms": 56281,
+    "model": "claude-opus-5-5",
+    "session_id": "45150a44-12c5-4684-83d1-7676b2e19fa9",
+    "stop_reason": "success",
+    "result_text": "Each person now shows their cut total, and the sheet shows a cut total for everyone. `bin/e2e` passes all 4 acceptance tests.\n\nThe app already works out pool cuts in the browser, so this is a front-end-only change. Nothing changed in the database or the server, and no audit records were added.\n\n- **Sharing the pool data:** the people section now holds the sheet's pools. The pools section still loads them as before and shares them with the people section (a `bind:pools` binding), so both always show the same data.\n- **Adding up the cuts:** a new helper, `personCutTotals`, in `src/main/frontend/src/api/pools.ts` adds up each person's cuts across every pool they're in. It reuses the existing cut calculation, so an unbalanced pool or a sheet with no pot adds nothing. When a pool is a member of another pool, only the people in it are counted, so its cut isn't counted twice.\n- **On screen:** each person's row shows `person-cut-total` next to their due total, and `rollup-cut-total` (everyone's totals added up) sits with the other sheet totals. Someone with no cuts shows `0.00`.\n\nThere's one small duplicate: the check for whether a pool member is retired now appears in both `People.svelte` and `Pools.svelte`. It decides the same way in both places, but it could be moved into one shared helper if you want a single copy.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4922776,
+        "num_turns": 11,
+        "duration_ms": 177560,
+        "duration_api_ms": 56281,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp119.agent.jsonl",
+  "agent_diff_file": "cp119.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
