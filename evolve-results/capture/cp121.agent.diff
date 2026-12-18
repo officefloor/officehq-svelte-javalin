@@ -1,0 +1,212 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 88a5a625..69fbb6e2 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -71,6 +71,8 @@ export interface Person {
+   contact: string | null;
+   /** The person's aliases, sorted as names are compared (ignoring case). */
+   aliases: string[];
++  /** The sheet a transferred person came from; null for anyone not brought here by a transfer. */
++  origin: string | null;
+   /** Whether the person's name or an alias is already a name or alias on another sheet of the tree. */
+   clashing: boolean;
+ }
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 6dc06f22..31938a44 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -948,6 +948,7 @@
+           <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
+           <span>clashing <span data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</span></span>
+           <span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>
++          <span>from <span data-testid="person-origin">{p.origin ?? ''}</span></span>
+           <label>
+             Alias
+             <input data-testid="person-alias-input" bind:value={aliasInputs[p.id]}
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 0099451f..1f98d878 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -1,7 +1,12 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.regex.Matcher;
+@@ -23,22 +28,68 @@ public final class AuditController {
+     /**
+      * GET /api/sheets/{id}/audit?name= — the sheet's audit lines, newest first. With a name, only
+      * the lines carrying name=&lt;name&gt; or person=&lt;name&gt;, compared as names are compared
+-     * (case and surrounding spaces ignored).
++     * (case and surrounding spaces ignored). When a person of that name on this sheet was brought here
++     * by a transfer, this sheet's lines are followed by the lines about them from the sheet they came
++     * from (up to the line of that transfer), newest first, as that sheet's lines are held.
+      */
+-    public static void list(Context ctx) {
++    public static void list(Context ctx) throws SQLException {
+         SheetController.user(ctx);
+         String sheet = SheetController.sheetId(ctx);
+         String raw = ctx.queryParam("name");
+         String name = raw == null ? "" : key(raw);
++        List<String> all = Audit.lines();
++        List<String> out = linesOf(all, sheet, name, null);
++        if (!name.isEmpty()) {
++            for (String[] origin : origins(sheet, name)) {
++                String transferred = "PERSON_TRANSFERRED sheet=" + origin[1] + " ";
++                String toHere = " to=" + sheet;
++                out.addAll(linesOf(all, origin[1], key(origin[0]),
++                        line -> line.startsWith(transferred) && (line + " ").contains(toHere + " ")));
++            }
++        }
++        ctx.json(out);
++    }
++
++    /**
++     * The sheet's lines (about the name, when one is given), newest first. With a last-line test, only
++     * the lines up to and including the latest line passing it (none when no line passes).
++     */
++    private static List<String> linesOf(List<String> all, String sheet, String name,
++            java.util.function.Predicate<String> last) {
+         String mark = " sheet=" + sheet + " ";
+         List<String> out = new ArrayList<>();
+-        for (String line : Audit.lines()) {
++        int end = -1;
++        for (String line : all) {
+             if ((line + " ").contains(mark) && (name.isEmpty() || about(line, name))) {
+                 out.add(line);
++                if (last != null && last.test(line)) {
++                    end = out.size();
++                }
+             }
+         }
+-        java.util.Collections.reverse(out);
+-        ctx.json(out);
++        if (last != null) {
++            out = end < 0 ? new ArrayList<>() : new ArrayList<>(out.subList(0, end));
++        }
++        Collections.reverse(out);
++        return out;
++    }
++
++    /** The name and origin sheet of each person of the name on the sheet who was brought there by a transfer. */
++    private static List<String[]> origins(String sheet, String name) throws SQLException {
++        List<String[]> out = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT name, origin_sheet FROM person WHERE sheet_id = ? AND name_key = ? "
++                                + "AND origin_sheet IS NOT NULL ORDER BY id")) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(new String[] {rs.getString(1), rs.getString(2)});
++                }
++            }
++        }
++        return out;
+     }
+ 
+     private static boolean about(String line, String name) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 6b2887ab..c18d0d93 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -36,7 +36,7 @@ public final class PersonController {
+     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+             List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers, Integer terms,
+-            String contact, List<String> aliases, boolean clashing) {
++            String contact, List<String> aliases, boolean clashing, String origin) {
+ 
+         /**
+          * The person with their grade history; their grade is the one in force on {@code today}. Clashing:
+@@ -45,9 +45,9 @@ public final class PersonController {
+         Person(long id, String name, List<GradeFrom> grades, LocalDate today, long version,
+                 List<ClaimController.Claim> claims, StatementController.Summary s, String retiredFrom, List<Hold> holds,
+                 List<Long> patrons, List<String> watchers, Integer terms, String contact, List<String> aliases,
+-                boolean clashing) {
++                boolean clashing, String origin) {
+             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
+-                    !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing);
++                    !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing, origin);
+         }
+     }
+ 
+@@ -105,7 +105,7 @@ public final class PersonController {
+             Audit.record(addedLine(sheet, user, body));
+             ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
+                     1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(),
+-                    termsOf(body), contact, List.of(), false));
++                    termsOf(body), contact, List.of(), false, null));
+         }
+     }
+ 
+@@ -921,7 +921,7 @@ public final class PersonController {
+     /** The person as stored now, or null when there is no such person on the sheet. */
+     static Person person(Connection c, String sheet, long personId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT name, grade, version, retired_from, terms, contact FROM person WHERE id = ? AND sheet_id = ?")) {
++                "SELECT name, grade, version, retired_from, terms, contact, origin_sheet FROM person WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, personId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -937,7 +937,7 @@ public final class PersonController {
+                         dateText(rs.getDate(4)), holdsByPerson(c, sheet).getOrDefault(personId, List.of()),
+                         patronsByPerson(c, sheet).getOrDefault(personId, List.of()),
+                         watchers(c, sheet, personId), rs.getObject(5, Integer.class), rs.getString(6),
+-                        aliases, clashes(treeKeys(c, sheet, null), rs.getString(1), aliases));
++                        aliases, clashes(treeKeys(c, sheet, null), rs.getString(1), aliases), rs.getString(7));
+             }
+         }
+     }
+@@ -1310,12 +1310,13 @@ public final class PersonController {
+     private static void copyPerson(Connection c, String sheet, String to, Person p) throws SQLException {
+         long newId;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO person (sheet_id, name, grade, terms, contact) "
+-                        + "SELECT ?, name, grade, terms, contact FROM person WHERE id = ? AND sheet_id = ?",
++                "INSERT INTO person (sheet_id, name, grade, terms, contact, origin_sheet) "
++                        + "SELECT ?, name, grade, terms, contact, ? FROM person WHERE id = ? AND sheet_id = ?",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, to);
+-            ps.setLong(2, p.id());
+-            ps.setString(3, sheet);
++            ps.setString(2, sheet);
++            ps.setLong(3, p.id());
++            ps.setString(4, sheet);
+             executeUnique(ps);
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+@@ -1741,7 +1742,7 @@ public final class PersonController {
+         LocalDate today = SheetController.today(c, sheet);
+         java.util.Set<String> tree = treeKeys(c, sheet, null);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade, version, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
++                "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -1752,7 +1753,7 @@ public final class PersonController {
+                             dateText(rs.getDate(5)), holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()),
+                             watchers.getOrDefault(id, List.of()), rs.getObject(6, Integer.class), rs.getString(7),
+                             aliases.getOrDefault(id, List.of()),
+-                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of()))));
++                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())), rs.getString(8)));
+                 }
+             }
+         }
+diff --git a/src/main/resources/db/migration/V71__person_origin.sql b/src/main/resources/db/migration/V71__person_origin.sql
+new file mode 100644
+index 00000000..c030e026
+--- /dev/null
++++ b/src/main/resources/db/migration/V71__person_origin.sql
+@@ -0,0 +1,2 @@
++-- The sheet a transferred person came from; null for anyone not brought here by a transfer.
++ALTER TABLE person ADD COLUMN origin_sheet VARCHAR(255);
