@@ -152,6 +152,25 @@
     }
   }
 
+  /** A CSV value: wrapped in double quotes, inner quotes doubled, when it holds a comma, a quote
+   *  or a line break. */
+  function csvValue(v: string): string {
+    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+  }
+
+  /** Download everyone on the sheet, retired people included, in list order, as a CSV file. */
+  function exportPeople(): void {
+    const lines = [['name', 'grade', 'retired-from', 'due-total'],
+      ...people.map((p) => [p.name, gradeToday(p), p.retiredFrom ?? '', dueText(personDue(p))])];
+    const csv = lines.map((l) => l.map(csvValue).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `people-${sheet}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded. */
   let editingVersion = 0;
@@ -328,6 +347,8 @@
     <button type="submit" data-testid="quick-submit" disabled={quickSaving}>Quick add</button>
     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
   </form>
+
+  <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
