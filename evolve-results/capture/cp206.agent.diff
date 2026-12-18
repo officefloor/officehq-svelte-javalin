@@ -1,0 +1,150 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 922cb870..1866d3b4 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -581,6 +581,25 @@
+     return keyed.map((k) => k.p);
+   });
+ 
++  // The people whose rows this user may see: everyone, but for a restricted user (or while the role
++  // is not yet known) only their own person and the leads and members of the crews it leads or is in.
++  // Only the rows are limited: every total, figure and action still goes over everyone.
++  const visibleIds = $derived.by((): Set<number> | null => {
++    if (myRole !== '' && myRole !== 'restricted') return null;
++    const ids = new Set<number>();
++    if (myRole === '' || !myPerson) return ids;
++    const me = myPerson.id;
++    ids.add(me);
++    for (const k of crews) {
++      if (k.leadId === me || k.members.some((m) => m.personId === me)) {
++        if (k.leadId !== null) ids.add(k.leadId);
++        for (const m of k.members) ids.add(m.personId);
++      }
++    }
++    return ids;
++  });
++  const listedPeople = $derived(visibleIds === null ? sortedPeople : sortedPeople.filter((p) => visibleIds.has(p.id)));
++
+   const summaryGrades = $derived(
+     people.filter((p) => p.retiredFrom === null).map((p) => ({ grade: gradeNow(p), due: dueByPerson.get(p.id) ?? null, active: activePeople.has(p.id) })),
+   );
+@@ -1445,6 +1464,26 @@
+     }
+   }
+ 
++  // The signed-in user's role on the sheet, re-read on every load; '' until it is known. A restricted
++  // user's list shows only their own person and the people of the crews that person leads or is in.
++  let myRole = $state('');
++  $effect(() => {
++    const path = `/api/sheets/${encodeURIComponent(sheetId)}/my-role`;
++    void loaded;
++    let current = true;
++    myRole = '';
++    getJson<{ user: string; role: string }>(path)
++      .then((r) => {
++        if (current) myRole = r.role;
++      })
++      .catch(() => {
++        if (current) listError = 'Your role could not be loaded.';
++      });
++    return () => {
++      current = false;
++    };
++  });
++
+   // The ancestors' rates, re-read on every load and whenever the parent changes.
+   $effect(() => {
+     const path = `/api/sheets/${encodeURIComponent(sheetId)}/rates/inherited`;
+@@ -1875,7 +1914,7 @@
+       <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Flag</th><th>Approver</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+-      {#each sortedPeople as person (person.id)}
++      {#each listedPeople as person (person.id)}
+         <tr data-testid="person-row-{person.id}">
+           <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
+             bind:checked={selectedPeople[person.id]} onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 38838ba0..b938e0b0 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -39,8 +39,9 @@
+   type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+ 
+   const ROLES = ['clerk', 'steward'];
+-  // The roles a user name can be assigned: a viewer sees everything and can change nothing.
+-  const ASSIGNABLE = [...ROLES, 'viewer'];
++  // The roles a user name can be assigned: a viewer sees everything and can change nothing; a
++  // restricted user lists only their own person and the people of its crews.
++  const ASSIGNABLE = [...ROLES, 'viewer', 'restricted'];
+   // The permission matrix: for each action, the roles that may take it ('' keeps the standing rule).
+   const ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+   const STANDING: Record<string, string> = { open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward' };
+@@ -648,7 +649,7 @@
+       return;
+     }
+     if (!ASSIGNABLE.includes(role)) {
+-      roleError = 'A role is clerk, steward or viewer.';
++      roleError = 'A role is clerk, steward, viewer or restricted.';
+       return;
+     }
+     const path = base;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 1c150273..afe52210 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -60,18 +60,21 @@ import java.util.regex.Pattern;
+  * line ({@link Rollup#lines}). The fiscal year start month ({@code fiscal-start-month}: 1 to 12, 1 unless set,
+  * not dated) starts each fiscal year, named FY&lt;yyyy&gt; by the calendar year its first day falls in. The parent ({@code parent}: a sheet id, blank for
+  * none, not dated) is the sheet whose rates a grade goes by on a date it has none in force on here ({@link Rates}). A role is assigned to a user name: {@code clerk} (the default for any
+- * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
+- * nothing (see {@link #refuseViewer}).
++ * name), {@code steward}, {@code viewer} or {@code restricted}. Stewards settle any claim; a viewer sees everything and changes
++ * nothing (see {@link #refuseViewer}); a restricted user's people list shows only their own person (by the user's
++ * name) and the people of the crews it leads or belongs to, while every other figure is still over everyone.
+  */
+ public final class SettingsController {
+ 
+     static final String CLERK = "clerk";
+     static final String STEWARD = "steward";
+     static final String VIEWER = "viewer";
++    /** A restricted user lists only their own person and the people of its crews; every other figure is over everyone. */
++    static final String RESTRICTED = "restricted";
+     /** The roles the permission matrix may list. */
+     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+-    /** The roles a user name may be assigned: a viewer sees everything and can change nothing. */
+-    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
++    /** The roles a user name may be assigned: a viewer sees everything and can change nothing; a restricted user lists only their crews' people. */
++    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
+     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
+     private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+     private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
+@@ -870,7 +873,7 @@ public final class SettingsController {
+         Object rawRole = body.get("role");
+         String role = rawRole == null ? "" : rawRole.toString().trim();
+         if (!ASSIGNABLE.contains(role)) {
+-            throw new BadRequestResponse("role must be clerk, steward or viewer");
++            throw new BadRequestResponse("role must be clerk, steward, viewer or restricted");
+         }
+         Database.transaction(c -> {
+             Rollup.before(c, sheet);
+diff --git a/src/main/resources/db/migration/V111__role_restricted.sql b/src/main/resources/db/migration/V111__role_restricted.sql
+new file mode 100644
+index 00000000..006cd1c1
+--- /dev/null
++++ b/src/main/resources/db/migration/V111__role_restricted.sql
+@@ -0,0 +1,14 @@
++-- A fourth role, restricted: lists only the user's own person and the people of the crews that
++-- person leads or belongs to; every other figure is still over everyone. The role check is
++-- unnamed, so the table is rebuilt with the wider check.
++CREATE TABLE sheet_role_new (
++    sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role      VARCHAR(20)  NOT NULL,
++    CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
++CREATE TRIGGER sheet_role_undo AFTER INSERT, UPDATE, DELETE ON sheet_role FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';

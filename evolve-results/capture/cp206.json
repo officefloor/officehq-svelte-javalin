@@ -1,0 +1,64 @@
+{
+  "checkpoint": 206,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp206_restricted-role",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9bdb624bc58581bfdfd9a5c9cea973f2e691d8dc",
+  "reset_sha": "",
+  "preagent_sha": "f43887b96237d11788127774bbf0da7c898cc493",
+  "prev_sha": "f43887b96237d11788127774bbf0da7c898cc493",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8326892000000001,
+    "input_tokens": 42,
+    "output_tokens": 8662,
+    "cache_read_tokens": 1034726,
+    "cache_creation_tokens": 56542,
+    "num_turns": 22,
+    "duration_ms": 340847,
+    "duration_api_ms": 101926,
+    "model": "claude-opus-5-5",
+    "session_id": "fa80cbeb-c305-418d-b5ac-a3ac06c6ce17",
+    "stop_reason": "success",
+    "result_text": "The `restricted` role is in place, and `bin/e2e` passes all 4 tests in the spec.\n\n**What a restricted user sees:** the people list shows only their own person and the leads and members of every crew that person leads or belongs to. Their own person is the one whose name (or an alias) matches the user name, ignoring case. A restricted user with no matching person sees no rows at all. The totals row, the header, the summary, the periods and the pools are still worked out over everyone on the sheet. Only which rows are drawn changes.\n\n**What changed:**\n- **Stored data:** a new migration, `V111__role_restricted.sql`, rebuilds the `sheet_role` table so its role check allows `restricted`. It also re-creates the table's undo trigger, which would otherwise be lost in the rebuild.\n- **Server:** `SettingsController` accepts `restricted` as a role you can assign. Assigning it writes the usual `ROLE_SET \u2026 role=restricted` audit line, and an unknown role like `x` is still refused.\n- **Front end:**\n  - `People.svelte` re-reads the user's role from the existing `/my-role` endpoint on every sheet load and filters only the rendered rows.\n  - `Settings.svelte` accepts `restricted` in the role form, and its error message now names all four roles.\n\n**Decisions for you:**\n- **Rows are hidden in the browser, not the server.** The server still sends everyone, because the page works out the totals from the full list. So hidden people's data is still in the browser's network traffic. If they must not be able to read it at all, the totals would have to move to the server.\n- **Restricted users can still change things.** The request only limits what they see, so their permissions are a clerk's. One catch: the permission matrix can only list clerk or steward, so any action you set in the matrix is refused to restricted users.\n- **The list is blank until the role arrives.** On each load no rows show until the role has loaded, so a restricted user never briefly sees everyone. If that request fails, the list stays empty and the error \"Your role could not be loaded.\" appears.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8326892000000001,
+        "num_turns": 22,
+        "duration_ms": 340847,
+        "duration_api_ms": 101926,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp206.agent.jsonl",
+  "agent_diff_file": "cp206.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
