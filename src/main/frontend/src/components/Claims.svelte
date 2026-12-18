@@ -263,6 +263,7 @@
   let settleDates = $state<Record<number, string>>({});
   // The new date typed to re-date each claim to, by claim id.
   let redateDates = $state<Record<number, string>>({});
+  let dueByDates = $state<Record<number, string>>({});
   // The user typed, per claim, to assign its review to.
   let reviewUsers = $state<Record<number, string>>({});
   // The person chosen and the percent typed to share each claim with, by claim id.
@@ -585,6 +586,39 @@
             : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim's review cannot be assigned.`
             : "The claim's review could not be assigned.";
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // A steward sets a DRAFT, OPEN or PENDING claim's due-by directly; the server refuses anyone else,
+  // any other status, and a claim whose due-by or new due-by is inside a closed period.
+  async function setDueBy(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const date = (dueByDates[claim.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      actionErrors[claim.id] = 'Type the new due-by as yyyy-mm-dd.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/due-by`, { date });
+      if (path === base) {
+        delete dueByDates[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? "Only a steward can set a claim's due-by."
+            : e instanceof HttpError && e.status === 423
+            ? "The claim's due-by or the new one is inside a closed period."
+            : e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim's due-by cannot be set.`
+            : "The claim's due-by could not be set.";
     } finally {
       changing.delete(claim.id);
     }
@@ -1134,6 +1168,9 @@
       <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-due">{fig(dueOf(claim))}</span>
       <span data-testid="claim-due-by">{claim.dueBy}</span>
+      <input data-testid="claim-due-by-new" aria-label="New due-by" placeholder="yyyy-mm-dd"
+        bind:value={dueByDates[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-set-due-by" onclick={() => setDueBy(claim)}>Set due-by</button>
       <span data-testid="claim-overdue">{overdue(claim, grades, lateOf) ? 'yes' : 'no'}</span>
       <span data-testid="claim-corrects">{claim.corrects ?? ''}</span>
       <span data-testid="claim-number">{claim.number ?? ''}</span>

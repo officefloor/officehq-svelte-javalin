@@ -2309,6 +2309,75 @@ public final class ClaimController {
         });
     }
 
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/due-by {date} — a steward sets a DRAFT, OPEN or PENDING
+     * claim's due-by directly. It stays as set: a holiday added later does not re-fix it
+     * ({@code due_by_set}). Overdue, the late charge, grace and the claim's period follow it, as they
+     * follow any due-by. Refused when the date is not a date (400), the user is no steward (403), the
+     * claim is any other status (409), or its due-by or the new one is inside a closed period (423).
+     * Writes CLAIM_DUE_BY_SET naming the claim and ending {@code old=<old due-by> new=<new>}, and the
+     * rollup lines.
+     */
+    public static void setDueBy(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Object raw = ctx.body().isBlank() ? null : ctx.bodyAsClass(Map.class).get("date");
+        LocalDate date;
+        try {
+            date = LocalDate.parse(raw == null ? "" : raw.toString().trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("date must be a date (yyyy-mm-dd)");
+        }
+        Claim set = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward can set a claim's due-by");
+            }
+            Claim current;
+            String person;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    current = claim(rs);
+                    person = rs.getString(16);
+                }
+            }
+            if (!List.of("DRAFT", "OPEN", "PENDING").contains(current.status())) {
+                throw new ConflictResponse("a " + current.status() + " claim's due-by cannot be set");
+            }
+            LocalDate old = LocalDate.parse(current.dueBy());
+            PeriodController.refuseIfClosed(c, sheet, old);
+            PeriodController.refuseIfClosed(c, sheet, date);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, current.status());
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            History.claim(c, sheet, claimId);
+            String line = withNumber(Audit.change("CLAIM_DUE_BY_SET", sheet, user,
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
+                    + " old=" + old + " new=" + date;
+            Claim changed = withLog(c, sheet, new Claim(claimId, current.personId(), current.amount(), current.date(),
+                    current.note(), current.status(), current.number(), current.due(), current.openedBy(), current.stated(),
+                    current.statedDue(), current.corrects(), current.listOrder(), date.toString()));
+            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+            return changed;
+        });
+        ctx.json(set);
+    }
+
     record SplitResult(Claim original, Claim created) {
     }
 

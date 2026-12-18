@@ -101,6 +101,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/review-assign", ClaimController::assignReview);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", ClaimController::redate);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/due-by", ClaimController::setDueBy);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", ClaimController::addProof);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/comment", ClaimController::addComment);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/lines", ClaimController::addLine);

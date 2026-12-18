@@ -90,7 +90,7 @@ public final class HolidayController {
         List<Open> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, claim_date, due_by, created_on FROM claim WHERE sheet_id = ? AND due_by >= ?"
-                        + " AND status NOT IN ('SETTLED', 'VOID') ORDER BY id")) {
+                        + " AND status NOT IN ('SETTLED', 'VOID') AND NOT due_by_set ORDER BY id")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(holiday));
             try (ResultSet rs = ps.executeQuery()) {
