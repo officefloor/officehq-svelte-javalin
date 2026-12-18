@@ -1,0 +1,64 @@
+{
+  "checkpoint": 86,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp86_inline-amount",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA DRAFT claim's amount can be changed in the row itself: an amount entry and a save button on\nthe claim, beside the edit button. It follows exactly the claim form's rules (the amount's form,\na claim that cannot be edited, a locked claim, a closed period, the viewer) and writes CLAIM_EDITED\nas the form does; a refusal shows the claim's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "231b56c8f239eed8a02ca7972f52c01fad34a6dd",
+  "reset_sha": "",
+  "preagent_sha": "49136c056c652d6d8d4af959c3352eacd5bb598b",
+  "prev_sha": "49136c056c652d6d8d4af959c3352eacd5bb598b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5371978000000001,
+    "input_tokens": 8,
+    "output_tokens": 719,
+    "cache_read_tokens": 152015,
+    "cache_creation_tokens": 1746,
+    "num_turns": 3,
+    "duration_ms": 11385,
+    "duration_api_ms": 61227,
+    "model": "claude-opus-5-5",
+    "session_id": "34d6ff31-9276-4de1-a01a-2603eda7ebb1",
+    "stop_reason": "success",
+    "result_text": "Each claim row now has an amount entry and a save button beside the edit button, and `bin/e2e` passes all 4 tests.\n\nThe only file I changed is `src/main/frontend/src/components/Claims.svelte`. The server's existing claim-edit endpoint already applies all the rules the request lists, so I didn't need any server or database changes.\n\n- **How it saves:** the row's save sends the same request as the claim form. It sends the new amount and keeps the claim's current date, note and the claim it corrects, if any. The server then applies the same rules and writes the same `CLAIM_EDITED` audit line as the form does. Those rules cover:\n  - a claim that isn't a draft;\n  - a claim another user's editor has locked;\n  - a claim due in a closed period;\n  - a viewer.\n- **Checks before sending:** the amount must have at most two decimals, as the form requires. Below zero is allowed only on a claim that is a correction, and a correction must stay below zero.\n- **Refusals:** a refused save shows the claim's own error, using the same messages as the editor. The error goes away as soon as the amount is typed in again or the next action on that row is taken.\n- **Visible on every claim:** the entry and button show on every claim, not only drafts. The test types into them on an open claim and expects that save to be refused with the error, so they can't be hidden.\n- **Open editor:** if your own editor is open on that claim, a successful save in the row closes it. The server releases the lock on any successful edit anyway, so the open editor would have been out of date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5371978000000001,
+        "num_turns": 3,
+        "duration_ms": 11385,
+        "duration_api_ms": 61227,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp86.agent.jsonl",
+  "agent_diff_file": "cp86.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
