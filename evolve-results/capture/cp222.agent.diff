@@ -1,0 +1,178 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+index 2ecc4d09..65ab69ce 100644
+--- a/src/main/frontend/src/components/Dashboard.svelte
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -2,8 +2,9 @@
+   import { getJson } from '../api/http';
+   import { session } from '../session.svelte';
+ 
+-  // The steward's dashboard: over the sheet, the count of PENDING claims, of REVIEW claims and of
+-  // overdue claims that count, each taken from the same figures the rest of the screen shows. A user
++  // The steward's dashboard: over the sheet and all its descendants, the count of PENDING claims, of REVIEW claims and of
++  // overdue claims that count, each the sheet's own as the rest of the screen shows them plus each descendant's (read from the
++  // server, as of the screen's date when one is set). A user
+   // who is not a steward sees the cells empty. The role is read from the server with every load, so
+   // under an as-of date it is the role the user had then (a delegation in force then included).
+   let {
+@@ -14,8 +15,8 @@
+   }: {
+     sheetId: string;
+     loaded: number; // bumped whenever the sheet is (re-)loaded: the role is re-read
+-    statusCounts: Map<string, number>; // claims by status, as the summary counts them
+-    overdueCount: number; // the sheet's overdue claims that count, as the rollup counts them
++    statusCounts: Map<string, number>; // the sheet's own claims by status, as the summary counts them
++    overdueCount: number; // the sheet's own overdue claims that count, as the rollup counts them
+   } = $props();
+ 
+   type MyRole = { user: string; role: string };
+@@ -36,7 +37,34 @@
+       });
+   });
+ 
++  type Below = { statusCounts: Record<string, number>; overdueCount: number };
++  let below = $state<{ sheetId: string; asof: string; statusCounts: Map<string, number>; overdue: number } | null>(null);
++
++  $effect(() => {
++    void loaded;
++    const id = sheetId;
++    const asof = session.asof;
++    below = null;
++    getJson<Below>(`/api/sheets/${encodeURIComponent(id)}/consolidated`)
++      .then((f) => {
++        if (id === sheetId)
++          below = {
++            sheetId: id,
++            asof,
++            statusCounts: new Map(Object.entries(f.statusCounts ?? {})),
++            overdue: f.overdueCount ?? 0,
++          };
++      })
++      .catch(() => {
++        // The descendants could not be read: the cells stay empty.
++      });
++  });
++
++  const current = $derived(below !== null && below.sheetId === sheetId && below.asof === session.asof ? below : null);
++  const count = (status: string) => (statusCounts.get(status) ?? 0) + (current?.statusCounts.get(status) ?? 0);
++
+   const steward = $derived(
++    current !== null &&
+     read !== null &&
+       read.sheetId === sheetId &&
+       read.asof === session.asof &&
+@@ -47,9 +75,9 @@
+ 
+ <section data-testid="dashboard">
+   <h3>Steward's dashboard</h3>
+-  <span>Pending: <strong data-testid="dash-pending-count">{steward ? (statusCounts.get('PENDING') ?? 0) : ''}</strong></span>
+-  <span>Review: <strong data-testid="dash-review-count">{steward ? (statusCounts.get('REVIEW') ?? 0) : ''}</strong></span>
+-  <span>Overdue: <strong data-testid="dash-overdue-count">{steward ? overdueCount : ''}</strong></span>
++  <span>Pending: <strong data-testid="dash-pending-count">{steward ? count('PENDING') : ''}</strong></span>
++  <span>Review: <strong data-testid="dash-review-count">{steward ? count('REVIEW') : ''}</strong></span>
++  <span>Overdue: <strong data-testid="dash-overdue-count">{steward ? overdueCount + (current?.overdue ?? 0) : ''}</strong></span>
+ </section>
+ 
+ <style>
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 8a9f3180..7832d3fc 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -80,7 +80,7 @@ public final class CloneController {
+             List<String> lines = new ArrayList<>();
+             lines.add(Audit.change("SHEET_CLONE_MADE", sheet, user, "to=" + to));
+             lines.addAll(Rollup.withLines(Audit.change("SHEET_CLONED", to, user, "from=" + sheet), c, to, user,
+-                    new Rollup.Snapshot(Map.of(), null, null, null)));
++                    new Rollup.Snapshot(Map.of(), null, null, null, 0)));
+             Audit.recordAndCommit(c, lines);
+             return periods;
+         });
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index ec5d6a84..91d21a89 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -39,10 +39,10 @@ public final class ConsolidatedController {
+     private ConsolidatedController() {
+     }
+ 
+-    /** The descendants' figures, summed: people count, due-total and overdue-total. */
++    /** The descendants' figures, summed: people count, due-total and overdue-total; and their overdue claims that count. */
+     record Figures(List<String> sheets, int peopleCount, String dueTotal, String overdueTotal,
+             Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
+-            int treePeopleCount, String treeDueTotal, String treeOverdueTotal) {
++            int treePeopleCount, String treeDueTotal, String treeOverdueTotal, int overdueCount) {
+     }
+ 
+     /** GET /api/sheets/{id}/consolidated — the figures of the sheet's descendants (itself excluded). */
+@@ -57,6 +57,7 @@ public final class ConsolidatedController {
+         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+         Map<String, BigDecimal> gradeDues = new TreeMap<>();
+         Map<String, Integer> statuses = new TreeMap<>();
++        int overdueCount = 0;
+         for (String d : descendants) {
+             // Each descendant read as the screen reads its own sheet: as of the screen's date, when set.
+             try (Connection c = Database.read(ctx, d)) {
+@@ -64,6 +65,7 @@ public final class ConsolidatedController {
+                 people += s.people().size();
+                 due = due.add(new BigDecimal(s.dueTotal()));
+                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
++                overdueCount += s.overdueCount();
+                 addGradeDues(c, d, s, gradeDues);
+                 addStatusCounts(c, d, statuses);
+             }
+@@ -73,7 +75,7 @@ public final class ConsolidatedController {
+         Tree tree = tree(ctx, sheet, descendants);
+         ctx.json(new Figures(descendants, people, ClaimController.money(due), ClaimController.money(overdue),
+                 gradeDueTotals, statuses, tree.people(), ClaimController.money(tree.due()),
+-                ClaimController.money(tree.overdue())));
++                ClaimController.money(tree.overdue()), overdueCount));
+     }
+ 
+     /** Another sheet's per-grade due-totals, for comparing with this one; none when it does not exist. */
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 41ff07d0..6d18c6b2 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -53,7 +53,8 @@ public final class Rollup {
+     record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score) { // score: as the screen shows it
+     }
+ 
+-    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
++    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
++            int overdueCount) { // overdueCount: the sheet's overdue claims that count, as the screen counts them
+     }
+ 
+     /** Lock the sheet for this change and take its rollup as it stands before the change. */
+@@ -494,9 +495,12 @@ public final class Rollup {
+                         // Overdue: open (OPEN or PENDING) and its due-by plus its grade's grace before the sheet's today, as the screen shows.
+                         if (late.overdue(status, grade, date, dueBy)) {
+                             a.overdue = a.overdue.add(figure);
+-                            a.overdueCount++;
+                         }
+                     }
++                    // An overdue claim that counts is counted, as the screen counts it, with a figure or none (n/a).
++                    if (late.overdue(status, grade, date, dueBy)) {
++                        a.overdueCount++;
++                    }
+                 }
+             }
+         }
+@@ -504,8 +508,10 @@ public final class Rollup {
+         BigDecimal claimedTotal = BigDecimal.ZERO.setScale(2);
+         List<BigDecimal> dues = new ArrayList<>();
+         List<BigDecimal> overdues = new ArrayList<>();
++        int overdueCount = 0;
+         for (Map.Entry<Long, Acc> e : people.entrySet()) {
+             Acc a = e.getValue();
++            overdueCount += a.overdueCount;
+             boolean hasRate = rateOn(rates.getOrDefault(PersonController.gradeOn(a.grades, today), List.of()), today) != null;
+             boolean shown = hasRate || a.kept;
+             BigDecimal due = SettingsController.capped(a.due, cap);
+@@ -518,7 +524,7 @@ public final class Rollup {
+             }
+         }
+         return new Snapshot(figures, ClaimController.money(claimedTotal), ClaimController.money(trimmedSum(dues)),
+-                ClaimController.money(trimmedSum(overdues)));
++                ClaimController.money(trimmedSum(overdues)), overdueCount);
+     }
+ 
+     /**
