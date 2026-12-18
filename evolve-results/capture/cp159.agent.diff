@@ -1,0 +1,48 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 321583b5..ad196528 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -353,6 +353,26 @@
+     }
+     return by;
+   });
++  // Each person's carried figure for each period, in cents, by period id then person id: the figures
++  // (their dues as shown now) of their claims that count which belong to a period ending before this
++  // one starts and were still OPEN or PENDING at the end of this one, by the status log (none as 0.00).
++  const carriedByPersonPeriod = $derived.by(() => {
++    const by = new Map<number, Map<number, number>>();
++    for (const p of periods) by.set(p.id, new Map());
++    for (const c of claims) {
++      const own = periodOf(periods, c.dueBy);
++      if (!own) continue;
++      for (const p of periods) {
++        if (own.to >= p.from) continue;
++        const status = statusAt(c, p.to);
++        if ((status !== 'OPEN' && status !== 'PENDING') || !countedAtEnd(c, p.to)) continue;
++        const row = by.get(p.id)!;
++        const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
++        row.set(c.personId, (row.get(c.personId) ?? 0) + due);
++      }
++    }
++    return by;
++  });
+   // A period's due-total: the sum of the people's figures for it.
+   const dueByPeriod = $derived.by(() => {
+     const by = new Map<number, number>();
+@@ -1604,7 +1624,7 @@
+ 
+   <table data-testid="people-list">
+     <thead>
+-      <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th>{/each}<th></th><th>Claims</th></tr>
++      <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+       {#each sortedPeople as person (person.id)}
+@@ -1642,6 +1662,7 @@
+           {#if columnShown('backing')}<td data-testid="person-backing">{showCents(backing(person.id))}</td>{/if}
+           {#each periods as p (p.id)}
+             <td data-testid="person-period-{p.name}-due-total">{showCents(dueByPersonPeriod.get(p.id)?.get(person.id) ?? 0)}</td>
++            <td data-testid="person-period-{p.name}-carried">{showCents(carriedByPersonPeriod.get(p.id)?.get(person.id) ?? 0)}</td>
+           {/each}
+           <td>
+             <button type="button" data-testid="person-edit-{person.id}" onclick={() => openEditor(person)}>Edit</button>
