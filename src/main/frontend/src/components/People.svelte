@@ -9,6 +9,7 @@
   import Delegations from './Delegations.svelte';
   import Holidays from './Holidays.svelte';
   import VoidReasons from './VoidReasons.svelte';
+  import Notes from './Notes.svelte';
   import Templates, { type Template } from './Templates.svelte';
   import Pools from './Pools.svelte';
   import Crews, { crewDueTotal, type Crew } from './Crews.svelte';
@@ -1544,6 +1545,7 @@
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
+<Notes {sheetId} {loaded} />
 <Templates {sheetId} {loaded} bind:templates />
 <Pools {sheetId} {loaded} {people} {pot} {crews} bind:pools />
 <Crews {sheetId} {loaded} {people} {dueByPerson} {pools} bind:crews />

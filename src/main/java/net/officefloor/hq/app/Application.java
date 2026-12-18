@@ -119,6 +119,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
             config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
             config.routes.get("/api/sheets/{id}/settle-batch", ClaimController::settleBatch);
+            config.routes.get("/api/sheets/{id}/notes", NoteController::list);
+            config.routes.post("/api/sheets/{id}/notes", NoteController::add);
             config.routes.get("/api/sheets/{id}/void-reasons", VoidReasonController::list);
             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
