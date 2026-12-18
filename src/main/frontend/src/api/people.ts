@@ -1,5 +1,5 @@
 import { getJson, postJson } from './http';
-import { deferred, type Claim } from './claims';
+import { deferred, isOpen, type Claim } from './claims';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -75,6 +75,18 @@ export interface Person {
 export function liveClaims(p: Person, today: string): Claim[] {
   return p.claims.filter((c) => !deferred(c, today) && (c.status === 'SETTLED' || c.stated
     || !((c.status === 'OPEN' || c.status === 'PENDING') && p.holds.some((h) => holdCovers(h, c.date)))));
+}
+
+/** How many days up to and including the sheet's today a claim's date may lie in for the person to be active. */
+export const ACTIVE_DAYS = 30;
+
+/** Whether a person is active on the sheet's today: they have an open (OPEN or PENDING) claim that
+ *  counts (see liveClaims) dated within the ACTIVE_DAYS days up to and including today. */
+export function isActive(p: Person, today: string): boolean {
+  const start = new Date(`${today}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - (ACTIVE_DAYS - 1));
+  const from = start.toISOString().slice(0, 10);
+  return liveClaims(p, today).some((c) => isOpen(c) && c.date >= from && c.date <= today);
 }
 
 export interface PersonInput {

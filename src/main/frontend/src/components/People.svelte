@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, gradeOn, isActive, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
@@ -461,6 +461,7 @@
 <Rates {rates} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
 <Summary {people} {periods} {statuses} {gradeToday} {personDue}
+  personActive={(p) => isActive(p, session.today)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 
 <section data-testid="people">
@@ -572,6 +573,7 @@
           <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
           <span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>
           <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+          <span>active <span data-testid="person-active">{isActive(p, session.today) ? 'yes' : 'no'}</span></span>
           <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
           <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
           <span>backing <span data-testid="person-backing">{money(backing(p))}</span></span>

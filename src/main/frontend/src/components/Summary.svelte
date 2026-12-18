@@ -3,7 +3,7 @@
   import { GRADES, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
 
-  let { people, periods, statuses, gradeToday, personDue, periodDue }: {
+  let { people, periods, statuses, gradeToday, personDue, personActive, periodDue }: {
     /** Everyone on the sheet, retired or not, with their claims. */
     people: Person[];
     periods: Period[];
@@ -15,24 +15,28 @@
     personDue: (p: Person) => number | null;
     /** A period's due-total in cents as its row shows it. */
     periodDue: (p: Period) => number;
+    /** Whether a person is active on the sheet's today. */
+    personActive: (p: Person) => boolean;
   } = $props();
 
-  // Per grade: the people on it today, retired people excluded, and their due-totals (n/a as none).
+  // Per grade: the people on it today, retired people excluded, how many of them are active, and
+  // their due-totals (n/a as none).
   let grades = $derived(GRADES.map((g) => {
     const on = people.filter((p) => p.retiredFrom === null && gradeToday(p) === g);
-    return { grade: g, count: on.length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
+    return { grade: g, count: on.length, active: on.filter(personActive).length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
   }));
 </script>
 
 <section data-testid="summary">
   <h2>Summary</h2>
   <table>
-    <thead><tr><th>Grade</th><th>People</th><th>Due</th></tr></thead>
+    <thead><tr><th>Grade</th><th>People</th><th>Active</th><th>Due</th></tr></thead>
     <tbody>
       {#each grades as g (g.grade)}
         <tr>
           <td>{g.grade}</td>
           <td data-testid="summary-grade-{g.grade}-count">{g.count}</td>
+          <td data-testid="summary-grade-{g.grade}-active">{g.active}</td>
           <td data-testid="summary-grade-{g.grade}-due-total">{money(g.due)}</td>
         </tr>
       {/each}
