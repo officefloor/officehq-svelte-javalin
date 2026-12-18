@@ -1247,7 +1247,8 @@ public final class ClaimController {
             if (t == Transition.SETTLE && !judgedElsewhere && user.equals(editedBy)) {
                 throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
             }
-            if ((t == Transition.APPROVE || t == Transition.REJECT) && !steward) {
+            if ((t == Transition.APPROVE || t == Transition.REJECT) && !steward
+                    && !PersonController.isApprover(c, sheet, user, current.personId())) {
                 throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
             }
             if (t == Transition.RESETTLE && !steward) {

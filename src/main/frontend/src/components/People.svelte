@@ -47,6 +47,7 @@
     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
     // statement, count in no live total; their other claims still do
     flag: string | null; // a steward's flag reason while in force on the sheet's today; null otherwise
+    approver: string | null; // the user who may approve or reject their PENDING claims; null for none
   };
   // A hold from a date to a date (inclusive; null: open-ended).
   type Hold = { from: string; to: string | null };
@@ -138,6 +139,9 @@
   let flagReason = $state<Record<number, string>>({});
   let flagUntil = $state<Record<number, string>>({});
   const flagging = new Set<number>();
+  // The approver typed on each person's row.
+  let approverInput = $state<Record<number, string>>({});
+  const approving = new Set<number>();
   // Who backs whom: each link names a person and one of their patrons.
   type Patron = { personId: number; patronId: number };
   let patronLinks = $state<Patron[]>([]);
@@ -1258,6 +1262,27 @@
     }
   }
 
+  // Set the person's approver: a user who may approve or reject their PENDING claims.
+  async function setApprover(person: Person): Promise<void> {
+    if (approving.has(person.id)) return;
+    approving.add(person.id);
+    const path = base;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    try {
+      const saved = await postJson<Person>(`${path}/${person.id}/approver`, {
+        user: approverInput[person.id] ?? '',
+      });
+      if (path !== base) return;
+      people = people.map((p) => (p.id === saved.id ? saved : p));
+      delete approverInput[person.id];
+    } catch {
+      if (path === base) personErrors[person.id] = 'The approver could not be set.';
+    } finally {
+      approving.delete(person.id);
+    }
+  }
+
   // Merge the person into the one chosen on their row (a steward only; not into themselves, nor
   // when either is retired). Their row goes, and the people, claims, patrons and aliases are re-read.
   async function merge(person: Person): Promise<void> {
@@ -1803,7 +1828,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Flag</th><th>Approver</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each sortedPeople as person (person.id)}
@@ -1836,6 +1861,7 @@
           <td data-testid="person-retired-from">{person.retiredFrom ?? ''}</td>
           <td data-testid="person-active">{activePeople.has(person.id) ? 'yes' : 'no'}</td>
           <td data-testid="person-flag-shown">{person.flag ?? ''}</td>
+          <td data-testid="person-approver">{person.approver ?? ''}</td>
           <td data-testid="person-watched">{watched.has(person.id) ? 'yes' : 'no'}</td>
           {#if columnShown('hold')}<td data-testid="person-hold">{person.holds.length > 0 ? 'yes' : 'no'}</td>{/if}
           {#if columnShown('patrons')}<td data-testid="person-patrons">{(patronsByPerson.get(person.id) ?? []).map((s) => `${shownName(s.patron)} ${formatCents(s.share)}`).join(', ')}</td>{/if}
@@ -1929,6 +1955,14 @@
               oninput={() => delete personErrors[person.id]}
             />
             <button type="button" data-testid="person-flag" onclick={() => flagPerson(person)}>Flag</button>
+            <input
+              data-testid="person-approver-input"
+              placeholder="Approver"
+              aria-label="Approver"
+              bind:value={approverInput[person.id]}
+              oninput={() => delete personErrors[person.id]}
+            />
+            <button type="button" data-testid="person-approver-save" onclick={() => setApprover(person)}>Set approver</button>
             <input
               data-testid="person-alias-input"
               placeholder="Alias"

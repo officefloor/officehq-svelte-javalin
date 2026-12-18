@@ -84,7 +84,8 @@ public final class PersonController {
             String tags, // their tags, sorted and comma separated ("a,b"); null when they have none
             List<SnapshotLine> snapshots, // a line per SNAPSHOT written for them, oldest first
             List<StatementLine> statements, // a line per statement still standing, by date (then order taken)
-            String flag) { // a steward's flag reason while in force on the sheet's today; null otherwise
+            String flag, // a steward's flag reason while in force on the sheet's today; null otherwise
+            String approver) { // the user who may approve or reject their PENDING claims; null for none
 
         /** Whether the person has any hold. */
         public boolean held() {
@@ -98,32 +99,32 @@ public final class PersonController {
 
         Person withGrades(List<DatedGrade> list) {
             return new Person(id, name, grade, list, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, snapshots, statements, flag);
+                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, snapshots, statements, flag, approver);
         }
 
         Person withHolds(List<Hold> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, list, terms, contact, clashing, origin, retirements, tags, snapshots, statements, flag);
+                    retiredFrom, list, terms, contact, clashing, origin, retirements, tags, snapshots, statements, flag, approver);
         }
 
         Person withClashing(boolean value) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, value, origin, retirements, tags, snapshots, statements, flag);
+                    retiredFrom, holds, terms, contact, value, origin, retirements, tags, snapshots, statements, flag, approver);
         }
 
         Person withSnapshots(List<SnapshotLine> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, list, statements, flag);
+                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, list, statements, flag, approver);
         }
 
         Person withStatements(List<StatementLine> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, snapshots, list, flag);
+                    retiredFrom, holds, terms, contact, clashing, origin, retirements, tags, snapshots, list, flag, approver);
         }
 
         Person withRetirements(List<Retirement> list) {
             return new Person(id, name, grade, grades, version, statementCount, statedTotal, statementDate,
-                    retiredFrom, holds, terms, contact, clashing, origin, list, tags, snapshots, statements, flag);
+                    retiredFrom, holds, terms, contact, clashing, origin, list, tags, snapshots, statements, flag, approver);
         }
     }
 
@@ -400,7 +401,7 @@ public final class PersonController {
             + ", version, statement_count, stated_total, statement_date, retired_from, "
             + termsOnSql("person", "(SELECT s.today FROM sheet s WHERE s.id = person.sheet_id)")
             + ", contact, origin_sheet, tags, "
-            + "CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) THEN flag_reason END FROM person";
+            + "CASE WHEN flag_until >= (SELECT s.today FROM sheet s WHERE s.id = person.sheet_id) THEN flag_reason END, approver FROM person";
 
     /**
      * SQL for the person's own terms in force on {@code date} (an SQL expression): those of the
@@ -466,7 +467,7 @@ public final class PersonController {
         return new Person(rs.getLong(1), rs.getString(2), rs.getString(3), List.of(), rs.getInt(4), rs.getInt(5),
                 rs.getString(6), date == null ? null : date.toLocalDate().toString(),
                 retired == null ? null : retired.toLocalDate().toString(), List.of(), (Integer) rs.getObject(9),
-                rs.getString(10), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of(), rs.getString(13));
+                rs.getString(10), false, rs.getString(11), List.of(), rs.getString(12), List.of(), List.of(), rs.getString(13), rs.getString(14));
     }
 
     /** The person as the store holds them now; refused when there is no such person. */
@@ -577,7 +578,7 @@ public final class PersonController {
             }
             recordGrade(c, id, null, grade); // the first grade applies from the beginning of time
             ClaimController.remember(c, sheet, tags);
-            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms, contact, false, null, List.of(), tags, List.of(), List.of(), null);
+            return new Person(id, name, grade, List.of(new DatedGrade(null, grade)), 1, 0, null, null, null, List.of(), terms, contact, false, null, List.of(), tags, List.of(), List.of(), null, null);
         }
     }
 
@@ -1244,6 +1245,43 @@ public final class PersonController {
             return after;
         });
         ctx.json(saved);
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/approver {user} — set the person's approver: a user
+     * name who may approve or reject the person's PENDING claims as a steward may. A blank name is
+     * refused (422). Writes APPROVER_SET. It does not change the person's version.
+     */
+    public static void approver(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String approver = body.get("user") == null ? "" : body.get("user").toString().strip();
+        Person saved = Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            Person person = find(c, sheet, personId);
+            if (approver.isEmpty() || approver.length() > 200) {
+                throw new HttpResponseException(422, "an approver needs a user name");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET approver = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, approver);
+                ps.setLong(2, personId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Person after = find(c, sheet, personId);
+            Audit.recordAndCommit(c, Audit.change("APPROVER_SET", sheet, user, "name=" + person.name(),
+                    "user=" + approver));
+            return after;
+        });
+        ctx.json(saved);
+    }
+
+    /** Whether the user is the person's approver. */
+    static boolean isApprover(Connection c, String sheet, String user, long personId) throws SQLException {
+        return user.equals(find(c, sheet, personId).approver());
     }
 
     /** Refuse (403) opening a claim of a person flagged on the sheet's today, unless the user is a steward. */
