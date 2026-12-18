@@ -67,6 +67,67 @@ public final class TransferController {
             if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
                 throw new ForbiddenResponse("only a steward may transfer a person");
             }
+            Moved moved = move(c, sheet, user, personId, to);
+            Audit.recordAndCommit(c, moved.lines());
+            return moved.id();
+        });
+        ctx.json(Map.of("transferred", personId, "to", to, "personId", newId));
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/transfer-undo — on the sheet a transfer brought the
+     * person to, and on the same sheet-today they arrived, a steward transfers them back to the sheet
+     * they came from, by exactly the transfer's rules and lines; this sheet then writes
+     * PERSON_TRANSFER_UNDONE {@code name=<name> to=<sheet>} and its rollup lines. Anyone else is
+     * refused (403); a person who did not arrive by transfer, or on a later day, is refused (422).
+     */
+    public static void undo(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("sheet id required");
+        }
+        String user = SheetController.user(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        Map<String, Object> out = Database.transaction(c -> {
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward may undo a transfer");
+            }
+            PersonController.Person person = PersonController.find(c, sheet, personId);
+            String from;
+            LocalDate arrivedOn;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT origin_sheet, transferred_on FROM person WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, personId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    from = rs.getString(1);
+                    arrivedOn = rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate();
+                }
+            }
+            if (from == null || arrivedOn == null) {
+                throw new HttpResponseException(422, "this person did not arrive by transfer");
+            }
+            if (!arrivedOn.equals(SheetController.today(c, sheet))) {
+                throw new HttpResponseException(422, "a transfer can be undone only on the day it arrived");
+            }
+            Moved moved = move(c, sheet, user, personId, from);
+            List<String> lines = new ArrayList<>(moved.lines());
+            lines.addAll(Rollup.withLines(Audit.change("PERSON_TRANSFER_UNDONE", sheet, user,
+                    "name=" + person.name(), "to=" + from), c, sheet, user, moved.beforeHere()));
+            Audit.recordAndCommit(c, lines);
+            return Map.<String, Object>of("undone", personId, "to", from, "personId", moved.id());
+        });
+        ctx.json(out);
+    }
+
+    /** The outcome of moving a person: their id on the other sheet, the audit lines, and this sheet's snapshot before. */
+    private record Moved(long id, List<String> lines, Rollup.Snapshot beforeHere) {
+    }
+
+    /** Move the person to the other sheet by the transfer's rules, returning the lines to write (not yet written). */
+    private static Moved move(Connection c, String sheet, String user, long personId, String to) throws SQLException {
+        {
             PersonController.Person person = PersonController.find(c, sheet, personId);
             if (person.retired()) {
                 throw new HttpResponseException(422, "a retired person cannot be transferred");
@@ -115,8 +176,7 @@ public final class TransferController {
                         Audit.change("PERSON_TRANSFERRED", to, user, "name=" + person.name(), "from=" + sheet),
                         Audit.change("PERSON_MERGED", to, user, "from=" + person.name(), "into=" + match.name())),
                         c, to, user, beforeThere));
-                Audit.recordAndCommit(c, lines);
-                return match.id();
+                return new Moved(match.id(), lines, beforeHere);
             }
 
             long arrived = copyPerson(c, sheet, to, personId);
@@ -145,10 +205,8 @@ public final class TransferController {
                     "name=" + person.name(), "to=" + to), c, sheet, user, beforeHere));
             lines.addAll(Rollup.withLines(Audit.change("PERSON_TRANSFERRED", to, user,
                     "name=" + person.name(), "from=" + sheet), c, to, user, beforeThere));
-            Audit.recordAndCommit(c, lines);
-            return arrived;
-        });
-        ctx.json(Map.of("transferred", personId, "to", to, "personId", newId));
+            return new Moved(arrived, lines, beforeHere);
+        }
     }
 
     /** The other sheet's snapshot, starting it empty (as loading it would) when its id was never used. */
@@ -231,16 +289,18 @@ public final class TransferController {
     /** The person on the other sheet: added there on its today, statements starting at 0, naming this sheet as their origin. */
     private static long copyPerson(Connection c, String sheet, String to, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact, tags, added_on, origin_sheet, list_position) "
-                        + "SELECT ?, name, grade, terms, contact, tags, ?, sheet_id, "
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, tags, added_on, origin_sheet, transferred_on, list_position) "
+                        + "SELECT ?, name, grade, terms, contact, tags, ?, sheet_id, ?, "
                         + "(SELECT COALESCE(MAX(q.list_position), 0) + 1 FROM person q WHERE q.sheet_id = ?) "
                         + "FROM person WHERE id = ? AND sheet_id = ?",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, to);
-            ps.setDate(2, Date.valueOf(SheetController.today(c, to)));
-            ps.setString(3, to); // the person goes to the end of the other sheet's list
-            ps.setLong(4, personId);
-            ps.setString(5, sheet);
+            Date today = Date.valueOf(SheetController.today(c, to));
+            ps.setDate(2, today);
+            ps.setDate(3, today); // the day they arrived by transfer
+            ps.setString(4, to); // the person goes to the end of the other sheet's list
+            ps.setLong(5, personId);
+            ps.setString(6, sheet);
             ps.executeUpdate();
             long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {

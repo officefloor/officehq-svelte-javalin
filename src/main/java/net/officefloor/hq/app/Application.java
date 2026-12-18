@@ -58,6 +58,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", MergeController::merge);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", TransferController::transfer);
+            config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", TransferController::undo);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::toggle);
             config.routes.get("/api/sheets/{id}/watches", WatchController::list);
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);

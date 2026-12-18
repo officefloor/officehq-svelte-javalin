@@ -1256,6 +1256,43 @@
     }
   }
 
+  // Undo the transfer that brought the person here (a steward only, on the sheet-today they arrived):
+  // they go back to the sheet they came from, and the people, claims, patrons and aliases are re-read.
+  async function undoTransfer(person: Person): Promise<void> {
+    if (transferring.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    transferring.add(person.id);
+    const path = base;
+    const sheetPath = `/api/sheets/${encodeURIComponent(sheetId)}`;
+    try {
+      await postJson(`${path}/${person.id}/transfer-undo`, {});
+      if (path !== base) return;
+      const [list, claimList, patronRows, aliasRows] = await Promise.all([
+        getJson<Person[]>(path),
+        getJson<Claim[]>(`${sheetPath}/claims`),
+        getJson<Patron[]>(`${sheetPath}/patrons`),
+        getJson<Alias[]>(`${sheetPath}/aliases`),
+      ]);
+      if (path !== base) return;
+      people = list;
+      claims = claimList;
+      patronLinks = patronRows;
+      aliasList = aliasRows;
+      plans = await getJson<Plan[]>(`${sheetPath}/plans`).catch(() => plans);
+      delete transferTo[person.id];
+      delete selectedPeople[person.id];
+    } catch (e) {
+      if (path !== base) return;
+      if (e instanceof HttpError && e.status === 403) personErrors[person.id] = 'Only a steward may undo a transfer.';
+      else if (e instanceof HttpError && e.status === 422) personErrors[person.id] = 'This transfer cannot be undone: only on the day the person arrived by transfer.';
+      else if (e instanceof HttpError && e.status === 409) personErrors[person.id] = 'Their contact is already on that sheet, or their names match more than one person there.';
+      else personErrors[person.id] = 'The transfer could not be undone.';
+    } finally {
+      transferring.delete(person.id);
+    }
+  }
+
   // The ancestors' rates, re-read on every load and whenever the parent changes.
   $effect(() => {
     const path = `/api/sheets/${encodeURIComponent(sheetId)}/rates/inherited`;
@@ -1803,6 +1840,7 @@
               oninput={() => delete personErrors[person.id]}
             />
             <button type="button" data-testid="person-transfer" onclick={() => transfer(person)}>Transfer</button>
+            <button type="button" data-testid="person-transfer-undo" onclick={() => undoTransfer(person)}>Undo transfer</button>
             <Plans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []} onadded={planAdded} />
             {#if patronErrors[person.id]}<p data-testid="person-patron-error">{patronErrors[person.id]}</p>{/if}
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
