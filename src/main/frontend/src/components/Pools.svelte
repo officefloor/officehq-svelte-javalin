@@ -14,6 +14,9 @@
   /** Per pool id: the member chosen (a person's id, or pool:<id>), the share typed. */
   let chosen = $state<Record<number, string>>({});
   let shares = $state<Record<number, string>>({});
+  /** Per pool id: the membership's from-date and to-date typed (blank: open). */
+  let froms = $state<Record<number, string>>({});
+  let tos = $state<Record<number, string>>({});
   /** The error shown on one pool's row. */
   let rowError = $state<{ id: number; message: string } | null>(null);
 
@@ -48,10 +51,10 @@
     return people.find((x) => x.id === m.personId)?.name ?? m.name;
   }
 
-  const poolCuts = $derived(allCuts(pools, { retired, held }));
+  const poolCuts = $derived(allCuts(pools, { retired, held, today: session.today }));
 
   function total(p: Pool): number {
-    return totalHundredths(p.members, retired);
+    return totalHundredths(p.members, { retired, held, today: session.today });
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -97,9 +100,24 @@
       rowError = { id: pool.id, message: 'The share must be more than 0.00 and at most 100.00, with two decimals.' };
       return;
     }
+    const from = (froms[pool.id] ?? '').trim();
+    const to = (tos[pool.id] ?? '').trim();
+    if (from && to && to < from) {
+      rowError = { id: pool.id, message: 'The to-date must not be before the from-date.' };
+      return;
+    }
     try {
-      pools = await addPoolMember(sheet, pool.id, memberPoolId ? { memberPoolId } : { personId }, share);
+      pools = await addPoolMember(
+        sheet,
+        pool.id,
+        memberPoolId ? { memberPoolId } : { personId },
+        share,
+        from || null,
+        to || null,
+      );
       shares[pool.id] = '';
+      froms[pool.id] = '';
+      tos[pool.id] = '';
     } catch (e) {
       rowError = { id: pool.id, message: message(e, 'Could not add the member.') };
     }
@@ -126,6 +144,7 @@
               <span data-testid="pool-member-name">{m.poolId !== null ? `pool:${m.name}` : memberName(m)}</span>
               <span data-testid="pool-share">{m.share}</span>
               <span>cut <span data-testid="pool-cut">{cut?.get(memberKey(m)) ?? ''}</span></span>
+              {#if m.from || m.to}<span>({m.from ?? '…'} – {m.to ?? '…'})</span>{/if}
               {#if retired(m)}<span>(retired)</span>{/if}
             </li>
           {/each}
@@ -145,6 +164,14 @@
         <label>
           Share %
           <input data-testid="pool-member-share" bind:value={shares[pool.id]} oninput={() => clearRowError(pool.id)} />
+        </label>
+        <label>
+          From
+          <input type="date" data-testid="pool-member-from" bind:value={froms[pool.id]} oninput={() => clearRowError(pool.id)} />
+        </label>
+        <label>
+          To
+          <input type="date" data-testid="pool-member-to" bind:value={tos[pool.id]} oninput={() => clearRowError(pool.id)} />
         </label>
         <button type="button" data-testid="pool-member-add" onclick={() => addMember(pool)}>Add member</button>
         {#if rowError?.id === pool.id}<p data-testid="pool-error" role="alert">{rowError.message}</p>{/if}

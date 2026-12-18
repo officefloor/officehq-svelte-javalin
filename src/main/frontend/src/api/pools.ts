@@ -21,6 +21,15 @@ export interface PoolMember {
   /** Whether a hold of the person was in force on the sheet's today when the pool was read: they
    *  then get no cut, their share spread over the others with a cut (never for a pool). */
   held: boolean;
+  /** The membership's from-date and to-date (YYYY-MM-DD, inclusive), null when not given. */
+  from: string | null;
+  to: string | null;
+}
+
+/** Whether a membership's dates include a date: a member outside them is left out of the pool
+ *  entirely (not in the total share, not in the balance, no cut). */
+export function memberCurrent(m: PoolMember, date: string): boolean {
+  return (m.from === null || date >= m.from) && (m.to === null || date <= m.to);
 }
 
 /** Whether a member gets a cut, and whether their share counts in the pool's total. */
@@ -29,6 +38,8 @@ export interface MemberState {
   retired: (m: PoolMember) => boolean;
   /** On hold on the sheet's today: their share still counts, but they get no cut. */
   held: (m: PoolMember) => boolean;
+  /** The sheet's today: a member whose dates do not include it is left out entirely. */
+  today: string;
 }
 
 export interface Pool {
@@ -36,7 +47,8 @@ export interface Pool {
   name: string;
   /** In the order they were added. */
   members: PoolMember[];
-  /** The members' shares summed, a retired member's counting 0.00; two decimals. */
+  /** The members' shares summed, a retired member's, or one whose dates do not include the
+   *  sheet's today, counting 0.00; two decimals. */
   totalShare: string;
   /** Whether the total is exactly 100.00. */
   balanced: boolean;
@@ -64,22 +76,30 @@ export function addPool(sheet: string, name: string): Promise<Pool[]> {
 /** Add a person, or another pool, to a pool with a share; answers the pools as they now are. A
  *  person already in the pool, a share not more than 0.00 and at most 100.00 with two decimals, a
  *  pool already a member of a pool, one that would contain itself, or a chain of pools more than
- *  three deep, is refused. */
+ *  three deep, or a to-date before the from-date, is refused. */
 export function addPoolMember(
   sheet: string,
   poolId: number,
   member: { personId: number } | { memberPoolId: number },
   share: string,
+  from: string | null = null,
+  to: string | null = null,
 ): Promise<Pool[]> {
-  return postJson<Pool[]>(`${base(sheet)}/${poolId}/members`, { ...member, share });
+  return postJson<Pool[]>(`${base(sheet)}/${poolId}/members`, { ...member, share, from, to });
 }
 
 /** A share percent as typed: more than 0.00, at most 100.00, with at most two decimals. */
 export const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
 
-/** A pool's total share in hundredths, a retired member's share counting 0.00. */
-export function totalHundredths(members: PoolMember[], retired: (m: PoolMember) => boolean): number {
-  return members.reduce((sum, m) => sum + (retired(m) ? 0 : Math.round(Number(m.share) * 100)), 0);
+/** Whether a member's share counts in the pool's total: not retired, and current on the sheet's today. */
+function counts(m: PoolMember, state: MemberState): boolean {
+  return !state.retired(m) && memberCurrent(m, state.today);
+}
+
+/** A pool's total share in hundredths, a retired member's share, or one whose dates do not include
+ *  the sheet's today, counting 0.00. */
+export function totalHundredths(members: PoolMember[], state: MemberState): number {
+  return members.reduce((sum, m) => sum + (counts(m, state) ? Math.round(Number(m.share) * 100) : 0), 0);
 }
 
 /** Hundredths of a two-decimal amount, exactly. */
@@ -106,11 +126,12 @@ function cutOf(pot: bigint, share: bigint, shares: bigint): bigint {
  *  neither retired nor on hold; each such member's cut is the pot times their share over the shares
  *  of the members with a cut, added up, rounded half to even (0.00 for the others), the remainder to
  *  the largest share (the earliest added on a tie), so they total the pot; every cut is 0.00 when no
- *  member has one. Null when there is no pot or the pool is unbalanced. */
+ *  member has one; a member whose dates do not include the sheet's today has none
+ *  (no entry). Null when there is no pot or the pool is unbalanced. */
 export function cuts(pot: string | null, members: PoolMember[], state: MemberState): Map<string, string> | null {
-  if (pot === null || totalHundredths(members, state.retired) !== 10000) return null;
+  if (pot === null || totalHundredths(members, state) !== 10000) return null;
   const p = hundredths(pot);
-  const hasCut = (m: PoolMember) => !state.retired(m) && !state.held(m);
+  const hasCut = (m: PoolMember) => counts(m, state) && !state.held(m);
   const shares = members.reduce((sum, m) => sum + (hasCut(m) ? hundredths(m.share) : 0n), 0n);
   const each = members.map((m) => (hasCut(m) && shares > 0n ? cutOf(p, hundredths(m.share), shares) : 0n));
   let largest = -1;
@@ -118,7 +139,10 @@ export function cuts(pot: string | null, members: PoolMember[], state: MemberSta
     if (hasCut(m) && (largest < 0 || hundredths(m.share) > hundredths(members[largest].share))) largest = i;
   });
   if (largest >= 0) each[largest] += p - each.reduce((a, b) => a + b, 0n);
-  return new Map(members.map((m, i) => [memberKey(m), money(each[i])]));
+  // A member left out by their dates has no cut at all.
+  return new Map(
+    members.filter((m) => memberCurrent(m, state.today)).map((m) => [memberKey(m), money(each[members.indexOf(m)])]),
+  );
 }
 
 /** Each pool's cuts, by pool id: a pool that is a member of none shares the sheet's pot; one that

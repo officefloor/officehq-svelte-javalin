@@ -135,7 +135,7 @@
     const p = people.find((x) => x.id === m.personId);
     return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
   }
-  let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld }));
+  let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld, today: session.today }));
   let cutTotal = $derived(people.reduce((sum, p) => sum + (cutTotals.get(p.id) ?? 0), 0));
 
   /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
