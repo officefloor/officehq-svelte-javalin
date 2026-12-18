@@ -4,13 +4,17 @@ function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/pools`;
 }
 
-/** A pool's member: a person of the sheet with a share percent. */
+/** A pool's member: a person of the sheet, or another pool of it, with a share percent. */
 export interface PoolMember {
-  personId: number;
+  /** The person; null when the member is a pool. */
+  personId: number | null;
+  /** The member pool; null when the member is a person. */
+  poolId: number | null;
   name: string;
   /** Two decimals. */
   share: string;
-  /** Whether the person was retired when the pool was read: their share then counts as 0.00. */
+  /** Whether the person was retired when the pool was read: their share then counts as 0.00
+   *  (never for a pool). */
   retired: boolean;
   /** Their cut of the pot, two decimals, as read; null when the pool has no cuts. */
   cut: string | null;
@@ -27,6 +31,13 @@ export interface Pool {
   balanced: boolean;
   /** The sheet's pot, two decimals, or null for none. */
   pot: string | null;
+  /** The pool this one is a member of, or null for none. */
+  parentId: number | null;
+}
+
+/** A member's key, unique within its pool: the person's id, or pool-<name> for a pool. */
+export function memberKey(m: PoolMember): string {
+  return m.poolId !== null ? `pool-${m.name}` : String(m.personId);
 }
 
 /** The sheet's pools, in the order they were added. */
@@ -39,10 +50,17 @@ export function addPool(sheet: string, name: string): Promise<Pool[]> {
   return postJson<Pool[]>(base(sheet), { name });
 }
 
-/** Add a person to a pool with a share; answers the pools as they now are. A person already in
- *  the pool, or a share not more than 0.00 and at most 100.00 with two decimals, is refused. */
-export function addPoolMember(sheet: string, poolId: number, personId: number, share: string): Promise<Pool[]> {
-  return postJson<Pool[]>(`${base(sheet)}/${poolId}/members`, { personId, share });
+/** Add a person, or another pool, to a pool with a share; answers the pools as they now are. A
+ *  person already in the pool, a share not more than 0.00 and at most 100.00 with two decimals, a
+ *  pool already a member of a pool, one that would contain itself, or a chain of pools more than
+ *  three deep, is refused. */
+export function addPoolMember(
+  sheet: string,
+  poolId: number,
+  member: { personId: number } | { memberPoolId: number },
+  share: string,
+): Promise<Pool[]> {
+  return postJson<Pool[]>(`${base(sheet)}/${poolId}/members`, { ...member, share });
 }
 
 /** A share percent as typed: more than 0.00, at most 100.00, with at most two decimals. */
@@ -73,10 +91,10 @@ function cutOf(pot: bigint, share: bigint): bigint {
   return r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n) ? q + 1n : q;
 }
 
-/** The members' cuts of the pot, by person id, two decimals: each the pot times their share over
+/** The members' cuts of the pot, by member key (see memberKey), two decimals: each the pot times their share over
  *  100 rounded half to even (0.00 when retired), the remainder to the largest share (the earliest
  *  added on a tie), so they total the pot. Null when there is no pot or the pool is unbalanced. */
-export function cuts(pot: string | null, members: PoolMember[], retired: (m: PoolMember) => boolean): Map<number, string> | null {
+export function cuts(pot: string | null, members: PoolMember[], retired: (m: PoolMember) => boolean): Map<string, string> | null {
   if (pot === null || totalHundredths(members, retired) !== 10000) return null;
   const p = hundredths(pot);
   const each = members.map((m) => (retired(m) ? 0n : cutOf(p, hundredths(m.share))));
@@ -85,5 +103,25 @@ export function cuts(pot: string | null, members: PoolMember[], retired: (m: Poo
     if (!retired(m) && (largest < 0 || hundredths(m.share) > hundredths(members[largest].share))) largest = i;
   });
   if (largest >= 0) each[largest] += p - each.reduce((a, b) => a + b, 0n);
-  return new Map(members.map((m, i) => [m.personId, money(each[i])]));
+  return new Map(members.map((m, i) => [memberKey(m), money(each[i])]));
+}
+
+/** Each pool's cuts, by pool id: a pool that is a member of none shares the sheet's pot; one that
+ *  is a member of another shares its cut there (none when that pool has no cuts). */
+export function allCuts(pools: Pool[], retired: (m: PoolMember) => boolean): Map<number, Map<string, string> | null> {
+  const byId = new Map(pools.map((p) => [p.id, p]));
+  const out = new Map<number, Map<string, string> | null>();
+  const of = (p: Pool, seen: Set<number>): Map<string, string> | null => {
+    if (out.has(p.id)) return out.get(p.id)!;
+    let pot: string | null = p.pot;
+    const parent = p.parentId === null ? undefined : byId.get(p.parentId);
+    if (parent) {
+      pot = seen.has(parent.id) ? null : (of(parent, new Set([...seen, p.id]))?.get(`pool-${p.name}`) ?? null);
+    }
+    const c = cuts(pot, p.members, retired);
+    out.set(p.id, c);
+    return c;
+  };
+  pools.forEach((p) => of(p, new Set([p.id])));
+  return out;
 }
