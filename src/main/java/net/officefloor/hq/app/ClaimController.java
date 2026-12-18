@@ -212,7 +212,8 @@ public final class ClaimController {
     }
 
     /**
-     * Fixes a claim's due as it is now: its amount times its person's grade's rate, divided by 100,
+     * Fixes a claim's due as it is now: its amount times its person's grade's rate in force on the
+     * claim's date (the one with the latest from-date on or before it), divided by 100,
      * rounded half up to the cent. With no rate for the grade nothing is fixed and null is answered.
      */
     private static BigDecimal fixDue(Connection c, String sheet, long claimId) throws SQLException {
@@ -220,7 +221,9 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, r.pct FROM claim c JOIN person p ON p.id = c.person_id "
                         + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade "
-                        + "WHERE c.id = ? AND c.sheet_id = ?")) {
+                        + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
+                        + "WHERE c.id = ? AND c.sheet_id = ? "
+                        + "ORDER BY r.from_date IS NULL, r.from_date DESC LIMIT 1")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {

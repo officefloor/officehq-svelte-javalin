@@ -1,12 +1,13 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { GRADES, type Grade } from '../api/people';
-  import { PCT, setRate, type Rates } from '../api/rates';
+  import { DATE, PCT, rateOn, setRate, type Rates } from '../api/rates';
 
   let { rates, onchange }: { rates: Rates; onchange: (rates: Rates) => void } = $props();
 
   let grade = $state<Grade>('A');
   let pct = $state('');
+  let from = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -18,10 +19,16 @@
       error = 'Type a percent of 0.00 or more, with up to two decimals.';
       return;
     }
+    const fromDate = from.trim();
+    if (fromDate && !DATE.test(fromDate)) {
+      error = 'Type the from-date as YYYY-MM-DD, or leave it blank.';
+      return;
+    }
     saving = true;
     try {
-      onchange(await setRate(session.sheet, grade, wanted));
+      onchange(await setRate(session.sheet, grade, wanted, fromDate || null));
       pct = '';
+      from = '';
     } catch {
       error = `Could not set the rate for grade ${grade}.`;
     } finally {
@@ -35,10 +42,14 @@
   <ul data-testid="rates-list">
     {#each GRADES as g (g)}
       <li>
-        Grade {g}: <span data-testid="rate-current-{g}">{rates[g] ?? 'n/a'}</span>
-        {#if rates[g] !== undefined}
-          <span data-testid="rate-row-{g}-start"><span data-testid="rate-pct">{rates[g]}</span>%</span>
-        {/if}
+        Grade {g}, in force today: <span data-testid="rate-current-{g}">{rateOn(rates, g, session.today) ?? 'n/a'}</span>
+        <ul>
+          {#each rates.filter((r) => r.grade === g) as r (r.from)}
+            <li data-testid="rate-row-{g}-{r.from ?? 'start'}">
+              <span data-testid="rate-pct">{r.pct}</span>% from {r.from ?? 'the start'}
+            </li>
+          {/each}
+        </ul>
       </li>
     {/each}
   </ul>
@@ -53,6 +64,10 @@
     <label>
       Rate (%)
       <input data-testid="rate-form-pct" inputmode="decimal" bind:value={pct} />
+    </label>
+    <label>
+      From (blank: from the start)
+      <input type="date" data-testid="rate-form-from" bind:value={from} />
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}

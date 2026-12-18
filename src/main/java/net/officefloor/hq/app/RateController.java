@@ -7,16 +7,21 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Rates on a sheet: each grade (A, B or C) may have a rate, a percent with two decimals. Setting a
- * grade's rate replaces the one it had. A claim's due is its amount times its person's grade's
- * rate, divided by 100; the front end works that out from the rates listed here. A claim settled
- * while its grade had a rate keeps the due it had then (see ClaimController).
+ * Rates on a sheet: each grade (A, B or C) may have rates, a percent with two decimals, each with an
+ * optional from-date. A rate applies to claims dated on or after its from-date until the grade's
+ * next from-date; one with no from-date applies from the beginning of time. Setting a rate for a
+ * grade and from-date that already have one replaces it. A claim's due is its amount times the rate
+ * in force on its date, divided by 100 (n/a when none is); the front end works that out from the
+ * rates listed here. A claim settled while a rate applied keeps the due it had then (see
+ * ClaimController).
  */
 public final class RateController {
 
@@ -26,12 +31,12 @@ public final class RateController {
     private RateController() {
     }
 
-    /** A grade's rate as the front end sees it; the percent has two decimals. */
-    public record Rate(String grade, String pct) {
+    /** A grade's rate as the front end sees it; the percent has two decimals, from is YYYY-MM-DD or null. */
+    public record Rate(String grade, String pct, String from) {
     }
 
-    /** The request body of a set. */
-    public record RateBody(String grade, String pct) {
+    /** The request body of a set; a blank or missing from means from the beginning of time. */
+    public record RateBody(String grade, String pct, String from) {
     }
 
     /** GET /api/sheets/{id}/rates — every grade's rate that is set, by grade. */
@@ -57,17 +62,41 @@ public final class RateController {
             throw new BadRequestResponse("the rate must be a percent of 0.00 or more, with up to two decimals");
         }
         BigDecimal pct = new BigDecimal(raw).setScale(2);
+        LocalDate from = from(body.from());
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses a sheet that was never loaded
-            try (PreparedStatement ps = c.prepareStatement(
-                    "MERGE INTO rate (sheet_id, grade, pct) KEY (sheet_id, grade) VALUES (?, ?, ?)")) {
-                ps.setString(1, sheet);
-                ps.setString(2, grade);
-                ps.setBigDecimal(3, pct);
-                ps.executeUpdate();
+            c.setAutoCommit(false);
+            try {
+                // Lock the sheet's row so two users setting the same grade and from-date at once
+                // cannot both insert; the delete then insert replaces any rate it had.
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.executeQuery().close();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setObject(3, from);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, grade);
+                    ps.setBigDecimal(3, pct);
+                    ps.setObject(4, from);
+                    ps.executeUpdate();
+                }
+                Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade
+                        + " rate=" + pct.toPlainString() + (from == null ? "" : " from=" + from));
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
             }
-            Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade
-                    + " rate=" + pct.toPlainString());
             ctx.json(rates(c, sheet));
         }
     }
@@ -75,14 +104,30 @@ public final class RateController {
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct FROM rate WHERE sheet_id = ? ORDER BY grade")) {
+                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? "
+                        + "ORDER BY grade, from_date IS NOT NULL, from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString()));
+                    java.sql.Date d = rs.getDate(3);
+                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                            d == null ? null : d.toLocalDate().toString()));
                 }
             }
         }
         return out;
+    }
+
+    /** A from-date as typed: blank for none, else a YYYY-MM-DD date. */
+    private static LocalDate from(String raw) {
+        String text = raw == null ? "" : raw.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("the from-date must be a date, YYYY-MM-DD");
+        }
     }
 }

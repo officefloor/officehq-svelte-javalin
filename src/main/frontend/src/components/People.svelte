@@ -3,7 +3,7 @@
   import { HttpError } from '../api/http';
   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
   import { claimedCents, money, type Claim } from '../api/claims';
-  import { dueCents, dueText, listRates, type Rates as GradeRates } from '../api/rates';
+  import { dueCents, dueText, listRates, rateOn, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
 
@@ -11,12 +11,13 @@
 
   let people = $state<Person[]>([]);
   let loadError = $state('');
-  let rates = $state<GradeRates>({});
+  let rates = $state<GradeRates>([]);
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(p.claims), 0));
 
-  /** A person's due-total in cents: their claimed times their grade's rate; null with no rate. */
+  /** A person's due-total in cents: their claimed times their grade's rate in force on the sheet's
+   *  today; null with no rate. */
   function personDue(p: Person): number | null {
-    return dueCents(claimedCents(p.claims), rates[p.grade]);
+    return dueCents(claimedCents(p.claims), rateOn(rates, p.grade, session.today));
   }
 
   // The sheet's due-total skips anyone whose grade has no rate.
@@ -125,7 +126,7 @@
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(p.claims))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
-          <Claims personId={p.id} claims={p.claims} rate={rates[p.grade]} onchange={(claims) => setClaims(p.id, claims)} />
+          <Claims personId={p.id} claims={p.claims} rates={rates} grade={p.grade} onchange={(claims) => setClaims(p.id, claims)} />
         </li>
       {/each}
     </ul>

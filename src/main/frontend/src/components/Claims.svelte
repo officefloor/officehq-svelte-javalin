@@ -4,13 +4,15 @@
   import {
     AMOUNT, addClaim, cents, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
-  import { dueCents, dueText } from '../api/rates';
+  import { dueCents, dueText, rateOn, type Rates } from '../api/rates';
+  import type { Grade } from '../api/people';
 
-  let { personId, claims, rate, onchange }: {
+  let { personId, claims, rates, grade, onchange }: {
     personId: number;
     claims: Claim[];
-    /** The rate percent for the person's grade; undefined when the grade has none. */
-    rate: string | undefined;
+    /** Every rate on the sheet; a claim's due uses its person's grade's rate in force on its date. */
+    rates: Rates;
+    grade: Grade;
     onchange: (claims: Claim[]) => void;
   } = $props();
 
@@ -117,7 +119,7 @@
         <span data-testid="claim-amount">{c.amount}</span>
         <span data-testid="claim-date">{c.date}</span>
         <span data-testid="claim-note">{c.note}</span>
-        <span>due <span data-testid="claim-due">{c.settledDue ?? dueText(dueCents(cents(c.amount), rate))}</span></span>
+        <span>due <span data-testid="claim-due">{c.settledDue ?? dueText(dueCents(cents(c.amount), rateOn(rates, grade, c.date)))}</span></span>
         <span data-testid="claim-status">{c.status}</span>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
