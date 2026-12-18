@@ -6,12 +6,15 @@
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import type { Grade } from '../api/people';
+  import { periodOf, type Period } from '../api/periods';
 
-  let { personId, claims, rates, grade, onchange }: {
+  let { personId, claims, rates, periods, grade, onchange }: {
     personId: number;
     claims: Claim[];
     /** Every rate on the sheet; a claim's due uses its person's grade's rate in force on its date. */
     rates: Rates;
+    /** The sheet's periods; a claim belongs to the one whose dates contain its date. */
+    periods: Period[];
     grade: Grade;
     onchange: (claims: Claim[]) => void;
   } = $props();
@@ -121,6 +124,7 @@
         <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
         <span data-testid="claim-amount">{c.amount}</span>
         <span data-testid="claim-date">{c.date}</span>
+        <span>period <span data-testid="claim-period">{periodOf(periods, c.date)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade))}</span></span>
         <span data-testid="claim-status">{c.status}</span>

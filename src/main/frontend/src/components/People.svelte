@@ -6,12 +6,15 @@
   import { dueText, listRates, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
+  import Periods from './Periods.svelte';
+  import { listPeriods, type Period } from '../api/periods';
 
   const sheet = session.sheet;
 
   let people = $state<Person[]>([]);
   let loadError = $state('');
   let rates = $state<GradeRates>([]);
+  let periods = $state<Period[]>([]);
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(p.claims), 0));
 
   /** A person's due-total in cents: the sum of their counting claims' due figures; null (n/a) when
@@ -50,7 +53,7 @@
 
   async function load(): Promise<void> {
     try {
-      [people, rates] = await Promise.all([listPeople(sheet), listRates(sheet)]);
+      [people, rates, periods] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet)]);
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';
@@ -116,6 +119,7 @@
 </script>
 
 <Rates {rates} onchange={(r) => (rates = r)} />
+<Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
 
 <section data-testid="people">
   <h2>People</h2>
@@ -159,7 +163,7 @@
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
-          <Claims personId={p.id} claims={p.claims} rates={rates} grade={p.grade} onchange={(claims) => setClaims(p.id, claims)} />
+          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grade={p.grade} onchange={(claims) => setClaims(p.id, claims)} />
         </li>
       {/each}
     </ul>

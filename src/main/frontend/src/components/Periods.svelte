@@ -1,0 +1,87 @@
+<script lang="ts">
+  import { session } from '../state/session.svelte';
+  import { HttpError } from '../api/http';
+  import { money } from '../api/claims';
+  import type { Person } from '../api/people';
+  import type { Rates } from '../api/rates';
+  import { DATE } from '../api/rates';
+  import { addPeriod, periodDueCents, type Period } from '../api/periods';
+
+  let { periods, people, rates, onchange }: {
+    periods: Period[];
+    /** Everyone on the sheet with their claims; a period's due-total sums the counting claims in it. */
+    people: Person[];
+    rates: Rates;
+    onchange: (periods: Period[]) => void;
+  } = $props();
+
+  let name = $state('');
+  let from = $state('');
+  let to = $state('');
+  let error = $state('');
+  let saving = $state(false);
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (saving) return; // a second submit before the first has answered stores nothing more
+    error = '';
+    const input = { name: name.trim(), from: from.trim(), to: to.trim() };
+    if (!input.name) {
+      error = 'Type a name.';
+      return;
+    }
+    if ((input.from && !DATE.test(input.from)) || !DATE.test(input.to)) {
+      error = 'Type the dates as YYYY-MM-DD (a blank from-date is today).';
+      return;
+    }
+    if (input.to < (input.from || session.today)) {
+      error = 'The to-date must be on or after the from-date.';
+      return;
+    }
+    saving = true;
+    try {
+      onchange(await addPeriod(session.sheet, input));
+      name = '';
+      from = '';
+      to = '';
+    } catch (e) {
+      error = e instanceof HttpError && e.status === 409
+        ? 'That name is in use, or the dates overlap another period.'
+        : 'Could not add this period.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<section data-testid="periods">
+  <h2>Periods</h2>
+  {#if periods.length > 0}
+    <ul data-testid="periods-list">
+      {#each periods as p (p.id)}
+        <li data-testid="period-row-{p.name}">
+          <span data-testid="period-name">{p.name}</span>
+          <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
+          <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates))}</span></span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  <form data-testid="period-form" onsubmit={submit} oninput={() => (error = '')}>
+    <label>
+      Name
+      <input data-testid="period-form-name" bind:value={name} />
+    </label>
+    <label>
+      From (blank: today)
+      <input type="date" data-testid="period-form-from" bind:value={from} />
+    </label>
+    <label>
+      To
+      <input type="date" data-testid="period-form-to" bind:value={to} />
+    </label>
+    <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
+    {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
+  </form>
+</section>
