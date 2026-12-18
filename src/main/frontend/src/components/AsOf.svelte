@@ -18,6 +18,7 @@
         session.asOf = asOf;
         session.today = sheet.today;
         session.archived = sheet.archived;
+        session.lastSettleBatch = sheet.lastSettleBatch;
       }
     } catch {
       error = asOf ? `Could not show the sheet as of ${asOf}.` : 'Could not clear the as-of date.';

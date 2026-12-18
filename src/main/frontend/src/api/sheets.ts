@@ -6,6 +6,8 @@ export interface Sheet {
   today: string;
   /** Whether the sheet is archived: it stays visible and refuses every change. */
   archived: boolean;
+  /** The number of the sheet's last settle batch (a bulk settle that settled at least one claim); 0 when none. */
+  lastSettleBatch: number;
 }
 
 /** Load a sheet by id; an id never used before starts an empty sheet. */

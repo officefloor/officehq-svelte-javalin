@@ -21,6 +21,7 @@
       session.sheet = sheet.id;
       session.today = sheet.today;
       session.archived = sheet.archived;
+      session.lastSettleBatch = sheet.lastSettleBatch;
     } catch {
       error = `Could not load sheet ${wanted}.`;
     } finally {

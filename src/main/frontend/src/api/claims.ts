@@ -65,6 +65,9 @@ export interface Claim {
   /** The claim's comments, oldest first, each as "<user> on <YYYY-MM-DD>: <text>" (the sheet's
    *  today when it was written). */
   comments: string[];
+  /** The number of the bulk settle (batch) that settled the claim or made it PENDING; null when it
+   *  was settled one at a time, or never settled. */
+  settleBatch: number | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -262,6 +265,8 @@ export function bulkOpen(sheet: string, claimIds: number[]): Promise<BulkOpened>
 export interface BulkSettled {
   settled: number;
   refused: number;
+  /** The number of the sheet's last settle batch after it; 0 when there has been none. */
+  lastBatch: number;
 }
 
 /** Settle the selected claims, in list order, by the rules of settling one; the rest are left as they are. */

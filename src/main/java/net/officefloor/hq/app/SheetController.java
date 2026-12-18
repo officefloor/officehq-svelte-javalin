@@ -195,6 +195,17 @@ public final class SheetController {
     }
 
     private static Map<String, Object> sheet(Connection c, String id, LocalDate today) throws SQLException {
-        return Map.of("id", id, "today", today.toString(), "archived", archived(c, id));
+        return Map.of("id", id, "today", today.toString(), "archived", archived(c, id),
+                "lastSettleBatch", lastSettleBatch(c, id));
+    }
+
+    /** The number of the sheet's last settle batch (see ClaimController#bulkSettle); 0 when none. */
+    static int lastSettleBatch(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT settle_batch FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
     }
 }

@@ -37,6 +37,7 @@
       if (sheet.id === session.sheet) {
         session.today = sheet.today;
         session.archived = sheet.archived;
+        session.lastSettleBatch = sheet.lastSettleBatch;
       }
     } catch {
       error = `Could not set today to ${wanted}.`;

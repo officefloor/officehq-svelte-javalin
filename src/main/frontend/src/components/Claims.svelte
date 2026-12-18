@@ -584,6 +584,7 @@
         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
         <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>
+        <span>batch <span data-testid="claim-batch">{c.settleBatch ?? ''}</span></span>
         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
         <span>deferred <span data-testid="claim-deferred">{deferred(c, session.today) ? 'yes' : 'no'}</span></span>

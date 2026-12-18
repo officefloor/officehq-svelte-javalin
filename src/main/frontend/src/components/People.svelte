@@ -424,6 +424,7 @@
     try {
       const result = await bulkSettle(sheet, selection.ids);
       selection.ids = [];
+      if (sheet === session.sheet) session.lastSettleBatch = result.lastBatch;
       await load();
       settleResult = result;
     } catch {
@@ -630,6 +631,7 @@
     <button type="button" data-testid="bulk-settle" disabled={bulkRunning} onclick={settleSelected}>
       Settle selected ({selection.ids.length})
     </button>
+    <span>Last batch: <span data-testid="bulk-settle-batch">{session.lastSettleBatch || ''}</span></span>
     {#if settleResult}
       <p>Settled <span data-testid="bulk-settled">{settleResult.settled}</span>,
         refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></p>
