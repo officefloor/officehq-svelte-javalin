@@ -484,6 +484,7 @@
   let importText = $state('');
   /** How many people the last import added; cleared while the next one runs. */
   let importAdded = $state<number | null>(null);
+  let importUpdated = $state<number | null>(null);
   let importError = $state('');
   let importing = $state(false);
 
@@ -491,6 +492,7 @@
     event.preventDefault();
     if (importing) return;
     importAdded = null;
+    importUpdated = null;
     importError = '';
     if (!importText.trim()) {
       importError = 'Paste at least one line of name,grade,terms,contact.';
@@ -502,12 +504,13 @@
       await load();
       importText = '';
       importAdded = result.added;
+      importUpdated = result.updated;
     } catch (e) {
       importError = e instanceof HttpError && e.status === 403
-        ? 'You may not change this sheet; nobody was added.'
+        ? 'You may not change this sheet; nothing was imported.'
         : e instanceof HttpError && e.status === 409
-          ? 'A name or contact is already in use, or repeated in the paste; nobody was added.'
-          : 'A line is not a valid person; nobody was added.';
+          ? 'A name or contact is already in use, or repeated in the paste; nothing was imported.'
+          : 'A line is not a valid person; nothing was imported.';
     } finally {
       importing = false;
     }
@@ -884,7 +887,7 @@
       <textarea data-testid="import-people" bind:value={importText} rows="4"></textarea>
     </label>
     <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
-    {#if importAdded !== null}<p>Added <span data-testid="import-added">{importAdded}</span></p>{/if}
+    {#if importAdded !== null}<p>Added <span data-testid="import-added">{importAdded}</span>, updated <span data-testid="import-updated">{importUpdated}</span></p>{/if}
     {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </form>
 

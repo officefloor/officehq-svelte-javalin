@@ -113,17 +113,20 @@ public final class PersonController {
     public record ImportBody(String text) {
     }
 
-    /** How an import went: how many people it added. */
-    public record Imported(int added) {
+    /** How an import went: how many people it added and how many it updated. */
+    public record Imported(int added, int updated) {
     }
 
     /**
-     * POST /api/sheets/{id}/import-people — adds a person per line of name,grade,terms,contact, in order.
-     * Every line is checked first by exactly the rules of the person form (and a name, compared as names
-     * are, or a contact repeated within the paste is refused); if any line fails, nothing is written.
-     * Blank lines are skipped; a paste with no lines is refused. Each person is added as the form adds
-     * them, with their PERSON_ADDED line followed by their rollup lines. Holds the sheet's rollup lock
-     * itself (registered untracked).
+     * POST /api/sheets/{id}/import-people — a line of name,grade,terms,contact whose name matches a person
+     * on the sheet (by name or alias, compared as names are) updates that person as the edit form would:
+     * their grade is recorded from the sheet's today (unless it is the one in force), their terms and
+     * contact are set when the line gives them, and a PERSON_EDITED line is written. Every other line
+     * adds a person as the form adds them. Every line is checked first by exactly the rules of the person
+     * form (and a name, compared as names are, a person, or a contact repeated within the paste is
+     * refused); if any line fails, nothing is written. Blank lines are skipped; a paste with no lines is
+     * refused. Each change is written in order, followed by its rollup lines. Holds the sheet's rollup
+     * lock itself (registered untracked).
      */
     public static void importPeople(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -156,21 +159,50 @@ public final class PersonController {
                 throw new ConflictResponse("the contact " + contact + " is repeated in the paste");
             }
         }
+        int added = 0;
+        int updated = 0;
         synchronized (Rollup.lock(sheet)) {
             try (Connection c = Database.dataSource().getConnection()) {
-                SheetController.today(c, sheet); // refuses a sheet that was never loaded
+                LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
+                // The person each line updates (null: the line adds a person).
+                List<Person> matches = new ArrayList<>();
+                java.util.Set<Long> matched = new java.util.HashSet<>();
                 for (PersonBody b : bodies) {
-                    requireUniqueName(c, sheet, b.name(), null);
-                    requireFreeInTree(c, sheet, List.of(b.name()), null);
-                    requireUniqueContact(c, sheet, contactOf(b), null);
+                    Long id = personNamed(c, sheet, b.name());
+                    if (id == null) {
+                        requireUniqueName(c, sheet, b.name(), null);
+                        requireFreeInTree(c, sheet, List.of(b.name()), null);
+                        requireUniqueContact(c, sheet, contactOf(b), null);
+                        matches.add(null);
+                        continue;
+                    }
+                    if (!matched.add(id)) {
+                        throw new ConflictResponse("the person " + b.name() + " is repeated in the paste");
+                    }
+                    Person current = person(c, sheet, id);
+                    // as the edit form: a person who clashes is refused every edit
+                    List<String> own = new ArrayList<>();
+                    own.add(current.name());
+                    own.addAll(current.aliases());
+                    requireFreeInTree(c, sheet, own, null);
+                    requireUniqueContact(c, sheet, contactOf(b), id);
+                    matches.add(current);
                 }
                 List<String> lines = new ArrayList<>();
                 c.setAutoCommit(false);
                 try {
-                    for (PersonBody b : bodies) {
+                    for (int i = 0; i < bodies.size(); i++) {
+                        PersonBody b = bodies.get(i);
+                        Person current = matches.get(i);
                         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-                        insert(c, sheet, b);
-                        lines.add(addedLine(sheet, user, b));
+                        if (current == null) {
+                            insert(c, sheet, b);
+                            lines.add(addedLine(sheet, user, b));
+                            added++;
+                        } else {
+                            lines.add(importUpdate(c, sheet, user, today, current, b));
+                            updated++;
+                        }
                         lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
                     }
                     c.commit();
@@ -183,7 +215,56 @@ public final class PersonController {
                 lines.forEach(Audit::record);
             }
         }
-        ctx.json(new Imported(bodies.size()));
+        ctx.json(new Imported(added, updated));
+    }
+
+    /** The id of the person on the sheet with the name or alias (compared as names are), or null. */
+    private static Long personNamed(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getLong(1);
+                }
+            }
+        }
+        return personAliased(c, sheet, name);
+    }
+
+    /**
+     * Updates a person from an import line as the edit form would with a blank from-date: the terms and
+     * contact are set when the line gives them (else kept), the version moves on and the grade is recorded
+     * from today unless it is the one in force. Answers the PERSON_EDITED line.
+     */
+    private static String importUpdate(Connection c, String sheet, String user, LocalDate today, Person current,
+            PersonBody b) throws SQLException {
+        Integer terms = termsOf(b) != null ? termsOf(b) : current.terms();
+        String contact = contactOf(b) != null ? contactOf(b) : current.contact();
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person SET terms = ?, contact = ?, version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+            if (terms == null) {
+                ps.setNull(1, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(1, terms);
+            }
+            ps.setString(2, contact);
+            ps.setLong(3, current.id());
+            ps.setString(4, sheet);
+            executeUnique(ps);
+        }
+        if (!b.grade().equals(current.grade())) {
+            recordGrade(c, sheet, current.id(), b.grade(), today);
+        }
+        Person saved = person(c, sheet, current.id());
+        String termsChange = java.util.Objects.equals(terms, current.terms()) ? ""
+                : " terms=" + (terms == null ? "" : terms);
+        String contactChange = java.util.Objects.equals(contact, current.contact()) ? ""
+                : " contact=" + (contact == null ? "" : contact);
+        return auditLine("PERSON_EDITED", sheet, user,
+                new PersonBody(saved.name(), saved.grade(), saved.version(), null, null)) + termsChange
+                + contactChange;
     }
 
     /** Inserts a valid person body with their first grade; answers the new person's id. */

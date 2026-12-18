@@ -129,12 +129,14 @@ export function addPerson(sheet: string, input: PersonInput): Promise<Person> {
   return postJson<Person>(base(sheet), input);
 }
 
-/** How an import went: how many people it added. */
+/** How an import went: how many people it added and how many it updated. */
 export interface Imported {
   added: number;
+  updated: number;
 }
 
-/** Add a person per line of name,grade,terms,contact, as the person form would; refused whole if any line fails. */
+/** Add a person per line of name,grade,terms,contact, as the person form would, or update the person the
+ * line names (by name or alias); refused whole if any line fails. */
 export function importPeople(sheet: string, text: string): Promise<Imported> {
   return postJson<Imported>(`/api/sheets/${encodeURIComponent(sheet)}/import-people`, { text });
 }
