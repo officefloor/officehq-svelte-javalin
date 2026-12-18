@@ -77,6 +77,7 @@ public final class SettingsController {
     private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
     private static final Pattern GRADE_GRACE = Pattern.compile("grace-[ABC]");
     private static final Pattern GRADE_PROOF_THRESHOLD = Pattern.compile("proof-threshold-[ABC]");
+    private static final Pattern GRADE_CLERK_LIMIT = Pattern.compile("clerk-limit-[ABC]");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
     /** The actions of the permission matrix ({@code perm-<action>}), and those the standing rule keeps to stewards. */
@@ -93,12 +94,12 @@ public final class SettingsController {
     record Entry(String from, String value) {
     }
 
-    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
+    record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, Map<String, String> gradeClerkLimit, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
             Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) { // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
-    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold");
+    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding", "review-threshold", "clerk-limit-A", "clerk-limit-B", "clerk-limit-C");
 
     /**
      * A dated setting's recorded values, by from-date (a value is null for blank), and its starting
@@ -173,6 +174,11 @@ public final class SettingsController {
                 BigDecimal v = dated(c, sheet, "proof-threshold-" + g).moneyOn(today);
                 gradeProofThreshold.put(g, v == null ? "" : ClaimController.money(v));
             }
+            Map<String, String> gradeClerkLimit = new TreeMap<>();
+            for (String g : List.of("A", "B", "C")) {
+                BigDecimal v = dated(c, sheet, "clerk-limit-" + g).moneyOn(today);
+                gradeClerkLimit.put(g, v == null ? "" : ClaimController.money(v));
+            }
             String latePct = ClaimController.money(latePcts(c, sheet).moneyOn(today));
             LocalDate policy = policyDate(c, sheet);
             String rounding = dated(c, sheet, "rounding").on(today);
@@ -213,7 +219,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet)));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, gradeClerkLimit, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet)));
         }
     }
 
@@ -827,7 +833,7 @@ public final class SettingsController {
     /** A money setting's value as typed: null for a blank clerk limit or cap. */
     private static BigDecimal money(String key, String text) {
         BigDecimal value;
-        if (text.isEmpty() && (key.equals("clerk-limit") || key.equals("cap") || key.equals("proof-threshold") || GRADE_PROOF_THRESHOLD.matcher(key).matches() || key.equals("note-threshold") || key.equals("review-threshold"))) {
+        if (text.isEmpty() && (key.equals("clerk-limit") || key.equals("cap") || key.equals("proof-threshold") || GRADE_PROOF_THRESHOLD.matcher(key).matches() || GRADE_CLERK_LIMIT.matcher(key).matches() || key.equals("note-threshold") || key.equals("review-threshold"))) {
             value = null;
         } else if (LIMIT.matcher(text).matches()) {
             value = new BigDecimal(text).setScale(2);
@@ -837,6 +843,8 @@ public final class SettingsController {
             throw new BadRequestResponse("the proof threshold must be a number with up to two decimals, or blank");
         } else if (GRADE_PROOF_THRESHOLD.matcher(key).matches()) {
             throw new BadRequestResponse("a grade's proof threshold must be a number with up to two decimals, or blank for the sheet's");
+        } else if (GRADE_CLERK_LIMIT.matcher(key).matches()) {
+            throw new BadRequestResponse("a grade's clerk limit must be a number with up to two decimals, or blank for the sheet's");
         } else if (key.equals("note-threshold")) {
             throw new BadRequestResponse("the note threshold must be a number with up to two decimals, or blank");
         } else if (key.equals("review-threshold")) {
@@ -882,6 +890,17 @@ public final class SettingsController {
     /** The sheet's clerk limit in force on its today; null when there is none. */
     static BigDecimal clerkLimit(Connection c, String sheet) throws SQLException {
         return dated(c, sheet, "clerk-limit").moneyOn(SheetController.today(c, sheet));
+    }
+
+    /**
+     * The clerk limit in force for a claim of a person: the limit of the person's grade ({@code clerk-limit-A}
+     * etc.) in force on the sheet's today when one is set, else the sheet's; null for none.
+     */
+    static BigDecimal clerkLimit(Connection c, String sheet, long personId) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        String grade = PersonController.gradeOn(c, personId, today);
+        BigDecimal own = grade == null ? null : dated(c, sheet, "clerk-limit-" + grade.trim()).moneyOn(today);
+        return own != null ? own : clerkLimit(c, sheet);
     }
 
     /** The sheet's cap in force on its today: the most a person's due-total may be; null when there is none. */

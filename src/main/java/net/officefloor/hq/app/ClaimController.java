@@ -1274,7 +1274,7 @@ public final class ClaimController {
             String to = toReview ? "REVIEW" : t.to;
             String event = toReview ? "CLAIM_REVIEW" : t.event;
             if (t == Transition.SETTLE && frozen != null && !steward) {
-                BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+                BigDecimal limit = SettingsController.clerkLimit(c, sheet, current.personId());
                 if (limit != null && frozen.compareTo(limit) > 0) {
                     to = "PENDING";
                     event = "CLAIM_PENDING";

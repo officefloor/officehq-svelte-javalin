@@ -36,7 +36,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -51,7 +51,7 @@
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   // The dated settings, each with a from-date input of its own.
-  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), 'rounding'];
+  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), 'rounding', ...GRADES.map((g) => `clerk-limit-${g}`)];
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromInput = $state<Record<string, string>>({});
 
@@ -72,6 +72,9 @@
   let gradeThreshold = $state<Record<string, string>>({});
   let gradeThresholdInput = $state<Record<string, string>>({});
   let gradeThresholdTouched: Record<string, boolean> = {};
+  let gradeLimit = $state<Record<string, string>>({});
+  let gradeLimitInput = $state<Record<string, string>>({});
+  let gradeLimitTouched: Record<string, boolean> = {};
   let noteThreshold = $state('');
   let noteThresholdInput = $state('');
   let noteThresholdTouched = false;
@@ -170,6 +173,9 @@
     gradeThreshold = {};
     gradeThresholdInput = {};
     gradeThresholdTouched = {};
+    gradeLimit = {};
+    gradeLimitInput = {};
+    gradeLimitTouched = {};
     noteThreshold = '';
     noteThresholdInput = '';
     noteThresholdTouched = false;
@@ -265,6 +271,8 @@
           if (!thresholdTouched) thresholdInput = s.proofThreshold;
           gradeThreshold = Object.fromEntries(GRADES.map((g) => [g, s.gradeProofThreshold?.[g] ?? '']));
           for (const g of GRADES) if (!gradeThresholdTouched[g]) gradeThresholdInput[g] = gradeThreshold[g];
+          gradeLimit = Object.fromEntries(GRADES.map((g) => [g, s.gradeClerkLimit?.[g] ?? '']));
+          for (const g of GRADES) if (!gradeLimitTouched[g]) gradeLimitInput[g] = gradeLimit[g];
           noteThreshold = s.noteThreshold ?? '';
           if (!noteThresholdTouched) noteThresholdInput = noteThreshold;
           reviewThreshold = s.reviewThreshold ?? '';
@@ -313,6 +321,13 @@
     if (limit !== '' && !LIMIT.test(limit)) {
       settingsError = 'Type the clerk limit as a number with up to two decimals, or leave it blank for no limit.';
       return;
+    }
+    for (const g of GRADES) {
+      const v = (gradeLimitInput[g] ?? '').trim();
+      if (v !== '' && !LIMIT.test(v)) {
+        settingsError = `Type grade ${g}'s clerk limit as a number with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
     }
     const capValue = capInput.trim();
     if (capValue !== '' && !LIMIT.test(capValue)) {
@@ -449,6 +464,10 @@
     const dated = (key: string) => (fromInput[key] ?? '').trim() !== '';
     const changes: { key: string; value: string; from?: string }[] = [];
     if (limitTouched || dated('clerk-limit') || limit !== (clerkLimit ?? '')) changes.push({ key: 'clerk-limit', value: limit });
+    for (const g of GRADES) {
+      const v = (gradeLimitInput[g] ?? '').trim();
+      if (gradeLimitTouched[g] || dated(`clerk-limit-${g}`) || v !== (gradeLimit[g] ?? '')) changes.push({ key: `clerk-limit-${g}`, value: v });
+    }
     if (capTouched || dated('cap') || capValue !== cap) changes.push({ key: 'cap', value: capValue });
     if (thresholdTouched || dated('proof-threshold') || thresholdValue !== proofThreshold) changes.push({ key: 'proof-threshold', value: thresholdValue });
     for (const g of GRADES) {
@@ -499,6 +518,11 @@
           clerkLimit = saved.value === '' ? null : saved.value;
           limitInput = saved.value;
           limitTouched = false;
+        } else if (saved.key.startsWith('clerk-limit-')) {
+          const g = saved.key.slice('clerk-limit-'.length);
+          gradeLimit[g] = saved.value;
+          gradeLimitInput[g] = saved.value;
+          gradeLimitTouched[g] = false;
         } else if (saved.key === 'cap') {
           cap = saved.value;
           capInput = saved.value;
@@ -682,6 +706,28 @@
     </label>
     <span>Now: <strong data-testid="setting-clerk-limit-current">{fig(clerkLimit ?? '')}</strong>{clerkLimit === null ? 'no limit' : ''}</span>
     {@render fromField('clerk-limit')}
+    {#each GRADES as g (g)}
+      <label>
+        Clerk limit for grade {g}
+        <input
+          data-testid="setting-clerk-limit-{g}"
+          inputmode="decimal"
+          placeholder="blank: the sheet's"
+          bind:value={gradeLimitInput[g]}
+          onbeforeinput={() => {
+            // also when clearing a field that is already blank, which changes no value
+            settingsError = '';
+            gradeLimitTouched[g] = true;
+          }}
+          oninput={() => {
+            settingsError = '';
+            gradeLimitTouched[g] = true;
+          }}
+        />
+      </label>
+      <span>Now: <strong data-testid="setting-clerk-limit-{g}-current">{fig(gradeLimit[g] ?? '')}</strong>{(gradeLimit[g] ?? '') === '' ? "the sheet's" : ''}</span>
+      {@render fromField(`clerk-limit-${g}`)}
+    {/each}
     <label>
       Cap
       <input
