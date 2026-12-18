@@ -1150,6 +1150,47 @@ public final class SettingsController {
         return n;
     }
 
+    /** A policy version as listed: its number, from-date ("" for none), setting, value ("" for blank) and claim count. */
+    public record PolicyVersion(int version, String from, String key, String value, int claims) {
+    }
+
+    /**
+     * The sheet's policy versions, oldest first, each with the count of the sheet's claims whose policy version
+     * it is (the version in force on the claim's date, see {@link #policyOn}).
+     */
+    public static void policyVersions(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        SheetController.user(ctx);
+        try (Connection c = Database.read(ctx, sheet)) {
+            List<LocalDate> froms = policyFroms(c, sheet);
+            int[] counts = new int[froms.size() + 1];
+            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        counts[policyOn(froms, rs.getDate(1).toLocalDate())]++;
+                    }
+                }
+            }
+            List<PolicyVersion> versions = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT version, from_date, setting_key, setting FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        int version = rs.getInt(1);
+                        java.sql.Date from = rs.getDate(2);
+                        String value = rs.getString(4);
+                        versions.add(new PolicyVersion(version, from == null ? "" : from.toLocalDate().toString(),
+                                rs.getString(3), value == null ? "" : value,
+                                version < counts.length ? counts[version] : 0));
+                    }
+                }
+            }
+            ctx.json(versions);
+        }
+    }
+
     /** Record a new policy version: a policy setting's value saved from a from-date. */
     private static void addPolicyVersion(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(

@@ -128,6 +128,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
+            config.routes.get("/api/sheets/{id}/policy-versions", SettingsController::policyVersions);
             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
             config.routes.get("/api/sheets/{id}/my-role", SettingsController::myRole);
             config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);

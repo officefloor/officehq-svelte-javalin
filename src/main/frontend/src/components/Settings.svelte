@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PolicyVersions from './PolicyVersions.svelte';
   import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson } from '../api/http';
   import { grades } from '../grades.svelte';
@@ -789,6 +790,7 @@
 <section data-testid="settings">
   <h2>Settings</h2>
   <p>Policy version: <strong data-testid="policy-version">{policyVersion}</strong></p>
+  <PolicyVersions {sheetId} {loaded} />
   <p>Parent sheet: <strong data-testid="sheet-parent">{parent}</strong>{parent === '' ? ' none' : ''}</p>
 
   <form data-testid="settings-form" onsubmit={saveSettings}>
