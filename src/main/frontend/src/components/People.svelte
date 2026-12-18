@@ -786,6 +786,23 @@
     downloadCsv(lines, `claims-${sheetId}.csv`);
   }
 
+  // Downloads the period figures: one line per person (list order) and period (order added), with
+  // the figure and carried figure as the person's row shows them.
+  async function exportPeriods(): Promise<void> {
+    await settled();
+    const lines = ['person,period,figure,carried'];
+    const added = [...periods].sort((a, b) => a.id - b.id);
+    for (const person of people) {
+      for (const p of added) {
+        const fields = [person.name, p.name,
+          showCents(dueByPersonPeriod.get(p.id)?.get(person.id) ?? 0),
+          showCents(carriedByPersonPeriod.get(p.id)?.get(person.id) ?? 0)];
+        lines.push(fields.map(csvValue).join(','));
+      }
+    }
+    downloadCsv(lines, `periods-${sheetId}.csv`);
+  }
+
   // Downloads the person's statement: each claim of theirs their last statement bound, oldest
   // first, with the bound figure as the claim shows it.
   async function exportStatement(person: Person): Promise<void> {
@@ -1923,6 +1940,7 @@
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+  <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
 
   <div data-testid="bulk-claims">
     <button type="button" data-testid="bulk-open" onclick={bulkOpen} disabled={bulkOpening}>Open selected claims</button>
