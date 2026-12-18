@@ -669,7 +669,7 @@ public final class ClaimController {
         }
         String event = t.event();
         if (settling && !approving) {
-            // Settled one at a time unless a bulk settle numbers it (see #bulk).
+            // Settled one at a time unless a bulk settle numbers it (see #bulkSettle).
             setSettleBatch(c, sheet, claimId, null);
         }
         if (settling && !approving && aboveClerkLimit(c, sheet, claimId, user)) {
@@ -1227,19 +1227,68 @@ public final class ClaimController {
     }
 
     /**
-     * POST /api/sheets/{id}/bulk-settle — settles each selected claim, in list order, by exactly the
-     * rules of settling one claim (see {@link #changeStatus}); a claim made PENDING counts as settled.
-     * Each that cannot be settled is refused and left as it is. Each claim is its own change, with its
-     * own audit and rollup lines. One that settles at least one claim is a batch, numbered next on the
-     * sheet (1, 2, ...); each claim it settles keeps that number. Registered untracked, as {@link #bulkOpen}.
+     * POST /api/sheets/{id}/bulk-settle — all or nothing. Settles each selected claim, in list order,
+     * by exactly the rules of settling one claim (see {@link #changeStatus}); a claim made PENDING
+     * counts as settled. If any selected claim cannot be settled, none is: every one counts as refused
+     * and nothing is written. Otherwise the bulk settle is a batch, numbered next on the sheet
+     * (1, 2, ...); each claim keeps that number. Each claim's own audit and rollup lines are written
+     * in order, then one BATCH_SETTLED line with the batch's count and the sum of the frozen figures of
+     * the claims it SETTLED. Registered untracked, as {@link #bulkOpen}.
      */
     public static void bulkSettle(Context ctx) throws SQLException {
-        int[] counts = bulk(ctx, TRANSITIONS.get("settle"));
-        int last;
-        try (Connection c = Database.dataSource().getConnection()) {
-            last = SheetController.lastSettleBatch(c, SheetController.sheetId(ctx));
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        BulkBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkBody.class);
+        List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
+        int distinct = (int) selected.stream().distinct().count();
+        Transition t = TRANSITIONS.get("settle");
+        synchronized (Rollup.lock(sheet)) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                if (distinct == 0) {
+                    ctx.json(new BulkSettled(0, 0, SheetController.lastSettleBatch(c, sheet)));
+                    return;
+                }
+                List<Long> ordered = SheetController.archived(c, sheet) ? List.of() : listOrder(c, sheet, selected);
+                if (ordered.size() != distinct) {
+                    // An archived sheet, or a claim not on it, refuses the whole batch.
+                    ctx.json(new BulkSettled(0, distinct, SheetController.lastSettleBatch(c, sheet)));
+                    return;
+                }
+                List<String> lines = new ArrayList<>();
+                int batch;
+                c.setAutoCommit(false);
+                try {
+                    batch = nextSettleBatch(c, sheet);
+                    BigDecimal total = BigDecimal.ZERO.setScale(2);
+                    for (long claimId : ordered) {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        Changed changed = transition(c, sheet, user, claimId, t, null);
+                        setSettleBatch(c, sheet, claimId, batch);
+                        Claim claim = requireClaim(c, sheet, claimId);
+                        if (claim.status().equals("SETTLED") && claim.settledDue() != null) {
+                            total = total.add(new BigDecimal(claim.settledDue()));
+                        }
+                        lines.addAll(changed.lines());
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                    }
+                    lines.add("BATCH_SETTLED sheet=" + sheet + " by=" + user + " batch=" + batch
+                            + " count=" + ordered.size() + " total=" + total.setScale(2).toPlainString());
+                    c.commit();
+                } catch (HttpResponseException e) {
+                    // One claim refused: the whole batch is refused and nothing is written.
+                    c.rollback();
+                    ctx.json(new BulkSettled(0, distinct, SheetController.lastSettleBatch(c, sheet)));
+                    return;
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                lines.forEach(Audit::record);
+                ctx.json(new BulkSettled(ordered.size(), 0, batch));
+            }
         }
-        ctx.json(new BulkSettled(counts[0], counts[1], last));
     }
 
     /**
@@ -1261,26 +1310,15 @@ public final class ClaimController {
                 }
                 List<Long> ordered = listOrder(c, sheet, selected);
                 refused += (int) selected.stream().distinct().filter(id -> !ordered.contains(id)).count();
-                boolean batched = t.event().equals("CLAIM_SETTLED");
-                Integer batch = null;
                 for (long claimId : ordered) {
                     c.setAutoCommit(false);
                     try {
                         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                         Changed changed = transition(c, sheet, user, claimId, t, null);
-                        Integer number = null;
-                        if (batched) {
-                            // The first claim the bulk settle settles makes it a batch, numbered next on the sheet.
-                            number = batch != null ? batch : nextSettleBatch(c, sheet);
-                            setSettleBatch(c, sheet, claimId, number);
-                        }
                         List<String> lines = new ArrayList<>();
                         lines.addAll(changed.lines());
                         lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
                         c.commit();
-                        if (number != null) {
-                            batch = number;
-                        }
                         lines.forEach(Audit::record);
                         done++;
                     } catch (HttpResponseException e) {
