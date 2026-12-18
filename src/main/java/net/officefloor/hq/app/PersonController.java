@@ -849,6 +849,240 @@ public final class PersonController {
         }
     }
 
+    /** The request body of a merge: the id of the person the merged person goes into. */
+    public record MergeBody(Long intoId) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/merge — a steward merges a person into another. The merged
+     * person's claims move to the other (numbers and dates kept, listed after the other's claims in the
+     * order they were added, each losing any figure a statement bound); their name and aliases become
+     * aliases of the other; their patrons are added to the other's (not the other themselves, no
+     * repeats), anyone naming them as patron names the other instead (no repeats), and their pool
+     * memberships move to the other (shares added when the other is already a member). Their
+     * statements, holds, watchers and contact are dropped, and they leave the sheet. Refused, writing
+     * nothing: by anyone but a steward (403); the same person (400); either of them retired (422); pool
+     * shares that would add up to more than 100 (409). Answers everyone on the sheet as they now are.
+     */
+    public static void merge(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long fromId = ctx.pathParamAsClass("personId", Long.class).get();
+        MergeBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(MergeBody.class);
+        if (body == null || body.intoId() == null) {
+            throw new BadRequestResponse("choose the person to merge into");
+        }
+        long intoId = body.intoId();
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new io.javalin.http.ForbiddenResponse("only a steward may merge people");
+            }
+            if (fromId == intoId) {
+                throw new BadRequestResponse("a person cannot be merged into themselves");
+            }
+            c.setAutoCommit(false);
+            try {
+                Person from = person(c, sheet, fromId);
+                Person into = person(c, sheet, intoId);
+                if (from == null || into == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                if (from.retiredFrom() != null || into.retiredFrom() != null) {
+                    throw new HttpResponseException(422, "a retired person cannot be merged");
+                }
+                moveClaims(c, sheet, fromId, intoId);
+                moveAliases(c, sheet, from, intoId);
+                movePatrons(c, sheet, fromId, intoId);
+                movePools(c, sheet, fromId, intoId);
+                movePeriodTotals(c, fromId, intoId);
+                for (String sql : List.of(
+                        "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?",
+                        "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?",
+                        "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?",
+                        "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?",
+                        "DELETE FROM person WHERE sheet_id = ? AND id = ?")) {
+                    try (PreparedStatement ps = c.prepareStatement(sql)) {
+                        ps.setString(1, sheet);
+                        ps.setLong(2, fromId);
+                        ps.executeUpdate();
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, intoId);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                c.commit();
+                Audit.record("PERSON_MERGED sheet=" + sheet + " by=" + user + " from=" + from.name()
+                        + " into=" + into.name());
+                ctx.json(people(c, sheet));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /** Moves the merged person's claims, in the order they were added, after the other's. */
+    private static void moveClaims(Connection c, String sheet, long fromId, long intoId) throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_order, id")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, fromId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getLong(1));
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                        + "list_order = NEXT VALUE FOR claim_list_order_seq WHERE id = ? AND sheet_id = ?")) {
+            for (long id : ids) {
+                ps.setLong(1, intoId);
+                ps.setLong(2, id);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /** The merged person's aliases, then their name, become the other's aliases. */
+    private static void moveAliases(Connection c, String sheet, Person from, long intoId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setString(2, sheet);
+            ps.setLong(3, from.id());
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, intoId);
+            ps.setString(3, from.name());
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * The merged person's patrons are added to the other's (not the other themselves, no repeats);
+     * anyone naming the merged person as patron names the other instead (no repeats).
+     */
+    private static void movePatrons(Connection c, String sheet, long fromId, long intoId) throws SQLException {
+        Map<Long, List<Long>> patrons = patronsByPerson(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, fromId);
+            ps.setLong(3, fromId);
+            ps.executeUpdate();
+        }
+        List<long[]> add = new ArrayList<>();
+        for (long patron : patrons.getOrDefault(fromId, List.of())) {
+            add.add(new long[] {intoId, patron});
+        }
+        for (Map.Entry<Long, List<Long>> e : patrons.entrySet()) {
+            if (e.getKey() != fromId && e.getValue().contains(fromId)) {
+                add.add(new long[] {e.getKey(), intoId});
+            }
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)")) {
+            for (long[] pair : add) {
+                long person = pair[0];
+                long patron = pair[1];
+                if (person == patron || patron == fromId
+                        || patrons.getOrDefault(person, List.of()).contains(patron)
+                        || !seen.add(person + ":" + patron)) {
+                    continue;
+                }
+                ps.setString(1, sheet);
+                ps.setLong(2, person);
+                ps.setLong(3, patron);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /** The merged person's pool memberships move to the other, shares added where already a member. */
+    private static void movePools(Connection c, String sheet, long fromId, long intoId) throws SQLException {
+        List<long[]> memberships = new ArrayList<>();
+        List<java.math.BigDecimal> shares = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, pool_id, share FROM pool_member WHERE sheet_id = ? AND person_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, fromId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    memberships.add(new long[] {rs.getLong(1), rs.getLong(2)});
+                    shares.add(rs.getBigDecimal(3));
+                }
+            }
+        }
+        for (int i = 0; i < memberships.size(); i++) {
+            long memberId = memberships.get(i)[0];
+            long poolId = memberships.get(i)[1];
+            Long existing = null;
+            java.math.BigDecimal existingShare = null;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, share FROM pool_member WHERE pool_id = ? AND person_id = ?")) {
+                ps.setLong(1, poolId);
+                ps.setLong(2, intoId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        existing = rs.getLong(1);
+                        existingShare = rs.getBigDecimal(2);
+                    }
+                }
+            }
+            if (existing == null) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE pool_member SET person_id = ? WHERE id = ?")) {
+                    ps.setLong(1, intoId);
+                    ps.setLong(2, memberId);
+                    ps.executeUpdate();
+                }
+                continue;
+            }
+            java.math.BigDecimal sum = existingShare.add(shares.get(i));
+            if (sum.compareTo(new java.math.BigDecimal("100")) > 0) {
+                throw new ConflictResponse("the pool shares would add up to more than 100");
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE pool_member SET share = ? WHERE id = ?")) {
+                ps.setBigDecimal(1, sum);
+                ps.setLong(2, existing);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM pool_member WHERE id = ?")) {
+                ps.setLong(1, memberId);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    /** A closed period's total for the merged person is added to the other's. */
+    private static void movePeriodTotals(Connection c, long fromId, long intoId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO period_person_total t USING (SELECT period_id, total FROM period_person_total "
+                        + "WHERE person_id = ?) s ON t.period_id = s.period_id AND t.person_id = ? "
+                        + "WHEN MATCHED THEN UPDATE SET t.total = t.total + s.total "
+                        + "WHEN NOT MATCHED THEN INSERT (period_id, person_id, total) VALUES (s.period_id, ?, s.total)")) {
+            ps.setLong(1, fromId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE person_id = ?")) {
+            ps.setLong(1, fromId);
+            ps.executeUpdate();
+        }
+    }
+
     /** Runs an insert or update, turning a clash on the unique name index into a refusal. */
     static int executeUnique(PreparedStatement ps) throws SQLException {
         try {

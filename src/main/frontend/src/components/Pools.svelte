@@ -18,7 +18,9 @@
   /** The error shown on one pool's row. */
   let rowError = $state<{ id: number; message: string } | null>(null);
 
+  // Re-read whenever someone joins or leaves the list (a merge moves pool memberships).
   $effect(() => {
+    void people.length;
     getPools(sheet).then((p) => (pools = p)).catch(() => (formError = 'Could not load the pools.'));
   });
 

@@ -169,6 +169,12 @@ export function addAlias(sheet: string, id: number, alias: string): Promise<Pers
   return postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias });
 }
 
+/** Merge the person into another; answers everyone on the sheet as they now are. Refused (403) for
+ *  anyone but a steward, (400) for the person themselves, (422) when either of them is retired. */
+export function mergePerson(sheet: string, id: number, intoId: number): Promise<Person[]> {
+  return postJson<Person[]>(`${base(sheet)}/${id}/merge`, { intoId });
+}
+
 /** Start (true) or stop (false) watching a person as the signed-in user. */
 export function watchPerson(sheet: string, id: number, on: boolean): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/watch`, { on });

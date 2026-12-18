@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -271,6 +271,33 @@
       holdTos[p.id] = '';
     } catch {
       rowError = { id: p.id, message: 'Could not put this person on hold.' };
+    }
+  }
+
+  /** The person chosen on each person's row to merge them into (a person id, as text; blank for none). */
+  let mergeChoices = $state<Record<number, string>>({});
+
+  async function merge(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    const intoId = Number(mergeChoices[p.id] ?? '');
+    if (!intoId) {
+      rowError = { id: p.id, message: 'Choose the person to merge into.' };
+      return;
+    }
+    if (intoId === p.id) {
+      rowError = { id: p.id, message: 'A person cannot be merged into themselves.' };
+      return;
+    }
+    try {
+      people = await mergePerson(sheet, p.id, intoId);
+      delete mergeChoices[p.id];
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 403
+        ? 'Only a steward may merge people.'
+        : e instanceof HttpError && e.status === 422
+          ? 'A retired person cannot be merged.'
+          : 'Could not merge this person.' };
     }
   }
 
@@ -849,6 +876,15 @@
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
           </label>
           <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+          <label>
+            Merge into
+            <select data-testid="person-merge-into" bind:value={mergeChoices[p.id]}
+              onchange={() => { if (rowError?.id === p.id) rowError = null; }}>
+              <option value="">—</option>
+              {#each people as other (other.id)}<option value={String(other.id)}>{other.name}</option>{/each}
+            </select>
+          </label>
+          <button type="button" data-testid="person-merge" onclick={() => merge(p)}>Merge</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people}
             onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />
