@@ -5,7 +5,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
+    CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import type { GradeFrom } from '../api/people';
@@ -30,6 +30,7 @@
   let amount = $state('');
   let date = $state('');
   let note = $state('');
+  let corrects = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -67,6 +68,7 @@
     amount = c.amount;
     date = c.date;
     note = c.note;
+    corrects = c.corrects === null ? '' : String(c.corrects);
     error = '';
   }
 
@@ -75,6 +77,7 @@
     amount = '';
     date = '';
     note = '';
+    corrects = '';
     error = '';
   }
 
@@ -83,9 +86,17 @@
     if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
     actionError = null;
-    const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
-    if (!AMOUNT.test(input.amount)) {
-      error = 'Type an amount of 0.00 or more, with up to two decimals.';
+    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim() };
+    if (!CLAIM_AMOUNT.test(input.amount)) {
+      error = 'Type an amount with up to two decimals (below zero only for a correction).';
+      return;
+    }
+    if (input.amount.startsWith('-') && !/^\d+$/.test(input.corrects)) {
+      error = 'A negative amount is a correction: type the number of the settled claim it corrects.';
+      return;
+    }
+    if (!input.amount.startsWith('-') && input.corrects) {
+      error = 'Only a negative amount (a correction) can correct a claim.';
       return;
     }
     if (input.date && !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
@@ -108,7 +119,9 @@
         actionError = { id: editingId, message: 'Only a draft claim can be edited. Void it and add a new one.' };
         return;
       }
-      error = e instanceof HttpError && e.status === 423
+      error = e instanceof HttpError && e.status === 400 && input.amount.startsWith('-')
+        ? 'A correction must name the number of a settled claim of this person.'
+        : e instanceof HttpError && e.status === 423
         ? 'A claim dated in a closed period cannot be added or changed.'
         : e instanceof HttpError && e.status === 422
         ? 'This person is retired; a claim cannot be dated after their retirement date.'
@@ -132,6 +145,10 @@
     Note
     <input data-testid="claim-form-note" bind:value={note} />
   </label>
+  <label>
+    Corrects claim #
+    <input data-testid="claim-form-corrects" inputmode="numeric" bind:value={corrects} />
+  </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -147,6 +164,7 @@
         <span data-testid="claim-date">{c.date}</span>
         <span>period <span data-testid="claim-period">{periodOf(periods, c.date)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
+        <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.cents, lateTerms))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c, terms.days)}</span></span>
         <span>overdue <span data-testid="claim-overdue">{overdue(c, terms.days, session.today) ? 'yes' : 'no'}</span></span>

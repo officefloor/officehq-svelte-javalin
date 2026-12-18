@@ -20,6 +20,9 @@ export interface Claim {
   /** The figure the last statement bound the claim to, two decimals; null when it had none (n/a) or
    *  the claim is not bound. */
   statedDue: string | null;
+  /** For a correction (a negative amount): the number of the SETTLED claim of the same person it
+   *  corrects; null for any other claim. */
+  corrects: number | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
@@ -38,6 +41,8 @@ export interface ClaimInput {
   amount: string;
   date: string;
   note: string;
+  /** The number of the settled claim a correction corrects; blank for any other claim. */
+  corrects: string;
 }
 
 function sheetBase(sheet: string): string {
@@ -60,15 +65,26 @@ export function changeClaimStatus(sheet: string, id: number, action: ClaimAction
 /** An amount of 0.00 or more with up to two decimals. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
+/** A claim's amount: up to two decimals, below zero only for a correction. */
+export const CLAIM_AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+
+/** Whether a claim is a correction: its amount is below zero. */
+export function correction(c: Claim): boolean {
+  return cents(c.amount) < 0;
+}
+
 /** An amount in whole cents. */
 export function cents(amount: string): number {
-  const [whole, frac = ''] = amount.split('.');
-  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  const negative = amount.startsWith('-');
+  const [whole, frac = ''] = (negative ? amount.slice(1) : amount).split('.');
+  const c = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  return negative ? -c : c;
 }
 
 /** Whole cents shown with two decimals. */
 export function money(c: number): string {
-  return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  const a = Math.abs(c);
+  return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
 }
 
 /** A claim's due-by (YYYY-MM-DD): its date plus the terms in days. */

@@ -213,10 +213,11 @@ public final class StatementController {
 
     /**
      * A claim's late charge on a figure: the late percent of the figure for every full 30 days the
-     * claim is overdue, rounded half to even to the cent; zero when it is not overdue or has no figure.
+     * claim is overdue, rounded half to even to the cent; zero when it is not overdue, has no figure
+     * or is a correction.
      */
     static BigDecimal lateCharge(ClaimController.Claim claim, BigDecimal figure, Late late) {
-        if (figure == null || !overdue(claim, late)) {
+        if (figure == null || claim.correction() || !overdue(claim, late)) {
             return BigDecimal.ZERO.setScale(2);
         }
         long days = java.time.temporal.ChronoUnit.DAYS.between(
