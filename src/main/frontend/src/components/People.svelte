@@ -76,6 +76,8 @@
   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
   let roundings = $state<Dated>([]); // the sheet's dated rounding modes, read and saved by the settings
   let fiscalStartMonth = $state(1); // the sheet's fiscal year start month (1 to 12), read and saved by the settings
+  let scoreMid = $state(''); // the sheet's score thresholds ('' when blank), read and saved by the settings
+  let scoreHigh = $state('');
   let pot = $state(''); // the sheet's pot ('' for none), read and saved by the settings; shared out in the pools
   let pools = $state<Pool[]>([]); // the sheet's pools, loaded by the pools list
   let crews = $state<Crew[]>([]); // the sheet's crews, loaded by the crews list
@@ -470,6 +472,13 @@
     const rest = size % 10000;
     if (rest > 5000 || (rest === 5000 && whole % 2 === 1)) whole += 1;
     return n < 0 ? -whole : whole;
+  }
+  // A person's band by their score: HIGH at or above the high threshold, MID at or above the mid one,
+  // else LOW; '' while either threshold is blank.
+  function band(personId: number): string {
+    if (scoreMid === '' || scoreHigh === '') return '';
+    const s = score(personId);
+    return s >= Number(scoreHigh) ? 'HIGH' : s >= Number(scoreMid) ? 'MID' : 'LOW';
   }
   const overdueCount = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.count, 0));
   // The sheet's age buckets: the people's buckets added up, not trimmed.
@@ -1722,7 +1731,7 @@
 
 <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
 
-<Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth />
+<Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth bind:scoreMid bind:scoreHigh />
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
@@ -1931,7 +1940,7 @@
 
   <table data-testid="people-list">
     <thead>
-      <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Score</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Flag</th><th>Approver</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
+      <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Score</th><th>Band</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Flag</th><th>Approver</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
       {#each listedPeople as person (person.id)}
@@ -1950,6 +1959,7 @@
           {#if columnShown('due-total')}<td data-testid="person-due-total">{fig(showDue(dueByPerson.get(person.id)))}</td>{/if}
           <td data-testid="person-settled-total">{showCents(splitByPerson.get(person.id)?.settled ?? 0)}</td>
           <td data-testid="person-score">{String(score(person.id))}</td>
+          <td data-testid="person-band">{band(person.id)}</td>
           <td data-testid="person-open-total">{showCents(splitByPerson.get(person.id)?.open ?? 0)}</td>
           {#if columnShown('excess')}<td data-testid="person-excess">{showCents(excess(person.id))}</td>{/if}
           <td data-testid="person-cut-total">{showCents(cutByPerson.get(person.id) ?? 0)}</td>

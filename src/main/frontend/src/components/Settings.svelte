@@ -25,7 +25,9 @@
     pot = $bindable(''),
     parent = $bindable(''),
     fiscalStartMonth = $bindable(1),
-  }: { sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; roundings?: Dated; pot?: string } = $props();
+    scoreMid = $bindable(''),
+    scoreHigh = $bindable(''),
+  }: { scoreMid?: string; scoreHigh?: string; sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; roundings?: Dated; pot?: string } = $props();
 
   // The values in force on the sheet's today.
   let floor = $state(START_FLOOR);
@@ -36,7 +38,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing; a
@@ -48,6 +50,7 @@
   const GRADES = ['A', 'B', 'C'];
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const DAYS = /^\d{1,5}$/;
+  const WHOLE = /^-?\d{1,9}$/;
   const MONTH = /^\d{1,2}$/;
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -125,6 +128,11 @@
   let reviewSla = $state('');
   let reviewSlaInput = $state('');
   let reviewSlaTouched = false;
+  // The score thresholds ('' when blank; bound by the owner): while both are set each person shows a band. Not dated.
+  let scoreMidInput = $state('');
+  let scoreMidTouched = false;
+  let scoreHighInput = $state('');
+  let scoreHighTouched = false;
   // The default grade ('' when blank: A): the grade the quick-add bar and an import line with a blank grade give a new person. Not dated.
   let defaultGrade = $state('');
   let defaultGradeInput = $state('');
@@ -216,6 +224,12 @@
     reviewSla = '';
     reviewSlaInput = '';
     reviewSlaTouched = false;
+    scoreMid = '';
+    scoreMidInput = '';
+    scoreMidTouched = false;
+    scoreHigh = '';
+    scoreHighInput = '';
+    scoreHighTouched = false;
     defaultGrade = '';
     defaultGradeInput = '';
     defaultGradeTouched = false;
@@ -297,6 +311,10 @@
           if (!proofKindsTouched) proofKindsInput = proofKinds;
           reviewSla = s.reviewSla ?? '';
           if (!reviewSlaTouched) reviewSlaInput = reviewSla;
+          scoreMid = s.scoreMid ?? '';
+          if (!scoreMidTouched) scoreMidInput = scoreMid;
+          scoreHigh = s.scoreHigh ?? '';
+          if (!scoreHighTouched) scoreHighInput = scoreHigh;
           defaultGrade = s.defaultGrade ?? '';
           if (!defaultGradeTouched) defaultGradeInput = defaultGrade;
           fiscalStartMonth = s.fiscalStartMonth ?? 1;
@@ -423,6 +441,12 @@
       settingsError = 'Type the review SLA as a whole number of days, or leave it blank for none.';
       return;
     }
+    const scoreMidValue = scoreMidInput.trim();
+    const scoreHighValue = scoreHighInput.trim();
+    if ((scoreMidValue !== '' && !WHOLE.test(scoreMidValue)) || (scoreHighValue !== '' && !WHOLE.test(scoreHighValue))) {
+      settingsError = 'Type each score threshold as a whole number, or leave it blank for none.';
+      return;
+    }
     const defaultGradeValue = defaultGradeInput.trim();
     if (defaultGradeValue !== '' && !['A', 'B', 'C'].includes(defaultGradeValue)) {
       settingsError = 'Type the default grade as A, B or C, or leave it blank for A.';
@@ -495,6 +519,8 @@
     if (escalateTouched || escalateValue !== escalateAfter) changes.push({ key: 'escalate-after', value: escalateValue });
     if (proofKindsTouched || proofKindsValue !== proofKinds) changes.push({ key: 'proof-kinds', value: proofKindsInput.trim() === '' ? '' : proofKindsValue });
     if (reviewSlaTouched || reviewSlaValue !== reviewSla) changes.push({ key: 'review-sla', value: reviewSlaValue });
+    if (scoreMidTouched || scoreMidValue !== scoreMid) changes.push({ key: 'score-mid', value: scoreMidValue });
+    if (scoreHighTouched || scoreHighValue !== scoreHigh) changes.push({ key: 'score-high', value: scoreHighValue });
     if (defaultGradeTouched || defaultGradeValue !== defaultGrade) changes.push({ key: 'default-grade', value: defaultGradeValue });
     if (fiscalValue !== '' && (fiscalTouched || Number(fiscalValue) !== fiscalStartMonth)) changes.push({ key: 'fiscal-start-month', value: fiscalValue });
     if (entryTouched || entryValue !== entryDate) changes.push({ key: 'entry-date', value: entryValue });
@@ -587,6 +613,14 @@
           reviewSla = saved.value;
           reviewSlaInput = saved.value;
           reviewSlaTouched = false;
+        } else if (saved.key === 'score-mid') {
+          scoreMid = saved.value;
+          scoreMidInput = saved.value;
+          scoreMidTouched = false;
+        } else if (saved.key === 'score-high') {
+          scoreHigh = saved.value;
+          scoreHighInput = saved.value;
+          scoreHighTouched = false;
         } else if (saved.key === 'default-grade') {
           defaultGrade = saved.value;
           defaultGradeInput = saved.value;
@@ -1061,6 +1095,42 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-review-sla-current">{reviewSla}</strong>{reviewSla === '' ? 'none' : ''}</span>
+    <label>
+      Score mid threshold
+      <input
+        data-testid="setting-score-mid"
+        placeholder="blank: none"
+        bind:value={scoreMidInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          scoreMidTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          scoreMidTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-score-mid-current">{scoreMid}</strong>{scoreMid === '' ? 'none' : ''}</span>
+    <label>
+      Score high threshold
+      <input
+        data-testid="setting-score-high"
+        placeholder="blank: none"
+        bind:value={scoreHighInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          scoreHighTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          scoreHighTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-score-high-current">{scoreHigh}</strong>{scoreHigh === '' ? 'none' : ''}</span>
     <label>
       Default grade
       <input
