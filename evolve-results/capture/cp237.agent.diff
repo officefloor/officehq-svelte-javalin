@@ -1,0 +1,41 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 6a809521..df12ae79 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -46,8 +46,8 @@
+   // restricted user lists only their own person and the people of its crews.
+   const ASSIGNABLE = [...ROLES, 'viewer', 'restricted'];
+   // The permission matrix: for each action, the roles that may take it ('' keeps the standing rule).
+-  const ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+-  const STANDING: Record<string, string> = { open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward' };
++  const ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
++  const STANDING: Record<string, string> = { open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward', today: 'clerk,steward' };
+   const GRADES = ['A', 'B', 'C'];
+   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
+   const DAYS = /^\d{1,5}$/;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 43c5426c..dc746961 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -86,7 +86,7 @@ public final class SettingsController {
+     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
+     /** The actions of the permission matrix ({@code perm-<action>}), and those the standing rule keeps to stewards. */
+-    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+     private static final Set<String> STEWARD_ONLY = Set.of("reassign", "reopen");
+ 
+     private SettingsController() {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 2edf387b..6f2cfb75 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -66,6 +66,8 @@ public final class SheetController {
+         // A SNAPSHOT line per person (when the day changes), then the auto closes' lines, then the rollup lines when figures move with the date.
+         Database.transaction(c -> {
+             Rollup.Snapshot before = Rollup.before(c, id);
++            // The permission matrix's today entry, else the standing rule (anyone but a viewer).
++            SettingsController.refuseUnlessAllowed(c, id, user, "today");
+             boolean changed = !today.equals(today(c, id));
+             // A change of today first snapshots each person's due-total on the day being left, in list order.
+             java.util.List<String> lines = new java.util.ArrayList<>();

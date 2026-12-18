@@ -1,0 +1,64 @@
+{
+  "checkpoint": 237,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp237_today-permission",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "76fe720f713332b7c0feda20615cb2cbc6c34ee3",
+  "reset_sha": "",
+  "preagent_sha": "27d5953e68a1a9cb254c365dfe9bfa5ce26e6e9d",
+  "prev_sha": "27d5953e68a1a9cb254c365dfe9bfa5ce26e6e9d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4077302,
+    "input_tokens": 8,
+    "output_tokens": 627,
+    "cache_read_tokens": 117248,
+    "cache_creation_tokens": 1808,
+    "num_turns": 3,
+    "duration_ms": 9818,
+    "duration_api_ms": 54247,
+    "model": "claude-opus-5-5",
+    "session_id": "1fa955fd-ce23-4b88-8c5a-6c72a47100b9",
+    "stop_reason": "success",
+    "result_text": "The permission matrix now has an entry for changing the sheet's today, and all 4 tests in `bin/e2e` pass.\n\nThe app already had a permission matrix built from `perm-<action>` settings, so \"today\" is added as one more action in it:\n\n- **Server:** `today` is added to `ACTIONS` in `SettingsController.java`, so the setting `perm-today` is saved and checked the same way as the existing entries. That includes the `SETTING_CHANGED key=perm-today value=<roles>` audit line.\n- **Server:** `SheetController.setToday` now checks the matrix before it changes anything. A role that isn't allowed gets a 403, which writes nothing to the store or the audit file.\n- **Blank setting:** a blank `perm-today` keeps the standing rule, so clerks and stewards can change today. Viewers are still refused by the existing rule that blocks them from every change.\n- **Front end:** `Settings.svelte` gets a `setting-perm-today` field, labelled \"blank: clerk,steward\" like the other entries. The existing sheet error already appears on any refused change of today, so it needed nothing new.\n\nThe matrix only accepts clerk and steward as roles, so there is no way to let a viewer change today.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4077302,
+        "num_turns": 3,
+        "duration_ms": 9818,
+        "duration_api_ms": 54247,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp237.agent.jsonl",
+  "agent_diff_file": "cp237.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
