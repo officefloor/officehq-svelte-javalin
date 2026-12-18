@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
+    CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, resettleClaim, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -112,6 +112,26 @@
           : e instanceof HttpError && e.status === 403
             ? `You opened this claim, so someone else must settle it.`
             : `Could not change this claim's status.`,
+      };
+    }
+  }
+
+  // The server decides who may re-settle and whether the claim allows it, as for a status change.
+  async function resettle(c: Claim): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await resettleClaim(session.sheet, c.id);
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Only a steward can re-settle a claim.'
+          : e instanceof HttpError && e.status === 409
+          ? 'Only a settled claim can be re-settled.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim is dated in a closed period, so it cannot be re-settled.'
+          : 'Could not re-settle this claim.',
       };
     }
   }
@@ -229,6 +249,7 @@
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
+        <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
         <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
         <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason to reject"

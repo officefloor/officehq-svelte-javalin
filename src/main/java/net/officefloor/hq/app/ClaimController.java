@@ -385,6 +385,62 @@ public final class ClaimController {
                 new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, extra));
     }
 
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward freezes a SETTLED claim again at the
+     * figure it would have today as an open claim bound by no statement: today's rates, grades, floor
+     * and late charge. Its status log gains a SETTLED line. Refused, writing nothing: by anyone but a
+     * steward (403); a claim in any other status (409); a claim dated in a closed period (423).
+     */
+    public static void resettle(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward can re-settle a claim");
+                }
+                Claim before = requireClaim(c, sheet, claimId);
+                if (!before.status().equals("SETTLED")) {
+                    throw new ConflictResponse("only a settled claim can be re-settled");
+                }
+                PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.date()));
+                String personName = requirePerson(c, sheet, before.personId());
+                // Worked out as an open claim bound by no statement, so today's figures and late charge count.
+                Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
+                        "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
+                        before.correctsDate(), before.dueBy(), before.log());
+                BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
+                        PersonController.grades(c, sheet, before.personId()),
+                        SettingsController.floor(c, sheet), StatementController.late(c, sheet));
+                // The guard on the status is in the UPDATE itself; the row stays locked until the commit.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
+                    ps.setBigDecimal(1, due);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("only a settled claim can be re-settled");
+                    }
+                }
+                logStatus(c, sheet, user, claimId);
+                Claim claim = requireClaim(c, sheet, claimId);
+                Audit.record(auditLine("CLAIM_RESETTLED", sheet, user, personName, new BigDecimal(claim.amount()),
+                        LocalDate.parse(claim.date()), claim.number(),
+                        " old=" + (before.settledDue() == null ? "n/a" : before.settledDue())
+                                + " new=" + (due == null ? "n/a" : due.toPlainString())));
+                c.commit();
+                ctx.json(claim);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The request body of a reassign: the id of the person the claim moves to. */
     public record ReassignBody(Long personId) {
     }

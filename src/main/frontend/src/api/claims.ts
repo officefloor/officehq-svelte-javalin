@@ -87,6 +87,11 @@ export function changeClaimStatus(sheet: string, id: number, action: ClaimAction
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
 }
 
+/** Re-settle a SETTLED claim (a steward only): its due is frozen again at today's figure. */
+export function resettleClaim(sheet: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/resettle`, {});
+}
+
 /** An amount of 0.00 or more with up to two decimals. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
