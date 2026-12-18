@@ -719,6 +719,10 @@
     plans = [...plans.filter((p) => p.id !== added.id), added];
   }
 
+  function planChanged(changed: Plan): void {
+    plans = plans.map((p) => (p.id === changed.id ? changed : p));
+  }
+
   // Make the plans' due claims, then re-read the claims and the plans.
   async function generatePlans(): Promise<void> {
     if (planGenerating) return;
@@ -2044,7 +2048,7 @@
             />
             <button type="button" data-testid="person-transfer" onclick={() => transfer(person)}>Transfer</button>
             <button type="button" data-testid="person-transfer-undo" onclick={() => undoTransfer(person)}>Undo transfer</button>
-            <Plans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []} onadded={planAdded} />
+            <Plans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []} onadded={planAdded} onchanged={planChanged} />
             {#if patronErrors[person.id]}<p data-testid="person-patron-error">{patronErrors[person.id]}</p>{/if}
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
