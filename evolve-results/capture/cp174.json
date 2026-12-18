@@ -1,0 +1,64 @@
+{
+  "checkpoint": 174,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5b4c2654cdb2701cd23068ed981e97b0fd65607d",
+  "reset_sha": "",
+  "preagent_sha": "f9ef58832f9c23a32ecc85f543123250837eb4f7",
+  "prev_sha": "f9ef58832f9c23a32ecc85f543123250837eb4f7",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.526434,
+    "input_tokens": 66,
+    "output_tokens": 15571,
+    "cache_read_tokens": 2382630,
+    "cache_creation_tokens": 92278,
+    "num_turns": 34,
+    "duration_ms": 426338,
+    "duration_api_ms": 173530,
+    "model": "claude-opus-5-5",
+    "session_id": "ace1cd33-cf90-4a5b-929a-492c79c6d356",
+    "stop_reason": "success",
+    "result_text": "Stewards can now waive a claim's late charge, and all 4 tests in `bin/e2e` pass.\n\n**How it behaves**\n- Each claim row has a \"Waive late charge\" button (`claim-waive`) and shows waived yes/no (`claim-waived`).\n- Only a steward can waive, and only on an OPEN or PENDING claim that isn't already waived. A refused waive (wrong user, wrong status, already waived, or a claim in a closed period) shows `claim-error` and writes nothing.\n- A successful waive writes `CLAIM_WAIVED` naming the person, amount, date and number. Rollup and totals lines follow only when the figures actually change.\n- A waived claim bears no late charge from then on, even while it is overdue. The floor still applies: in the test, the waived claim stays overdue and shows 3.00.\n\n**What changed**\n- **Stored data:** new migration `V97__claim_waived.sql` adds a `waived` flag to `claim` and to `claim_history`, so viewing the sheet as of an earlier date treats the claim as it stood then.\n- **Server:**\n  - New `POST /api/sheets/{id}/claims/{claimId}/waive` in `ClaimController`, registered in `Application`.\n  - The waived flag now goes into the late-charge calculation everywhere a due is worked out: the rollup and totals, a single claim's due, the rate preview, statements, the as-of view, and opening, settling and re-settling.\n  - Copying a sheet or moving a person to another sheet keeps the flag.\n- **Front end (`Claims.svelte`):** the button and display, error messages, and the on-screen due calculation skips the charge for a waived claim.\n\nOne choice to confirm: a claim waived before it was settled keeps the waiver, so re-settling it later doesn't bring the charge back. The test doesn't cover this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.526434,
+        "num_turns": 34,
+        "duration_ms": 426338,
+        "duration_api_ms": 173530,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp174.agent.jsonl",
+  "agent_diff_file": "cp174.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
