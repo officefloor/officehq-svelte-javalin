@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index c5be51c1..4acc6821 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -1,28 +1,40 @@
++<script lang="ts" module>
++  export type CrewMember = { personId: number; name: string };
++  export type Crew = { id: number; name: string; leadId: number; lead: string; members: CrewMember[] };
++
++  // A crew's due-total: its lead's and members' due-totals added up, n/a skipped.
++  export function crewDueTotal(crew: Crew, dueByPerson: Map<number, number | null>): number {
++    let sum = 0;
++    for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) sum += dueByPerson.get(id) ?? 0;
++    return sum;
++  }
++</script>
++
+ <script lang="ts">
+   import { showCents } from '../locale.svelte';
+   import { getJson, postJson, HttpError } from '../api/http';
+ 
+-  type CrewMember = { personId: number; name: string };
+-  type Crew = { id: number; name: string; leadId: number; lead: string; members: CrewMember[] };
+   type MemberForm = { person: string; error: string; saving: boolean };
+ 
+   // The sheet's crews. `loaded` changes on every sheet load, so the list is re-read then. `people` is
+   // every person on the sheet: the ones a lead or a member is chosen from, and whose names are shown.
+   // `dueByPerson` is each person's due-total as the people list shows it (null for n/a); a crew's
+-  // due-total is its lead's and members' due-totals added up, n/a skipped.
++  // due-total is its lead's and members' due-totals added up, n/a skipped. `crews` is bindable so
++  // the header can add up the crews the signed-in user leads.
+   let {
+     sheetId,
+     loaded,
+     people,
+     dueByPerson,
++    crews = $bindable([]),
+   }: {
+     sheetId: string;
+     loaded: number;
+     people: { id: number; name: string }[];
+     dueByPerson: Map<number, number | null>;
++    crews?: Crew[];
+   } = $props();
+ 
+-  let crews = $state<Crew[]>([]);
+   let forms = $state<Record<number, MemberForm>>({});
+   let nameInput = $state('');
+   let leadInput = $state('');
+@@ -38,9 +50,7 @@
+   }
+ 
+   function dueTotal(crew: Crew): number {
+-    let sum = 0;
+-    for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) sum += dueByPerson.get(id) ?? 0;
+-    return sum;
++    return crewDueTotal(crew, dueByPerson);
+   }
+ 
+   $effect(() => {
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index ef772229..575823e3 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -12,6 +12,7 @@
+     overdueTotal,
+     myDue,
+     myOverdue,
++    myCrewDue,
+   }: {
+     peopleCount: number; // every person on the sheet, retired included
+     statusCounts: Map<string, number>; // claims by status, as the summary counts them
+@@ -19,6 +20,7 @@
+     overdueTotal: number; // the sheet's overdue-total, in cents
+     myDue: string; // the signed-in user's own person's due-total, shown; '' with no such person
+     myOverdue: string; // the signed-in user's own person's overdue-total, shown; '' with no such person
++    myCrewDue: string; // the due-totals of the crews the user's person leads, added up, shown; '' when none
+   } = $props();
+ </script>
+ 
+@@ -31,6 +33,7 @@
+   <span>Overdue: <strong data-testid="header-overdue-total">{showCents(overdueTotal)}</strong></span>
+   <span>My due: <strong data-testid="my-due-total">{fig(myDue)}</strong></span>
+   <span>My overdue: <strong data-testid="my-overdue-total">{fig(myOverdue)}</strong></span>
++  <span>My crews' due: <strong data-testid="my-crew-due-total">{fig(myCrewDue)}</strong></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0c908dd8..ee941be6 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -11,7 +11,7 @@
+   import VoidReasons from './VoidReasons.svelte';
+   import Templates, { type Template } from './Templates.svelte';
+   import Pools from './Pools.svelte';
+-  import Crews from './Crews.svelte';
++  import Crews, { crewDueTotal, type Crew } from './Crews.svelte';
+   import Plans, { type Plan } from './Plans.svelte';
+   import { heldPeople, personCutTotals, poolCuts, type Pool } from '../pools';
+   import Summary from './Summary.svelte';
+@@ -74,6 +74,7 @@
+   let fiscalStartMonth = $state(1); // the sheet's fiscal year start month (1 to 12), read and saved by the settings
+   let pot = $state(''); // the sheet's pot ('' for none), read and saved by the settings; shared out in the pools
+   let pools = $state<Pool[]>([]); // the sheet's pools, loaded by the pools list
++  let crews = $state<Crew[]>([]); // the sheet's crews, loaded by the crews list
+   let graces = $state<Record<string, Dated>>({}); // each grade's dated grace days, read and saved by the settings
+   const late = $derived({ pct: latePcts, today: viewToday(), policyDate: policyDate || viewToday(), grace: graces, rounding: roundings });
+   let listError = $state('');
+@@ -526,6 +527,13 @@
+   });
+   const myDue = $derived(myPerson ? showDue(dueByPerson.get(myPerson.id)) : '');
+   const myOverdue = $derived(myPerson ? formatCents(overdueByPerson.get(myPerson.id)?.total ?? 0) : '');
++  // The signed-in user's crew total: the due-totals of the crews their person leads, added up; ''
++  // when they lead none.
++  const myCrewDue = $derived.by(() => {
++    if (!myPerson) return '';
++    const led = crews.filter((k) => k.leadId === myPerson.id);
++    return led.length ? formatCents(led.reduce((sum, k) => sum + crewDueTotal(k, dueByPerson), 0)) : '';
++  });
+ 
+   // The summary's figures: each person not retired with their grade today and due-total, and the
+   // sheet's claims counted by status.
+@@ -1453,7 +1461,7 @@
+   }
+ </script>
+ 
+-<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} />
++<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} />
+ <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
+ <TreeSearch {sheetId} {loaded} />
+ 
+@@ -1465,7 +1473,7 @@
+ <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
+ <Templates {sheetId} {loaded} bind:templates />
+ <Pools {sheetId} {loaded} {people} {pot} bind:pools />
+-<Crews {sheetId} {loaded} {people} {dueByPerson} />
++<Crews {sheetId} {loaded} {people} {dueByPerson} bind:crews />
+ 
+ <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
+ 
