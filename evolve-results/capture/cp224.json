@@ -1,0 +1,80 @@
+{
+  "checkpoint": 224,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119,
+    143,
+    154,
+    189,
+    207
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "request": {
+    "spec": "The cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3a5b674ede6aabba993cca3f4cb7e5fe45a9cfb3",
+  "reset_sha": "",
+  "preagent_sha": "7c8d50772d4c407c09401988d27ead5960fca6da",
+  "prev_sha": "7c8d50772d4c407c09401988d27ead5960fca6da",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0001424,
+    "input_tokens": 12,
+    "output_tokens": 1875,
+    "cache_read_tokens": 350101,
+    "cache_creation_tokens": 4561,
+    "num_turns": 5,
+    "duration_ms": 139625,
+    "duration_api_ms": 134826,
+    "model": "claude-opus-5-5",
+    "session_id": "d4e9c043-f22f-4a48-8394-ba1925e841b2",
+    "stop_reason": "success",
+    "result_text": "The cap now covers a person's due-total plus their cut total, and all 4 tests in `bin/e2e` pass.\n\n**How it works now:** with a cap set, a person's due-total is held to the cap minus their cut total, never below 0.00. Their excess is how far their figures go over that amount. With no cap set, nothing changes.\n\n**What changed:**\n- **New `Cuts.java`:** the server never worked out cuts before; only the front end's `pools.ts` did. This is a direct Java copy of that logic: pools and crews, nested pools, membership dates, people who are held or retired, and the same rounding.\n- **Server:** I added a version of `SettingsController.capped` that takes the cut total. The rollup that writes the ROLLUP and TOTALS audit lines uses it, and so do statements (both current and as-of).\n- **Pot setting:** changing the pot can now move due-totals, so a pot change writes ROLLUP and TOTALS lines like the cap does. The test expects these.\n- **Front end (`People.svelte`):** the due-total and excess columns use the same calculation, so the screen and the audit file agree.\n\n**Decisions for you:**\n- **Pool, crew and retirement changes:** adding pool or crew members, or retiring people, can also change cut totals and so due-totals. Those actions still write no ROLLUP lines. I left them alone because the tests expect none there, so any change would show up in the audit lines of whichever action comes next.\n- **As-of statements:** these use the pools and crews as they are now, but count holds and membership dates on the statement's date. The app keeps no history of earlier pool memberships.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0001424,
+        "num_turns": 5,
+        "duration_ms": 139625,
+        "duration_api_ms": 134826,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp224.agent.jsonl",
+  "agent_diff_file": "cp224.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
