@@ -1,0 +1,237 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 241a939d..2b35d95c 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -117,3 +117,9 @@ export interface QuickAddInput {
+ export function quickAdd(sheet: string, input: QuickAddInput): Promise<Person> {
+   return postJson<Person>(`/api/sheets/${encodeURIComponent(sheet)}/quick-add`, input);
+ }
++
++/** A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet. Answers both
++ *  people as they now are: the claim's old person, then its new one (the claim listed first). */
++export function reassignClaim(sheet: string, claimId: number, personId: number): Promise<Person[]> {
++  return postJson<Person[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/reassign`, { personId });
++}
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index f7c0ae4f..b16f2f5b 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -9,13 +9,13 @@
+     CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
+   } from '../api/claims';
+   import { claimDueCents, dueText, type Rates } from '../api/rates';
+-  import type { GradeFrom } from '../api/people';
++  import { reassignClaim, type GradeFrom, type Person } from '../api/people';
+   import { periodOf, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+   let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
+ 
+-  let { personId, claims, rates, periods, grades, onchange }: {
++  let { personId, claims, rates, periods, grades, people, onchange, onreassign }: {
+     personId: number;
+     claims: Claim[];
+     /** Every rate on the sheet; a claim's due uses its person's grade's rate in force on its date. */
+@@ -24,9 +24,47 @@
+     periods: Period[];
+     /** The person's grades by from-date; a claim uses the one in force on its date. */
+     grades: GradeFrom[];
++    /** Everyone on the sheet: a claim may be moved to any of them but its own person. */
++    people: Person[];
+     onchange: (claims: Claim[]) => void;
++    /** Both people a claim moved between, as they now are. */
++    onreassign: (people: Person[]) => void;
+   } = $props();
+ 
++  /** The person chosen to move each claim to, by claim id (a person id, or blank). */
++  let reassignTo = $state<Record<number, string>>({});
++
++  // The server decides whether the claim may move (only a steward moves a DRAFT, OPEN or PENDING
++  // claim), so a screen showing a stale status never refuses a move another user made allowed.
++  async function reassign(c: Claim): Promise<void> {
++    actionError = null;
++    const to = Number(reassignTo[c.id] ?? '');
++    if (!to) {
++      actionError = { id: c.id, message: 'Choose the person to move this claim to.' };
++      return;
++    }
++    try {
++      const moved = await reassignClaim(session.sheet, c.id, to);
++      delete reassignTo[c.id];
++      onreassign(moved);
++    } catch (e) {
++      actionError = {
++        id: c.id,
++        message: e instanceof HttpError && e.status === 403
++          ? 'Only a steward can move a claim to another person.'
++          : e instanceof HttpError && e.status === 409
++          ? 'A settled or voided claim, or a correction, cannot move to another person.'
++          : e instanceof HttpError && e.status === 423
++          ? 'This claim is dated in a closed period, so it cannot move.'
++          : e instanceof HttpError && e.status === 422
++          ? 'That person is retired before this claim\'s date.'
++          : e instanceof HttpError && e.status === 400
++          ? 'Choose another person to move this claim to.'
++          : 'Could not move this claim.',
++      };
++    }
++  }
++
+   let editingId = $state<number | null>(null);
+   let amount = $state('');
+   let date = $state('');
+@@ -197,6 +235,15 @@
+         <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason to reject"
+           bind:value={() => rejectReasons[c.id] ?? '', (v) => { rejectReasons[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+         <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
++        <label>
++          Move to
++          <select data-testid="claim-reassign-to"
++            bind:value={() => reassignTo[c.id] ?? '', (v) => { reassignTo[c.id] = v; if (actionError?.id === c.id) actionError = null; }}>
++            <option value="">—</option>
++            {#each people.filter((o) => o.id !== personId) as other (other.id)}<option value={String(other.id)}>{other.name}</option>{/each}
++          </select>
++        </label>
++        <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
+         {#if editingId === c.id}
+           <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
+         {:else}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4f3421a3..28cf8980 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -101,6 +101,11 @@
+     }
+   }
+ 
++  /** Puts people as the server now has them in place of the ones shown. */
++  function replacePeople(saved: Person[]): void {
++    people = people.map((p) => saved.find((s) => s.id === p.id) ?? p);
++  }
++
+   function setClaims(personId: number, claims: Claim[]): void {
+     people = people.map((p) => (p.id === personId ? { ...p, claims } : p));
+   }
+@@ -431,7 +436,8 @@
+           </label>
+           <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
+-          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} onchange={(claims) => setClaims(p.id, claims)} />
++          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people}
++            onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />
+         </li>
+       {/each}
+     </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c55e0618..76d95970 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -48,6 +48,8 @@ public class Application {
+             // Quick-add holds the rollup lock itself: it is two changes (a person, a claim) in one.
+             config.routes.post("/api/sheets/{id}/quick-add", ClaimController::quickAdd);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
++            // Registered before the status changes, whose {action} would match it too.
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
+             // Bulk open holds the rollup lock itself: each claim it opens is a change of its own.
+             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 27f431ac..fcb93e3b 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -361,6 +361,75 @@ public final class ClaimController {
+                 new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, extra));
+     }
+ 
++    /** The request body of a reassign: the id of the person the claim moves to. */
++    public record ReassignBody(Long personId) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/reassign — a steward moves a DRAFT, OPEN or PENDING claim
++     * to another person on the sheet. The claim keeps its number and date, loses any figure a
++     * statement bound it to (it is live until its new person's next statement), and is listed first
++     * under its new person. Refused, writing nothing: by anyone but a steward (403); a SETTLED or VOID
++     * claim, or a correction (which names a settled claim of its own person) (409); the claim's own
++     * person, or no such person (400/404); a claim dated in a closed period (423); a new person retired
++     * before the claim's date (422). Answers both people as they now are: the old, then the new.
++     */
++    public static void reassign(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        ReassignBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ReassignBody.class);
++        if (body == null || body.personId() == null) {
++            throw new BadRequestResponse("choose the person to move the claim to");
++        }
++        long toId = body.personId();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("only a steward can move a claim to another person");
++                }
++                Claim claim = requireClaim(c, sheet, claimId);
++                long fromId = claim.personId();
++                if (fromId == toId) {
++                    throw new BadRequestResponse("the claim is already this person's");
++                }
++                String fromName = requirePerson(c, sheet, fromId);
++                String toName = requirePerson(c, sheet, toId);
++                if (claim.correction()) {
++                    throw new ConflictResponse("a correction cannot move to another person");
++                }
++                LocalDate date = LocalDate.parse(claim.date());
++                PeriodController.requireOpenOn(c, sheet, date);
++                PersonController.requireNotRetiredOn(c, sheet, toId, date);
++                // The guard on the status is in the UPDATE itself, so a claim settled or voided at the
++                // same time does not move; the row stays locked until the commit.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
++                                + "list_order = NEXT VALUE FOR claim_list_order_seq "
++                                + "WHERE id = ? AND sheet_id = ? AND person_id = ? "
++                                + "AND status IN ('DRAFT', 'OPEN', 'PENDING')")) {
++                    ps.setLong(1, toId);
++                    ps.setLong(2, claimId);
++                    ps.setString(3, sheet);
++                    ps.setLong(4, fromId);
++                    if (ps.executeUpdate() == 0) {
++                        throw new ConflictResponse("a settled or voided claim cannot move to another person");
++                    }
++                }
++                Audit.record(auditLine("CLAIM_REASSIGNED", sheet, user, toName, new BigDecimal(claim.amount()), date,
++                        claim.number(), " from=" + fromName + " to=" + toName));
++                c.commit();
++                ctx.json(List.of(PersonController.person(c, sheet, fromId), PersonController.person(c, sheet, toId)));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++        }
++    }
++
+     /** The ids of the claims to take in a bulk action. */
+     public record BulkBody(List<Long> claimIds) {
+     }
+@@ -632,7 +701,7 @@ public final class ClaimController {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+-                        + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
++                        + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/resources/db/migration/V28__claim_list_order.sql b/src/main/resources/db/migration/V28__claim_list_order.sql
+new file mode 100644
+index 00000000..d374fd45
+--- /dev/null
++++ b/src/main/resources/db/migration/V28__claim_list_order.sql
+@@ -0,0 +1,5 @@
++-- A person's claims are listed newest first by list_order: a claim takes the next value when it is
++-- added, and again when it is moved to another person, so a moved claim is listed first under its
++-- new person whatever its date.
++CREATE SEQUENCE claim_list_order_seq;
++ALTER TABLE claim ADD COLUMN list_order BIGINT DEFAULT NEXT VALUE FOR claim_list_order_seq NOT NULL;
