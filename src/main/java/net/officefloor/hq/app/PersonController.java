@@ -192,6 +192,89 @@ public final class PersonController {
         }
     }
 
+    /** The request body of a bulk grade: the people selected, the grade, and its from-date (blank: today). */
+    public record BulkGradeBody(List<Long> personIds, String grade, String from) {
+    }
+
+    /** How a bulk grade went: how many people were given the grade. */
+    public record BulkGraded(int changed) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-grade — gives each selected person, in list order, the grade from the
+     * from-date (the sheet's today when blank), exactly as an edit of the person would: their version
+     * moves on and each is its own change, with its PERSON_EDITED line followed by its rollup lines.
+     * Holds the sheet's rollup lock itself (registered untracked). Ids not on the sheet are skipped.
+     */
+    public static void bulkGrade(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        BulkGradeBody body = ctx.bodyAsClass(BulkGradeBody.class);
+        if (body == null) {
+            throw new BadRequestResponse("a grade is required");
+        }
+        String grade = body.grade() == null ? "" : body.grade().trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("the grade must be A, B or C");
+        }
+        String rawFrom = body.from() == null ? "" : body.from().trim();
+        LocalDate from = null;
+        if (!rawFrom.isEmpty()) {
+            try {
+                from = LocalDate.parse(rawFrom);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("the grade's from-date must be a date (YYYY-MM-DD)");
+            }
+        }
+        List<Long> selected = body.personIds() == null ? List.of() : body.personIds();
+        synchronized (Rollup.lock(sheet)) {
+            int changed = 0;
+            try (Connection c = Database.dataSource().getConnection()) {
+                LocalDate today = SheetController.today(c, sheet);
+                LocalDate gradeFrom = from != null ? from : today;
+                List<Long> ordered = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (selected.contains(rs.getLong(1))) {
+                                ordered.add(rs.getLong(1));
+                            }
+                        }
+                    }
+                }
+                for (long personId : ordered) {
+                    c.setAutoCommit(false);
+                    try {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                            ps.setLong(1, personId);
+                            ps.setString(2, sheet);
+                            ps.executeUpdate();
+                        }
+                        recordGrade(c, sheet, personId, grade, gradeFrom);
+                        Person saved = person(c, sheet, personId);
+                        List<String> lines = new ArrayList<>();
+                        lines.add(auditLine("PERSON_EDITED", sheet, user,
+                                new PersonBody(saved.name(), saved.grade(), saved.version(), null, null)));
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                        c.commit();
+                        lines.forEach(Audit::record);
+                        changed++;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+            }
+            ctx.json(new BulkGraded(changed));
+        }
+    }
+
     /**
      * POST /api/sheets/{id}/people/{personId}/retire — retire a person from a date (the sheet's today
      * when blank). Retiring again moves the date. From the day the date is reached (the sheet's today on

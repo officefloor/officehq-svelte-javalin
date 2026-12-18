@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
@@ -387,6 +387,43 @@
     }
   }
 
+  /** The people selected (by their checkboxes) for a bulk grade, by id. */
+  let selectedPeople = $state<number[]>([]);
+  let bulkGradeValue = $state<Grade>('A');
+  /** The from-date of a bulk grade; blank for the sheet's today. */
+  let bulkGradeFrom = $state('');
+  /** How many people the last bulk grade changed; cleared while the next one runs. */
+  let bulkGraded = $state<number | null>(null);
+  let bulkGradeError = $state('');
+
+  function selectPerson(id: number, on: boolean): void {
+    const without = selectedPeople.filter((x) => x !== id);
+    selectedPeople = on ? [...without, id] : without;
+    bulkGradeError = '';
+  }
+
+  async function gradeSelected(): Promise<void> {
+    if (bulkRunning) return;
+    bulkGraded = null;
+    bulkGradeError = '';
+    const from = bulkGradeFrom.trim();
+    if (from && !DATE.test(from)) {
+      bulkGradeError = 'The from-date must be a date (YYYY-MM-DD).';
+      return;
+    }
+    bulkRunning = true;
+    try {
+      const result = await bulkGrade(sheet, selectedPeople, bulkGradeValue, from);
+      selectedPeople = [];
+      await load();
+      bulkGraded = result.changed;
+    } catch {
+      bulkGradeError = 'Could not grade the selected people.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
   async function load(): Promise<void> {
     try {
       let settings: Settings;
@@ -413,6 +450,7 @@
 
   $effect(() => {
     selection.ids = []; // a selection never carries from one loaded sheet to the next
+    selectedPeople = [];
     load();
   });
 
@@ -522,6 +560,23 @@
         refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></p>
     {/if}
     {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
+    <div data-testid="bulk-grade-form" oninput={() => (bulkGradeError = '')}>
+      <label>
+        Grade selected people
+        <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
+          {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        </select>
+      </label>
+      <label>
+        from
+        <input type="date" data-testid="bulk-grade-from" bind:value={bulkGradeFrom} />
+      </label>
+      <button type="button" data-testid="bulk-grade-apply" disabled={bulkRunning} onclick={gradeSelected}>
+        Grade selected ({selectedPeople.length})
+      </button>
+      {#if bulkGraded !== null}<p>Changed <span data-testid="bulk-graded">{bulkGraded}</span></p>{/if}
+      {#if bulkGradeError}<p data-testid="person-error" role="alert">{bulkGradeError}</p>{/if}
+    </div>
   </div>
 
   <form data-testid="person-form" onsubmit={submit} oninput={() => (error = '')}>
@@ -591,6 +646,8 @@
       {#each shownPeople as p (p.id)}
         {@const od = personOverdue(p)}
         <li data-testid="person-row-{p.id}">
+          <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
+            checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
           <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>

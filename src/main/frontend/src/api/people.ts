@@ -179,3 +179,9 @@ export function quickAdd(sheet: string, input: QuickAddInput): Promise<Person> {
 export function reassignClaim(sheet: string, claimId: number, personId: number): Promise<Person[]> {
   return postJson<Person[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/reassign`, { personId });
 }
+
+/** Give the selected people, in list order, the grade from a date (blank for the sheet's today),
+ *  each exactly as an edit of the person would; answers how many were changed. */
+export function bulkGrade(sheet: string, personIds: number[], grade: Grade, from: string): Promise<{ changed: number }> {
+  return postJson<{ changed: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-grade`, { personIds, grade, from });
+}

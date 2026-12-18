@@ -90,6 +90,8 @@ public class Application {
             // Bulk open holds the rollup lock itself: each claim it opens is a change of its own.
             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
+            // Bulk grade holds the rollup lock itself: each person it grades is a change of its own.
+            config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
