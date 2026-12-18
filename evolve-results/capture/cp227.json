@@ -1,0 +1,64 @@
+{
+  "checkpoint": 227,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp227_preview-exports",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Exports taken while a preview date is set use the preview figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nExports taken while a preview date is set use the preview figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "935e9364f257cdeaa997807ba641e770e6d94842",
+  "reset_sha": "",
+  "preagent_sha": "935e9364f257cdeaa997807ba641e770e6d94842",
+  "prev_sha": "935e9364f257cdeaa997807ba641e770e6d94842",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2572414,
+    "input_tokens": 18,
+    "output_tokens": 2216,
+    "cache_read_tokens": 217447,
+    "cache_creation_tokens": 21170,
+    "num_turns": 9,
+    "duration_ms": 177453,
+    "duration_api_ms": 33263,
+    "model": "claude-opus-5-5",
+    "session_id": "3fdefea7-695b-4ca6-b494-9844af7df48d",
+    "stop_reason": "success",
+    "result_text": "I didn't change anything: this feature was already in the app, and all 4 tests in `e2e/specs/acceptance.spec.ts` pass as the code stands (`bin/e2e`: 4 passed in 1.7 min).\n\nThe test sets up one person, Ada, with one open claim on 2026-03-01. Both exports show a due of 10.00. With the preview date set to 2026-05-01 they show 11.00, and once the preview is cleared they go back to 10.00. That's what the app already does, for these reasons:\n\n- **People and claims exports** (`components/People.svelte:761` and `:773`) are built in the browser from the same figures the screen shows. Those figures are worked out on `viewToday()` (`session.svelte.ts:15`), which uses the preview date while one is set, otherwise the sheet's today.\n- **Every request** to the server carries the preview date in an `X-Preview` header (`api/http.ts:47`). When the server reads the sheet (`Database.read`, `PreviewView.java`), it treats that date as the sheet's today and then rolls back, so nothing is stored. Exports built from server data therefore get preview figures too.\n- **Nothing else** in the front end reads the real clock, so no export can skip the preview date.\n\nNo code, stored data or audit records were changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2572414,
+        "num_turns": 9,
+        "duration_ms": 177453,
+        "duration_api_ms": 33263,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp227.agent.jsonl",
+  "agent_diff_file": "cp227.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
