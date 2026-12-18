@@ -1,0 +1,64 @@
+{
+  "checkpoint": 71,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp71_cancel-statement",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e15044b9cb840014b9a9bc2d1a7a04fcf4f3dcc8",
+  "reset_sha": "",
+  "preagent_sha": "aa1ce879ac8ab78bf75b64d56d6efe8361bcc9d6",
+  "prev_sha": "aa1ce879ac8ab78bf75b64d56d6efe8361bcc9d6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9913959999999999,
+    "input_tokens": 54,
+    "output_tokens": 9427,
+    "cache_read_tokens": 1353080,
+    "cache_creation_tokens": 66503,
+    "num_turns": 28,
+    "duration_ms": 314226,
+    "duration_api_ms": 122354,
+    "model": "claude-opus-5-5",
+    "session_id": "a8e66d6a-4750-40fc-b6a6-70f3ad4f66c3",
+    "stop_reason": "success",
+    "result_text": "A steward can now cancel a person's last statement from the row's \"Cancel statement\" button, and all 4 tests in `bin/e2e` pass.\n\n**What cancelling does** (`StatementController.cancel`, at `POST /api/sheets/{id}/people/{personId}/statement/cancel`):\n- **Who can:** only a steward. A delegated steward counts, as it does elsewhere in the app. Anyone else is refused, and so is cancelling for a person with no statement. The row shows its error (`person-error`) and nothing is written.\n- **The statement:** the person's latest statement is deleted, so the count drops by one and the row shows the statement before it, or blanks.\n- **The claims:** every claim of the person goes back to its live figure. Taking a statement re-binds all of a person's counting claims, so the last statement covers everything currently bound. That is why a figure from an earlier statement is not restored.\n- **The audit:** it writes `STATEMENT_CANCELLED \u2026 name=<name> due-total=<cancelled statement's due-total>`, followed by the usual ROLLUP/TOTALS lines when a figure moved.\n- **The screen:** the button is wired up in `People.svelte`, using `cancelStatement` in `api/people.ts`.\n\n**A second fix, outside the request:** scenario 3 still failed after the feature worked, because of an existing problem. Moving the sheet's today past a period's end auto-closed it even when it was already soft-closed. That fixed its figures again at the new date (10.50 instead of 10.00) and wrote an extra `PERIOD_CLOSED \u2026 auto=yes` line, which the test doesn't expect. I changed `PeriodController.autoClose` to leave soft-closed periods out, since its own comment says it closes only open periods. This does change how auto-close treats soft-closed periods, so it's worth a look.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9913959999999999,
+        "num_turns": 28,
+        "duration_ms": 314226,
+        "duration_api_ms": 122354,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp71.agent.jsonl",
+  "agent_diff_file": "cp71.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,176 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 249eabf3..e57c7546 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -121,6 +121,12 @@ export function takeStatement(sheet: string, id: number): Promise<Person> {
+   return postJson<Person>(`${base(sheet)}/${id}/statement`, {});
+ }
+ 
++/** Cancel the person's last statement (a steward only): the claims it bound are live again;
++ *  answers the person as it now is. */
++export function cancelStatement(sheet: string, id: number): Promise<Person> {
++  return postJson<Person>(`${base(sheet)}/${id}/statement/cancel`, {});
++}
++
+ /** Save an edit of the person as loaded at `version`. Rejects with an HttpError of status 412,
+  *  whose body is the person as stored now, when someone else has saved the person since. */
+ export function updatePerson(sheet: string, id: number, version: number, input: PersonEdit): Promise<Person> {
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f19613c0..6af45147 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+-  import { GRADES, gradeOn, isActive, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
++  import { GRADES, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
+@@ -222,6 +222,17 @@
+     }
+   }
+ 
++  async function unstate(p: Person): Promise<void> {
++    rowError = null;
++    patronError = null;
++    try {
++      const saved = await cancelStatement(sheet, p.id);
++      people = people.map((x) => (x.id === saved.id ? saved : x));
++    } catch {
++      rowError = { id: p.id, message: 'Could not cancel the last statement for this person.' };
++    }
++  }
++
+   /** A CSV value: wrapped in double quotes, inner quotes doubled, when it holds a comma, a quote
+    *  or a line break. */
+   function csvValue(v: string): string {
+@@ -618,6 +629,7 @@
+           <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
+           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
+           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
++          <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
+           <label>
+             Retire from
+             <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 28d7f136..1d7b0af2 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -63,6 +63,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", Rollup.tracked(PersonController::addPatron));
+             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::add));
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(StatementController::take));
++            config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", Rollup.tracked(StatementController::cancel));
+             // Quick-add holds the rollup lock itself: it is two changes (a person, a claim) in one.
+             config.routes.post("/api/sheets/{id}/quick-add", ClaimController::quickAdd);
+             config.routes.post("/api/sheets/{id}/paste-claims", Rollup.tracked(ClaimController::paste));
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index e4486cfd..81468dec 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -365,7 +365,7 @@ public final class PeriodController {
+ 
+     /**
+      * Closes, inside the caller's transaction and after the sheet's today was set to {@code today},
+-     * every open period whose to-date plus the sheet's grace days is before it, in the order of their
++     * every open period (not soft-closed: its figures stay as fixed) whose to-date plus the sheet's grace days is before it, in the order of their
+      * to-dates, each as a close by hand would. Does nothing while the grace days are off.
+      */
+     static void autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
+@@ -377,7 +377,7 @@ public final class PeriodController {
+         }
+         List<Due> due = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE AND to_date < ?"
++                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE AND soft_closed = FALSE AND to_date < ?"
+                         + " ORDER BY to_date, id FOR UPDATE")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(today.minusDays(grace)));
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 88daae1e..12a228a7 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -1,6 +1,8 @@
+ package net.officefloor.hq.app;
+ 
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.sql.Connection;
+@@ -114,6 +116,72 @@ public final class StatementController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/people/{personId}/statement/cancel — cancel the person's last statement;
++     * answers the person. Only a steward may (403); a person with no statement is refused (409). The
++     * claims it bound are live again: a figure a statement before it bound is not restored.
++     */
++    public static void cancel(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        long personId = ctx.pathParamAsClass("personId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                throw new ForbiddenResponse("only a steward may cancel a statement");
++            }
++            c.setAutoCommit(false);
++            try {
++                String name;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, personId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("no such person");
++                        }
++                        name = rs.getString(1);
++                    }
++                }
++                long statementId;
++                BigDecimal dueTotal;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? "
++                                + "ORDER BY id DESC LIMIT 1")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new ConflictResponse("the person has no statement");
++                        }
++                        statementId = rs.getLong(1);
++                        dueTotal = rs.getBigDecimal(2);
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
++                    ps.setLong(1, statementId);
++                    ps.executeUpdate();
++                }
++                // The last statement bound (or unbound) every claim of the person: all are live again.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND person_id = ?")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, personId);
++                    ps.executeUpdate();
++                }
++                Audit.record("STATEMENT_CANCELLED sheet=" + sheet + " by=" + user + " name=" + name
++                        + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.setScale(2).toPlainString()));
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++            ctx.json(PersonController.person(c, sheet, personId));
++        }
++    }
++
+     /** Each person's statement summary on the sheet, by person id; a person with none is absent. */
+     static Map<Long, Summary> summaries(Connection c, String sheet) throws SQLException {
+         Map<Long, Summary> out = new HashMap<>();
