@@ -1,0 +1,188 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 0fa62854..aebe06be 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -15,6 +15,7 @@
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
+   import Consolidated from './Consolidated.svelte';
++  import TreeSearch from './TreeSearch.svelte';
+   import { session, viewToday } from '../session.svelte';
+   import { csvValue, downloadCsv } from '../csv';
+ 
+@@ -1397,6 +1398,7 @@
+ 
+ <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} />
+ <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
++<TreeSearch {sheetId} {loaded} />
+ 
+ <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
+ 
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+new file mode 100644
+index 00000000..03744694
+--- /dev/null
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -0,0 +1,71 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  // Tree search: over this sheet and every other sheet of its tree, every person whose name or an
++  // alias contains the typed text (case ignored), as "<sheet id> <name> <due-total>": this sheet's
++  // people first in list order, then the other sheets' by sheet id.
++  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
++
++  type Line = { sheet: string; name: string; dueTotal: string };
++
++  let text = $state('');
++  let lines = $state<Line[] | null>(null);
++  let error = $state('');
++  let searching = $state(false);
++
++  // A new sheet (or a re-load) drops the old result.
++  $effect(() => {
++    void sheetId;
++    void loaded;
++    lines = null;
++    error = '';
++  });
++
++  async function search(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (searching) return;
++    const id = sheetId;
++    lines = null;
++    error = '';
++    searching = true;
++    try {
++      const found = await getJson<Line[]>(
++        `/api/sheets/${encodeURIComponent(id)}/search?q=${encodeURIComponent(text)}`,
++      );
++      if (id === sheetId) lines = found;
++    } catch {
++      if (id === sheetId) error = 'The search could not be made.';
++    } finally {
++      searching = false;
++    }
++  }
++</script>
++
++<section data-testid="tree-search">
++  <h3>Search this sheet's tree</h3>
++  <form onsubmit={search}>
++    <input data-testid="search-name" bind:value={text} oninput={() => (error = '')} placeholder="Name or alias" />
++    <button data-testid="search" type="submit" disabled={searching}>Search</button>
++    <span>Found: <strong data-testid="search-count">{lines ? lines.length : ''}</strong></span>
++  </form>
++  {#if error}<p data-testid="search-error">{error}</p>{/if}
++  {#if lines}
++    <ul>
++      {#each lines as line, i (i)}
++        <li data-testid="search-line">{line.sheet} {line.name} {line.dueTotal}</li>
++      {/each}
++    </ul>
++  {/if}
++</section>
++
++<style>
++  form {
++    display: flex;
++    gap: 0.5rem;
++    align-items: baseline;
++  }
++  h3 {
++    margin: 0;
++    font-size: 1rem;
++  }
++</style>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index dace35f7..a27273b0 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -115,6 +115,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+             config.routes.get("/api/sheets/{id}/consolidated", ConsolidatedController::get);
++            config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.post("/api/sheets/{id}/periods", PeriodController::add);
+             config.routes.post("/api/sheets/{id}/periods/generate", PeriodController::generate);
+             config.routes.post("/api/sheets/{id}/periods/generate-fy", PeriodController::generateFy);
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+new file mode 100644
+index 00000000..5b8a2024
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -0,0 +1,73 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.Set;
++
++/**
++ * Tree search: over the sheet and every other sheet of its tree (its ancestors and descendants), every
++ * person whose name or an alias contains the text (case ignored), with their due-total as their sheet
++ * shows it. The sheet's own people come first in list order, then the other sheets' by sheet id.
++ */
++public final class SearchController {
++
++    private SearchController() {
++    }
++
++    record Line(String sheet, String name, String dueTotal) {
++    }
++
++    /** GET /api/sheets/{id}/search?q=text — the matching people of the sheet's tree. */
++    public static void search(Context ctx) throws SQLException {
++        String sheet = ctx.pathParam("id").trim();
++        String q = ctx.queryParam("q");
++        String text = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
++        List<String> sheets = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (SheetController.exists(c, sheet)) {
++                sheets.add(sheet);
++            }
++            sheets.addAll(PersonController.tree(c, sheet).stream().sorted().toList());
++        }
++        List<Line> lines = new ArrayList<>();
++        for (String s : sheets) {
++            // Each sheet as it shows itself (as of its date, when the screen shows one).
++            try (Connection c = Database.read(ctx, s)) {
++                Set<Long> matched = matching(c, s, text);
++                for (Map.Entry<Long, Rollup.Figures> e : Rollup.now(c, s).people().entrySet()) {
++                    if (matched.contains(e.getKey())) {
++                        lines.add(new Line(s, e.getValue().name(), e.getValue().dueTotal()));
++                    }
++                }
++            }
++        }
++        ctx.json(lines);
++    }
++
++    /** The people of the sheet whose name or an alias contains the (lower-cased) text. */
++    private static Set<Long> matching(Connection c, String sheet, String text) throws SQLException {
++        Set<Long> out = new HashSet<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id, name FROM person WHERE sheet_id = ?"
++                        + " UNION ALL SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    if (rs.getString(2).toLowerCase(Locale.ROOT).contains(text)) {
++                        out.add(rs.getLong(1));
++                    }
++                }
++            }
++        }
++        return out;
++    }
++}
