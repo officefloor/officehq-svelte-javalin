@@ -524,7 +524,7 @@ public final class PeriodController {
     private static ClaimController.Claim withStatus(ClaimController.Claim c, String status) {
         return new ClaimController.Claim(c.id(), c.personId(), c.amount(), c.date(), c.note(), status, c.number(),
                 c.settledDue(), c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.correctsDate(), c.dueBy(),
-                c.log(), c.deferredUntil(), c.deferred(), c.proofs(), c.splitFrom(), c.lockedBy(), c.lateEntry(), c.remindedOn(), c.grace(), c.ref(), c.tags(), c.voidReason());
+                c.log(), c.deferredUntil(), c.deferred(), c.proofs(), c.splitFrom(), c.lockedBy(), c.lateEntry(), c.remindedOn(), c.grace(), c.ref(), c.tags(), c.voidReason(), c.comments());
     }
 
     /**

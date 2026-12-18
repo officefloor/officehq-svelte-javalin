@@ -6,7 +6,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -211,6 +211,36 @@
           : e instanceof HttpError && e.status === 423
           ? 'This claim falls due in a closed period, so it cannot gain a proof.'
           : 'Could not add a proof to this claim.',
+      };
+    }
+  }
+
+  /** The comment typed on each claim, by claim id. */
+  let commentTexts = $state<Record<number, string>>({});
+
+  // The server refuses a blank comment, and a comment by a viewer, on an archived sheet or in the
+  // as-of view, as for any change.
+  async function addComment(c: Claim): Promise<void> {
+    actionError = null;
+    const text = (commentTexts[c.id] ?? '').trim();
+    if (text === '') {
+      actionError = { id: c.id, message: 'Type a comment before adding it.' };
+      return;
+    }
+    try {
+      const saved = await addClaimComment(session.sheet, c.id, text);
+      delete commentTexts[c.id];
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Your role may not comment on a claim on this sheet.'
+          : e instanceof HttpError && e.status === 409
+          ? 'This sheet cannot be changed now, so the claim cannot be commented.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Type a comment before adding it.'
+          : 'Could not add this comment.',
       };
     }
   }
@@ -608,6 +638,12 @@
             {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
           </ol>
         {/if}
+        <ol data-testid="claim-comments" aria-label="Comments">
+          {#each c.comments as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
+        </ol>
+        <input data-testid="claim-comment-text" aria-label="Comment" placeholder="Comment"
+          bind:value={() => commentTexts[c.id] ?? '', (v) => { commentTexts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-comment-add" onclick={() => addComment(c)}>Comment</button>
         {#if actionError?.id === c.id}<p data-testid="claim-error" role="alert">{actionError.message}</p>{/if}
       </li>
     {/each}

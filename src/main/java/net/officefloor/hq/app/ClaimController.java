@@ -47,11 +47,13 @@ public final class ClaimController {
      * claim counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
      * The locked-by is the user whose open editor holds the claim (see {@link #lock}); null when none.
      * The reminded-on is the last sheet-today a reminder was written for the claim (see {@link #remind}); null when none.
+     * The comments are the claim's comments, oldest first, each as {@code <user> on <date>: <text>} (see {@link #addComment}).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags, String voidReason) {
+            String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags, String voidReason,
+            List<String> comments) {
 
         /**
          * The claim with the grace days given: those in force on its date for the grade its person
@@ -60,7 +62,7 @@ public final class ClaimController {
         Claim withGrace(int days) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, correctsDate, dueBy, log, deferredUntil, deferred, proofs, splitFrom,
-                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason);
+                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments);
         }
 
         /** The day the claim's lateness counts from: its due-by plus its grace days. */
@@ -930,7 +932,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments());
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1378,6 +1380,74 @@ public final class ClaimController {
         }
     }
 
+    /** The comments of the sheet's claims (or of the one claim given), by claim id, oldest first. */
+    private static Map<Long, List<String>> comments(Connection c, String sheet, Long claimId) throws SQLException {
+        Map<Long, List<String>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, by_user, comment_date, text FROM claim_comment WHERE sheet_id = ?"
+                        + (claimId == null ? "" : " AND claim_id = ?") + " ORDER BY id")) {
+            ps.setString(1, sheet);
+            if (claimId != null) {
+                ps.setLong(2, claimId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " on "
+                            + rs.getDate(3).toLocalDate() + ": " + rs.getString(4));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The request body of a comment. */
+    public record CommentBody(String text) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/comment — adds a comment to the claim, kept with the user
+     * and the sheet's today. A comment with no text (blank) is refused (400), writing nothing.
+     */
+    public static void addComment(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        CommentBody body = ctx.bodyAsClass(CommentBody.class);
+        String text = body == null || body.text() == null ? "" : body.text().trim();
+        if (text.isEmpty()) {
+            throw new BadRequestResponse("a comment needs some text");
+        }
+        if (text.length() > 2000) {
+            throw new BadRequestResponse("a comment may be at most 2000 characters");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Claim before = requireClaim(c, sheet, claimId);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) "
+                                + "VALUES (?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, claimId);
+                    ps.setString(3, user);
+                    ps.setDate(4, Date.valueOf(SheetController.today(c, sheet)));
+                    ps.setString(5, text);
+                    ps.executeUpdate();
+                }
+                Audit.record(auditLine("COMMENT_ADDED", sheet, user, requirePerson(c, sheet, before.personId()),
+                        new BigDecimal(before.amount()), LocalDate.parse(before.date()), before.number(),
+                        " text=" + text));
+                c.commit();
+                ctx.json(requireClaim(c, sheet, claimId));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
     static final int VOID_SETTLED_DAYS = 7;
 
@@ -1422,7 +1492,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1456,7 +1526,8 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such claim");
                 }
-                Claim claim = claim(rs, logs(c, sheet, claimId).getOrDefault(claimId, List.of()));
+                Claim claim = claim(rs, logs(c, sheet, claimId).getOrDefault(claimId, List.of()),
+                        comments(c, sheet, claimId).getOrDefault(claimId, List.of()));
                 return claim.withGrace(SettingsController.graceFor(SettingsController.graces(c, sheet),
                         PersonController.grades(c, sheet, claim.personId()), LocalDate.parse(claim.date())));
             }
@@ -1504,7 +1575,7 @@ public final class ClaimController {
         return out;
     }
 
-    private static Claim claim(ResultSet rs, List<String> log) throws SQLException {
+    private static Claim claim(ResultSet rs, List<String> log, List<String> comments) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7),
@@ -1516,7 +1587,7 @@ public final class ClaimController {
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16),
                 rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
-                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24));
+                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24), comments);
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -1530,11 +1601,13 @@ public final class ClaimController {
                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);
+            Map<Long, List<String>> comments = comments(c, sheet, null);
             Map<String, NavigableMap<LocalDate, String>> graces = SettingsController.graces(c, sheet);
             Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Claim claim = claim(rs, logs.getOrDefault(rs.getLong(1), List.of()));
+                    Claim claim = claim(rs, logs.getOrDefault(rs.getLong(1), List.of()),
+                            comments.getOrDefault(rs.getLong(1), List.of()));
                     claim = claim.withGrace(SettingsController.graceFor(graces,
                             grades.getOrDefault(claim.personId(), List.of()), LocalDate.parse(claim.date())));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);

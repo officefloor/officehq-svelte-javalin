@@ -59,6 +59,9 @@ export interface Claim {
   tags: string | null;
   /** The reason a VOID claim was voided with, from the sheet's list; null when none was given. */
   voidReason: string | null;
+  /** The claim's comments, oldest first, each as "<user> on <YYYY-MM-DD>: <text>" (the sheet's
+   *  today when it was written). */
+  comments: string[];
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -170,6 +173,11 @@ export function deferClaim(sheet: string, id: number, until: string): Promise<Cl
 /** Add a proof to a claim (not a SETTLED or VOID one, nor one whose due-by is in a closed period). */
 export function addClaimProof(sheet: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
+}
+
+/** Comment on a claim (any status); a blank comment is refused (400). */
+export function addClaimComment(sheet: string, id: number, text: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/comment`, { text });
 }
 
 /** Split an amount (more than 0.00, less than the claim's) off an OPEN claim into a new OPEN claim:
