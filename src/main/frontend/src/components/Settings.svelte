@@ -10,7 +10,7 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {} });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
@@ -51,6 +51,8 @@
   let graceDaysTyped = $state(false);
   let entryDateValue = $state('');
   let entryDateTyped = $state(false);
+  let potValue = $state('');
+  let potTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -100,6 +102,8 @@
     graceDaysTyped = false;
     entryDateValue = s.entryDate ?? '';
     entryDateTyped = false;
+    potValue = s.pot ?? '';
+    potTyped = false;
     fromValue = { ...NO_FROM };
   }
 
@@ -176,6 +180,7 @@
     }
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
+    if (potTyped) change.pot = potValue.trim();
     const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
     if (typedPerms.length > 0) {
       change.permissions = Object.fromEntries(typedPerms.map((a) => [a, permValue[a].trim()]));
@@ -257,6 +262,10 @@
     }
     if (change.entryDate && !(DATE.test(change.entryDate) && !Number.isNaN(Date.parse(change.entryDate)))) {
       settingsError = 'Type the entry date as a date (YYYY-MM-DD), or leave it blank for off.';
+      return;
+    }
+    if (change.pot && !LIMIT.test(change.pot)) {
+      settingsError = 'Type the pot as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
       return;
     }
     savingSettings = true;
@@ -414,6 +423,11 @@
     <label>
       Entry date: while set, a new claim with no date typed is dated it instead of the sheet's today (blank: off)
       <input data-testid="setting-entry-date" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={entryDateValue} onfocus={() => (entryDateTyped = true)} oninput={() => (entryDateTyped = true)} />
+    </label>
+    <p>Pot (blank: none): <span data-testid="setting-pot-current">{settings.pot ?? ''}</span></p>
+    <label>
+      Pot: shared out among each balanced pool's members as their cuts (blank: none)
+      <input data-testid="setting-pot" inputmode="decimal" bind:value={potValue} onfocus={() => (potTyped = true)} oninput={() => (potTyped = true)} />
     </label>
     <fieldset>
       <legend>Permissions: the roles that may take each action, comma separated (blank: the standing rule)</legend>

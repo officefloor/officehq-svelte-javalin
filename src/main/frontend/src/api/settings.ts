@@ -66,6 +66,8 @@ export interface Settings {
   /** YYYY-MM-DD, or null for off: while set, the default date of a new claim (the claim form, the
    *  quick-add bar, a pasted line with a blank date and a correction) instead of the sheet's today. Not dated. */
   entryDate: string | null;
+  /** Two decimals, or null for none: the pot a balanced pool's members share out as cuts. Not dated. */
+  pot: string | null;
   /** The grades' grace days in force on the sheet's today, by grade; a grade left out has none. A
    *  claim whose person's grade on its date has a grace in force on its date is overdue only once
    *  its due-by plus them is past. Dated. */
@@ -128,6 +130,8 @@ export interface SettingsChange {
   graceDays?: string;
   /** YYYY-MM-DD; blank: off (a new claim is dated the sheet's today). Not dated. */
   entryDate?: string;
+  /** An amount with up to two decimals; blank: none. Not dated. */
+  pot?: string;
   /** A grade's grace days; blank: none. */
   gradeGrace?: Partial<Record<Grade, string>>;
   gradeGraceFrom?: Partial<Record<Grade, string>>;

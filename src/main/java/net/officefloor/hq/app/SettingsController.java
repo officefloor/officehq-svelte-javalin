@@ -88,7 +88,7 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold) {
+            Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot) {
     }
 
     /** The request body of a role set. */
@@ -108,7 +108,7 @@ public final class SettingsController {
             String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions,
             String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
-            Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom) {
+            Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -162,7 +162,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -265,6 +265,8 @@ public final class SettingsController {
             graceDays = Integer.parseInt(body.graceDays().trim());
         }
         boolean setEntryDate = body.entryDate() != null;
+        boolean setPot = body.pot() != null;
+        BigDecimal pot = setPot ? amount(body.pot(), null, "pot") : null;
         LocalDate entryDate = setEntryDate ? date(body.entryDate(), "entry date") : null;
         for (String[] d : dated) {
             date(d[2] == null ? "" : d[2], d[0] + " from-date");
@@ -349,6 +351,17 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=entry-date value="
                             + (entryDate == null ? "" : entryDate));
+                }
+                if (setPot) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
+                        ps.setBigDecimal(1, pot);
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=pot value="
+                            + (pot == null ? "" : pot.toPlainString()));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -528,6 +541,20 @@ public final class SettingsController {
     }
 
     /** The sheet's grace days as saved; null when they are off. */
+    /** The sheet's pot as saved, at scale 2; null when there is none. */
+    static BigDecimal pot(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                BigDecimal v = rs.getBigDecimal(1);
+                return v == null ? null : v.setScale(2);
+            }
+        }
+    }
+
     static Integer graceDays(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
@@ -762,6 +789,7 @@ public final class SettingsController {
         LocalDate policyDate = policyDate(c, sheet);
         LocalDate numberingFrom = periodNumberingFrom(c, sheet);
         LocalDate entryDate = entryDate(c, sheet);
+        BigDecimal pot = pot(c, sheet);
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -781,6 +809,6 @@ public final class SettingsController {
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet),
                 graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate == null ? null : entryDate.toString(), gradeGrace(c, sheet, today),
-                gradeProofThreshold(c, sheet, today));
+                gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString());
     }
 }

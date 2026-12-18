@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { SHARE, addPool, addPoolMember, getPools, totalHundredths, type Pool, type PoolMember } from '../api/pools';
+  import { SHARE, addPool, addPoolMember, cuts, getPools, totalHundredths, type Pool, type PoolMember } from '../api/pools';
   import type { Person } from '../api/people';
 
   let { people }: { people: Person[] } = $props();
@@ -102,6 +102,7 @@
   <ul data-testid="pool-list">
     {#each pools as pool (pool.id)}
       {@const t = total(pool)}
+      {@const cut = cuts(pool.pot, pool.members, retired)}
       <li data-testid={`pool-row-${pool.name}`}>
         <strong data-testid="pool-name">{pool.name}</strong>
         <span>total share <span data-testid="pool-total-share">{(t / 100).toFixed(2)}</span></span>
@@ -111,6 +112,7 @@
             <li data-testid={`pool-member-${pool.name}-${m.personId}`}>
               <span data-testid="pool-member-name">{memberName(m)}</span>
               <span data-testid="pool-share">{m.share}</span>
+              <span>cut <span data-testid="pool-cut">{cut?.get(m.personId) ?? ''}</span></span>
               {#if retired(m)}<span>(retired)</span>{/if}
             </li>
           {/each}
