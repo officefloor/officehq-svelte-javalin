@@ -18,8 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The rollup audit: every change that moves a person's claimed, due-total or overdue-total (an
  * overdue claim's due, uncapped; a change of the sheet's today can move it alone) is followed in the
- * audit, after the change's own lines, by a ROLLUP line per person whose figures moved (in the
- * order they were added; a new person counts as moved), then a TOTALS line when the sheet's
+ * audit, after the change's own lines, by a ROLLUP line per person whose figures moved (in list
+ * order, by position; a new person counts as moved), then a TOTALS line when the sheet's
  * claimed-total, due-total or overdue-total moved. Figures are worked out as the front end shows them.
  *
  * A change is wrapped with {@link #tracked(Handler)} where it is registered in {@code Application}:
@@ -37,7 +37,7 @@ public final class Rollup {
     record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
     }
 
-    /** The sheet's figures: each person's by id in the order added, and the sheet's totals. */
+    /** The sheet's figures: each person's by id in list order, and the sheet's totals. */
     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
     }
 
@@ -117,7 +117,7 @@ public final class Rollup {
         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
         java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, today);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

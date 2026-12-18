@@ -462,7 +462,7 @@ public final class PeriodController {
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
         java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, late.today());
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {

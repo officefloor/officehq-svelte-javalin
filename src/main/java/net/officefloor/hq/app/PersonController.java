@@ -19,8 +19,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * People on a sheet: each has a name (required) and a grade (A, B or C), listed in the order added,
- * each with their claims (newest first).
+ * People on a sheet: each has a name (required) and a grade (A, B or C), listed by their position
+ * (a new person goes to the end; see {@link #move}), each with their claims (newest first).
  */
 public final class PersonController {
 
@@ -81,7 +81,7 @@ public final class PersonController {
         }
     }
 
-    /** GET /api/sheets/{id}/people — everyone on the sheet, in the order they were added. */
+    /** GET /api/sheets/{id}/people — everyone on the sheet, in list order (by position). */
     public static void list(Context ctx) throws SQLException {
         SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
@@ -106,6 +106,90 @@ public final class PersonController {
             ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
                     1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(),
                     termsOf(body), contact, List.of(), false));
+        }
+    }
+
+    /** The request body of a move: up or down. */
+    public record MoveBody(String direction) {
+    }
+
+    /** The ids of everyone on the sheet in list order: by position, the first first. */
+    static List<Long> listOrder(Connection c, String sheet) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/move — swaps the person with the one above (up) or below
+     * (down) them in the list, and answers everyone in the new order. Refused (422) for the top person
+     * moving up or the bottom one moving down. Writes PERSON_MOVED with the person's new position,
+     * counting from 1.
+     */
+    public static void move(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        MoveBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(MoveBody.class);
+        String direction = body == null || body.direction() == null ? "" : body.direction().trim();
+        if (!direction.equals("up") && !direction.equals("down")) {
+            throw new BadRequestResponse("the direction must be up or down");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            Person current = person(c, sheet, personId);
+            if (current == null) {
+                throw new NotFoundResponse("no such person");
+            }
+            c.setAutoCommit(false);
+            try {
+                List<Long> order = listOrder(c, sheet);
+                int at = order.indexOf(personId);
+                int to = direction.equals("up") ? at - 1 : at + 1;
+                if (to < 0 || to >= order.size()) {
+                    throw new HttpResponseException(422, direction.equals("up")
+                            ? "the first person cannot move up" : "the last person cannot move down");
+                }
+                long other = order.get(to);
+                long mine = listOrderOf(c, personId);
+                long theirs = listOrderOf(c, other);
+                setListOrder(c, personId, theirs == mine ? mine + (to < at ? -1 : 1) : theirs);
+                setListOrder(c, other, mine);
+                c.commit();
+                Audit.record("PERSON_MOVED sheet=" + sheet + " by=" + user + " name=" + current.name()
+                        + " position=" + (to + 1));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            ctx.json(people(c, sheet));
+        }
+    }
+
+    private static long listOrderOf(Connection c, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT list_order FROM person WHERE id = ? FOR UPDATE")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    private static void setListOrder(Connection c, long personId, long value) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE person SET list_order = ? WHERE id = ?")) {
+            ps.setLong(1, value);
+            ps.setLong(2, personId);
+            ps.executeUpdate();
         }
     }
 
@@ -438,7 +522,7 @@ public final class PersonController {
                 boolean viewer = SettingsController.isViewer(c, sheet, user);
                 List<Long> ordered = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
                     ps.setString(1, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -1657,7 +1741,7 @@ public final class PersonController {
         LocalDate today = SheetController.today(c, sheet);
         java.util.Set<String> tree = treeKeys(c, sheet, null);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, version, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

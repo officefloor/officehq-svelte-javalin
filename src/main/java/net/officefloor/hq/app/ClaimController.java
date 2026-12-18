@@ -1233,12 +1233,12 @@ public final class ClaimController {
         }
     }
 
-    /** The selected claims in list order: people in the order added, each person's newest claim first. */
+    /** The selected claims in list order: people by their position, each person's newest claim first. */
     private static List<Long> listOrder(Connection c, String sheet, List<Long> selected) throws SQLException {
         List<Long> ordered = new ArrayList<>();
         Map<Long, List<Claim>> byPerson = claimsByPerson(c, sheet);
-        byPerson.keySet().stream().sorted().forEach(personId -> {
-            for (Claim claim : byPerson.get(personId)) {
+        PersonController.listOrder(c, sheet).forEach(personId -> {
+            for (Claim claim : byPerson.getOrDefault(personId, List.of())) {
                 if (selected.contains(claim.id())) {
                     ordered.add(claim.id());
                 }
@@ -1257,7 +1257,7 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/bulk-open — opens each selected claim that can be opened, in list
-     * order (people in the order added, each person's newest claim first), numbering them in that
+     * order (people by their position, each person's newest claim first), numbering them in that
      * order; each that cannot is refused and left as it is. Each claim is its own change, with its
      * own audit and rollup lines.
      *

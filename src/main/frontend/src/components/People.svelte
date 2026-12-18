@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, movePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -199,6 +199,7 @@
   }
 
   function setClaims(personId: number, claims: Claim[]): void {
+    if (rowError?.id === personId) rowError = null;
     people = people.map((p) => (p.id === personId ? { ...p, claims } : p));
   }
 
@@ -309,6 +310,18 @@
         : e instanceof HttpError && e.status === 422
           ? 'A retired person cannot be merged.'
           : 'Could not merge this person.' };
+    }
+  }
+
+  async function move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    rowError = null;
+    patronError = null;
+    try {
+      people = await movePerson(sheet, p.id, direction);
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 422
+        ? (direction === 'up' ? 'The first person cannot move up.' : 'The last person cannot move down.')
+        : 'Could not move this person.' };
     }
   }
 
@@ -600,12 +613,14 @@
     const without = selectedPeople.filter((x) => x !== id);
     selectedPeople = on ? [...without, id] : without;
     bulkGradeError = '';
+    if (rowError?.id === id) rowError = null;
   }
 
   async function gradeSelected(): Promise<void> {
     if (bulkRunning) return;
     bulkGraded = null;
     bulkGradeError = '';
+    rowError = null;
     const from = bulkGradeFrom.trim();
     if (from && !DATE.test(from)) {
       bulkGradeError = 'The from-date must be a date (YYYY-MM-DD).';
@@ -911,6 +926,8 @@
             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
+          <button type="button" data-testid="person-move-up" aria-label="Move {p.name} up" onclick={() => move(p, 'up')}>↑</button>
+          <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
           <span>clashing <span data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</span></span>
           <span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>
           <label>

@@ -189,6 +189,12 @@ export function mergePerson(sheet: string, id: number, intoId: number): Promise<
   return postJson<Person[]>(`${base(sheet)}/${id}/merge`, { intoId });
 }
 
+/** Swap the person with the one above (up) or below (down) them in the list; answers everyone on the
+ *  sheet in the new order. Refused (422) for the top person moving up or the bottom one moving down. */
+export function movePerson(sheet: string, id: number, direction: 'up' | 'down'): Promise<Person[]> {
+  return postJson<Person[]>(`${base(sheet)}/${id}/move`, { direction });
+}
+
 /** A steward transfers the person to another sheet by id; answers everyone left on this sheet.
  *  Refused (403) for anyone but a steward, (400) for this sheet's own id, (422) for a retired person,
  *  (409) when the person's name, an alias or their contact is already on the other sheet. */
