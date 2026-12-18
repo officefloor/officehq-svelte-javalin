@@ -463,6 +463,16 @@
     }
     return by;
   });
+  // How many claims belong to each period (that of their due-by), VOID and DELETED claims left out.
+  const claimsByPeriod = $derived.by(() => {
+    const by = new Map<number, number>();
+    for (const c of claims) {
+      if (c.status === 'VOID' || c.status === 'DELETED') continue;
+      const period = periodOf(periods, c.dueBy);
+      if (period) by.set(period.id, (by.get(period.id) ?? 0) + 1);
+    }
+    return by;
+  });
   // A period's due-total: the sum of the people's figures for it.
   const dueByPeriod = $derived.by(() => {
     const by = new Map<number, number>();
@@ -1911,7 +1921,7 @@
 <Pools {sheetId} {loaded} {people} {pot} {crews} {periods} bind:pools />
 <Crews {sheetId} {loaded} {people} {shownNames} {dueByPerson} {pools} bind:crews />
 
-<Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onlocked={periodSaved} onopenings={(rows) => (periods = rows)} />
+<Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} {claimsByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onlocked={periodSaved} onopenings={(rows) => (periods = rows)} />
 
 <Summary {sheetId} gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {reviewLateCount} {pendingLateCount} {tagDues} {monthDues} {voidCounts} {classicDueByPeriod} {classicDueTotal} />
 

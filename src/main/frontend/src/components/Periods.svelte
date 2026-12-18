@@ -36,6 +36,7 @@
     periods,
     fiscalStartMonth,
     dueByPeriod,
+    claimsByPeriod,
     onadded,
     onclosed,
     onreopened,
@@ -46,6 +47,7 @@
     periods: Period[];
     fiscalStartMonth: number; // 1 to 12: the month each fiscal year starts in
     dueByPeriod: Map<number, number>; // cents, by period id
+    claimsByPeriod: Map<number, number>; // claims belonging to it (VOID and DELETED left out), by period id
     onadded: (period: Period) => void;
     onclosed: (period: Period) => void;
     onreopened: (period: Period) => void;
@@ -472,7 +474,7 @@
 
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Cap</th><th>Due</th><th>Closed</th><th>Locked</th><th></th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Cap</th><th>Due</th><th>Claims</th><th>Closed</th><th>Locked</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods as p (p.id)}
@@ -483,6 +485,7 @@
           <td data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</td>
           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td data-testid="period-due-total">{showCents(dueByPeriod.get(p.id) ?? 0)}</td>
+          <td data-testid="period-claims-count">{claimsByPeriod.get(p.id) ?? 0}</td>
           <td data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</td>
           <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
           <td>
