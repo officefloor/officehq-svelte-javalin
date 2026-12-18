@@ -234,6 +234,13 @@
     return !heldOn(c) && !retiredReached(c);
   }
 
+  // Whether a claim's amount counts in claimed: as `live`, but a hold does not take it out (only its due).
+  function liveClaimed(c: Claim): boolean {
+    if (!counts(c) || deferred(c, viewToday())) return false;
+    if (!isOpen(c) || c.stated) return true;
+    return !retiredReached(c);
+  }
+
   // Whether a claim counts in a period's live figures: by the status it had at the end of the period's
   // last day (`end`), as its log records it (none when added after): counting then, and not an open claim
   // dated within a hold of its person, unless a statement binds it; nor one deferred now.
@@ -274,10 +281,10 @@
   // Claimed leaves out corrections (claims that correct another); due still counts them.
   const claimedByPerson = $derived.by(() => {
     const by = new Map<number, number>();
-    for (const c of claims) if (live(c) && c.corrects === null) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
+    for (const c of claims) if (liveClaimed(c) && c.corrects === null) by.set(c.personId, (by.get(c.personId) ?? 0) + cents(c.amount));
     return by;
   });
-  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (live(c) && c.corrects === null ? cents(c.amount) : 0), 0));
+  const claimedTotal = $derived(claims.reduce((sum, c) => sum + (liveClaimed(c) && c.corrects === null ? cents(c.amount) : 0), 0));
   // The rate in force on the sheet's today for each grade.
   const rates = $derived(new Map(grades.map((g) => [g, rateOn(rateList, g, viewToday())])));
   // A person's grade in force on the sheet's today.

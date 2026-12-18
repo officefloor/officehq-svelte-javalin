@@ -159,6 +159,16 @@ public final class PersonController {
     }
 
     /**
+     * SQL true when the claim {@code claim} (its alias) counts in claimed: as {@link #countsLive}, but a
+     * hold does not take it out (a hold leaves out only its due).
+     */
+    static String countsClaimed(String claim) {
+        return "((" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("
+                + claim + ".stated) OR (NOT " + retiredReached(claim) + "))))"
+                + " AND NOT " + deferred(claim) + ")";
+    }
+
+    /**
      * SQL true when the claim {@code claim} (its alias) is an OPEN claim deferred to a date after the
      * sheet's today: it counts in no total, is not overdue and is left unbound by a statement.
      */

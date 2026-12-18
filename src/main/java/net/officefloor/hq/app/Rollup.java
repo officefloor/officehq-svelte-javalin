@@ -32,9 +32,10 @@ import java.util.Objects;
  * <li>A due-total (not n/a) above the sheet's cap (in force on its today) is the cap.</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
  * <li>A person's open (OPEN or PENDING) claims dated within one of their holds (from its from-date to its
- * to-date, if any) count in none of these (nor in a period's due-total), unless bound by a statement;
- * their other claims still do. So too all of a person's open claims once their retirement date is
- * reached (the sheet's today on or after it).</li>
+ * to-date, if any), and those held on their own, count in none of the due figures (nor in a period's
+ * due-total), unless bound by a statement, but still count in claimed; their other claims count in all.
+ * All of a person's open claims once their retirement date is reached (the sheet's today on or after
+ * it) count in none of these, claimed included, unless bound by a statement.</li>
  * </ul>
  *
  * <p>A change takes a {@link #before} snapshot first (which locks the sheet, so changes to one sheet
@@ -426,8 +427,9 @@ public final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects, c.added_seq, c.waived FROM claim c "
-                        + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c"))) {
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects, c.added_seq, c.waived, "
+                        + "CASE WHEN " + PersonController.countsLive("c") + " THEN TRUE ELSE FALSE END FROM claim c "
+                        + "WHERE c.sheet_id = ? AND " + PersonController.countsClaimed("c"))) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -440,6 +442,9 @@ public final class Rollup {
                     BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
                     if (rs.getString(11) == null) { // a correction is left out of claimed
                         a.claimed = a.claimed.add(amount);
+                    }
+                    if (!rs.getBoolean(14)) { // held: in claimed, but its due leaves the totals
+                        continue;
                     }
                     LocalDate date = rs.getDate(3).toLocalDate();
                     String status = rs.getString(7);
