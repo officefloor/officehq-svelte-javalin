@@ -1,0 +1,178 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Statements taken for a person. Taking one records the person's due-total at that moment and binds
+ * every claim of theirs that counts (OPEN or SETTLED) to the figure it has then; a claim that does
+ * not count is unbound. A bound claim shows and totals its bound figure, whatever later rate or grade
+ * changes would make it, until the person's next statement. A settled claim's fixed figure is
+ * unaffected.
+ */
+public final class StatementController {
+
+    private StatementController() {
+    }
+
+    /** A person's statements as the front end sees them: how many, and the last one's due-total and date. */
+    public record Summary(long count, String statedTotal, String date) {
+        static final Summary NONE = new Summary(0, null, null);
+    }
+
+    /** POST /api/sheets/{id}/people/{personId}/statement — take a statement; answers the person. */
+    public static void take(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                LocalDate today = SheetController.today(c, sheet);
+                // Lock the person's row, so two statements of the same person follow one another.
+                String name;
+                String grade;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such person");
+                        }
+                        name = rs.getString(1);
+                        grade = rs.getString(2);
+                    }
+                }
+                List<Rate> rates = rates(c, sheet, grade);
+                long total = 0; // in cents
+                boolean kept = false;
+                int count = 0;
+                List<ClaimController.Claim> claims = ClaimController.claimsByPerson(c, sheet)
+                        .getOrDefault(personId, List.of());
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
+                    for (ClaimController.Claim claim : claims) {
+                        boolean counts = claim.status().equals("OPEN") || claim.status().equals("SETTLED");
+                        BigDecimal figure = null;
+                        if (counts) {
+                            count++;
+                            figure = figure(claim, rates);
+                            if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
+                                kept = true;
+                            }
+                            if (figure != null) {
+                                total += figure.movePointRight(2).longValueExact();
+                            }
+                        }
+                        ps.setBoolean(1, counts);
+                        ps.setBigDecimal(2, figure);
+                        ps.setLong(3, claim.id());
+                        ps.setString(4, sheet);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                // As on screen: n/a when the grade has no rate today, unless a counting claim keeps a figure.
+                BigDecimal dueTotal = !kept && rateOn(rates, today) == null
+                        ? null
+                        : BigDecimal.valueOf(total, 2);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO statement (sheet_id, person_id, due_total, claim_count, statement_date, taken_by) "
+                                + "VALUES (?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setBigDecimal(3, dueTotal);
+                    ps.setInt(4, count);
+                    ps.setDate(5, Date.valueOf(today));
+                    ps.setString(6, user);
+                    ps.executeUpdate();
+                }
+                Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + name
+                        + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + count);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            ctx.json(PersonController.person(c, sheet, personId));
+        }
+    }
+
+    /** Each person's statement summary on the sheet, by person id; a person with none is absent. */
+    static Map<Long, Summary> summaries(Connection c, String sheet) throws SQLException {
+        Map<Long, Summary> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT s.person_id, n.cnt, s.due_total, s.statement_date FROM statement s "
+                        + "JOIN (SELECT person_id, COUNT(*) cnt, MAX(id) last_id FROM statement WHERE sheet_id = ? "
+                        + "GROUP BY person_id) n ON n.last_id = s.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal due = rs.getBigDecimal(3);
+                    out.put(rs.getLong(1), new Summary(rs.getLong(2),
+                            due == null ? "n/a" : due.setScale(2).toPlainString(),
+                            rs.getDate(4).toLocalDate().toString()));
+                }
+            }
+        }
+        return out;
+    }
+
+    private record Rate(BigDecimal pct, LocalDate from) {
+    }
+
+    private static List<Rate> rates(Connection c, String sheet, String grade) throws SQLException {
+        List<Rate> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pct, from_date FROM rate WHERE sheet_id = ? AND grade = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date d = rs.getDate(2);
+                    out.add(new Rate(rs.getBigDecimal(1), d == null ? null : d.toLocalDate()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The rate percent in force on a date: the latest from-date on or before it (none counts as earliest). */
+    private static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+        Rate best = null;
+        for (Rate r : rates) {
+            if (r.from() != null && r.from().isAfter(date)) {
+                continue;
+            }
+            if (best == null || (best.from() != null ? r.from() != null && r.from().isAfter(best.from()) : r.from() != null)) {
+                best = r;
+            }
+        }
+        return best == null ? null : best.pct();
+    }
+
+    /** The figure a claim has now: its settled due, else its bound figure, else its live due (null: n/a). */
+    private static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates) {
+        if (claim.settledDue() != null) {
+            return new BigDecimal(claim.settledDue());
+        }
+        if (claim.stated()) {
+            return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+        }
+        return ClaimController.due(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())));
+    }
+}

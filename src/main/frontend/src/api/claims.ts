@@ -15,6 +15,11 @@ export interface Claim {
   settledDue: string | null;
   /** The signed-in user who opened the claim; null until it is opened. That user may not settle it. */
   openedBy: string | null;
+  /** Whether the person's last statement bound the claim to a figure. */
+  stated: boolean;
+  /** The figure the last statement bound the claim to, two decimals; null when it had none (n/a) or
+   *  the claim is not bound. */
+  statedDue: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */

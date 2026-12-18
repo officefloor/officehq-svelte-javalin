@@ -12,6 +12,12 @@ export interface Person {
   version: number;
   /** Newest first. */
   claims: Claim[];
+  /** How many statements have been taken for the person. */
+  statementCount: number;
+  /** The last statement's due-total, two decimals or n/a; null before the first statement. */
+  statedTotal: string | null;
+  /** The sheet's today when the last statement was taken (YYYY-MM-DD); null before the first. */
+  statementDate: string | null;
 }
 
 export interface PersonInput {
@@ -30,6 +36,12 @@ export function listPeople(sheet: string): Promise<Person[]> {
 
 export function addPerson(sheet: string, input: PersonInput): Promise<Person> {
   return postJson<Person>(base(sheet), input);
+}
+
+/** Take a statement for the person: records their due-total now and binds their counting claims to
+ *  their figures; answers the person as it now is. */
+export function takeStatement(sheet: string, id: number): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/statement`, {});
 }
 
 /** Save an edit of the person as loaded at `version`. Rejects with an HttpError of status 412,

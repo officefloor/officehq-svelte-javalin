@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addPerson, listPeople, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
   import { claimedCents, money, type Claim } from '../api/claims';
   import { dueText, listRates, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -27,6 +27,19 @@
     people = people.map((p) => (p.id === personId ? { ...p, claims } : p));
   }
 
+  /** The person whose last row action (a statement) was refused, and why. */
+  let rowError = $state<{ id: number; message: string } | null>(null);
+
+  async function statement(p: Person): Promise<void> {
+    rowError = null;
+    try {
+      const saved = await takeStatement(sheet, p.id);
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+    } catch {
+      rowError = { id: p.id, message: 'Could not take a statement for this person.' };
+    }
+  }
+
   let editingId = $state<number | null>(null);
   /** The version of the person the editor loaded. */
   let editingVersion = 0;
@@ -49,6 +62,7 @@
   });
 
   function startEdit(p: Person): void {
+    rowError = null;
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
@@ -139,7 +153,12 @@
           <span data-testid="person-grade">{p.grade}</span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(p.claims))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
+          <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
+          <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
+          <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
+          <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+          {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           <Claims personId={p.id} claims={p.claims} rates={rates} grade={p.grade} onchange={(claims) => setClaims(p.id, claims)} />
         </li>
       {/each}

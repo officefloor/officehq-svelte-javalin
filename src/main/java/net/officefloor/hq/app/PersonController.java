@@ -25,8 +25,17 @@ public final class PersonController {
     private PersonController() {
     }
 
-    /** A person as the front end sees it. */
-    public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims) {
+    /**
+     * A person as the front end sees it, with their statement count and the last statement's due-total
+     * (two decimals, or n/a) and date; both null before their first statement.
+     */
+    public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+            long statementCount, String statedTotal, String statementDate) {
+
+        Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
+                StatementController.Summary s) {
+            this(id, name, grade, version, claims, s.count(), s.statedTotal(), s.date());
+        }
     }
 
     /** The request body of an add or an edit; an edit carries the version of the person it loaded. */
@@ -60,7 +69,8 @@ public final class PersonController {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     audit("PERSON_ADDED", sheet, user, body);
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 1, List.of()));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 1, List.of(),
+                            StatementController.Summary.NONE));
                 }
             }
         }
@@ -105,13 +115,12 @@ public final class PersonController {
                 return;
             }
             audit("PERSON_EDITED", sheet, user, body);
-            ctx.json(new Person(personId, body.name(), body.grade(), body.version() + 1,
-                    ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of())));
+            ctx.json(person(c, sheet, personId));
         }
     }
 
     /** The person as stored now, or null when there is no such person on the sheet. */
-    private static Person person(Connection c, String sheet, long personId) throws SQLException {
+    static Person person(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT name, grade, version FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
@@ -121,7 +130,8 @@ public final class PersonController {
                     return null;
                 }
                 return new Person(personId, rs.getString(1), rs.getString(2), rs.getLong(3),
-                        ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of()));
+                        ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of()),
+                        StatementController.summaries(c, sheet).getOrDefault(personId, StatementController.Summary.NONE));
             }
         }
     }
@@ -173,6 +183,7 @@ public final class PersonController {
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
+        Map<Long, StatementController.Summary> statements = StatementController.summaries(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
@@ -180,7 +191,8 @@ public final class PersonController {
                 while (rs.next()) {
                     long id = rs.getLong(1);
                     out.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4),
-                            claims.getOrDefault(id, List.of())));
+                            claims.getOrDefault(id, List.of()),
+                            statements.getOrDefault(id, StatementController.Summary.NONE)));
                 }
             }
         }

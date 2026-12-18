@@ -124,6 +124,7 @@
         <span data-testid="claim-note">{c.note}</span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade))}</span></span>
         <span data-testid="claim-status">{c.status}</span>
+        <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
