@@ -1,0 +1,70 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 637d843b..5d170f29 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -329,14 +329,16 @@
+   // their frozen figures, corrections included) and open (their OPEN and PENDING claims that count, so
+   // held, deferred and retired-and-excluded ones are left out); a claim with no figure adds nothing.
+   const splitByPerson = $derived.by(() => {
+-    const by = new Map<number, { settled: number; open: number }>();
++    const by = new Map<number, { settled: number; open: number; scored: number }>();
+     for (const p of people) {
+-      const acc = { settled: 0, open: 0 };
++      const acc = { settled: 0, open: 0, scored: 0 }; // scored: the settled figures less corrections
+       for (const c of claimsByPerson.get(p.id) ?? []) {
+         if (!live(c)) continue;
+         const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c)) ?? 0;
+-        if (c.status === 'SETTLED') acc.settled += due;
+-        else acc.open += due;
++        if (c.status === 'SETTLED') {
++          acc.settled += due;
++          if (c.corrects === null) acc.scored += due;
++        } else acc.open += due;
+       }
+       by.set(p.id, acc);
+     }
+@@ -462,11 +464,11 @@
+     }
+     return by;
+   });
+-  // Each person's score: their settled figures (the due of their SETTLED claims that count) divided
++  // Each person's score: their settled figures (the due of their SETTLED claims that count and correct nothing) divided
+   // by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole
+   // number. Done in whole cents: (settled - 50000 x overdue) / 10000.
+   function score(personId: number): number {
+-    const n = (splitByPerson.get(personId)?.settled ?? 0) - 50000 * (overdueByPerson.get(personId)?.count ?? 0);
++    const n = (splitByPerson.get(personId)?.scored ?? 0) - 50000 * (overdueByPerson.get(personId)?.count ?? 0);
+     const size = Math.abs(n);
+     let whole = Math.floor(size / 10000);
+     const rest = size % 10000;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 03a8873f..75afa6f6 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -424,7 +424,7 @@ public final class Rollup {
+             BigDecimal due = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2); // figures of its overdue open claims
+             boolean kept; // a counting claim has a figure
+-            BigDecimal settled = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims
++            BigDecimal settled = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims that correct nothing
+             int overdueCount; // how many of its claims are overdue
+         }
+         Map<Long, Acc> people = new LinkedHashMap<>();
+@@ -472,7 +472,7 @@ public final class Rollup {
+                     if (figure != null) {
+                         a.kept = true;
+                         a.due = a.due.add(figure);
+-                        if ("SETTLED".equals(status)) {
++                        if ("SETTLED".equals(status) && rs.getString(11) == null) { // a correction is left out of the score
+                             a.settled = a.settled.add(figure);
+                         }
+                         // Overdue: open (OPEN or PENDING) and its due-by plus its grade's grace before the sheet's today, as the screen shows.
+@@ -506,7 +506,7 @@ public final class Rollup {
+     }
+ 
+     /**
+-     * A person's score: their settled figures divided by 100, minus 5 for every overdue claim, rounded
++     * A person's score: their settled figures (corrections left out) divided by 100, minus 5 for every overdue claim, rounded
+      * half to even to a whole number.
+      */
+     static int score(BigDecimal settled, int overdueCount) {
