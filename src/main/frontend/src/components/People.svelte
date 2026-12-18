@@ -11,6 +11,8 @@
   import Pools from './Pools.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
+  import Consolidated from './Consolidated.svelte';
+  import { getDescendants, type DescendantFigures } from '../api/sheets';
   import { listPeriods, periodDueCents, personPeriodDueCents, type Period } from '../api/periods';
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
@@ -26,6 +28,8 @@
   let periods = $state<Period[]>([]);
   /** Every tag ever given to a claim on the sheet, as the store held them when the sheet was loaded. */
   let tagsUsed = $state<string[]>([]);
+  /** The figures of the sheets below this one, added up, as the store held them when the sheet was loaded. */
+  let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p, session.today)), 0));
@@ -559,7 +563,7 @@
   async function load(): Promise<void> {
     try {
       let settings: Settings;
-      [people, rates, periods, settings, tagsUsed] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet)]);
+      [people, rates, periods, settings, tagsUsed, descendants] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet)]);
       floor.dated = settings.floorDated;
       late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
@@ -678,6 +682,8 @@
 </script>
 
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
+<Consolidated peopleCount={people.length + descendants.peopleCount} dueTotal={dueTotal + descendants.dueTotal}
+  overdueTotal={overdueAll.total + descendants.overdueTotal} />
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
 <Pools {people} />

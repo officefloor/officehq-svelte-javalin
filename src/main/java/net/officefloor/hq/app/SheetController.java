@@ -88,6 +88,54 @@ public final class SheetController {
         }
     }
 
+    /** The figures of a sheet's descendants added up: people, due-total and overdue-total in cents. */
+    public record DescendantFigures(int sheets, long peopleCount, long dueTotal, long overdueTotal) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/descendants — the figures of every sheet below this one (its children, the
+     * sheets naming it as their parent, then theirs and so on), each sheet's as it shows them itself
+     * now, added up. The sheet's own figures are not included: the screen adds them as it shows them.
+     */
+    public static void descendants(Context ctx) throws SQLException {
+        user(ctx);
+        String id = sheetId(ctx);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(id);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(id);
+        int sheets = 0;
+        long people = 0;
+        long due = 0;
+        long overdue = 0;
+        try (Connection c = Database.dataSource().getConnection()) {
+            while (!queue.isEmpty()) {
+                String at = queue.poll();
+                java.util.List<String> children = new java.util.ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id")) {
+                    ps.setString(1, at);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            children.add(rs.getString(1));
+                        }
+                    }
+                }
+                for (String child : children) {
+                    if (!seen.add(child)) {
+                        continue;
+                    }
+                    queue.add(child);
+                    Rollup.Snapshot figures = Rollup.snapshot(c, child);
+                    sheets++;
+                    people += figures.people().size();
+                    due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
+                    overdue += new java.math.BigDecimal(figures.overdueTotal()).movePointRight(2).longValueExact();
+                }
+            }
+        }
+        ctx.json(new DescendantFigures(sheets, people, due, overdue));
+    }
+
     /** POST /api/sheets/{id}/load — load (and, the first time, start) the sheet. */
     public static void load(Context ctx) throws SQLException {
         String user = user(ctx);

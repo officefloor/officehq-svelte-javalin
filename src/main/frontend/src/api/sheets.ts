@@ -1,4 +1,4 @@
-import { postJson } from './http';
+import { getJson, postJson } from './http';
 
 export interface Sheet {
   id: string;
@@ -28,4 +28,20 @@ export function archiveSheet(id: string): Promise<Sheet> {
 /** Change a sheet's today. */
 export function setSheetToday(id: string, today: string): Promise<Sheet> {
   return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/today`, { today });
+}
+
+/** The figures of every sheet below a sheet (its children, theirs and so on), each as it shows them, added up. */
+export interface DescendantFigures {
+  /** How many descendant sheets there are. */
+  sheets: number;
+  peopleCount: number;
+  /** In cents. */
+  dueTotal: number;
+  /** In cents. */
+  overdueTotal: number;
+}
+
+/** Read the added-up figures of a sheet's descendants, as they stand now. */
+export function getDescendants(id: string): Promise<DescendantFigures> {
+  return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants`);
 }

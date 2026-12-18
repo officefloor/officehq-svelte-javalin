@@ -64,6 +64,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/archive", Rollup.tracked(SheetController::archive));
             config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
+            config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::add));
             config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
