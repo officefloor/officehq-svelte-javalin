@@ -1739,7 +1739,7 @@
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Notes {sheetId} {loaded} />
 <Templates {sheetId} {loaded} bind:templates />
-<Pools {sheetId} {loaded} {people} {pot} {crews} bind:pools />
+<Pools {sheetId} {loaded} {people} {pot} {crews} {periods} bind:pools />
 <Crews {sheetId} {loaded} {people} {shownNames} {dueByPerson} {pools} bind:crews />
 
 <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onlocked={periodSaved} onopenings={(rows) => (periods = rows)} />

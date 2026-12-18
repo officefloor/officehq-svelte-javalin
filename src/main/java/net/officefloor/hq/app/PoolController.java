@@ -1,5 +1,7 @@
 package net.officefloor.hq.app;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
@@ -63,52 +65,60 @@ public final class PoolController {
     }
 
     /**
-     * The pools as they stood at the end of a period: the sheet's pools and crews, its pot ("" for none),
-     * its retired people and the people with a hold in force on the period's to-date.
+     * The pools as they stood at the end of a period, or at the moment it was closed: the sheet's pools
+     * and crews, its pot ("" for none), its retired people and the people with a hold in force on
+     * {@code day} — the period's to-date, or the sheet's today when it was closed — the day the cuts
+     * are worked out on.
      */
-    record Stood(String period, String to, List<Pool> pools, List<CrewController.Crew> crews, String pot,
+    record Stood(String period, String to, String day, List<Pool> pools, List<CrewController.Crew> crews, String pot,
             List<Long> retired, List<Long> held) {
     }
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     /**
-     * GET /api/sheets/{id}/pools/history — for every period whose to-date is on or before the sheet's
-     * today (the as-of date while one is shown), by from-date: the pools as they stood at the end of
-     * that period. Each is read by rewinding the sheet to the to-date ({@link AsOfView#rewind}) in a
-     * transaction then rolled back, so the to-date stands in for the sheet's today and nothing changes.
+     * GET /api/sheets/{id}/pools/history — by from-date, every period that is closed (or soft-closed)
+     * and every other period whose to-date is on or before the sheet's today (the as-of date while one is
+     * shown). A closed period shows the pools as they stood at the moment it was closed (fixed then,
+     * see {@link #fixed}); any other the pools as they stood at the end of the period, read by rewinding
+     * the sheet to the to-date ({@link AsOfView#rewind}) in a transaction then rolled back, so the to-date
+     * stands in for the sheet's today and nothing changes.
      */
     public static void history(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
-        record Ended(String name, LocalDate to) {
+        record Ended(String name, LocalDate to, String fixed) {
         }
         List<Ended> ended = new ArrayList<>();
         try (Connection c = Database.read(ctx, sheet)) {
             LocalDate today = SheetController.today(c, sheet);
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
+                    "SELECT name, to_date, CASE WHEN closed THEN pools_fixed END FROM period WHERE sheet_id = ? "
+                            + "AND (to_date <= ? OR (closed AND pools_fixed IS NOT NULL)) ORDER BY from_date, id")) {
                 ps.setString(1, sheet);
                 ps.setDate(2, java.sql.Date.valueOf(today));
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        ended.add(new Ended(rs.getString(1), rs.getDate(2).toLocalDate()));
+                        ended.add(new Ended(rs.getString(1), rs.getDate(2).toLocalDate(), rs.getString(3)));
                     }
                 }
             }
         }
         List<Stood> out = new ArrayList<>();
         for (Ended e : ended) {
+            if (e.fixed() != null) {
+                try {
+                    out.add(JSON.readValue(e.fixed(), Stood.class));
+                } catch (JsonProcessingException ex) {
+                    throw new SQLException("a period's fixed pools could not be read", ex);
+                }
+                continue;
+            }
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
                     AsOfView.rewind(c, sheet, e.to());
-                    BigDecimal pot = SettingsController.pot(c, sheet);
-                    out.add(new Stood(e.name(), e.to().toString(), pools(c, sheet), CrewController.crews(c, sheet),
-                            pot == null ? "" : ClaimController.money(pot), ids(c,
-                                    "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL ORDER BY id",
-                                    sheet, null),
-                            ids(c, "SELECT DISTINCT h.person_id FROM person_hold h JOIN person p ON p.id = h.person_id "
-                                    + "WHERE p.sheet_id = ? AND h.from_date <= ? AND (h.to_date IS NULL OR ? <= h.to_date) "
-                                    + "ORDER BY h.person_id", sheet, e.to())));
+                    out.add(stood(c, sheet, e.name(), e.to(), e.to()));
                 } finally {
                     c.rollback();
                     c.setAutoCommit(true);
@@ -116,6 +126,29 @@ public final class PoolController {
             }
         }
         ctx.json(out);
+    }
+
+    /** The pools as they stand now on the connection, worked out on {@code day}, for the period. */
+    private static Stood stood(Connection c, String sheet, String period, LocalDate to, LocalDate day) throws SQLException {
+        BigDecimal pot = SettingsController.pot(c, sheet);
+        return new Stood(period, to.toString(), day.toString(), pools(c, sheet), CrewController.crews(c, sheet),
+                pot == null ? "" : ClaimController.money(pot),
+                ids(c, "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL ORDER BY id", sheet, null),
+                ids(c, "SELECT DISTINCT h.person_id FROM person_hold h JOIN person p ON p.id = h.person_id "
+                        + "WHERE p.sheet_id = ? AND h.from_date <= ? AND (h.to_date IS NULL OR ? <= h.to_date) "
+                        + "ORDER BY h.person_id", sheet, day));
+    }
+
+    /**
+     * The pools as they stand at this moment (the sheet's today as the day), as JSON, for a period being
+     * closed (within its transaction): stored on the period, they fix every member's cut for it.
+     */
+    static String fixed(Connection c, String sheet, String period, LocalDate to) throws SQLException {
+        try {
+            return JSON.writeValueAsString(stood(c, sheet, period, to, SheetController.today(c, sheet)));
+        } catch (JsonProcessingException e) {
+            throw new SQLException("the pools could not be fixed", e);
+        }
     }
 
     /** The ids a query on the sheet (and, when given, a day bound twice) returns. */

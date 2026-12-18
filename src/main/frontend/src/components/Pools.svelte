@@ -13,12 +13,14 @@
   // the sheet's pot ('' for none), shared out as cuts among the members of each balanced pool that is
   // a member of none; a pool that is a member of another shares out its cut in the pool above. `crews` is
   // the sheet's crews: each is shown as a pool too, after the pools, its lead and members at equal shares.
+  // `periods` is the sheet's periods: closing or reopening one fixes its cuts or makes them live again.
   let {
     sheetId,
     loaded,
     people,
     pot = '',
     crews = [],
+    periods = [],
     pools = $bindable([]),
   }: {
     sheetId: string;
@@ -26,6 +28,7 @@
     people: { id: number; name: string; retiredFrom: string | null; holds: { from: string; to: string | null }[] }[];
     pot?: string;
     crews?: { id: number; name: string; leadId: number | null; lead: string | null; members: { personId: number; name: string }[] }[];
+    periods?: { id: number; closed: boolean; soft: boolean }[];
     pools?: Pool[];
   } = $props();
 
@@ -54,12 +57,15 @@
   const shown = $derived([...pools, ...crewPools(crews)]);
   const allCuts = $derived(poolCuts(shown, retired, pot, held, viewToday()));
 
-  // The pools as they stood at the end of each period whose to-date is on or before the screen's day
-  // (from the server, which rewinds the sheet to each to-date): the pools and crews then, the pot, the
-  // retired people and the people held on that day.
+  // The pools as they stood for each period (from the server): for a closed or soft-closed period, as
+  // they stood at the moment it was closed (its cuts fixed then); for any other whose to-date is on or
+  // before the screen's day, at the end of the period (the server rewinds the sheet to the to-date).
+  // The pools and crews then, the pot, the retired people and the people held on `day`, the day the
+  // cuts are worked out on (the to-date, or the sheet's today when the period was closed).
   type Stood = {
     period: string;
     to: string;
+    day: string;
     pools: Pool[];
     crews: { id: number; name: string; leadId: number | null; lead: string | null; members: { personId: number; name: string }[] }[];
     pot: string;
@@ -68,18 +74,19 @@
   };
   let history = $state<Stood[]>([]);
 
-  // Each ended period's cuts, worked out as the screen works out the cuts now, with the to-date as the day.
+  // Each period's cuts, worked out as the screen works out the cuts now, on the period's day.
   const pastCuts = $derived(
     history.map((h) => ({
       period: h.period,
-      cuts: poolCuts([...h.pools, ...crewPools(h.crews)], new Set(h.retired), h.pot, new Set(h.held), h.to),
+      cuts: poolCuts([...h.pools, ...crewPools(h.crews)], new Set(h.retired), h.pot, new Set(h.held), h.day),
     })),
   );
 
   // Re-read whenever the sheet is loaded or what is shown here changes (a change made on a period's
-  // to-date counts toward it).
+  // to-date counts toward it), a period closing or reopening included.
   const historyKey = $derived(
-    JSON.stringify([loaded, viewToday(), pot, pools, crews, people.map((p) => [p.id, p.retiredFrom, p.holds])]),
+    JSON.stringify([loaded, viewToday(), pot, pools, crews, people.map((p) => [p.id, p.retiredFrom, p.holds]),
+      periods.map((p) => [p.id, p.closed, p.soft])]),
   );
   $effect(() => {
     const path = `${base}/history`;

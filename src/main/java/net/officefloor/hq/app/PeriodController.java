@@ -41,6 +41,10 @@ import java.util.Map;
  * <p>A closed period can be reopened, by a steward only (anyone else is refused, 403): its
  * due-total and its people's figures, carried figures included, are live again, and PERIOD_REOPENED is written.
  *
+ * <p>Closing (or soft-closing) a period also fixes every pool member's cut for it as it stood at that
+ * moment ({@link PoolController#fixed}): the screen's cut for the period shows that figure from then on,
+ * even when the period was closed after its to-date. Reopening makes the cuts live again.
+ *
  * <p>A period can instead be soft-closed: its figures are fixed as a close fixes them (writing
  * PERIOD_SOFT_CLOSED), but claims due by a date inside it can still be added, edited, opened, settled and
  * voided; a claim added meanwhile is a late entry (LATE_ENTRY after its CLAIM_ADDED). A soft-closed
@@ -509,11 +513,12 @@ public final class PeriodController {
             total = total.add(due);
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ? AND sheet_id = ? AND (closed = FALSE OR soft = TRUE)")) {
+                "UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, pools_fixed = ? WHERE id = ? AND sheet_id = ? AND (closed = FALSE OR soft = TRUE)")) {
             ps.setBoolean(1, soft);
             ps.setBigDecimal(2, total);
-            ps.setLong(3, current.id());
-            ps.setString(4, sheet);
+            ps.setString(3, PoolController.fixed(c, sheet, current.name(), LocalDate.parse(current.to())));
+            ps.setLong(4, current.id());
+            ps.setString(5, sheet);
             if (ps.executeUpdate() == 0) {
                 throw new ConflictResponse("the period is already closed");
             }
@@ -600,7 +605,7 @@ public final class PeriodController {
                 throw new HttpResponseException(HttpStatus.LOCKED.getCode(), "the period is locked");
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE AND NOT locked")) {
+                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, pools_fixed = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE AND NOT locked")) {
                 ps.setLong(1, periodId);
                 ps.setString(2, sheet);
                 if (ps.executeUpdate() == 0) {
