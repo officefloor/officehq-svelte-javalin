@@ -86,7 +86,7 @@ public final class SettingsController {
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern MONTH = Pattern.compile("\\d{1,2}");
     /** The actions of the permission matrix ({@code perm-<action>}), and those the standing rule keeps to stewards. */
-    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
     private static final Set<String> STEWARD_ONLY = Set.of("reassign", "reopen");
 
     private SettingsController() {

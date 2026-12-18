@@ -66,6 +66,8 @@ public final class SheetController {
         // A SNAPSHOT line per person (when the day changes), then the auto closes' lines, then the rollup lines when figures move with the date.
         Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, id);
+            // The permission matrix's today entry, else the standing rule (anyone but a viewer).
+            SettingsController.refuseUnlessAllowed(c, id, user, "today");
             boolean changed = !today.equals(today(c, id));
             // A change of today first snapshots each person's due-total on the day being left, in list order.
             java.util.List<String> lines = new java.util.ArrayList<>();

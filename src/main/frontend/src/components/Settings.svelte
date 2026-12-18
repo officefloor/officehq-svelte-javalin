@@ -46,8 +46,8 @@
   // restricted user lists only their own person and the people of its crews.
   const ASSIGNABLE = [...ROLES, 'viewer', 'restricted'];
   // The permission matrix: for each action, the roles that may take it ('' keeps the standing rule).
-  const ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
-  const STANDING: Record<string, string> = { open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward' };
+  const ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
+  const STANDING: Record<string, string> = { open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward', today: 'clerk,steward' };
   const GRADES = ['A', 'B', 'C'];
   const LIMIT = /^\d{1,12}(\.\d{1,2})?$/;
   const DAYS = /^\d{1,5}$/;
