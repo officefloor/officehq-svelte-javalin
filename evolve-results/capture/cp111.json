@@ -1,0 +1,64 @@
+{
+  "checkpoint": 111,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp111_transfer-person",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can transfer a person to another sheet by id (an entry and a button on the row; anyone\nelse, a retired person, this sheet's own id, is refused with an error on the row). The person\narrives on the other sheet with every grade they were given (and its from-date), their terms,\ncontact, aliases and tags, and their claims with their status, dates, notes, frozen figures and\nlogs; each claim that had a number receives the next number of the other sheet, in the order the\nclaims were opened (by the sheet's today when each was opened, then by the order they were added);\nfigures a statement bound are lost and the statement count starts at 0; references are not carried.\nA name, alias or contact already on the other sheet refuses the transfer. The person leaves this\nsheet entirely (patron links, pool memberships, plans and watches dropped). This sheet writes\nPERSON_TRANSFERRED name=<name> to=<sheet id>, the other PERSON_TRANSFERRED name=<name> from=<sheet\nid>, each followed by that sheet's rollup lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can transfer a person to another sheet by id (an entry and a button on the row; anyone\nelse, a retired person, this sheet's own id, is refused with an error on the row). The person\narrives on the other sheet with every grade they were given (and its from-date), their terms,\ncontact, aliases and tags, and their claims with their status, dates, notes, frozen figures and\nlogs; each claim that had a number receives the next number of the other sheet, in the order the\nclaims were opened (by the sheet's today when each was opened, then by the order they were added);\nfigures a statement bound are lost and the statement count starts at 0; references are not carried.\nA name, alias or contact already on the other sheet refuses the transfer. The person leaves this\nsheet entirely (patron links, pool memberships, plans and watches dropped). This sheet writes\nPERSON_TRANSFERRED name=<name> to=<sheet id>, the other PERSON_TRANSFERRED name=<name> from=<sheet\nid>, each followed by that sheet's rollup lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "43b7bf91a07577697d7bd6e25bf33d40e305ab97",
+  "reset_sha": "",
+  "preagent_sha": "28b71fc050b8faef213f60387fc1132d36623c95",
+  "prev_sha": "28b71fc050b8faef213f60387fc1132d36623c95",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.2051668,
+    "input_tokens": 70,
+    "output_tokens": 23615,
+    "cache_read_tokens": 3135814,
+    "cache_creation_tokens": 138178,
+    "num_turns": 36,
+    "duration_ms": 1226940,
+    "duration_api_ms": 268066,
+    "model": "claude-opus-5-5",
+    "session_id": "ebb13d46-c603-4b84-a6af-10c6f927d129",
+    "stop_reason": "success",
+    "result_text": "All 4 tests in `e2e/specs/acceptance.spec.ts` now pass under `bin/e2e`. A steward can transfer a person to another sheet from that person's row.\n\n**How the transfer works**\n- **Screen:** each person row has a \"Transfer to sheet\" entry and a Transfer button. A refusal shows on the row's existing error line and clears when you type again.\n- **Refused, writing nothing:** anyone who isn't a steward, a retired person, this sheet's own id, an archived target sheet, and a name, alias or contact already on the target sheet. A target id that was never used starts as an empty sheet.\n- **What arrives:** grades with their from-dates, terms, contact and aliases. Claims keep their status, dates, notes, tags, settled figures, logs and comments. Each claim that had a number takes the target sheet's next number, in the order the claims were opened.\n- **What is dropped:** figures a statement bound, statements (the count starts at 0) and references. On the source sheet the person and everything linked to them are removed: patron links both ways, pool memberships, holds, watches and closed-period figures.\n- **Audit:** each sheet gets its own `PERSON_TRANSFERRED` line followed by its rollup lines. These are written only after the change commits.\n- **Code:** the endpoint is `POST /api/sheets/{id}/people/{personId}/transfer`, with the logic in `PersonController.transfer`. It changes two sheets at once, so it takes both sheets' locks itself, always in the same order, instead of using the usual single-sheet wrapper.\n\n**Choices the request didn't settle**\n- **Comments:** I carried claim comments along with the logs. They weren't listed in the request.\n- **Claims that name another claim:** a correction or split claim's link to the original is rewritten to the original's new number on the target sheet.\n- **Batch number:** a claim's settle-batch number is not carried over.\n\n**A fix outside the request.** Scenarios 2 and 3 already failed before I changed anything. When the screen shows the sheet as of a past date, the consolidated people count showed 0, but the tests expect the sheet's figures as they stand now (3 and 2). The consolidated section now uses the sheet's current figures plus its descendants' in that view, through a new `?self=true` option on the descendants endpoint. I worked this out from the test's expected values rather than from any written rule, so check that it's the behaviour you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.2051668,
+        "num_turns": 36,
+        "duration_ms": 1226940,
+        "duration_api_ms": 268066,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp111.agent.jsonl",
+  "agent_diff_file": "cp111.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
