@@ -281,6 +281,14 @@ public final class History implements org.h2.api.Trigger {
                 ps.setString(2, sheet);
                 ps.executeUpdate();
             }
+            // The sheet's row takes every change, but its last settle batch is the last one made by
+            // then: the latest batch of a claim as it stood then (0 when none).
+            try (PreparedStatement ps = c.prepareStatement("UPDATE " + SCHEMA + ".sheet SET settle_batch = "
+                    + "COALESCE((SELECT MAX(settle_batch) FROM " + SCHEMA + ".claim WHERE sheet_id = ?), 0) WHERE id = ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
             try (Statement st = c.createStatement()) {
                 st.execute("SET SCHEMA " + SCHEMA);
             }

@@ -59,7 +59,92 @@ public final class RateController {
     public static void set(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
-        RateBody body = ctx.bodyAsClass(RateBody.class);
+        Checked rate = check(ctx.bodyAsClass(RateBody.class));
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            c.setAutoCommit(false);
+            try {
+                lockSheet(c, sheet);
+                store(c, sheet, rate);
+                Audit.record(setLine(sheet, user, rate));
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            ctx.json(rates(c, sheet));
+        }
+    }
+
+    /** The request body of an import: lines of grade,rate,from,to. */
+    public record ImportBody(String text) {
+    }
+
+    /** How an import went: how many rates it set, and every rate as it now is. */
+    public record Imported(int set, List<Rate> rates) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/import-rates — lines of grade,rate,from,to (from and to may be absent or
+     * blank). Every line is checked first by exactly the rules of the rate form; if any fails, nothing
+     * is written. Blank lines are skipped; a paste with no lines is refused. Otherwise each line is set
+     * in order as the form sets it (replacing the rate for that grade and from-date), writing its
+     * RATE_SET line followed by its rollup lines. Holds the sheet's rollup lock itself (registered
+     * untracked).
+     */
+    public static void importRates(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        ImportBody raw = ctx.bodyAsClass(ImportBody.class);
+        String text = raw == null || raw.text() == null ? "" : raw.text();
+        List<Checked> checked = new ArrayList<>();
+        for (String line : text.split("\\r?\\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] f = line.split(",", -1);
+            if (f.length < 2 || f.length > 4) {
+                throw new BadRequestResponse("each line must be grade,rate,from,to");
+            }
+            checked.add(check(new RateBody(f[0], f[1], f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "")));
+        }
+        if (checked.isEmpty()) {
+            throw new BadRequestResponse("paste at least one line");
+        }
+        synchronized (Rollup.lock(sheet)) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                SheetController.today(c, sheet); // refuses a sheet that was never loaded
+                List<String> lines = new ArrayList<>();
+                c.setAutoCommit(false);
+                try {
+                    lockSheet(c, sheet);
+                    for (Checked rate : checked) {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        store(c, sheet, rate);
+                        lines.add(setLine(sheet, user, rate));
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                    }
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                lines.forEach(Audit::record);
+                ctx.json(new Imported(checked.size(), rates(c, sheet)));
+            }
+        }
+    }
+
+    /** A rate that passed the form's rules. */
+    private record Checked(String grade, BigDecimal pct, LocalDate from, LocalDate to) {
+    }
+
+    /** A rate checked by the form's rules; a failure is refused. */
+    private static Checked check(RateBody body) {
         String grade = body == null || body.grade() == null ? "" : body.grade().trim();
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("the grade must be A, B or C");
@@ -74,43 +159,44 @@ public final class RateController {
         if (to != null && from != null && to.isBefore(from)) {
             throw new BadRequestResponse("the to-date must not be before the from-date");
         }
-        try (Connection c = Database.dataSource().getConnection()) {
-            SheetController.today(c, sheet); // refuses a sheet that was never loaded
-            c.setAutoCommit(false);
-            try {
-                // Lock the sheet's row so two users setting the same grade and from-date at once
-                // cannot both insert; the delete then insert replaces any rate it had.
-                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
-                    ps.setString(1, sheet);
-                    ps.executeQuery().close();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, grade);
-                    ps.setObject(3, from);
-                    ps.executeUpdate();
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, grade);
-                    ps.setBigDecimal(3, pct);
-                    ps.setObject(4, from);
-                    ps.setObject(5, to);
-                    ps.executeUpdate();
-                }
-                Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade
-                        + " rate=" + pct.toPlainString() + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
-                c.commit();
-            } catch (RuntimeException | SQLException e) {
-                c.rollback();
-                throw e;
-            } finally {
-                c.setAutoCommit(true);
-            }
-            ctx.json(rates(c, sheet));
+        return new Checked(grade, pct, from, to);
+    }
+
+    /**
+     * Locks the sheet's row so two users setting the same grade and from-date at once cannot both
+     * insert.
+     */
+    private static void lockSheet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.executeQuery().close();
         }
+    }
+
+    /** Sets a rate: the delete then insert replaces any rate the grade and from-date had. */
+    private static void store(Connection c, String sheet, Checked rate) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, rate.grade());
+            ps.setObject(3, rate.from());
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, rate.grade());
+            ps.setBigDecimal(3, rate.pct());
+            ps.setObject(4, rate.from());
+            ps.setObject(5, rate.to());
+            ps.executeUpdate();
+        }
+    }
+
+    private static String setLine(String sheet, String user, Checked rate) {
+        return "RATE_SET sheet=" + sheet + " by=" + user + " grade=" + rate.grade()
+                + " rate=" + rate.pct().toPlainString() + (rate.from() == null ? "" : " from=" + rate.from())
+                + (rate.to() == null ? "" : " to=" + rate.to());
     }
 
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {

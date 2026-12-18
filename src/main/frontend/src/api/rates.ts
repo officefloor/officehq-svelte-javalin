@@ -40,6 +40,17 @@ export function setRate(sheet: string, grade: Grade, pct: string, from: string |
   return postJson<Rate[]>(base(sheet), { grade, pct, from, to });
 }
 
+/** How a rate import went: how many rates it set, and every rate as it now is. */
+export interface ImportedRates {
+  set: number;
+  rates: Rates;
+}
+
+/** Set rates from pasted lines of grade,rate,from,to, each as the form would; all or nothing. */
+export function importRates(sheet: string, text: string): Promise<ImportedRates> {
+  return postJson<ImportedRates>(`/api/sheets/${encodeURIComponent(sheet)}/import-rates`, { text });
+}
+
 /** The grade's rate percent in force on a date: the one with the latest from-date on or before it,
  *  a rate with no from-date applying from the beginning of time; undefined when none applies, or
  *  when that rate's to-date is before the date. The sheet's own rates are looked at first; when none

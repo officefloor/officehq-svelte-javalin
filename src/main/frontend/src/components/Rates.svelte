@@ -2,7 +2,7 @@
   import { session } from '../state/session.svelte';
   import { GRADES, type Grade, type Person } from '../api/people';
   import { money } from '../api/claims';
-  import { DATE, PCT, rateOn, ratePreviewCents, setRate, type Late, type Rates } from '../api/rates';
+  import { DATE, PCT, importRates, rateOn, ratePreviewCents, setRate, type Late, type Rates } from '../api/rates';
   import { floor } from '../state/floor.svelte';
 
   let { rates, people, late, onchange }: {
@@ -78,6 +78,35 @@
       saving = false;
     }
   }
+
+  // The import: lines of grade,rate,from,to, all set or none.
+  let importText = $state('');
+  /** How many rates the last import set; cleared while the next one runs. */
+  let importSet = $state<number | null>(null);
+  let importError = $state('');
+  let importing = $state(false);
+
+  async function submitImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return;
+    importSet = null;
+    importError = '';
+    if (!importText.trim()) {
+      importError = 'Paste at least one line of grade,rate,from,to.';
+      return;
+    }
+    importing = true;
+    try {
+      const result = await importRates(session.sheet, importText);
+      onchange(result.rates);
+      importText = '';
+      importSet = result.set;
+    } catch {
+      importError = 'Could not import the rates; every line must be grade,rate,from,to as the rate form takes them. Nothing was set.';
+    } finally {
+      importing = false;
+    }
+  }
 </script>
 
 <section data-testid="rates">
@@ -119,6 +148,16 @@
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="import-rates-form" onsubmit={submitImport} oninput={() => (importError = '')}>
+    <label>
+      Import rates (one per line: grade,rate,from,to)
+      <textarea data-testid="import-rates" rows="4" bind:value={importText}></textarea>
+    </label>
+    <button type="submit" data-testid="import-rates-submit" disabled={importing}>Import rates</button>
+    {#if importSet !== null}<p>Set <span data-testid="import-rates-set">{importSet}</span> rates</p>{/if}
+    {#if importError}<p data-testid="import-rates-error" role="alert">{importError}</p>{/if}
   </form>
 
   <form data-testid="rate-preview-form" onsubmit={runPreview} oninput={clearPreview}>
