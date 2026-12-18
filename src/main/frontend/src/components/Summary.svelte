@@ -1,6 +1,6 @@
 <script lang="ts" module>
   // Every claim status, in the order the summary and the header list them.
-  export const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+  export const statuses = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 </script>
 
 <script lang="ts">

@@ -78,6 +78,12 @@ import java.util.regex.Pattern;
  * claim counts as open in every total (late charge, overdue, hold) but is not bound by a statement:
  * it shows and totals its live figure.
  *
+ * <p>Review threshold: a claim whose due (as the note threshold judges it) is above the sheet's review
+ * threshold in force on its date goes to REVIEW when opened instead of OPEN (CLAIM_REVIEW, no number yet),
+ * recording who opened it. A steward's review makes it OPEN (CLAIM_REVIEWED, then CLAIM_OPENED with its
+ * number); anyone else is refused (403). A REVIEW claim counts in no total, cannot be edited, settled or
+ * split, and can be voided. Bulk open counts a claim that went to REVIEW as opened.
+ *
  * <p>Proofs: a claim has a proofs count, raised by one at a time ({@link #addProof}). A claim whose due
  * is above the sheet's proof threshold in force on its date cannot be settled or approved while its
  * proofs count is 0 — refused (422) before the clerk limit is considered, so it never goes to PENDING.
@@ -748,8 +754,9 @@ public final class ClaimController {
         SETTLE(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"), // or PENDING (CLAIM_PENDING) above the clerk limit
         APPROVE(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
         REJECT(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
+        REVIEW(List.of("REVIEW"), "OPEN", "CLAIM_REVIEWED"), // a steward clears a claim held for review: CLAIM_REVIEWED then CLAIM_OPENED
         RESETTLE(List.of("SETTLED"), "SETTLED", "CLAIM_RESETTLED"), // a steward re-freezes a settled claim
-        VOID(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"), // SETTLED: a steward, within 7 days of settling
+        VOID(List.of("DRAFT", "OPEN", "PENDING", "REVIEW", "SETTLED"), "VOID", "CLAIM_VOIDED"), // SETTLED: a steward, within 7 days of settling
         DELETE(List.of("DRAFT"), "DELETED", "CLAIM_DELETED"), // a deleted claim counts nowhere
         RESTORE(List.of("DELETED"), "DRAFT", "CLAIM_RESTORED"); // only on the sheet-today it was deleted
 
@@ -1039,8 +1046,12 @@ public final class ClaimController {
             if (t == Transition.OPEN || t == Transition.SETTLE || t == Transition.VOID) {
                 SettingsController.refuseUnlessAllowed(c, sheet, user, t.name().toLowerCase(java.util.Locale.ROOT));
             }
+            boolean steward = SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user));
+            if (t == Transition.REVIEW && !steward) {
+                throw new ForbiddenResponse("only a steward can review a claim");
+            }
             // A period's cap: the person may have at most so many OPEN or PENDING claims in it.
-            if (t == Transition.OPEN) {
+            if (t == Transition.OPEN || t == Transition.REVIEW) {
                 PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
             }
             // Note threshold: a claim whose due is above the threshold in force on its date cannot be opened with an empty note.
@@ -1069,7 +1080,6 @@ public final class ClaimController {
             if (t == Transition.SETTLE && user.equals(editedBy)) {
                 throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
             }
-            boolean steward = SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user));
             if ((t == Transition.APPROVE || t == Transition.REJECT) && !steward) {
                 throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
             }
@@ -1114,8 +1124,24 @@ public final class ClaimController {
             if (t == Transition.APPROVE && user.equals(editedBy)) {
                 throw new ForbiddenResponse("the user who last edited a claim cannot approve it");
             }
+            // Review threshold: a claim whose due is above the threshold in force on its date goes to
+            // REVIEW when opened, unnumbered, for a steward to review (which opens it).
+            boolean toReview = false;
+            if (t == Transition.OPEN) {
+                LocalDate date = LocalDate.parse(current.date());
+                BigDecimal threshold = SettingsController.reviewThresholds(c, sheet).moneyOn(date);
+                if (threshold != null && !boundNa(current)) {
+                    RoundingMode reviewMode = Rounding.of(c, sheet).mode(roundOn);
+                    BigDecimal liveDue = Late.of(c, sheet).live(current.status(), PersonController.gradeOn(c, current.personId(), date), date, LocalDate.parse(current.dueBy()),
+                            new BigDecimal(current.amount()),
+                            boundFigure(current) != null ? boundFigure(current) : due(new BigDecimal(current.amount()), pct, reviewMode),
+                            SettingsController.floors(c, sheet).moneyOn(date), reviewMode);
+                    toReview = liveDue != null && liveDue.compareTo(threshold) > 0;
+                }
+            }
             // Opening takes the sheet's next number; voiding and settling keep it (never reused).
-            String number = t == Transition.OPEN ? nextNumber(c, sheet, LocalDate.parse(current.dueBy())) : current.number();
+            String number = toReview ? null
+                    : t == Transition.OPEN || t == Transition.REVIEW ? nextNumber(c, sheet, LocalDate.parse(current.dueBy())) : current.number();
             String openedBy = t == Transition.OPEN ? user : current.openedBy(); // voiding keeps who opened it
             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
             // A claim bound by a statement freezes the figure it was bound to, the one it shows.
@@ -1148,8 +1174,8 @@ public final class ClaimController {
             }
             // Clerk limit: a clerk's settle of a claim whose due is above it (no due is within any)
             // sends it to PENDING, for a steward to approve or reject; nothing is frozen yet.
-            String to = t.to;
-            String event = t.event;
+            String to = toReview ? "REVIEW" : t.to;
+            String event = toReview ? "CLAIM_REVIEW" : t.event;
             if (t == Transition.SETTLE && frozen != null && !steward) {
                 BigDecimal limit = SettingsController.clerkLimit(c, sheet);
                 if (limit != null && frozen.compareTo(limit) > 0) {
@@ -1171,7 +1197,11 @@ public final class ClaimController {
                     throw new ConflictResponse("the claim's status changed meanwhile");
                 }
             }
-            String line = withNumber(Audit.change(event, sheet, user,
+            // Reviewing writes CLAIM_REVIEWED (no number yet), then CLAIM_OPENED with the number it now has.
+            String reviewed = t == Transition.REVIEW
+                    ? Audit.change(event, sheet, user, "person=" + person, "amount=" + current.amount(), "date=" + current.date())
+                    : null;
+            String line = withNumber(Audit.change(t == Transition.REVIEW ? "CLAIM_OPENED" : event, sheet, user,
                     "person=" + person, "amount=" + current.amount(), "date=" + current.date()), number);
             if (freezes && "SETTLED".equals(to)) {
                 line += " due=" + (frozen == null ? "n/a" : frozen.toPlainString());
@@ -1219,6 +1249,9 @@ public final class ClaimController {
             Claim changed = withLog(c, sheet, new Claim(claimId, current.personId(), current.amount(), current.date(), current.note(), to, number,
                     money(frozen), openedBy, current.stated(), current.statedDue(), current.corrects(), current.listOrder(), current.dueBy()));
             List<String> lines = new ArrayList<>();
+            if (reviewed != null) {
+                lines.add(reviewed);
+            }
             lines.add(line);
             // Settled, approved or re-settled: each user watching the person is notified, in watch order.
             if ("SETTLED".equals(to)) {

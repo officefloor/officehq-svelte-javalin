@@ -2,7 +2,7 @@
   import { cents, dueCents } from '../money';
   import { gradeOn, rateOn, type DatedGrade, type Rate } from './Rates.svelte';
 
-  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED'; // DELETED: a deleted draft, counted nowhere
+  export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW'; // REVIEW: opened above the review threshold, awaiting a steward's review; counted nowhere // DELETED: a deleted draft, counted nowhere
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
     number: string | null; // given when opened ("7", or "P2-1"/"X-1" while period numbering is on); none for a draft
     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
@@ -382,9 +382,9 @@
     }
   }
 
-  type Action = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle' | 'delete' | 'restore';
+  type Action = 'open' | 'review' | 'settle' | 'approve' | 'reject' | 'void' | 'resettle' | 'delete' | 'restore';
   const DONE: Record<Action, string> = {
-    open: 'opened', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided', resettle: 're-settled', delete: 'deleted', restore: 'restored',
+    open: 'opened', review: 'reviewed', settle: 'settled', approve: 'approved', reject: 'rejected', void: 'voided', resettle: 're-settled', delete: 'deleted', restore: 'restored',
   };
 
   async function changeStatus(claim: Claim, action: Action): Promise<void> {
@@ -418,6 +418,8 @@
             ? 'You opened this claim, so someone else must settle it.'
             : e instanceof HttpError && e.status === 403 && claim.openedBy === session.user && action === 'approve'
             ? 'You opened this claim, so another steward must approve it.'
+            : e instanceof HttpError && e.status === 403 && action === 'review'
+            ? 'Only a steward can review a claim.'
             : e instanceof HttpError && e.status === 403 && action === 'resettle'
             ? 'Only a steward can re-settle a claim.'
             : e instanceof HttpError && e.status === 403 && action === 'void' && claim.status === 'SETTLED'
@@ -934,6 +936,7 @@
       <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
       <button type="button" data-testid="claim-open" onclick={() => changeStatus(claim, 'open')}>Open</button>
       <button type="button" data-testid="claim-settle" onclick={() => changeStatus(claim, 'settle')}>Settle</button>
+      <button type="button" data-testid="claim-review" onclick={() => changeStatus(claim, 'review')}>Review</button>
       <button type="button" data-testid="claim-approve" onclick={() => changeStatus(claim, 'approve')}>Approve</button>
       <input data-testid="claim-reject-reason" aria-label="Reason for rejecting" placeholder="reason"
         bind:value={rejectReasons[claim.id]} oninput={() => delete actionErrors[claim.id]} />

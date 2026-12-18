@@ -35,7 +35,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -50,7 +50,7 @@
   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   // The dated settings, each with a from-date input of its own.
-  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), 'rounding'];
+  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), 'rounding'];
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromInput = $state<Record<string, string>>({});
 
@@ -74,6 +74,9 @@
   let noteThreshold = $state('');
   let noteThresholdInput = $state('');
   let noteThresholdTouched = false;
+  let reviewThreshold = $state('');
+  let reviewThresholdInput = $state('');
+  let reviewThresholdTouched = false;
   let floorInput = $state('');
   let floorTouched = false;
   let termsInput = $state('');
@@ -153,6 +156,9 @@
     noteThreshold = '';
     noteThresholdInput = '';
     noteThresholdTouched = false;
+    reviewThreshold = '';
+    reviewThresholdInput = '';
+    reviewThresholdTouched = false;
     floorTouched = false;
     termsInput = '';
     termsTouched = false;
@@ -232,6 +238,8 @@
           for (const g of GRADES) if (!gradeThresholdTouched[g]) gradeThresholdInput[g] = gradeThreshold[g];
           noteThreshold = s.noteThreshold ?? '';
           if (!noteThresholdTouched) noteThresholdInput = noteThreshold;
+          reviewThreshold = s.reviewThreshold ?? '';
+          if (!reviewThresholdTouched) reviewThresholdInput = reviewThreshold;
           if (!floorTouched) floorInput = s.floor;
           if (!termsTouched) termsInput = String(s.terms);
           gradeTerms = Object.fromEntries(GRADES.map((g) => [g, s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g])]));
@@ -289,6 +297,11 @@
     const noteThresholdValue = noteThresholdInput.trim();
     if (noteThresholdValue !== '' && !LIMIT.test(noteThresholdValue)) {
       settingsError = 'Type the note threshold as a number with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    const reviewThresholdValue = reviewThresholdInput.trim();
+    if (reviewThresholdValue !== '' && !LIMIT.test(reviewThresholdValue)) {
+      settingsError = 'Type the review threshold as a number with up to two decimals, or leave it blank for none.';
       return;
     }
     if (!LIMIT.test(floorValue) && (floorTouched || floorValue !== '')) {
@@ -383,6 +396,7 @@
       if (gradeThresholdTouched[g] || dated(`proof-threshold-${g}`) || v !== (gradeThreshold[g] ?? '')) changes.push({ key: `proof-threshold-${g}`, value: v });
     }
     if (noteThresholdTouched || dated('note-threshold') || noteThresholdValue !== noteThreshold) changes.push({ key: 'note-threshold', value: noteThresholdValue });
+    if (reviewThresholdTouched || dated('review-threshold') || reviewThresholdValue !== reviewThreshold) changes.push({ key: 'review-threshold', value: reviewThresholdValue });
     if (floorValue !== '' && (floorTouched || dated('floor') || floorValue !== floor)) changes.push({ key: 'floor', value: floorValue });
     if (termsValue !== '' && (termsTouched || dated('terms') || Number(termsValue) !== terms)) changes.push({ key: 'terms', value: termsValue });
     for (const g of GRADES) {
@@ -438,6 +452,10 @@
           noteThreshold = saved.value;
           noteThresholdInput = saved.value;
           noteThresholdTouched = false;
+        } else if (saved.key === 'review-threshold') {
+          reviewThreshold = saved.value;
+          reviewThresholdInput = saved.value;
+          reviewThresholdTouched = false;
         } else if (saved.key === 'terms') {
           terms = Number(saved.value);
           termsInput = saved.value;
@@ -666,6 +684,26 @@
     </label>
     <span>Now: <strong data-testid="setting-note-threshold-current">{noteThreshold}</strong>{noteThreshold === '' ? 'none' : ''}</span>
     {@render fromField('note-threshold')}
+    <label>
+      Review threshold
+      <input
+        data-testid="setting-review-threshold"
+        inputmode="decimal"
+        placeholder="blank: none"
+        bind:value={reviewThresholdInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          reviewThresholdTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          reviewThresholdTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-review-threshold-current">{reviewThreshold}</strong>{reviewThreshold === '' ? 'none' : ''}</span>
+    {@render fromField('review-threshold')}
     <label>
       Floor
       <input
