@@ -329,14 +329,16 @@
   // their frozen figures, corrections included) and open (their OPEN and PENDING claims that count, so
   // held, deferred and retired-and-excluded ones are left out); a claim with no figure adds nothing.
   const splitByPerson = $derived.by(() => {
-    const by = new Map<number, { settled: number; open: number }>();
+    const by = new Map<number, { settled: number; open: number; scored: number }>();
     for (const p of people) {
-      const acc = { settled: 0, open: 0 };
+      const acc = { settled: 0, open: 0, scored: 0 }; // scored: the settled figures less corrections
       for (const c of claimsByPerson.get(p.id) ?? []) {
         if (!live(c)) continue;
         const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c)) ?? 0;
-        if (c.status === 'SETTLED') acc.settled += due;
-        else acc.open += due;
+        if (c.status === 'SETTLED') {
+          acc.settled += due;
+          if (c.corrects === null) acc.scored += due;
+        } else acc.open += due;
       }
       by.set(p.id, acc);
     }
@@ -462,11 +464,11 @@
     }
     return by;
   });
-  // Each person's score: their settled figures (the due of their SETTLED claims that count) divided
+  // Each person's score: their settled figures (the due of their SETTLED claims that count and correct nothing) divided
   // by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole
   // number. Done in whole cents: (settled - 50000 x overdue) / 10000.
   function score(personId: number): number {
-    const n = (splitByPerson.get(personId)?.settled ?? 0) - 50000 * (overdueByPerson.get(personId)?.count ?? 0);
+    const n = (splitByPerson.get(personId)?.scored ?? 0) - 50000 * (overdueByPerson.get(personId)?.count ?? 0);
     const size = Math.abs(n);
     let whole = Math.floor(size / 10000);
     const rest = size % 10000;

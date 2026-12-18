@@ -424,7 +424,7 @@ public final class Rollup {
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2); // figures of its overdue open claims
             boolean kept; // a counting claim has a figure
-            BigDecimal settled = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims
+            BigDecimal settled = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims that correct nothing
             int overdueCount; // how many of its claims are overdue
         }
         Map<Long, Acc> people = new LinkedHashMap<>();
@@ -472,7 +472,7 @@ public final class Rollup {
                     if (figure != null) {
                         a.kept = true;
                         a.due = a.due.add(figure);
-                        if ("SETTLED".equals(status)) {
+                        if ("SETTLED".equals(status) && rs.getString(11) == null) { // a correction is left out of the score
                             a.settled = a.settled.add(figure);
                         }
                         // Overdue: open (OPEN or PENDING) and its due-by plus its grade's grace before the sheet's today, as the screen shows.
@@ -506,7 +506,7 @@ public final class Rollup {
     }
 
     /**
-     * A person's score: their settled figures divided by 100, minus 5 for every overdue claim, rounded
+     * A person's score: their settled figures (corrections left out) divided by 100, minus 5 for every overdue claim, rounded
      * half to even to a whole number.
      */
     static int score(BigDecimal settled, int overdueCount) {
