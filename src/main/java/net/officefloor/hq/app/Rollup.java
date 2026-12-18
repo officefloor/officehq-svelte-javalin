@@ -34,7 +34,7 @@ public final class Rollup {
     }
 
     /** A person's figures: claimed (two decimals) and due-total (two decimals or n/a). */
-    private record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
     }
 
     /** The sheet's figures: each person's by id in the order added, and the sheet's totals. */

@@ -156,6 +156,11 @@ public final class SheetController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
+                // Before the change takes effect, each person's due-total on the day being left is
+                // written, in list order, ahead of any period closes and the change's rollup lines.
+                if (!today.equals(today(c, id))) {
+                    snapshot(c, id, user);
+                }
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                     ps.setDate(1, Date.valueOf(today));
                     ps.setString(2, id);
@@ -176,6 +181,13 @@ public final class SheetController {
             }
             ctx.json(sheet(c, id, today));
         }
+    }
+
+    /** Writes a SNAPSHOT line per person, in list order, with the due-total as it stands now. */
+    private static void snapshot(Connection c, String id, String user) throws SQLException {
+        Rollup.Snapshot now = Rollup.snapshot(c, id);
+        now.people().values().forEach(f -> Audit.record("SNAPSHOT sheet=" + id + " by=" + user
+                + " name=" + f.name() + " due-total=" + f.dueTotal()));
     }
 
     /** The request body of {@link #setToday(Context)}. */
