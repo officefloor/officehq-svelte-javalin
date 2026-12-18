@@ -211,12 +211,21 @@
   /** The person whose last row action (a statement) was refused, and why. */
   let rowError = $state<{ id: number; message: string } | null>(null);
 
+  /** Each person's statement date being typed (blank: the statement is taken now), by person id. */
+  let statementAsOfs = $state<Record<number, string>>({});
+
   async function statement(p: Person): Promise<void> {
     rowError = null;
     patronError = null;
+    const asOf = (statementAsOfs[p.id] ?? '').trim();
+    if (asOf !== '' && asOf > session.today) {
+      rowError = { id: p.id, message: 'A statement cannot be taken as of a date after today.' };
+      return;
+    }
     try {
-      const saved = await takeStatement(sheet, p.id);
+      const saved = await takeStatement(sheet, p.id, asOf);
       people = people.map((x) => (x.id === saved.id ? saved : x));
+      statementAsOfs[p.id] = '';
     } catch {
       rowError = { id: p.id, message: 'Could not take a statement for this person.' };
     }
@@ -628,6 +637,11 @@
           <button type="button" data-testid="person-watch" onclick={() => toggleWatch(p)}>{watched(p) ? 'Unwatch' : 'Watch'}</button>
           <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
+          <label>
+            Statement as of
+            <input type="date" data-testid="person-statement-asof" bind:value={statementAsOfs[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
           <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
           <label>

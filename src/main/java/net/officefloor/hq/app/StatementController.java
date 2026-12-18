@@ -1,5 +1,6 @@
 package net.officefloor.hq.app;
 
+import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.ForbiddenResponse;
@@ -33,15 +34,45 @@ public final class StatementController {
         static final Summary NONE = new Summary(0, null, null);
     }
 
-    /** POST /api/sheets/{id}/people/{personId}/statement — take a statement; answers the person. */
+    /** A statement's optional date: blank takes it now; else a date on or before the sheet's today. */
+    public record StatementBody(String asOf) {
+    }
+
+    /**
+     * A statement's figures: each counting claim's bound figure by claim id (null: n/a), how many
+     * counted, and the due-total (null: n/a).
+     */
+    private record Taken(Map<Long, BigDecimal> bound, int count, BigDecimal dueTotal) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/statement — take a statement; answers the person. With a
+     * date ({@code asOf}), the statement is taken as the sheet stood at the end of that date (see
+     * {@link History#asOf}): its claims that counted then are bound to their figures then, every other
+     * claim of theirs is unbound, and the statement's date is that date. A date after the sheet's today
+     * is refused (400), as is a person the sheet did not have then (409).
+     */
     public static void take(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        StatementBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(StatementBody.class);
+        String raw = body == null || body.asOf() == null ? "" : body.asOf().trim();
+        LocalDate asOf = null;
+        if (!raw.isEmpty()) {
+            try {
+                asOf = LocalDate.parse(raw);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BadRequestResponse("the statement date is not a date");
+            }
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
                 LocalDate today = SheetController.today(c, sheet);
+                if (asOf != null && asOf.isAfter(today)) {
+                    throw new BadRequestResponse("a statement may not be taken as of a date after the sheet's today");
+                }
                 // Lock the person's row, so two statements of the same person follow one another.
                 String name;
                 try (PreparedStatement ps = c.prepareStatement(
@@ -55,57 +86,53 @@ public final class StatementController {
                         name = rs.getString(1);
                     }
                 }
-                List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
-                List<PersonController.Hold> holds = PersonController.holdsByPerson(c, sheet)
-                        .getOrDefault(personId, List.of());
-                boolean retired = PersonController.retiredOn(c, sheet, today).contains(personId);
-                Map<String, List<Rate>> rates = ratesByGrade(c, sheet);
-                SettingsController.Dated floor = SettingsController.floor(c, sheet);
-                Late late = late(c, sheet);
-                long total = 0; // in cents
-                boolean kept = false;
-                int count = 0;
-                List<ClaimController.Claim> claims = ClaimController.claimsByPerson(c, sheet)
-                        .getOrDefault(personId, List.of());
+                Taken taken;
+                if (asOf == null) {
+                    taken = figures(c, sheet, personId, today);
+                } else {
+                    try (History.AsOf then = History.asOf(sheet, asOf)) {
+                        if (!exists(then.connection(), sheet, personId)) {
+                            throw new ConflictResponse("the person was not on the sheet on that date");
+                        }
+                        taken = figures(then.connection(), sheet, personId, asOf);
+                    }
+                }
+                List<Long> ids = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            ids.add(rs.getLong(1));
+                        }
+                    }
+                }
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
-                    for (ClaimController.Claim claim : claims) {
-                        boolean counts = PersonController.countsLive(claim, holds, retired);
-                        BigDecimal figure = null;
-                        if (counts) {
-                            count++;
-                            figure = figure(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor, late);
-                            if (figure != null) {
-                                kept = true;
-                                // The statement binds the rate figure; its due-total shows the due (late charge, then floor).
-                                total += due(claim, figure, floor, late).movePointRight(2).longValueExact();
-                            }
-                        }
-                        ps.setBoolean(1, counts);
-                        ps.setBigDecimal(2, figure);
-                        ps.setLong(3, claim.id());
+                    for (long id : ids) {
+                        ps.setBoolean(1, taken.bound().containsKey(id));
+                        ps.setBigDecimal(2, taken.bound().get(id));
+                        ps.setLong(3, id);
                         ps.setString(4, sheet);
                         ps.addBatch();
                     }
                     ps.executeBatch();
                 }
-                // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
-                BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
-                        ? null
-                        : BigDecimal.valueOf(SettingsController.capped(total, SettingsController.cap(c, sheet)), 2);
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO statement (sheet_id, person_id, due_total, claim_count, statement_date, taken_by) "
                                 + "VALUES (?, ?, ?, ?, ?, ?)")) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
-                    ps.setBigDecimal(3, dueTotal);
-                    ps.setInt(4, count);
-                    ps.setDate(5, Date.valueOf(today));
+                    ps.setBigDecimal(3, taken.dueTotal());
+                    ps.setInt(4, taken.count());
+                    ps.setDate(5, Date.valueOf(asOf == null ? today : asOf));
                     ps.setString(6, user);
                     ps.executeUpdate();
                 }
                 Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + name
-                        + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + count);
+                        + " due-total=" + (taken.dueTotal() == null ? "n/a" : taken.dueTotal().toPlainString())
+                        + " claims=" + taken.count() + (asOf == null ? "" : " asof=" + asOf));
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -115,6 +142,52 @@ public final class StatementController {
             }
             ctx.json(PersonController.person(c, sheet, personId));
         }
+    }
+
+    private static boolean exists(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /**
+     * A statement's figures for the person as the connection sees the sheet, with the sheet's today
+     * given: every claim of theirs that counts (see PersonController.countsLive) with the figure it has.
+     */
+    private static Taken figures(Connection c, String sheet, long personId, LocalDate today) throws SQLException {
+        List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
+        List<PersonController.Hold> holds = PersonController.holdsByPerson(c, sheet)
+                .getOrDefault(personId, List.of());
+        boolean retired = PersonController.retiredOn(c, sheet, today).contains(personId);
+        Map<String, List<Rate>> rates = ratesByGrade(c, sheet);
+        SettingsController.Dated floor = SettingsController.floor(c, sheet);
+        Late late = late(c, sheet);
+        long total = 0; // in cents
+        boolean kept = false;
+        int count = 0;
+        Map<Long, BigDecimal> bound = new HashMap<>();
+        for (ClaimController.Claim claim : ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of())) {
+            if (!PersonController.countsLive(claim, holds, retired)) {
+                continue;
+            }
+            count++;
+            BigDecimal figure = figure(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor, late);
+            if (figure != null) {
+                kept = true;
+                // The statement binds the rate figure; its due-total shows the due (late charge, then floor).
+                total += due(claim, figure, floor, late).movePointRight(2).longValueExact();
+            }
+            bound.put(claim.id(), figure);
+        }
+        // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
+        BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
+                ? null
+                : BigDecimal.valueOf(SettingsController.capped(total, SettingsController.cap(c, sheet)), 2);
+        return new Taken(bound, count, dueTotal);
     }
 
     /**

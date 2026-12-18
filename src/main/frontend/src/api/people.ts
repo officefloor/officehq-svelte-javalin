@@ -122,9 +122,10 @@ export function addPerson(sheet: string, input: PersonInput): Promise<Person> {
 }
 
 /** Take a statement for the person: records their due-total now and binds their counting claims to
- *  their figures; answers the person as it now is. */
-export function takeStatement(sheet: string, id: number): Promise<Person> {
-  return postJson<Person>(`${base(sheet)}/${id}/statement`, {});
+ *  their figures; with a date (on or before the sheet's today), as the sheet stood at the end of that
+ *  date. Answers the person as it now is. */
+export function takeStatement(sheet: string, id: number, asOf = ''): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/statement`, asOf === '' ? {} : { asOf });
 }
 
 /** Cancel the person's last statement (a steward only): the claims it bound are live again;

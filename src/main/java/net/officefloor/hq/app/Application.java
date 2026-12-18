@@ -27,6 +27,12 @@ public class Application {
                 .locations("classpath:db/migration")
                 .load()
                 .migrate();
+        // Every change to a sheet's rows is kept with the sheet's today, so it can be seen as it stood on a past date.
+        try {
+            History.install(Database.dataSource());
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
 
         Javalin.create(config -> {
             config.staticFiles.add("/static", Location.CLASSPATH);
