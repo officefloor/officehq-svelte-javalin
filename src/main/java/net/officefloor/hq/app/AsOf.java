@@ -208,7 +208,7 @@ final class AsOf {
         for (ClaimAt k : claims(c, sheet, personId, date)) {
             String status = k.status();
             boolean open = ClaimController.isOpen(status);
-            boolean deferred = "OPEN".equals(status) && k.deferredUntil() != null && k.deferredUntil().isAfter(date);
+            boolean deferred = (open || "SETTLED".equals(status)) && !k.stated() && k.deferredUntil() != null && k.deferredUntil().isAfter(date);
             boolean counts = ("SETTLED".equals(status)
                     || (open && (k.stated() || !retiredReached))) && !deferred;
             if (!counts) {

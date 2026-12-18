@@ -180,11 +180,14 @@
   }
 
   /**
-   * A claim is deferred while it is OPEN and the date it is deferred until is after the sheet's today:
-   * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+   * A claim is deferred while the date it is deferred until is after the sheet's today and no statement
+   * binds it: it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+   * One deferred while bound keeps counting (and can be settled) until the binding ends; the deferral then
+   * takes effect, whatever it became meanwhile (open or settled).
    */
   export function deferred(claim: Claim, today: string): boolean {
-    return claim.status === 'OPEN' && claim.deferredUntil !== null && claim.deferredUntil > today;
+    return (isOpen(claim) || claim.status === 'SETTLED') && !claim.stated
+      && claim.deferredUntil !== null && claim.deferredUntil > today;
   }
 
   /** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by plus its grace (see graceDueBy) is before the sheet's today. */
@@ -1184,8 +1187,8 @@
         bind:value={reviewUsers[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-review-assign" onclick={() => assignReview(claim)}>Assign review</button>
       <span data-testid="claim-batch">{claim.batch ?? ''}</span>
-      <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
-      <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
+      <!-- Shown while the date it was deferred until is ahead and no statement binds it, whatever became of it since (voided, say). -->
+      <span data-testid="claim-deferred">{!claim.stated && claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
       <span data-testid="claim-held">{claim.held ? 'yes' : 'no'}</span>
       <button type="button" data-testid="claim-hold" onclick={() => toggleHold(claim)}>{claim.held ? 'Release' : 'Hold'}</button>

@@ -1755,7 +1755,7 @@ public final class ClaimController {
         ctx.json(reminded);
     }
 
-    /** Whether the claim is an OPEN claim deferred to a date after the sheet's today. */
+    /** Whether the claim is deferred now: deferred to a date after the sheet's today and not bound by a statement. */
     private static boolean isDeferred(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT " + PersonController.deferred("c") + " FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
@@ -1771,7 +1771,8 @@ public final class ClaimController {
      * POST /api/sheets/{id}/claims/{claimId}/defer {until} — defer an OPEN claim to a date after the
      * sheet's today. Until the sheet's today reaches that date the claim counts in no total, is not
      * overdue, cannot be settled and is left unbound by a statement; from that day on it is an OPEN
-     * claim like any other. Refused when the date is not a date after today (422), the claim is not
+     * claim like any other. A claim a statement binds keeps counting (and can be settled) while bound:
+     * the deferral takes effect only once the binding ends ({@link PersonController#deferred}). Refused when the date is not a date after today (422), the claim is not
      * OPEN (409) or it is dated inside a closed period (423). Writes CLAIM_DEFERRED ending
      * {@code until=<date>}, and the rollup lines.
      */

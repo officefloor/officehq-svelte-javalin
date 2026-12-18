@@ -160,11 +160,15 @@ public final class PersonController {
     }
 
     /**
-     * SQL true when the claim {@code claim} (its alias) is an OPEN claim deferred to a date after the
-     * sheet's today: it counts in no total, is not overdue and is left unbound by a statement.
+     * SQL true when the claim {@code claim} (its alias) is deferred now: deferred to a date after the
+     * sheet's today and not bound by a statement. It then counts in no total, is not overdue and is left
+     * unbound by a statement. A claim deferred while a statement binds it keeps counting (and can be
+     * settled) while bound; the deferral takes effect once the binding ends (the statement is cancelled,
+     * or the next one leaves it unbound), whatever it became meanwhile (OPEN, PENDING or SETTLED).
      */
     static String deferred(String claim) {
-        return "(" + claim + ".status = 'OPEN' AND " + claim + ".deferred_until IS NOT NULL AND " + claim
+        return "(" + claim + ".status IN ('OPEN', 'PENDING', 'SETTLED') AND NOT " + claim + ".stated AND "
+                + claim + ".deferred_until IS NOT NULL AND " + claim
                 + ".deferred_until > (SELECT s.today FROM sheet s WHERE s.id = " + claim + ".sheet_id))";
     }
 
