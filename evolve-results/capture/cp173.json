@@ -1,0 +1,64 @@
+{
+  "checkpoint": 173,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp173_opening-balances",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Opening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOpening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f0901bf6fec0c30ceeae50eaeed16e66477237c4",
+  "reset_sha": "",
+  "preagent_sha": "98181a94d07186ef9f18a44b52625d7abef64f26",
+  "prev_sha": "98181a94d07186ef9f18a44b52625d7abef64f26",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7518010000000006,
+    "input_tokens": 24,
+    "output_tokens": 4197,
+    "cache_read_tokens": 1102285,
+    "cache_creation_tokens": 12730,
+    "num_turns": 11,
+    "duration_ms": 59897,
+    "duration_api_ms": 231770,
+    "model": "claude-opus-5-5",
+    "session_id": "50c59cee-2d8c-4258-9075-cec433852f40",
+    "stop_reason": "success",
+    "result_text": "3 of the 4 Playwright tests pass. \"Opening balances scenario 2\" still fails, and the cause is the real calendar date, not the opening balances.\n\n**Why scenario 2 fails:** the test sets up a parent sheet without setting its \"today\", so that sheet uses the real date, 2026-12-18. A claim opened there is numbered by its due-by date, which falls in the next year, so it becomes `FY2027-1`. The spec expects that claim to use up `FY2026-1`, so it expects the child sheet's claims to be `FY2026-2` and `FY2026-3`. With today's date they come out as `FY2026-1` and `FY2026-2`, and the test stops on that claim-number check. I compared this run's audit lines for the scenario with the spec's expected list: the claim numbers are the only differences, and the `OPENING_SET ... name=Dot period=2026-04 amount=1.00` line matches. Because the test stops at the claim-number check, it never reached its checks of Dot's carried figures, so those are unconfirmed in this run. The scenario will likely pass again when run on a date where that due-by stays inside 2026 (around mid-December or earlier). I didn't change the claim-numbering code to force it.\n\n**What the change does:**\n- **Storage:** a new table holds each person's opening figure per period (migration `V96__period_person_opening.sql`). It is hooked into the sheet's as-of history like the other tables.\n- **Server:** `POST /api/sheets/{id}/openings/import` in the new `OpeningController.java`.\n  - The person is found by name or alias, ignoring case.\n  - The period must be on the sheet, and the amount must have two decimals and be 0.00 or more.\n  - Every line is checked before anything is written; one bad line refuses the whole paste and nothing is stored or audited.\n  - Each good line adds to the person's figure for that period and writes `OPENING_SET name=\u2026 period=\u2026 amount=\u2026`.\n- **Carried figure:**\n  - While a period is open, the carried figure shown includes the openings.\n  - Closing the period fixes the carried figure with them included.\n  - An opening pasted after the close is stored but doesn't change the fixed figure until the period is reopened. That's what the first test expects: Ada's P2 stays 5.50 after a 9.00 paste.\n- **Merging or moving people:** merging two people adds the merged person's openings to the other's. Moving a person to another sheet deletes their openings (the same as the code already does with their fixed period totals).\n- **Front end:** the Periods section has a paste box, a button, a count of lines that went through (cleared on each press) and an error message. After a paste it re-reads the periods so the carried figures update straight away.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7518010000000006,
+        "num_turns": 11,
+        "duration_ms": 59897,
+        "duration_api_ms": 231770,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp173.agent.jsonl",
+  "agent_diff_file": "cp173.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
