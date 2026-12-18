@@ -154,32 +154,7 @@ public final class PeriodController {
                         to = rs.getDate(3).toLocalDate();
                     }
                 }
-                Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
-                BigDecimal total = BigDecimal.ZERO.setScale(2);
-                for (BigDecimal t : perPerson.values()) {
-                    total = total.add(t);
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
-                    ps.setBigDecimal(1, total);
-                    ps.setLong(2, periodId);
-                    ps.setString(3, sheet);
-                    if (ps.executeUpdate() == 0) {
-                        throw new ConflictResponse("the period is already closed");
-                    }
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
-                    for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
-                        ps.setLong(1, periodId);
-                        ps.setLong(2, e.getKey());
-                        ps.setBigDecimal(3, e.getValue());
-                        ps.addBatch();
-                    }
-                    ps.executeBatch();
-                }
-                Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name
-                        + " total=" + total.toPlainString());
+                closeLocked(c, sheet, user, periodId, name, from, to, false);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -188,6 +163,71 @@ public final class PeriodController {
                 c.setAutoCommit(true);
             }
             ctx.json(periods(c, sheet));
+        }
+    }
+
+    /**
+     * Closes an open period whose row the caller holds locked, inside the caller's transaction:
+     * fixes its due-total and each person's due-total for it, and audits PERIOD_CLOSED (with
+     * auto=yes at its end when it was closed by a change of the sheet's today).
+     */
+    private static void closeLocked(Connection c, String sheet, String user, long periodId, String name,
+            LocalDate from, LocalDate to, boolean auto) throws SQLException {
+        Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal t : perPerson.values()) {
+            total = total.add(t);
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
+            ps.setBigDecimal(1, total);
+            ps.setLong(2, periodId);
+            ps.setString(3, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("the period is already closed");
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+            for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
+                ps.setLong(1, periodId);
+                ps.setLong(2, e.getKey());
+                ps.setBigDecimal(3, e.getValue());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+        Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name
+                + " total=" + total.toPlainString() + (auto ? " auto=yes" : ""));
+    }
+
+    /**
+     * Closes, inside the caller's transaction and after the sheet's today was set to {@code today},
+     * every open period whose to-date plus the sheet's grace days is before it, in the order of their
+     * to-dates, each as a close by hand would. Does nothing while the grace days are off.
+     */
+    static void autoClose(Connection c, String sheet, String user, LocalDate today) throws SQLException {
+        Integer grace = SettingsController.graceDays(c, sheet);
+        if (grace == null) {
+            return;
+        }
+        record Due(long id, String name, LocalDate from, LocalDate to) {
+        }
+        List<Due> due = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND closed = FALSE AND to_date < ?"
+                        + " ORDER BY to_date, id FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(today.minusDays(grace)));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    due.add(new Due(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(),
+                            rs.getDate(4).toLocalDate()));
+                }
+            }
+        }
+        for (Due d : due) {
+            closeLocked(c, sheet, user, d.id(), d.name(), d.from(), d.to(), true);
         }
     }
 

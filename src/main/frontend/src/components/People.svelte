@@ -342,6 +342,16 @@
     }
   }
 
+  // A change of the sheet's today may close periods past their grace days: re-read them.
+  let periodsToday = '';
+  $effect(() => {
+    const today = session.today;
+    if (periodsToday !== '' && today !== periodsToday) {
+      listPeriods(sheet).then((ps) => (periods = ps)).catch(() => {});
+    }
+    periodsToday = today;
+  });
+
   $effect(() => {
     selection.ids = []; // a selection never carries from one loaded sheet to the next
     load();

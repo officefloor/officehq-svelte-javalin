@@ -34,7 +34,9 @@ import java.util.regex.Pattern;
  * none when blank) and the proof threshold (a claim whose due is above the one in force on its date
  * cannot be settled or approved while it has no proofs, two decimals; none when blank) and the
  * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
- * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated).
+ * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated)
+ * and the grace days (a whole number of days; when the sheet's today is changed, every open period
+ * whose to-date plus them is before the new today is closed; off when blank; not dated).
  *
  * The settings that carry a figure (the clerk limit, the floor, the terms, the late percent, the terms
  * per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
@@ -78,7 +80,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
-            Map<String, String> permissions) {
+            Map<String, String> permissions, Integer graceDays) {
     }
 
     /** The request body of a role set. */
@@ -95,7 +97,8 @@ public final class SettingsController {
     public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, String clerkLimitFrom,
             String floorFrom, String termsFrom, String latePctFrom, Map<String, String> gradeTermsFrom,
-            String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions) {
+            String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions,
+            String graceDays) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -149,7 +152,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -206,6 +209,14 @@ public final class SettingsController {
                     perms.put(action, roles(typed));
                 }
             }
+        }
+        boolean setGraceDays = body.graceDays() != null;
+        Integer graceDays = null;
+        if (setGraceDays && !body.graceDays().trim().isEmpty()) {
+            if (!DAYS.matcher(body.graceDays().trim()).matches()) {
+                throw new BadRequestResponse("the grace days must be a whole number of days, 0 or more, or blank");
+            }
+            graceDays = Integer.parseInt(body.graceDays().trim());
         }
         for (String[] d : dated) {
             date(d[2] == null ? "" : d[2], d[0] + " from-date");
@@ -264,6 +275,21 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=perm-" + p.getKey()
                             + " value=" + p.getValue());
+                }
+                if (setGraceDays) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET grace_days = ? WHERE id = ?")) {
+                        if (graceDays == null) {
+                            ps.setNull(1, java.sql.Types.INTEGER);
+                        } else {
+                            ps.setInt(1, graceDays);
+                        }
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=grace-days value="
+                            + (graceDays == null ? "" : graceDays));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -417,6 +443,20 @@ public final class SettingsController {
             try (ResultSet rs = ps.executeQuery()) {
                 java.sql.Date d = rs.next() ? rs.getDate(1) : null;
                 return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /** The sheet's grace days as saved; null when they are off. */
+    static Integer graceDays(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
             }
         }
     }
@@ -581,6 +621,7 @@ public final class SettingsController {
                 policyDate == null ? null : policyDate.toString(),
                 numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet, today),
                 cap == null ? null : cap.toPlainString(), floor.list(), latePct.list(),
-                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet));
+                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet),
+                graceDays(c, sheet));
     }
 }

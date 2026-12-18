@@ -78,7 +78,7 @@ public final class SheetController {
 
     /** POST /api/sheets/{id}/today — change the sheet's today; body {@code {"today":"YYYY-MM-DD"}}. */
     public static void setToday(Context ctx) throws SQLException {
-        user(ctx);
+        String user = user(ctx);
         String id = sheetId(ctx);
         TodayBody body = ctx.bodyAsClass(TodayBody.class);
         LocalDate today;
@@ -87,12 +87,24 @@ public final class SheetController {
         } catch (DateTimeParseException e) {
             throw new BadRequestResponse("today must be a date (YYYY-MM-DD)");
         }
-        try (Connection c = Database.dataSource().getConnection();
-                PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
-            ps.setDate(1, Date.valueOf(today));
-            ps.setString(2, id);
-            if (ps.executeUpdate() == 0) {
-                throw new NotFoundResponse("no such sheet");
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
+                    ps.setDate(1, Date.valueOf(today));
+                    ps.setString(2, id);
+                    if (ps.executeUpdate() == 0) {
+                        throw new NotFoundResponse("no such sheet");
+                    }
+                }
+                // Every open period past its grace days is closed, after the new today is set.
+                PeriodController.autoClose(c, id, user, today);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
             }
             ctx.json(sheet(id, today));
         }

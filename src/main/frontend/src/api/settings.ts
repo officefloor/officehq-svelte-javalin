@@ -57,6 +57,9 @@ export interface Settings {
   /** The roles that may take each action, comma separated, by action; an action left out keeps
    *  the standing rule (see STANDING). Not dated. */
   permissions: Partial<Record<PermAction, string>>;
+  /** A whole number of days, or null for off: when the sheet's today is changed, every open period
+   *  whose to-date plus them is before the new today is closed. Not dated. */
+  graceDays: number | null;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -104,6 +107,8 @@ export interface SettingsChange {
   proofThresholdFrom?: string;
   /** The roles that may take an action, comma separated; blank: the standing rule. Not dated. */
   permissions?: Partial<Record<PermAction, string>>;
+  /** A whole number of days; blank: off. Not dated. */
+  graceDays?: string;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */
