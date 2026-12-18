@@ -834,6 +834,10 @@ public final class ClaimController {
             int done = 0;
             int refused = 0;
             try (Connection c = Database.dataSource().getConnection()) {
+                if (SheetController.archived(c, sheet)) {
+                    // An archived sheet refuses every change: each selected claim is refused.
+                    return new int[] {0, (int) selected.stream().distinct().count()};
+                }
                 List<Long> ordered = new ArrayList<>();
                 Map<Long, List<Claim>> byPerson = claimsByPerson(c, sheet);
                 byPerson.keySet().stream().sorted().forEach(personId -> {

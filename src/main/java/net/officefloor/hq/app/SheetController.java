@@ -1,7 +1,9 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import io.javalin.http.UnauthorizedResponse;
 import java.sql.Connection;
@@ -72,7 +74,40 @@ public final class SheetController {
                 ps.setString(4, id);
                 ps.executeUpdate();
             }
-            ctx.json(sheet(id, today(c, id)));
+            ctx.json(sheet(c, id, today(c, id)));
+        }
+    }
+
+    /** Whether the sheet is archived: an archived sheet stays visible and refuses every change. */
+    static boolean archived(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT archived FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/archive — archive the sheet. Only a steward may (others are refused with
+     * 403); an archived sheet refuses it as every other change (see {@code Application}).
+     */
+    public static void archive(Context ctx) throws SQLException {
+        String user = user(ctx);
+        String id = sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, id, user))) {
+                throw new ForbiddenResponse("only a steward may archive the sheet");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE")) {
+                ps.setString(1, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("the sheet is archived");
+                }
+            }
+            Audit.record("SHEET_ARCHIVED sheet=" + id + " by=" + user);
+            ctx.json(sheet(c, id, today(c, id)));
         }
     }
 
@@ -106,7 +141,7 @@ public final class SheetController {
             } finally {
                 c.setAutoCommit(true);
             }
-            ctx.json(sheet(id, today));
+            ctx.json(sheet(c, id, today));
         }
     }
 
@@ -114,7 +149,7 @@ public final class SheetController {
     public record TodayBody(String today) {
     }
 
-    private static Map<String, Object> sheet(String id, LocalDate today) {
-        return Map.of("id", id, "today", today.toString());
+    private static Map<String, Object> sheet(Connection c, String id, LocalDate today) throws SQLException {
+        return Map.of("id", id, "today", today.toString(), "archived", archived(c, id));
     }
 }

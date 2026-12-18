@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.Javalin;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.HandlerType;
@@ -40,6 +41,9 @@ public class Application {
             // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
             // each selected claim by its own rules (a viewer's role is allowed no action).
             config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
+            // An archived sheet stays visible and refuses every change (409) before it runs, writing
+            // nothing. A bulk action goes through, refusing each selected claim.
+            config.routes.before("/api/sheets/{id}/*", Application::refuseArchived);
             // A change by a user acting under a delegation of the steward role is recorded for the
             // steward who delegated.
             config.routes.before("/api/sheets/{id}/*", Application::delegation);
@@ -48,6 +52,7 @@ public class Application {
             // REST endpoints. Every change is wrapped with Rollup.tracked, so its rollup lines
             // follow it in the audit.
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+            config.routes.post("/api/sheets/{id}/archive", Rollup.tracked(SheetController::archive));
             config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::add));
@@ -107,6 +112,22 @@ public class Application {
         try (Connection c = Database.dataSource().getConnection()) {
             if (SettingsController.isViewer(c, sheet, user.trim())) {
                 throw new ForbiddenResponse("a viewer may change nothing on this sheet");
+            }
+        }
+    }
+
+    private static void refuseArchived(Context ctx) throws java.sql.SQLException {
+        if (ctx.method() != HandlerType.POST) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
+            return;
+        }
+        String sheet = SheetController.sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SheetController.archived(c, sheet)) {
+                throw new ConflictResponse("the sheet is archived: it may not be changed");
             }
         }
     }

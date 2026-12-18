@@ -1,10 +1,26 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
-  import { setSheetToday } from '../api/sheets';
+  import { archiveSheet, setSheetToday } from '../api/sheets';
 
   let date = $state('');
   let error = $state('');
   let saving = $state(false);
+  let archiving = $state(false);
+
+  async function archive(): Promise<void> {
+    if (archiving) return;
+    error = '';
+    archiving = true;
+    const sheetId = session.sheet;
+    try {
+      const sheet = await archiveSheet(sheetId);
+      if (sheet.id === session.sheet) session.archived = sheet.archived;
+    } catch {
+      error = `Could not archive sheet ${sheetId}.`;
+    } finally {
+      archiving = false;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -18,7 +34,10 @@
     saving = true;
     try {
       const sheet = await setSheetToday(session.sheet, wanted);
-      if (sheet.id === session.sheet) session.today = sheet.today;
+      if (sheet.id === session.sheet) {
+        session.today = sheet.today;
+        session.archived = sheet.archived;
+      }
     } catch {
       error = `Could not set today to ${wanted}.`;
     } finally {
@@ -28,6 +47,10 @@
 </script>
 
 <p>Today: <span data-testid="sheet-today">{session.today}</span></p>
+<p>
+  Archived: <span data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</span>
+  <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
+</p>
 <form data-testid="sheet-today-form" onsubmit={submit}>
   <label>
     Set today

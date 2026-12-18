@@ -4,11 +4,18 @@ export interface Sheet {
   id: string;
   /** The sheet's today (YYYY-MM-DD): the date every date-dependent decision on the sheet uses. */
   today: string;
+  /** Whether the sheet is archived: it stays visible and refuses every change. */
+  archived: boolean;
 }
 
 /** Load a sheet by id; an id never used before starts an empty sheet. */
 export function loadSheet(id: string): Promise<Sheet> {
   return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
+}
+
+/** Archive a sheet (a steward only). */
+export function archiveSheet(id: string): Promise<Sheet> {
+  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/archive`, {});
 }
 
 /** Change a sheet's today. */
