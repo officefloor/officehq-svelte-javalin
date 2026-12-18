@@ -60,18 +60,21 @@ import java.util.regex.Pattern;
  * line ({@link Rollup#lines}). The fiscal year start month ({@code fiscal-start-month}: 1 to 12, 1 unless set,
  * not dated) starts each fiscal year, named FY&lt;yyyy&gt; by the calendar year its first day falls in. The parent ({@code parent}: a sheet id, blank for
  * none, not dated) is the sheet whose rates a grade goes by on a date it has none in force on here ({@link Rates}). A role is assigned to a user name: {@code clerk} (the default for any
- * name), {@code steward} or {@code viewer}. Stewards settle any claim; a viewer sees everything and changes
- * nothing (see {@link #refuseViewer}).
+ * name), {@code steward}, {@code viewer} or {@code restricted}. Stewards settle any claim; a viewer sees everything and changes
+ * nothing (see {@link #refuseViewer}); a restricted user's people list shows only their own person (by the user's
+ * name) and the people of the crews it leads or belongs to, while every other figure is still over everyone.
  */
 public final class SettingsController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
     static final String VIEWER = "viewer";
+    /** A restricted user lists only their own person and the people of its crews; every other figure is over everyone. */
+    static final String RESTRICTED = "restricted";
     /** The roles the permission matrix may list. */
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
-    /** The roles a user name may be assigned: a viewer sees everything and can change nothing. */
-    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
+    /** The roles a user name may be assigned: a viewer sees everything and can change nothing; a restricted user lists only their crews' people. */
+    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     private static final Pattern LIMIT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
     private static final Pattern PERCENT = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
     private static final Pattern GRADE_TERMS = Pattern.compile("terms-[ABC]");
@@ -870,7 +873,7 @@ public final class SettingsController {
         Object rawRole = body.get("role");
         String role = rawRole == null ? "" : rawRole.toString().trim();
         if (!ASSIGNABLE.contains(role)) {
-            throw new BadRequestResponse("role must be clerk, steward or viewer");
+            throw new BadRequestResponse("role must be clerk, steward, viewer or restricted");
         }
         Database.transaction(c -> {
             Rollup.before(c, sheet);

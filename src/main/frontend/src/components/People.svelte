@@ -581,6 +581,25 @@
     return keyed.map((k) => k.p);
   });
 
+  // The people whose rows this user may see: everyone, but for a restricted user (or while the role
+  // is not yet known) only their own person and the leads and members of the crews it leads or is in.
+  // Only the rows are limited: every total, figure and action still goes over everyone.
+  const visibleIds = $derived.by((): Set<number> | null => {
+    if (myRole !== '' && myRole !== 'restricted') return null;
+    const ids = new Set<number>();
+    if (myRole === '' || !myPerson) return ids;
+    const me = myPerson.id;
+    ids.add(me);
+    for (const k of crews) {
+      if (k.leadId === me || k.members.some((m) => m.personId === me)) {
+        if (k.leadId !== null) ids.add(k.leadId);
+        for (const m of k.members) ids.add(m.personId);
+      }
+    }
+    return ids;
+  });
+  const listedPeople = $derived(visibleIds === null ? sortedPeople : sortedPeople.filter((p) => visibleIds.has(p.id)));
+
   const summaryGrades = $derived(
     people.filter((p) => p.retiredFrom === null).map((p) => ({ grade: gradeNow(p), due: dueByPerson.get(p.id) ?? null, active: activePeople.has(p.id) })),
   );
@@ -1445,6 +1464,26 @@
     }
   }
 
+  // The signed-in user's role on the sheet, re-read on every load; '' until it is known. A restricted
+  // user's list shows only their own person and the people of the crews that person leads or is in.
+  let myRole = $state('');
+  $effect(() => {
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/my-role`;
+    void loaded;
+    let current = true;
+    myRole = '';
+    getJson<{ user: string; role: string }>(path)
+      .then((r) => {
+        if (current) myRole = r.role;
+      })
+      .catch(() => {
+        if (current) listError = 'Your role could not be loaded.';
+      });
+    return () => {
+      current = false;
+    };
+  });
+
   // The ancestors' rates, re-read on every load and whenever the parent changes.
   $effect(() => {
     const path = `/api/sheets/${encodeURIComponent(sheetId)}/rates/inherited`;
@@ -1875,7 +1914,7 @@
       <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Flag</th><th>Approver</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
     </thead>
     <tbody>
-      {#each sortedPeople as person (person.id)}
+      {#each listedPeople as person (person.id)}
         <tr data-testid="person-row-{person.id}">
           <td><input type="checkbox" data-testid="person-select" aria-label="Select {person.name}"
             bind:checked={selectedPeople[person.id]} onchange={() => { bulkGradeError = ''; bulkRetireError = ''; }} /></td>

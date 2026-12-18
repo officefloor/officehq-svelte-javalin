@@ -39,8 +39,9 @@
   type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
-  // The roles a user name can be assigned: a viewer sees everything and can change nothing.
-  const ASSIGNABLE = [...ROLES, 'viewer'];
+  // The roles a user name can be assigned: a viewer sees everything and can change nothing; a
+  // restricted user lists only their own person and the people of its crews.
+  const ASSIGNABLE = [...ROLES, 'viewer', 'restricted'];
   // The permission matrix: for each action, the roles that may take it ('' keeps the standing rule).
   const ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
   const STANDING: Record<string, string> = { open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', reassign: 'steward', close: 'clerk,steward', reopen: 'steward' };
@@ -648,7 +649,7 @@
       return;
     }
     if (!ASSIGNABLE.includes(role)) {
-      roleError = 'A role is clerk, steward or viewer.';
+      roleError = 'A role is clerk, steward, viewer or restricted.';
       return;
     }
     const path = base;
