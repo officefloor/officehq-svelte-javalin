@@ -1,0 +1,86 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 1866d3b4..e29b2e2b 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -460,6 +460,17 @@
+     }
+     return by;
+   });
++  // Each person's score: their settled figures (the due of their SETTLED claims that count) divided
++  // by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole
++  // number. Done in whole cents: (settled - 50000 x overdue) / 10000.
++  function score(personId: number): number {
++    const n = (splitByPerson.get(personId)?.settled ?? 0) - 50000 * (overdueByPerson.get(personId)?.count ?? 0);
++    const size = Math.abs(n);
++    let whole = Math.floor(size / 10000);
++    const rest = size % 10000;
++    if (rest > 5000 || (rest === 5000 && whole % 2 === 1)) whole += 1;
++    return n < 0 ? -whole : whole;
++  }
+   const overdueCount = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.count, 0));
+   // The sheet's age buckets: the people's buckets added up, not trimmed.
+   const agedTotals = $derived(
+@@ -581,12 +592,16 @@
+     return keyed.map((k) => k.p);
+   });
+ 
++  // The people this user added since the sheet was last loaded: their rows stay listed for them until
++  // the next load, so a restricted user sees the person they just added.
++  let addedHere = $state<number[]>([]);
+   // The people whose rows this user may see: everyone, but for a restricted user (or while the role
+-  // is not yet known) only their own person and the leads and members of the crews it leads or is in.
++  // is not yet known) only their own person and the leads and members of the crews it leads or is in,
++  // and the people they added since the last load.
+   // Only the rows are limited: every total, figure and action still goes over everyone.
+   const visibleIds = $derived.by((): Set<number> | null => {
+     if (myRole !== '' && myRole !== 'restricted') return null;
+-    const ids = new Set<number>();
++    const ids = new Set<number>(addedHere);
+     if (myRole === '' || !myPerson) return ids;
+     const me = myPerson.id;
+     ids.add(me);
+@@ -985,6 +1000,7 @@
+       const result = await postJson<{ person: Person; personAdded: boolean; claim: Claim }>(path, { name, amount });
+       if (sheetPath !== base) return;
+       if (!people.some((p) => p.id === result.person.id)) people.push(result.person);
++      if (result.personAdded) addedHere.push(result.person.id);
+       claimSaved(result.claim);
+       quickName = '';
+       quickAmount = '';
+@@ -1517,6 +1533,7 @@
+     void loaded;
+     let current = true;
+     people = [];
++    addedHere = [];
+     watched = new Set();
+     claims = [];
+     knownTags = [];
+@@ -1674,7 +1691,10 @@
+     try {
+       if (id === null) {
+         const added = await postJson<Person>(path, body);
+-        if (path === base) people.push(added);
++        if (path === base) {
++          people.push(added);
++          addedHere.push(added.id);
++        }
+       } else {
+         const saved = await postJson<Person>(`${path}/${id}`, body);
+         if (path === base) people = people.map((p) => (p.id === saved.id ? saved : p));
+@@ -1911,7 +1931,7 @@
+ 
+   <table data-testid="people-list">
+     <thead>
+-      <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Flag</th><th>Approver</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
++      <tr><th></th><th>Name</th>{#if columnShown('aliases')}<th>Aliases</th>{/if}<th>Clashing</th><th>Grade</th>{#if columnShown('terms')}<th>Terms</th>{/if}{#if columnShown('contact')}<th>Contact</th>{/if}<th>Tags</th><th>From sheet</th>{#if columnShown('claimed')}<th>Claimed</th>{/if}{#if columnShown('due-total')}<th>Due</th>{/if}<th>Settled</th><th>Score</th><th>Open</th>{#if columnShown('excess')}<th>Excess</th>{/if}<th>Cut</th>{#if columnShown('overdue-count')}<th>Overdue</th>{/if}{#if columnShown('overdue-total')}<th>Overdue due</th>{/if}<th>Aged 0–30</th><th>Aged 31–60</th><th>Aged 61+</th>{#if columnShown('statement-count')}<th>Statements</th>{/if}{#if columnShown('stated-total')}<th>Stated</th>{/if}{#if columnShown('statement-date')}<th>Stated on</th>{/if}{#if columnShown('retired')}<th>Retired</th>{/if}<th>Retired from</th><th>Active</th><th>Flag</th><th>Approver</th><th>Watched</th>{#if columnShown('hold')}<th>Hold</th>{/if}{#if columnShown('patrons')}<th>Patrons</th>{/if}{#if columnShown('backing')}<th>Backing</th>{/if}{#each periods as p (p.id)}<th>{p.name}</th><th>{p.name} carried</th>{/each}<th></th><th>Claims</th></tr>
+     </thead>
+     <tbody>
+       {#each listedPeople as person (person.id)}
+@@ -1929,6 +1949,7 @@
+           {#if columnShown('claimed')}<td data-testid="person-claimed">{showCents(claimedByPerson.get(person.id) ?? 0)}</td>{/if}
+           {#if columnShown('due-total')}<td data-testid="person-due-total">{fig(showDue(dueByPerson.get(person.id)))}</td>{/if}
+           <td data-testid="person-settled-total">{showCents(splitByPerson.get(person.id)?.settled ?? 0)}</td>
++          <td data-testid="person-score">{String(score(person.id))}</td>
+           <td data-testid="person-open-total">{showCents(splitByPerson.get(person.id)?.open ?? 0)}</td>
+           {#if columnShown('excess')}<td data-testid="person-excess">{showCents(excess(person.id))}</td>{/if}
+           <td data-testid="person-cut-total">{showCents(cutByPerson.get(person.id) ?? 0)}</td>
