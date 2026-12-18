@@ -1,12 +1,36 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
-  import { archiveSheet, setSheetToday } from '../api/sheets';
+  import { archiveSheet, cloneSheet, setSheetToday } from '../api/sheets';
   import { parentSheet } from '../state/parent.svelte';
 
   let date = $state('');
   let error = $state('');
   let saving = $state(false);
   let archiving = $state(false);
+  let cloneTo = $state('');
+  let clonedTo = $state('');
+  let cloning = $state(false);
+
+  async function clone(): Promise<void> {
+    if (cloning) return;
+    error = '';
+    clonedTo = '';
+    const target = cloneTo.trim();
+    if (!target) {
+      error = 'Type the id of the sheet to clone to.';
+      return;
+    }
+    cloning = true;
+    const sheetId = session.sheet;
+    try {
+      await cloneSheet(sheetId, target);
+      if (sheetId === session.sheet) clonedTo = target;
+    } catch {
+      error = `Could not clone sheet ${sheetId} to ${target}.`;
+    } finally {
+      cloning = false;
+    }
+  }
 
   async function archive(): Promise<void> {
     if (archiving) return;
@@ -52,6 +76,14 @@
 <p>
   Archived: <span data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</span>
   <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
+</p>
+<p>
+  <label>
+    Clone to
+    <input type="text" data-testid="sheet-clone-to" bind:value={cloneTo} oninput={() => (error = '')} />
+  </label>
+  <button type="button" data-testid="sheet-clone" disabled={cloning} onclick={clone}>Clone sheet</button>
+  Last clone made: <span data-testid="sheet-cloned-to">{clonedTo}</span>
 </p>
 <p>Parent sheet: <span data-testid="sheet-parent">{parentSheet.id ?? ''}</span></p>
 <form data-testid="sheet-today-form" onsubmit={submit}>

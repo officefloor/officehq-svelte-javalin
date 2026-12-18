@@ -64,6 +64,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/archive", Rollup.tracked(SheetController::archive));
             config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
+            // Clone holds the rollup locks of both sheets itself: it changes two sheets at once.
+            config.routes.post("/api/sheets/{id}/clone", SheetCloneController::cloneSheet);
             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::add));

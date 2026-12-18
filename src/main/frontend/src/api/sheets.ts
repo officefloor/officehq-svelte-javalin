@@ -25,6 +25,11 @@ export function archiveSheet(id: string): Promise<Sheet> {
   return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/archive`, {});
 }
 
+/** Clone a sheet to another, never used, id (a steward only). */
+export function cloneSheet(id: string, to: string): Promise<{ from: string; to: string }> {
+  return postJson<{ from: string; to: string }>(`/api/sheets/${encodeURIComponent(id)}/clone`, { to });
+}
+
 /** Change a sheet's today. */
 export function setSheetToday(id: string, today: string): Promise<Sheet> {
   return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/today`, { today });
