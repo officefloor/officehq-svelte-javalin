@@ -743,6 +743,90 @@ public final class ClaimController {
         }
     }
 
+    /** The request body of a re-date: the claim's new date (blank for the sheet's today). */
+    public record RedateBody(String date) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/redate — a steward moves an OPEN or PENDING claim to a new
+     * date. Its due-by stays as it was fixed, and a figure a statement bound it to stays bound. Its
+     * period follows the new date: with per-period numbering on and the period changed, it takes the
+     * next number of its new period's sequence (its old number is never given again). Refused,
+     * writing nothing: by anyone but a steward (403); a claim in any other status (409); a claim dated
+     * in a closed period, or a new date inside one (423); a new date after its person's retirement
+     * (422); a date that is not a date (400).
+     */
+    public static void redate(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        RedateBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(RedateBody.class);
+        String text = body == null || body.date() == null ? "" : body.date().trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward can re-date a claim");
+                }
+                LocalDate date;
+                try {
+                    date = text.isEmpty() ? SheetController.today(c, sheet) : LocalDate.parse(text);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("the date must be a date (yyyy-mm-dd)");
+                }
+                Claim before = requireClaim(c, sheet, claimId);
+                if (!before.status().equals("OPEN") && !before.status().equals("PENDING")) {
+                    throw new ConflictResponse("only an open or pending claim can be re-dated");
+                }
+                LocalDate old = LocalDate.parse(before.date());
+                PeriodController.requireOpenOn(c, sheet, old);
+                PeriodController.requireOpenOn(c, sheet, date);
+                PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
+                String personName = requirePerson(c, sheet, before.personId());
+                String number = before.number();
+                LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
+                boolean periodNumbering = from != null && !SheetController.today(c, sheet).isBefore(from);
+                if (periodNumbering && periodIdOn(c, sheet, old) != periodIdOn(c, sheet, date)) {
+                    number = nextPeriodNumber(c, sheet, date);
+                }
+                // The guard on the status is in the UPDATE itself; the row stays locked until the commit.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET claim_date = ?, claim_number = ? WHERE id = ? AND sheet_id = ? "
+                                + "AND status IN ('OPEN', 'PENDING')")) {
+                    ps.setDate(1, Date.valueOf(date));
+                    ps.setObject(2, number);
+                    ps.setLong(3, claimId);
+                    ps.setString(4, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("only an open or pending claim can be re-dated");
+                    }
+                }
+                Audit.record(auditLine("CLAIM_REDATED", sheet, user, personName, new BigDecimal(before.amount()),
+                        date, number, " old=" + old + " new=" + date));
+                c.commit();
+                ctx.json(requireClaim(c, sheet, claimId));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /** The id of the sheet's period whose dates contain the date, or 0 when it is in none. */
+    private static long periodIdOn(Connection c, String sheet, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(date));
+            ps.setDate(3, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : 0;
+            }
+        }
+    }
+
     /** The request body of a reassign: the id of the person the claim moves to. */
     public record ReassignBody(Long personId) {
     }

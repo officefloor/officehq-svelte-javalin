@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, resettleClaim, splitClaim, addClaimProof, updateClaim, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -208,6 +208,34 @@
     }
   }
 
+  /** The new date typed for each claim, by claim id. */
+  let redateDates = $state<Record<number, string>>({});
+
+  // The server decides who may re-date (a steward) and whether the claim and dates allow it.
+  async function redate(c: Claim): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await redateClaim(session.sheet, c.id, (redateDates[c.id] ?? '').trim());
+      delete redateDates[c.id];
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Only a steward can re-date a claim.'
+          : e instanceof HttpError && e.status === 409
+          ? 'Only an open or pending claim can be re-dated.'
+          : e instanceof HttpError && e.status === 423
+          ? 'The claim\'s date or its new date is in a closed period.'
+          : e instanceof HttpError && e.status === 422
+          ? 'The new date is after the person\'s retirement.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Type a valid date.'
+          : 'Could not re-date this claim.',
+      };
+    }
+  }
+
   // The server decides who may re-settle and whether the claim allows it, as for a status change.
   async function resettle(c: Claim): Promise<void> {
     actionError = null;
@@ -349,6 +377,9 @@
         <input type="date" data-testid="claim-defer-date" aria-label="Defer until"
           bind:value={() => deferDates[c.id] ?? '', (v) => { deferDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+        <input type="date" data-testid="claim-date-new" aria-label="New date"
+          bind:value={() => redateDates[c.id] ?? '', (v) => { redateDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
         <input data-testid="claim-split-amount" inputmode="decimal" aria-label="Amount to split off"
           bind:value={() => splitAmounts[c.id] ?? '', (v) => { splitAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>

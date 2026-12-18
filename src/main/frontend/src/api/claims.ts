@@ -116,6 +116,11 @@ export function splitClaim(sheet: string, id: number, amount: string): Promise<[
   return postJson<[Claim, Claim]>(`${sheetBase(sheet)}/claims/${id}/split`, { amount });
 }
 
+/** Re-date an OPEN or PENDING claim (a steward only); its due-by stays as it was fixed. */
+export function redateClaim(sheet: string, id: number, date: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/redate`, { date });
+}
+
 /** Re-settle a SETTLED claim (a steward only): its due is frozen again at today's figure. */
 export function resettleClaim(sheet: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/resettle`, {});
