@@ -2,8 +2,9 @@
   export type Grade = 'A' | 'B' | 'C';
   // `from` is the date the rate applies from (yyyy-mm-dd); null when it applies from the start.
   // `to` is the date it applies through; null (or absent) when it has no end.
+  // `version` is the rate's version count: setting it again for the same grade and from-date adds a version.
   // `level` is absent (0) for a rate set on this sheet, 1 for one set on its parent, 2 on the parent's parent, 3 above that.
-  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null; level?: number };
+  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null; version?: number; level?: number };
   /** How many levels up a sheet's rates are looked for. */
   export const LEVELS = 3;
   export const grades: Grade[] = ['A', 'B', 'C'];
@@ -278,6 +279,7 @@
       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
         <span>{r.grade}</span> {r.from === null ? 'from the start' : `from ${r.from}`}:
         <span data-testid="rate-pct">{r.pct}</span>%{#if r.to}, through <span data-testid="rate-to">{r.to}</span>{/if}
+        (version <span data-testid="rate-version">{r.version ?? 1}</span>)
       </li>
     {/each}
   </ul>
