@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "76f12e68a568a247803512d7d234979874396336",
+  "reset_sha": "",
+  "preagent_sha": "f8bc97c66067ccf2a01a5e13954c002f22f1e240",
+  "prev_sha": "f8bc97c66067ccf2a01a5e13954c002f22f1e240",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2357864,
+    "input_tokens": 12,
+    "output_tokens": 3011,
+    "cache_read_tokens": 135632,
+    "cache_creation_tokens": 18549,
+    "num_turns": 6,
+    "duration_ms": 72609,
+    "duration_api_ms": 32096,
+    "model": "claude-opus-5-5",
+    "session_id": "fdab7bf2-38e8-4c40-9e10-7f7ce20aad41",
+    "stop_reason": "success",
+    "result_text": "Names are now unique on each sheet: \"Ada\", \"ADA\" and \" Ada \" count as the same name. `bin/e2e` passes.\n\n- **Stored data:** a new migration, `V4__person_name_unique.sql`, trims any existing names. It adds a lowercase copy of the name (`name_key`) and a unique index on sheet plus that copy. So the database itself won't hold two people with the same name on a sheet, even if two users save at the same moment.\n- **Server** (`PersonController`): names are trimmed before they are saved. Adding or editing to a name someone else on the sheet already has is refused with a 409 and nothing is written. If two users save the same name at once, the index catches the second save and it gets the same 409. A person can still be edited to their own name in different case, e.g. \"ben\" to \"Ben\".\n- **Front end:** `http.ts` now reports the status code when a request fails. `People.svelte` uses it to show \"That name is already in use on this sheet.\" in `person-form-error`, and sends the name trimmed. A refused edit leaves the editor open.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2357864,
+        "num_turns": 6,
+        "duration_ms": 72609,
+        "duration_api_ms": 32096,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

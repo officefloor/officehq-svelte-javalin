@@ -1,0 +1,147 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index db1c833c..80b705e9 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -3,12 +3,22 @@ import { session } from '../state/session.svelte';
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+ // of a silent `if (res.ok)` that leaves the UI showing stale data. Every request carries the
+ // signed-in user's name.
++/** A request the server answered with a non-2xx status. */
++export class HttpError extends Error {
++  constructor(
++    message: string,
++    readonly status: number,
++  ) {
++    super(message);
++  }
++}
++
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   const headers = new Headers(init?.headers);
+   if (session.user) headers.set('X-User', session.user);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+-    throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
++    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
+   }
+   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+ }
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 400f7be9..e309b058 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,5 +1,6 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
++  import { HttpError } from '../api/http';
+   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
+ 
+   const sheet = session.sheet;
+@@ -50,15 +51,17 @@
+     saving = true;
+     try {
+       if (editingId === null) {
+-        const added = await addPerson(sheet, { name, grade });
++        const added = await addPerson(sheet, { name: name.trim(), grade });
+         people = [...people, added];
+       } else {
+-        const saved = await updatePerson(sheet, editingId, { name, grade });
++        const saved = await updatePerson(sheet, editingId, { name: name.trim(), grade });
+         people = people.map((p) => (p.id === saved.id ? saved : p));
+       }
+       reset();
+-    } catch {
+-      error = editingId === null ? 'Could not add this person.' : 'Could not save this person.';
++    } catch (e) {
++      error = e instanceof HttpError && e.status === 409
++        ? 'That name is already in use on this sheet.'
++        : editingId === null ? 'Could not add this person.' : 'Could not save this person.';
+     } finally {
+       saving = false;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 4ecd1977..93b71f20 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app;
+ 
+ import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+ import io.javalin.http.NotFoundResponse;
+ import java.sql.Connection;
+@@ -44,13 +45,14 @@ public final class PersonController {
+         PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
+         try (Connection c = Database.dataSource().getConnection()) {
+             SheetController.today(c, sheet); // refuses a sheet that was never loaded
++            requireUniqueName(c, sheet, body.name(), null);
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, body.name());
+                 ps.setString(3, body.grade());
+-                ps.executeUpdate();
++                executeUnique(ps);
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade()));
+@@ -72,7 +74,8 @@ public final class PersonController {
+             ps.setString(2, body.grade());
+             ps.setLong(3, personId);
+             ps.setString(4, sheet);
+-            if (ps.executeUpdate() == 0) {
++            requireUniqueName(c, sheet, body.name(), personId);
++            if (executeUnique(ps) == 0) {
+                 throw new NotFoundResponse("no such person");
+             }
+             ctx.json(new Person(personId, body.name(), body.grade()));
+@@ -87,7 +90,35 @@ public final class PersonController {
+         if (!GRADES.contains(grade)) {
+             throw new BadRequestResponse("the grade must be A, B or C");
+         }
+-        return new PersonBody(body.name(), grade);
++        return new PersonBody(body.name().trim(), grade);
++    }
++
++    /** Refuses a name already used on the sheet by someone else (case-insensitive, trimmed). */
++    private static void requireUniqueName(Connection c, String sheet, String name, Long exceptId)
++            throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?")) {
++            ps.setString(1, sheet);
++            ps.setString(2, name);
++            ps.setLong(3, exceptId == null ? -1 : exceptId);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    throw new ConflictResponse("the name is already in use on this sheet");
++                }
++            }
++        }
++    }
++
++    /** Runs an insert or update, turning a clash on the unique name index into a refusal. */
++    private static int executeUnique(PreparedStatement ps) throws SQLException {
++        try {
++            return ps.executeUpdate();
++        } catch (SQLException e) {
++            if ("23505".equals(e.getSQLState())) { // unique index violation: a concurrent same name
++                throw new ConflictResponse("the name is already in use on this sheet");
++            }
++            throw e;
++        }
+     }
+ 
+     private static List<Person> people(Connection c, String sheet) throws SQLException {
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 00000000..58ca874b
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,5 @@
++-- A person's name is unique on its sheet, compared without regard to case and ignoring the spaces
++-- around it. Names are stored trimmed; name_key is the comparison form the unique index enforces.
++UPDATE person SET name = TRIM(name);
++ALTER TABLE person ADD COLUMN name_key VARCHAR(500) GENERATED ALWAYS AS (LOWER(name));
++CREATE UNIQUE INDEX person_sheet_name ON person (sheet_id, name_key);
