@@ -2,8 +2,9 @@
   // A person's plan: an amount every N days, or monthly on a day of the month (exactly one of
   // `every` and `day` is set), from a start date to an end date; `generated` is how many claims it
   // has made so far; `nextDates` are its first five dates after the sheet's today, up to its end, leaving out the
-  // dates a pause skips (none while `paused`).
-  export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; nextDates: string[]; paused: boolean };
+  // dates a pause skips (none while `paused`); `changes` are its amount changes, oldest first, as
+  // "<date> amount=<amount>".
+  export type Plan = { id: number; personId: number; amount: string; start: string; every: number | null; day: number | null; end: string; generated: number; nextDates: string[]; paused: boolean; changes: string[] };
 </script>
 
 <script lang="ts">
@@ -30,6 +31,31 @@
       if (e instanceof HttpError && e.status === 409) rowErrors[p.id] = pause ? 'The plan is already paused.' : 'The plan is not paused.';
       else if (e instanceof HttpError && e.status === 403) rowErrors[p.id] = 'A viewer can change nothing.';
       else rowErrors[p.id] = pause ? 'The plan could not be paused.' : 'The plan could not be resumed.';
+    } finally {
+      busy.delete(p.id);
+    }
+  }
+
+  // Each plan row's new-amount entry, keyed by plan id.
+  let newAmounts = $state<Record<number, string>>({});
+
+  async function saveAmount(p: Plan): Promise<void> {
+    if (busy.has(p.id)) return;
+    rowErrors[p.id] = '';
+    const value = (newAmounts[p.id] ?? '').trim();
+    if (!AMOUNT.test(value)) {
+      rowErrors[p.id] = 'The amount must be a number of 0.00 or more with up to two decimals.';
+      return;
+    }
+    busy.add(p.id);
+    try {
+      const changed = await postJson<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${p.id}/amount`, { amount: value });
+      onchanged(changed);
+      newAmounts[p.id] = '';
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 400) rowErrors[p.id] = 'The amount must be a number of 0.00 or more with up to two decimals.';
+      else if (e instanceof HttpError && e.status === 403) rowErrors[p.id] = 'A viewer can change nothing.';
+      else rowErrors[p.id] = 'The amount could not be changed.';
     } finally {
       busy.delete(p.id);
     }
@@ -102,6 +128,12 @@
         paused <span data-testid="plan-paused">{p.paused ? 'yes' : 'no'}</span>
         <button type="button" data-testid="plan-pause" onclick={() => setPaused(p, true)}>Pause</button>
         <button type="button" data-testid="plan-resume" onclick={() => setPaused(p, false)}>Resume</button>
+        <input data-testid="plan-amount" aria-label="New plan amount" placeholder="New amount" inputmode="decimal"
+          value={newAmounts[p.id] ?? ''} oninput={(e) => { newAmounts[p.id] = e.currentTarget.value; rowErrors[p.id] = ''; }} />
+        <button type="button" data-testid="plan-amount-save" onclick={() => saveAmount(p)}>Save amount</button>
+        <ul data-testid="plan-changes">
+          {#each p.changes as line, i (i)}<li data-testid="plan-change-line">{line}</li>{/each}
+        </ul>
         {#if rowErrors[p.id]}<p data-testid="plan-error">{rowErrors[p.id]}</p>{/if}
       </li>
     {/each}

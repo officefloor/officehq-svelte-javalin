@@ -39,6 +39,10 @@ import java.util.Set;
  * was resumed is skipped, not postponed: generate makes nothing for it and its next dates leave it out
  * (a plan still paused has none).
  *
+ * <p>A plan's amount can be changed (PLAN_CHANGED; an amount the claim form would refuse is refused,
+ * 400): the claims generated from then on are of the new amount, those already made keep theirs. Each
+ * listed plan carries its changes, oldest first, as "&lt;date&gt; amount=&lt;amount&gt;".
+ *
  * <p>Each listed plan carries its next dates: its first five plan dates after the sheet's today and on
  * or before its end.
  */
@@ -48,7 +52,70 @@ public final class PlanController {
     }
 
     record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated,
-            List<String> nextDates, boolean paused) {
+            List<String> nextDates, boolean paused, List<String> changes) {
+    }
+
+    /** A plan's amount changes, oldest first, each as "<date> amount=<amount>". */
+    private static List<String> changes(Connection c, long planId) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT changed_on, amount FROM plan_change WHERE plan_id = ? ORDER BY id")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getDate(1).toLocalDate() + " amount=" + ClaimController.money(rs.getBigDecimal(2)));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * POST /api/sheets/{id}/plans/{planId}/amount {amount} — change a plan's amount (as a claim's;
+     * 400 otherwise). Claims generated from then on are of the new amount; those already made keep
+     * theirs (PLAN_CHANGED).
+     */
+    public static void changeAmount(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long planId = ctx.pathParamAsClass("planId", Long.class).get();
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        BigDecimal amount = ClaimController.amount(body.get("amount"));
+        Plan plan = Database.transaction(c -> {
+            long personId;
+            LocalDate start;
+            try (PreparedStatement ps = c.prepareStatement("SELECT person_id, start_date FROM plan WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, planId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new io.javalin.http.NotFoundResponse("no such plan");
+                    }
+                    personId = rs.getLong(1);
+                    start = rs.getDate(2).toLocalDate();
+                }
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBigDecimal(1, amount);
+                ps.setLong(2, planId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, planId);
+                ps.setDate(3, Date.valueOf(today));
+                ps.setBigDecimal(4, amount);
+                ps.executeUpdate();
+            }
+            String person = PersonController.find(c, sheet, personId).name();
+            Audit.recordAndCommit(c, Audit.change("PLAN_CHANGED", sheet, user,
+                    "name=" + person, "start=" + start, "amount=" + ClaimController.money(amount)));
+            return plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow();
+        });
+        ctx.json(plan);
     }
 
     /** A pause: from {@code from} (inclusive) to {@code to} (exclusive; null while still paused). */
@@ -167,7 +234,8 @@ public final class PlanController {
                     boolean paused = !pauses.isEmpty() && pauses.get(pauses.size() - 1).to() == null;
                     out.add(new Plan(rs.getLong(1), rs.getLong(2), ClaimController.money(rs.getBigDecimal(3)),
                             start.toString(), every, day, end.toString(), rs.getInt(8),
-                            paused ? List.of() : nextDates(start, every, day, end, today, pauses), paused));
+                            paused ? List.of() : nextDates(start, every, day, end, today, pauses), paused,
+                            changes(c, rs.getLong(1))));
                 }
             }
         }
@@ -215,7 +283,7 @@ public final class PlanController {
             Audit.recordAndCommit(c, Audit.change("PLAN_ADDED", sheet, user, "name=" + person.name(),
                     "amount=" + ClaimController.money(amount), "start=" + start, every != null ? "every=" + every : "day=" + day, "end=" + end));
             return new Plan(id, personId, ClaimController.money(amount), start.toString(), every, day, end.toString(), 0,
-                    nextDates(start, every, day, end, SheetController.today(c, sheet), List.of()), false);
+                    nextDates(start, every, day, end, SheetController.today(c, sheet), List.of()), false, List.of());
         });
         ctx.status(201).json(plan);
     }
@@ -344,6 +412,7 @@ public final class PlanController {
         for (String sql : List.of(
                 "DELETE FROM plan_claim WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
                 "DELETE FROM plan_pause WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
+                "DELETE FROM plan_change WHERE plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
                 "DELETE FROM plan WHERE person_id = ?")) {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setLong(1, personId);
