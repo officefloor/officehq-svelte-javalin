@@ -57,7 +57,13 @@ public final class PeriodController {
             Map<Long, String> personCarried, // a closed period's carried figure fixed for each person, by person id; empty when open
             boolean soft, // soft-closed: its figures are fixed, but its claims can still change
             Integer cap, // the most OPEN or PENDING claims a person may have in it; null for no cap
-            Map<Long, String> personOpening) { // each person's opening figure pasted for it, by person id (none: absent)
+            Map<Long, String> personOpening, // each person's opening figure pasted for it, by person id (none: absent)
+            boolean locked) { // locked by a steward: it cannot be reopened until unlocked
+        Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+                Map<Long, String> personTotals, Map<Long, String> personCarried, boolean soft, Integer cap,
+                Map<Long, String> personOpening) {
+            this(id, name, from, to, closed, closedTotal, personTotals, personCarried, soft, cap, personOpening, false);
+        }
     }
 
     /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
@@ -94,7 +100,7 @@ public final class PeriodController {
                 periods.set(i, new Period(p.id(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
                         p.closed() ? fixed.getOrDefault(p.id(), Map.of()) : Map.of(),
                         p.closed() ? fixedCarried.getOrDefault(p.id(), Map.of()) : Map.of(), p.soft(), p.cap(),
-                        OpeningController.openings(c, p.id())));
+                        OpeningController.openings(c, p.id()), p.locked()));
             }
         }
         ctx.json(periods);
@@ -275,12 +281,12 @@ public final class PeriodController {
         return added;
     }
 
-    private static final String COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft, open_cap";
+    private static final String COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft, open_cap, locked";
 
     private static Period period(ResultSet rs) throws SQLException {
         return new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.money(rs.getBigDecimal(6)),
-                Map.of(), Map.of(), rs.getBoolean(7), (Integer) rs.getObject(8), Map.of());
+                Map.of(), Map.of(), rs.getBoolean(7), (Integer) rs.getObject(8), Map.of(), rs.getBoolean(9));
     }
 
     /** POST /api/sheets/{id}/periods/{periodId}/close — close a period, fixing its due-total now. */
@@ -387,7 +393,7 @@ public final class PeriodController {
             line += " auto=yes";
         }
         return new Closed(new Period(current.id(), current.name(), current.from(), current.to(), true, fixed, personTotals, personCarried, soft, current.cap(),
-                OpeningController.openings(c, current.id())), line);
+                OpeningController.openings(c, current.id()), current.locked()), line);
     }
 
     /**
@@ -442,8 +448,11 @@ public final class PeriodController {
             if (!current.closed()) {
                 throw new ConflictResponse("the period is not closed");
             }
+            if (current.locked()) {
+                throw new HttpResponseException(HttpStatus.LOCKED.getCode(), "the period is locked");
+            }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE")) {
+                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE AND NOT locked")) {
                 ps.setLong(1, periodId);
                 ps.setString(2, sheet);
                 if (ps.executeUpdate() == 0) {
@@ -459,6 +468,88 @@ public final class PeriodController {
                     OpeningController.openings(c, current.id()));
         });
         ctx.json(period);
+    }
+
+    /** POST /api/sheets/{id}/periods/{periodId}/lock — a steward locks a period; locking a locked one is refused (409). */
+    public static void lock(Context ctx) throws SQLException {
+        setLocked(ctx, true);
+    }
+
+    /** POST /api/sheets/{id}/periods/{periodId}/unlock — a steward unlocks a locked period; else refused (409). */
+    public static void unlock(Context ctx) throws SQLException {
+        setLocked(ctx, false);
+    }
+
+    /**
+     * Lock or unlock a period, by a steward only (anyone else is refused, 403). Writes PERIOD_LOCKED
+     * or PERIOD_UNLOCKED. Answers the period as it now stands.
+     */
+    private static void setLocked(Context ctx, boolean lock) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
+        Period period = Database.transaction(c -> {
+            Rollup.before(c, sheet); // locks the sheet
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward may " + (lock ? "lock" : "unlock") + " a period");
+            }
+            String name;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, locked FROM period WHERE id = ? AND sheet_id = ?")) {
+                ps.setLong(1, periodId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such period on this sheet");
+                    }
+                    name = rs.getString(1);
+                    if (rs.getBoolean(2) == lock) {
+                        throw new ConflictResponse(lock ? "the period is already locked" : "the period is not locked");
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE period SET locked = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setBoolean(1, lock);
+                ps.setLong(2, periodId);
+                ps.setString(3, sheet);
+                ps.executeUpdate();
+            }
+            Period saved = one(c, sheet, periodId);
+            Audit.recordAndCommit(c, Audit.change(lock ? "PERIOD_LOCKED" : "PERIOD_UNLOCKED", sheet, user, "period=" + name));
+            return saved;
+        });
+        ctx.json(period);
+    }
+
+    /** One period of the sheet as the list shows it, with its fixed figures and openings. */
+    private static Period one(Connection c, String sheet, long periodId) throws SQLException {
+        Period p;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COLUMNS + " FROM period WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, periodId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                p = period(rs);
+            }
+        }
+        Map<Long, String> totals = new LinkedHashMap<>();
+        Map<Long, String> carried = new LinkedHashMap<>();
+        if (p.closed()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT person_id, total, carried FROM period_person_total WHERE period_id = ?")) {
+                ps.setLong(1, periodId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        totals.put(rs.getLong(1), ClaimController.money(rs.getBigDecimal(2)));
+                        carried.put(rs.getLong(1), ClaimController.money(rs.getBigDecimal(3)));
+                    }
+                }
+            }
+        }
+        return new Period(p.id(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), totals, carried, p.soft(), p.cap(),
+                OpeningController.openings(c, periodId), p.locked());
     }
 
     /** Refuse (423) a change to a claim whose due-by ({@code date}) is inside a closed period of the sheet. */

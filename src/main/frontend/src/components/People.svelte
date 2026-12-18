@@ -1550,7 +1550,7 @@
 <Pools {sheetId} {loaded} {people} {pot} {crews} bind:pools />
 <Crews {sheetId} {loaded} {people} {dueByPerson} {pools} bind:crews />
 
-<Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onopenings={(rows) => (periods = rows)} />
+<Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onlocked={periodSaved} onopenings={(rows) => (periods = rows)} />
 
 <Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {reviewLateCount} {tagDues} {monthDues} {voidCounts} {classicDueByPeriod} {classicDueTotal} />
 

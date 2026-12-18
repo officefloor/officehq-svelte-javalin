@@ -8,6 +8,7 @@
     soft: boolean; // soft-closed (with closed): its figures are fixed, but its claims can still change
     cap: number | null; // the most OPEN or PENDING claims a person may have in it; null for none
     personOpening: Record<string, string>; // each person's opening figure pasted for it (part of their carried figure), by person id
+    locked: boolean; // locked by a steward: it cannot be reopened until unlocked
   };
 
   /** The period whose dates contain `date`, if any (periods never overlap). */
@@ -38,6 +39,7 @@
     onadded,
     onclosed,
     onreopened,
+    onlocked,
     onopenings,
   }: {
     sheetId: string;
@@ -47,6 +49,7 @@
     onadded: (period: Period) => void;
     onclosed: (period: Period) => void;
     onreopened: (period: Period) => void;
+    onlocked: (period: Period) => void; // a period locked or unlocked, as the server stored it
     onopenings: (periods: Period[]) => void; // the sheet's periods, re-read after opening balances were pasted
   } = $props();
 
@@ -93,11 +96,38 @@
         actionErrors[period.id] =
           e instanceof HttpError && e.status === 403
             ? 'Only a steward can reopen a period.'
-            : e instanceof HttpError && e.status === 409
-              ? 'The period is not closed.'
+            : e instanceof HttpError && e.status === 423
+              ? 'The period is locked.'
+              : e instanceof HttpError && e.status === 409
+                ? 'The period is not closed.'
               : 'The period could not be reopened.';
     } finally {
       reopening.delete(period.id);
+    }
+  }
+
+  // Periods with a lock or unlock still waiting for its answer.
+  const locking = new Set<number>();
+
+  // Lock or unlock a period (a steward only).
+  async function setLocked(period: Period, lock: boolean): Promise<void> {
+    if (locking.has(period.id)) return;
+    locking.add(period.id);
+    const path = base;
+    delete actionErrors[period.id];
+    try {
+      const saved = await postJson<Period>(`${path}/${period.id}/${lock ? 'lock' : 'unlock'}`, {});
+      if (path === base) onlocked(saved);
+    } catch (e) {
+      if (path === base)
+        actionErrors[period.id] =
+          e instanceof HttpError && e.status === 403
+            ? `Only a steward can ${lock ? 'lock' : 'unlock'} a period.`
+            : e instanceof HttpError && e.status === 409
+              ? lock ? 'The period is already locked.' : 'The period is not locked.'
+              : `The period could not be ${lock ? 'locked' : 'unlocked'}.`;
+    } finally {
+      locking.delete(period.id);
     }
   }
 
@@ -330,7 +360,7 @@
 
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Cap</th><th>Due</th><th>Closed</th><th></th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Cap</th><th>Due</th><th>Closed</th><th>Locked</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods as p (p.id)}
@@ -342,12 +372,15 @@
           <td data-testid="period-cap">{fig(p.cap ?? '')}</td>
           <td data-testid="period-due-total">{showCents(dueByPeriod.get(p.id) ?? 0)}</td>
           <td data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</td>
+          <td data-testid="period-locked">{p.locked ? 'yes' : 'no'}</td>
           <td>
             {#if !p.closed || p.soft}
               <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
             {/if}
             <button type="button" data-testid="period-soft-close" onclick={() => close(p, true)}>Soft close</button>
             <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
+            <button type="button" data-testid="period-lock" onclick={() => setLocked(p, true)}>Lock</button>
+            <button type="button" data-testid="period-unlock" onclick={() => setLocked(p, false)}>Unlock</button>
             {#if actionErrors[p.id]}<p data-testid="period-error">{actionErrors[p.id]}</p>{/if}
           </td>
         </tr>
