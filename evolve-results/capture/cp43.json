@@ -1,0 +1,64 @@
+{
+  "checkpoint": 43,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp43_cap",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a cap (two decimals, settings, blank means none; SETTING_CHANGED key=cap\nvalue=<cap>). A person's due-total is at most the cap: when the sum of their figures is above it,\ntheir due-total shows the cap and their excess shows the difference, otherwise the excess is\n0.00. Everything that adds up due-totals (the sheet's due-total, a grade's, backing, the ROLLUP\nand TOTALS lines, the export) uses the capped figure. A due-total of n/a is not capped.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a cap (two decimals, settings, blank means none; SETTING_CHANGED key=cap\nvalue=<cap>). A person's due-total is at most the cap: when the sum of their figures is above it,\ntheir due-total shows the cap and their excess shows the difference, otherwise the excess is\n0.00. Everything that adds up due-totals (the sheet's due-total, a grade's, backing, the ROLLUP\nand TOTALS lines, the export) uses the capped figure. A due-total of n/a is not capped.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "94108df8344f4f994e6edc0fc2f2866ef72bed43",
+  "reset_sha": "",
+  "preagent_sha": "f5bcbd32d8545950fd873fa5c2ed0994636c9a3b",
+  "prev_sha": "f5bcbd32d8545950fd873fa5c2ed0994636c9a3b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7619396,
+    "input_tokens": 26,
+    "output_tokens": 7315,
+    "cache_read_tokens": 555758,
+    "cache_creation_tokens": 63048,
+    "num_turns": 13,
+    "duration_ms": 153134,
+    "duration_api_ms": 74972,
+    "model": "claude-opus-5-5",
+    "session_id": "4b66d24f-1023-4ccc-896a-15eb51108560",
+    "stop_reason": "success",
+    "result_text": "The cap is in, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- There's a new \"Cap\" field in Settings (`setting-cap`, with `setting-cap-current` showing the cap in force). It takes an amount with up to two decimals, and blank means no cap. Saving it writes `SETTING_CHANGED \u2026 key=cap value=<cap>`, with an empty value when cleared.\n- Each person's due-total is held to the cap. Their row now shows an excess (`person-excess`): how far their figures go over the cap, otherwise 0.00. A due-total of n/a is never capped and its excess is 0.00.\n- The capped figure is used everywhere due-totals are added up: the sheet's due-total in the rollup and header, the per-grade summary, backing, the CSV export, and the ROLLUP and TOTALS audit lines. Changing the cap therefore writes ROLLUP and TOTALS lines for whatever it moved.\n\n**One thing you might not expect:** taking a statement records the capped due-total, so the STATEMENT audit line and the person's last-stated total show the capped figure. The test expects this (`STATEMENT \u2026 due-total=8.00`).\n\n**Left uncapped:** overdue totals and period due-totals add up individual claims, not people's due-totals, so the cap doesn't touch them. The tests confirm this, for example an overdue total of 4.20 next to a capped due-total of 4.00.\n\n**Where the changes are**\n- **Database:** a new migration, `V33__sheet_cap.sql`, adds a `cap` column to the sheet.\n- **Server:** the setting itself is in `SettingsController`. `Rollup` and `StatementController` apply the cap.\n- **Front end:** the cap is shared through a new `state/cap.svelte.ts`. The field is in `Settings.svelte` and the type in `api/settings.ts`. `People.svelte` does the capping and shows the excess.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7619396,
+        "num_turns": 13,
+        "duration_ms": 153134,
+        "duration_api_ms": 74972,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp43.agent.jsonl",
+  "agent_diff_file": "cp43.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
