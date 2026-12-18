@@ -11,6 +11,8 @@ export interface Claim {
   status: ClaimStatus;
   /** The sheet's number for the claim, given when it is opened; null for a draft or a voided claim. */
   number: number | null;
+  /** The due fixed when the claim was settled, two decimals; null when it has none (its due is live). */
+  settledDue: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
@@ -66,3 +68,4 @@ export function money(c: number): string {
 export function claimedCents(claims: Claim[]): number {
   return claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
 }
+

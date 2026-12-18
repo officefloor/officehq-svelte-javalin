@@ -5,6 +5,7 @@ import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -30,9 +31,12 @@ public final class ClaimController {
     private ClaimController() {
     }
 
-    /** A claim as the front end sees it; the amount has two decimals. */
+    /**
+     * A claim as the front end sees it; the amount has two decimals. The settled due is the due fixed
+     * when the claim was settled, with two decimals; null when it has none (its due is then live).
+     */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Long number) {
+            Long number, String settledDue) {
     }
 
     /** The request body of an add or an edit. */
@@ -63,7 +67,7 @@ public final class ClaimController {
                     keys.next();
                     audit("CLAIM_ADDED", sheet, user, personName, amount, date, null);
                     ctx.status(201).json(new Claim(keys.getLong(1), personId, amount.toPlainString(),
-                            date.toString(), note, "DRAFT", null));
+                            date.toString(), note, "DRAFT", null, null));
                 }
             }
         }
@@ -83,8 +87,9 @@ public final class ClaimController {
             String personName;
             String status;
             Long number;
+            BigDecimal settledDue;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name, c.status, c.claim_number FROM claim c JOIN person p ON p.id = c.person_id "
+                    "SELECT c.person_id, p.name, c.status, c.claim_number, c.settled_due FROM claim c JOIN person p ON p.id = c.person_id "
                             + "WHERE c.id = ? AND c.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -96,6 +101,7 @@ public final class ClaimController {
                     personName = rs.getString(2);
                     status = rs.getString(3);
                     number = rs.getObject(4, Long.class);
+                    settledDue = rs.getBigDecimal(5);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -110,7 +116,8 @@ public final class ClaimController {
                 }
             }
             audit("CLAIM_EDITED", sheet, user, personName, amount, date, number);
-            ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number));
+            ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
+                    settledDue == null ? null : settledDue.setScale(2).toPlainString()));
         }
     }
 
@@ -162,11 +169,16 @@ public final class ClaimController {
                 } else if (t.to().equals("VOID") && number != null) {
                     setNumber(c, sheet, claimId, null);
                 }
+                String dueField = "";
+                if (t.to().equals("SETTLED")) {
+                    BigDecimal due = fixDue(c, sheet, claimId);
+                    dueField = " due=" + (due == null ? "n/a" : due.toPlainString());
+                }
                 Claim claim = requireClaim(c, sheet, claimId);
                 String personName = requirePerson(c, sheet, claim.personId());
                 // Recorded while the rows are still locked, so audit lines follow the order of the changes.
                 audit(t.event(), sheet, user, personName, new BigDecimal(claim.amount()),
-                        LocalDate.parse(claim.date()), number);
+                        LocalDate.parse(claim.date()), number, dueField);
                 c.commit();
                 ctx.json(claim);
             } catch (RuntimeException | SQLException e) {
@@ -199,6 +211,39 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * Fixes a claim's due as it is now: its amount times its person's grade's rate, divided by 100,
+     * rounded half up to the cent. With no rate for the grade nothing is fixed and null is answered.
+     */
+    private static BigDecimal fixDue(Connection c, String sheet, long claimId) throws SQLException {
+        BigDecimal due;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT c.amount, r.pct FROM claim c JOIN person p ON p.id = c.person_id "
+                        + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade "
+                        + "WHERE c.id = ? AND c.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such claim");
+                }
+                BigDecimal pct = rs.getBigDecimal(2);
+                if (pct == null) {
+                    return null;
+                }
+                due = rs.getBigDecimal(1).multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setBigDecimal(1, due);
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        return due;
+    }
+
     private static void setNumber(Connection c, String sheet, long claimId, Long number) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET claim_number = ? WHERE id = ? AND sheet_id = ?")) {
@@ -211,7 +256,7 @@ public final class ClaimController {
 
     private static Claim requireClaim(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE id = ? AND sheet_id = ?")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -226,14 +271,15 @@ public final class ClaimController {
     private static Claim claim(ResultSet rs) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
-                rs.getObject(7, Long.class));
+                rs.getObject(7, Long.class),
+                rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString());
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
     static Map<Long, List<Claim>> claimsByPerson(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -275,9 +321,15 @@ public final class ClaimController {
      */
     private static void audit(String event, String sheet, String user, String person, BigDecimal amount,
             LocalDate date, Long number) {
+        audit(event, sheet, user, person, amount, date, number, "");
+    }
+
+    /** As above, with extra fields (each led by a space) at the end of the line. */
+    private static void audit(String event, String sheet, String user, String person, BigDecimal amount,
+            LocalDate date, Long number, String extra) {
         Audit.record(event + " sheet=" + sheet + " by=" + user + " person=" + person
                 + " amount=" + amount.setScale(2).toPlainString() + " date=" + date
-                + (number == null ? "" : " number=" + number));
+                + (number == null ? "" : " number=" + number) + extra);
     }
 
     /** The person's name; refuses a person not on the sheet. */

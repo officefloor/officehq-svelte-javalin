@@ -15,7 +15,8 @@ import java.util.regex.Pattern;
 /**
  * Rates on a sheet: each grade (A, B or C) may have a rate, a percent with two decimals. Setting a
  * grade's rate replaces the one it had. A claim's due is its amount times its person's grade's
- * rate, divided by 100; the front end works that out from the rates listed here.
+ * rate, divided by 100; the front end works that out from the rates listed here. A claim settled
+ * while its grade had a rate keeps the due it had then (see ClaimController).
  */
 public final class RateController {
 
