@@ -13,6 +13,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
     const wanted = pct.trim();
     if (!PCT.test(wanted)) {

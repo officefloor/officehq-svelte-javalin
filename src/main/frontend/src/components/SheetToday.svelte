@@ -8,6 +8,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
     const wanted = date.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(wanted)) {

@@ -28,6 +28,8 @@
   }
 
   let editingId = $state<number | null>(null);
+  /** The version of the person the editor loaded. */
+  let editingVersion = 0;
   let name = $state('');
   let grade = $state<Grade>('A');
   let error = $state('');
@@ -48,6 +50,7 @@
 
   function startEdit(p: Person): void {
     editingId = p.id;
+    editingVersion = p.version;
     name = p.name;
     grade = p.grade;
     error = '';
@@ -62,6 +65,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
     if (!name.trim()) {
       error = 'Type a name.';
@@ -73,11 +77,21 @@
         const added = await addPerson(sheet, { name: name.trim(), grade });
         people = [...people, added];
       } else {
-        const saved = await updatePerson(sheet, editingId, { name: name.trim(), grade });
+        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade });
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       reset();
     } catch (e) {
+      if (e instanceof HttpError && e.status === 412 && e.body) {
+        // someone else saved this person since the editor loaded it: show what is stored now
+        const current = e.body as Person;
+        people = people.map((p) => (p.id === current.id ? current : p));
+        name = current.name;
+        grade = current.grade;
+        editingVersion = current.version;
+        error = 'Someone else has saved this person since you opened it; these are the values now.';
+        return;
+      }
       error = e instanceof HttpError && e.status === 409
         ? 'That name is already in use on this sheet.'
         : editingId === null ? 'Could not add this person.' : 'Could not save this person.';

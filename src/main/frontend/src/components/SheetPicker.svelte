@@ -8,6 +8,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (loading) return; // a second submit before the first has answered does nothing more
     error = '';
     const wanted = id.trim();
     if (!wanted) {

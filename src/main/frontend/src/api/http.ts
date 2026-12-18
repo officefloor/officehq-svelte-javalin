@@ -8,6 +8,8 @@ export class HttpError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** The parsed JSON body of the answer, when it had one. */
+    readonly body: unknown = undefined,
   ) {
     super(message);
   }
@@ -18,7 +20,8 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   if (session.user) headers.set('X-User', session.user);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
-    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
+    const body: unknown = await res.json().catch(() => undefined);
+    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, body);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

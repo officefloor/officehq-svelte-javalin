@@ -26,11 +26,11 @@ public final class PersonController {
     }
 
     /** A person as the front end sees it. */
-    public record Person(long id, String name, String grade, List<ClaimController.Claim> claims) {
+    public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims) {
     }
 
-    /** The request body of an add or an edit. */
-    public record PersonBody(String name, String grade) {
+    /** The request body of an add or an edit; an edit carries the version of the person it loaded. */
+    public record PersonBody(String name, String grade, Long version) {
     }
 
     /** GET /api/sheets/{id}/people — everyone on the sheet, in the order they were added. */
@@ -60,32 +60,69 @@ public final class PersonController {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     audit("PERSON_ADDED", sheet, user, body);
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), List.of()));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 1, List.of()));
                 }
             }
         }
     }
 
-    /** POST /api/sheets/{id}/people/{personId} — edit a person. */
+    /**
+     * POST /api/sheets/{id}/people/{personId} — edit a person. The edit is refused (412, with the person
+     * as stored now) when the version it names is not the stored one: someone else saved it since.
+     */
     public static void update(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
+        if (body.version() == null) {
+            throw new BadRequestResponse("the version of the person being edited is required");
+        }
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+                        "UPDATE person SET name = ?, grade = ?, version = version + 1"
+                                + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
             ps.setString(1, body.name());
             ps.setString(2, body.grade());
             ps.setLong(3, personId);
             ps.setString(4, sheet);
-            requireUniqueName(c, sheet, body.name(), personId);
-            if (executeUnique(ps) == 0) {
+            ps.setLong(5, body.version());
+            Person current = person(c, sheet, personId);
+            if (current == null) {
                 throw new NotFoundResponse("no such person");
             }
+            if (current.version() != body.version()) {
+                ctx.status(412).json(current);
+                return;
+            }
+            requireUniqueName(c, sheet, body.name(), personId);
+            if (executeUnique(ps) == 0) { // saved by someone else between the read and the write
+                Person now = person(c, sheet, personId);
+                if (now == null) {
+                    throw new NotFoundResponse("no such person");
+                }
+                ctx.status(412).json(now);
+                return;
+            }
             audit("PERSON_EDITED", sheet, user, body);
-            ctx.json(new Person(personId, body.name(), body.grade(),
+            ctx.json(new Person(personId, body.name(), body.grade(), body.version() + 1,
                     ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of())));
+        }
+    }
+
+    /** The person as stored now, or null when there is no such person on the sheet. */
+    private static Person person(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name, grade, version FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new Person(personId, rs.getString(1), rs.getString(2), rs.getLong(3),
+                        ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of()));
+            }
         }
     }
 
@@ -102,7 +139,7 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("the grade must be A, B or C");
         }
-        return new PersonBody(body.name().trim(), grade);
+        return new PersonBody(body.name().trim(), grade, body.version());
     }
 
     /** Refuses a name already used on the sheet by someone else (case-insensitive, trimmed). */
@@ -137,12 +174,13 @@ public final class PersonController {
         List<Person> out = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
-                    out.add(new Person(id, rs.getString(2), rs.getString(3), claims.getOrDefault(id, List.of())));
+                    out.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4),
+                            claims.getOrDefault(id, List.of())));
                 }
             }
         }

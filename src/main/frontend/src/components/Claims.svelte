@@ -66,6 +66,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
     const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
     if (!AMOUNT.test(input.amount)) {
