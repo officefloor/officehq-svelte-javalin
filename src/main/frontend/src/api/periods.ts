@@ -1,5 +1,5 @@
 import { getJson, postJson } from './http';
-import { cents, counts, type Claim, type ClaimStatus } from './claims';
+import { cents, counts, isOpen, type Claim, type ClaimStatus } from './claims';
 import { claimDueCents, type DatedValue, type Late, type Rates } from './rates';
 import { liveClaims, type Person } from './people';
 
@@ -47,8 +47,9 @@ export function closePeriod(sheet: string, id: number): Promise<Period[]> {
   return postJson<Period[]>(`${base(sheet)}/${id}/close`, {});
 }
 
-/** Reopen a closed period (a steward only), making its due-total live again; answers every period
- *  as it now is. Refused (403) for anyone but a steward, (409) when it is not closed. */
+/** Reopen a closed period (by a role the sheet's permissions allow: a steward by default), making its
+ *  due-total live again; answers every period as it now is. Refused (403) for any other role, (409)
+ *  when it is not closed. */
 export function reopenPeriod(sheet: string, id: number): Promise<Period[]> {
   return postJson<Period[]>(`${base(sheet)}/${id}/reopen`, {});
 }
@@ -68,7 +69,8 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
     return fixed === undefined ? 0 : cents(fixed);
   }
   // Each claim dated in the period, with the status it had at the end of the period's last day; a
-  // claim not yet added then is left out. The live rules (deferred, held) apply to that status.
+  // claim not yet added then is left out. The live rules apply to that status, except that a hold
+  // leaves out only a claim still open now: once settled or voided, a hold no longer hides it.
   const now = new Map<number, Claim>();
   const dated: Claim[] = [];
   for (const c of person.claims) {
@@ -79,10 +81,12 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
     dated.push({ ...c, status });
   }
   let sum = 0;
-  for (const then of liveClaims({ ...person, claims: dated }, late.today)) {
-    if (!counts(then)) continue;
+  for (const then of dated) {
+    const c = now.get(then.id)!;
+    const holds = isOpen(c) ? person.holds : [];
+    if (!counts(then) || liveClaims({ ...person, holds, claims: [then] }, late.today).length === 0) continue;
     // the figure counted is the claim's due as shown now
-    sum += claimDueCents(now.get(then.id)!, rates, person.grades, floor, late) ?? 0;
+    sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
   }
   return sum;
 }

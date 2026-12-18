@@ -36,7 +36,9 @@
     } catch (e) {
       actionError = {
         id: p.id,
-        message: e instanceof HttpError && e.status === 409
+        message: e instanceof HttpError && e.status === 403
+          ? 'Your role may not close a period on this sheet.'
+          : e instanceof HttpError && e.status === 409
           ? 'This period is already closed.'
           : 'Could not close this period.',
       };
@@ -51,7 +53,7 @@
       actionError = {
         id: p.id,
         message: e instanceof HttpError && e.status === 403
-          ? 'Only a steward can reopen a period.'
+          ? 'Your role may not reopen a period on this sheet.'
           : e instanceof HttpError && e.status === 409
             ? 'This period is not closed.'
             : 'Could not reopen this period.',

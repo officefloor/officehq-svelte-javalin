@@ -137,7 +137,7 @@ export function quickAdd(sheet: string, input: QuickAddInput): Promise<Person> {
   return postJson<Person>(`/api/sheets/${encodeURIComponent(sheet)}/quick-add`, input);
 }
 
-/** A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet. Answers both
+/** A steward (or a role the sheet's reassign permission allows) moves a DRAFT, OPEN or PENDING claim to another person on the sheet. Answers both
  *  people as they now are: the claim's old person, then its new one (the claim listed first). */
 export function reassignClaim(sheet: string, claimId: number, personId: number): Promise<Person[]> {
   return postJson<Person[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/reassign`, { personId });

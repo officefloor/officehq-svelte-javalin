@@ -33,8 +33,8 @@
   /** The person chosen to move each claim to, by claim id (a person id, or blank). */
   let reassignTo = $state<Record<number, string>>({});
 
-  // The server decides whether the claim may move (only a steward moves a DRAFT, OPEN or PENDING
-  // claim), so a screen showing a stale status never refuses a move another user made allowed.
+  // The server decides whether the claim may move (only a role the sheet's permissions allow moves
+  // a DRAFT, OPEN or PENDING claim), so a screen showing a stale status never refuses a move another user made allowed.
   async function reassign(c: Claim): Promise<void> {
     actionError = null;
     const to = Number(reassignTo[c.id] ?? '');
@@ -50,7 +50,7 @@
       actionError = {
         id: c.id,
         message: e instanceof HttpError && e.status === 403
-          ? 'Only a steward can move a claim to another person.'
+          ? 'Your role may not move a claim to another person on this sheet.'
           : e instanceof HttpError && e.status === 409
           ? 'A settled or voided claim, or a correction, cannot move to another person.'
           : e instanceof HttpError && e.status === 423
@@ -113,8 +113,10 @@
           ? (c.openedBy === session.user && action === 'approve'
             ? `You opened this claim, so another steward must approve it.`
             : `Only a steward can ${action} a pending claim.`)
-          : e instanceof HttpError && e.status === 403
+          : e instanceof HttpError && e.status === 403 && action === 'settle' && c.openedBy === session.user
             ? `You opened this claim, so someone else must settle it.`
+          : e instanceof HttpError && e.status === 403
+            ? `Your role may not ${action} a claim on this sheet.`
             : `Could not change this claim's status.`,
       };
     }

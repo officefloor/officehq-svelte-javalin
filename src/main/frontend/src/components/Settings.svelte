@@ -6,11 +6,11 @@
   import { cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { GRADES, type Grade } from '../api/people';
-  import { DAYS, LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
+  import { DAYS, LIMIT, PERM, PERM_ACTIONS, ROLES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, permissions: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold';
@@ -38,6 +38,9 @@
   let capTyped = $state(false);
   let proofThresholdValue = $state('');
   let proofThresholdTyped = $state(false);
+  const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+  let permValue = $state<Record<PermAction, string>>({ ...NO_PERMS });
+  let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -73,6 +76,10 @@
     capTyped = false;
     proofThresholdValue = s.proofThreshold ?? '';
     proofThresholdTyped = false;
+    for (const a of PERM_ACTIONS) {
+      permValue[a] = s.permissions[a] ?? '';
+      permTyped[a] = false;
+    }
     fromValue = { ...NO_FROM };
   }
 
@@ -126,6 +133,17 @@
     if (proofThresholdTyped) {
       change.proofThreshold = proofThresholdValue.trim();
       change.proofThresholdFrom = fromOf('proof-threshold');
+    }
+    const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
+    if (typedPerms.length > 0) {
+      change.permissions = Object.fromEntries(typedPerms.map((a) => [a, permValue[a].trim()]));
+    }
+    for (const a of typedPerms) {
+      const roles = change.permissions?.[a];
+      if (roles && !PERM.test(roles)) {
+        settingsError = `Type who may ${a} as a comma separated list of roles (clerk, steward), or leave it blank for the standing rule.`;
+        return;
+      }
     }
     const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom,
       ...Object.values(change.gradeTermsFrom ?? {})];
@@ -287,6 +305,16 @@
       Proof threshold from (blank: the sheet's today)
       <input data-testid="setting-proof-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['proof-threshold']} oninput={() => (proofThresholdTyped = true)} />
     </label>
+    <fieldset>
+      <legend>Permissions: the roles that may take each action, comma separated (blank: the standing rule)</legend>
+      {#each PERM_ACTIONS as a (a)}
+        <p>May {a} in force (blank: the standing rule, {STANDING[a]}): <span data-testid="setting-perm-{a}-current">{settings.permissions[a] ?? ''}</span></p>
+        <label>
+          Roles that may {a}
+          <input data-testid="setting-perm-{a}" placeholder={STANDING[a]} bind:value={permValue[a]} onfocus={() => (permTyped[a] = true)} oninput={() => (permTyped[a] = true)} />
+        </label>
+      {/each}
+    </fieldset>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
   </form>

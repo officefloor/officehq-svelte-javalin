@@ -32,7 +32,9 @@ import java.util.regex.Pattern;
  * terms per grade (a grade's own terms, in days; a grade without its own uses the sheet's terms, and
  * saving them blank removes them) and the cap (the most a person's due-total can be, two decimals;
  * none when blank) and the proof threshold (a claim whose due is above the one in force on its date
- * cannot be settled or approved while it has no proofs, two decimals; none when blank).
+ * cannot be settled or approved while it has no proofs, two decimals; none when blank) and the
+ * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
+ * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated).
  *
  * The settings that carry a figure (the clerk limit, the floor, the terms, the late percent, the terms
  * per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
@@ -45,6 +47,11 @@ public final class SettingsController {
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    /** The actions of the permission matrix, in the order they are audited. */
+    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    /** The standing rule: the roles that may take an action whose permission is blank. */
+    private static final Map<String, String> STANDING = Map.of("open", "clerk,steward", "settle", "clerk,steward",
+            "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward");
     private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     private static final int DEFAULT_TERMS = 14;
@@ -66,7 +73,8 @@ public final class SettingsController {
      */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
-            List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold) {
+            List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
+            Map<String, String> permissions) {
     }
 
     /** The request body of a role set. */
@@ -83,7 +91,7 @@ public final class SettingsController {
     public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, String clerkLimitFrom,
             String floorFrom, String termsFrom, String latePctFrom, Map<String, String> gradeTermsFrom,
-            String capFrom, String proofThreshold, String proofThresholdFrom) {
+            String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -137,7 +145,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -180,6 +188,21 @@ public final class SettingsController {
             datedAfter.add(new String[] {"proof-threshold", threshold == null ? "" : threshold.toPlainString(),
                     body.proofThresholdFrom()});
         }
+        // The permissions to save, by action in the matrix's order: the roles as stored ('' for the standing rule).
+        Map<String, String> perms = new java.util.LinkedHashMap<>();
+        if (body.permissions() != null) {
+            for (String action : body.permissions().keySet()) {
+                if (!ACTIONS.contains(action)) {
+                    throw new BadRequestResponse("the action must be one of " + String.join(", ", ACTIONS));
+                }
+            }
+            for (String action : ACTIONS) {
+                String typed = body.permissions().get(action);
+                if (typed != null) {
+                    perms.put(action, roles(typed));
+                }
+            }
+        }
         for (String[] d : dated) {
             date(d[2] == null ? "" : d[2], d[0] + " from-date");
         }
@@ -217,6 +240,26 @@ public final class SettingsController {
                 }
                 for (String[] d : datedAfter) {
                     record(c, sheet, user, today, d);
+                }
+                for (Map.Entry<String, String> p : perms.entrySet()) {
+                    if (p.getValue().isEmpty()) {
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
+                            ps.setString(1, sheet);
+                            ps.setString(2, p.getKey());
+                            ps.executeUpdate();
+                        }
+                    } else {
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
+                            ps.setString(1, sheet);
+                            ps.setString(2, p.getKey());
+                            ps.setString(3, p.getValue());
+                            ps.executeUpdate();
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=perm-" + p.getKey()
+                            + " value=" + p.getValue());
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -413,6 +456,54 @@ public final class SettingsController {
         return own != null ? Integer.parseInt(own) : terms(c, sheet, date);
     }
 
+    /**
+     * A typed permission: a comma separated list of roles, each clerk or steward, answered trimmed,
+     * without repeats, in the order typed and joined by commas; blank answers '' (the standing rule).
+     */
+    private static String roles(String typed) {
+        String raw = typed.trim();
+        if (raw.isEmpty()) {
+            return "";
+        }
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (String part : raw.split(",", -1)) {
+            String role = part.trim();
+            if (!ROLES.contains(role)) {
+                throw new BadRequestResponse("a permission must be a comma separated list of roles (clerk, steward), or blank");
+            }
+            out.add(role);
+        }
+        return String.join(",", out);
+    }
+
+    /** The permissions saved on the sheet, by action; an action left out keeps the standing rule. */
+    static Map<String, String> permissions(Connection c, String sheet) throws SQLException {
+        Map<String, String> out = new TreeMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT action, roles FROM sheet_permission WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.put(rs.getString(1), rs.getString(2));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Whether a user name's role on the sheet may take an action of the permission matrix. */
+    static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+        String roles = permissions(c, sheet).getOrDefault(action, STANDING.get(action));
+        return List.of(roles.split(",")).contains(roleOf(c, sheet, user));
+    }
+
+    /** Refuses (403) a user name whose role on the sheet may not take an action of the permission matrix. */
+    static void requireAllowed(Connection c, String sheet, String user, String action) throws SQLException {
+        if (!allowed(c, sheet, user, action)) {
+            throw new io.javalin.http.ForbiddenResponse("your role may not " + action + " on this sheet");
+        }
+    }
+
     /** A user name's role on the sheet: clerk unless it was made a steward. */
     static String roleOf(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -481,6 +572,6 @@ public final class SettingsController {
                 policyDate == null ? null : policyDate.toString(),
                 numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet, today),
                 cap == null ? null : cap.toPlainString(), floor.list(), latePct.list(),
-                proofThreshold == null ? null : proofThreshold.toPlainString());
+                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet));
     }
 }

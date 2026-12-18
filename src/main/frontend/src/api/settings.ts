@@ -7,6 +7,20 @@ export type Role = 'clerk' | 'steward';
 
 export const ROLES: Role[] = ['clerk', 'steward'];
 
+/** The actions of the permission matrix. */
+export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
+
+export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+
+/** The roles each action has by the standing rule, when its permission is blank. */
+export const STANDING: Record<PermAction, string> = {
+  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+  reassign: 'steward', reopen: 'steward',
+};
+
+/** A permission as typed: a comma separated list of roles. */
+export const PERM = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/;
+
 export interface RoleRow {
   user: string;
   role: Role;
@@ -39,6 +53,9 @@ export interface Settings {
   /** Two decimals, or null for none: the proof threshold in force on the sheet's today (a claim
    *  whose due is above the one in force on its date needs a proof to be settled or approved). */
   proofThreshold: string | null;
+  /** The roles that may take each action, comma separated, by action; an action left out keeps
+   *  the standing rule (see STANDING). Not dated. */
+  permissions: Partial<Record<PermAction, string>>;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -84,6 +101,8 @@ export interface SettingsChange {
   /** Blank: no proof threshold. */
   proofThreshold?: string;
   proofThresholdFrom?: string;
+  /** The roles that may take an action, comma separated; blank: the standing rule. Not dated. */
+  permissions?: Partial<Record<PermAction, string>>;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */

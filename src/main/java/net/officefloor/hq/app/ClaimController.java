@@ -420,6 +420,13 @@ public final class ClaimController {
                 && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
             throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
         }
+        switch (t.event()) {
+            case "CLAIM_OPENED" -> SettingsController.requireAllowed(c, sheet, user, "open");
+            case "CLAIM_SETTLED" -> SettingsController.requireAllowed(c, sheet, user, "settle");
+            case "CLAIM_VOIDED" -> SettingsController.requireAllowed(c, sheet, user, "void");
+            default -> {
+            }
+        }
         // The guard on the current status is in the UPDATE itself, so two users at once cannot
         // both change it; the row stays locked until the commit.
         // The four-eyes guard (the opener may not settle) is in the UPDATE too.
@@ -625,9 +632,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-                    throw new ForbiddenResponse("only a steward can move a claim to another person");
-                }
+                SettingsController.requireAllowed(c, sheet, user, "reassign");
                 Claim claim = requireClaim(c, sheet, claimId);
                 long fromId = claim.personId();
                 if (fromId == toId) {

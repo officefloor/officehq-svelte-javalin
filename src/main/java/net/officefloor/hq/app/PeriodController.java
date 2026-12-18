@@ -3,7 +3,6 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
-import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -135,6 +134,7 @@ public final class PeriodController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
+                SettingsController.requireAllowed(c, sheet, user, "close");
                 String name;
                 LocalDate from;
                 LocalDate to;
@@ -204,9 +204,7 @@ public final class PeriodController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-                    throw new ForbiddenResponse("only a steward may reopen a period");
-                }
+                SettingsController.requireAllowed(c, sheet, user, "reopen");
                 String name;
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT name, closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
@@ -272,9 +270,15 @@ public final class PeriodController {
                             continue;
                         }
                         // counted by the status it had at the end of the period's last day
+                        // by the live rules, except that a hold leaves out only a claim still open now
                         String status = statusAt(claim, to);
-                        if (status == null || !PersonController.countsLive(withStatus(claim, status),
-                                holds.getOrDefault(rs.getLong(1), List.of()))) {
+                        if (status == null) {
+                            continue;
+                        }
+                        boolean openNow = claim.status().equals("OPEN") || claim.status().equals("PENDING");
+                        List<PersonController.Hold> personHolds = openNow
+                                ? holds.getOrDefault(rs.getLong(1), List.of()) : List.of();
+                        if (!PersonController.countsLive(withStatus(claim, status), personHolds)) {
                             continue;
                         }
                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
