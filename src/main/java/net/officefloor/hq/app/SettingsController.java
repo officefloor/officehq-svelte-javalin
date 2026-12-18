@@ -98,7 +98,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, Map<String, String> gradeClerkLimit, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh) { // scoreMid, scoreHigh: "" when blank; // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh, String scoreLog) { // scoreLog: "on", or "" when blank; // scoreMid, scoreHigh: "" when blank; // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -222,7 +222,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, gradeClerkLimit, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), shownInt(scoreThreshold(c, sheet, "score_mid")), shownInt(scoreThreshold(c, sheet, "score_high"))));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, gradeClerkLimit, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), shownInt(scoreThreshold(c, sheet, "score_mid")), shownInt(scoreThreshold(c, sheet, "score_high")), scoreLog(c, sheet) ? "on" : ""));
         }
     }
 
@@ -257,6 +257,10 @@ public final class SettingsController {
         }
         if (key.equals("score-mid") || key.equals("score-high")) {
             setScoreThreshold(ctx, sheet, user, key, text);
+            return;
+        }
+        if (key.equals("score-log")) {
+            setScoreLog(ctx, sheet, user, text);
             return;
         }
         if (key.equals("proof-kinds")) {
@@ -719,6 +723,38 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", key, "value", shown));
+    }
+
+    /** Save the score log switch: on, or blank for off. Not dated. */
+    private static void setScoreLog(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!text.isEmpty() && !text.equals("on")) {
+            throw new BadRequestResponse("the score log is on, or blank for off");
+        }
+        boolean on = text.equals("on");
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+                ps.setBoolean(1, on);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=score-log", "value=" + text));
+            return null;
+        });
+        ctx.json(Map.of("key", "score-log", "value", text));
+    }
+
+    /** Whether the sheet's score log is on. */
+    static boolean scoreLog(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                return rs.getBoolean(1);
+            }
+        }
     }
 
     private static String shownInt(Integer v) {

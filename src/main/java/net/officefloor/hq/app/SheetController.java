@@ -70,6 +70,12 @@ public final class SheetController {
             // A change of today first snapshots each person's due-total on the day being left, in list order.
             java.util.List<String> lines = new java.util.ArrayList<>();
             LocalDate leaving = today(c, id);
+            // While the score log is on, each person's score on the day being left comes first, in list order.
+            if (changed && SettingsController.scoreLog(c, id)) {
+                for (Rollup.Figures f : before.people().values()) {
+                    lines.add(Audit.onBehalfNow(c, Audit.change("SCORE", id, user, "name=" + f.name(), "score=" + f.score())));
+                }
+            }
             if (changed) {
                 for (Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
                     Rollup.Figures f = e.getValue();

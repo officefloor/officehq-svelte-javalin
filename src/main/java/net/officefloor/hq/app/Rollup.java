@@ -50,7 +50,7 @@ public final class Rollup {
     private Rollup() {
     }
 
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score) { // score: as the screen shows it
     }
 
     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
@@ -424,6 +424,8 @@ public final class Rollup {
             BigDecimal due = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2); // figures of its overdue open claims
             boolean kept; // a counting claim has a figure
+            BigDecimal settled = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims
+            int overdueCount; // how many of its claims are overdue
         }
         Map<Long, Acc> people = new LinkedHashMap<>();
         Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
@@ -470,9 +472,13 @@ public final class Rollup {
                     if (figure != null) {
                         a.kept = true;
                         a.due = a.due.add(figure);
+                        if ("SETTLED".equals(status)) {
+                            a.settled = a.settled.add(figure);
+                        }
                         // Overdue: open (OPEN or PENDING) and its due-by plus its grade's grace before the sheet's today, as the screen shows.
                         if (late.overdue(status, grade, date, dueBy)) {
                             a.overdue = a.overdue.add(figure);
+                            a.overdueCount++;
                         }
                     }
                 }
@@ -488,7 +494,7 @@ public final class Rollup {
             boolean shown = hasRate || a.kept;
             BigDecimal due = SettingsController.capped(a.due, cap);
             figures.put(e.getKey(), new Figures(a.name, ClaimController.money(a.claimed),
-                    shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue)));
+                    shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue), score(a.settled, a.overdueCount)));
             overdues.add(a.overdue);
             claimedTotal = claimedTotal.add(a.claimed);
             if (shown) {
@@ -497,6 +503,15 @@ public final class Rollup {
         }
         return new Snapshot(figures, ClaimController.money(claimedTotal), ClaimController.money(trimmedSum(dues)),
                 ClaimController.money(trimmedSum(overdues)));
+    }
+
+    /**
+     * A person's score: their settled figures divided by 100, minus 5 for every overdue claim, rounded
+     * half to even to a whole number.
+     */
+    static int score(BigDecimal settled, int overdueCount) {
+        return settled.subtract(BigDecimal.valueOf(500L * overdueCount))
+                .divide(BigDecimal.valueOf(100), 0, java.math.RoundingMode.HALF_EVEN).intValueExact();
     }
 
     /**
