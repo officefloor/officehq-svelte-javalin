@@ -1014,6 +1014,10 @@ public final class ClaimController {
             if (t == Transition.OPEN || t == Transition.SETTLE || t == Transition.VOID) {
                 SettingsController.refuseUnlessAllowed(c, sheet, user, t.name().toLowerCase(java.util.Locale.ROOT));
             }
+            // A period's cap: the person may have at most so many OPEN or PENDING claims in it.
+            if (t == Transition.OPEN) {
+                PeriodController.refuseIfCapped(c, sheet, current.personId(), LocalDate.parse(current.dueBy()));
+            }
             // Note threshold: a claim whose due is above the threshold in force on its date cannot be opened with an empty note.
             if (t == Transition.OPEN && (current.note() == null || current.note().isBlank())) {
                 LocalDate date = LocalDate.parse(current.date());

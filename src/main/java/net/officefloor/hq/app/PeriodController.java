@@ -53,7 +53,8 @@ public final class PeriodController {
     record Period(long id, String name, String from, String to,
             boolean closed, String closedTotal, // closedTotal: the due-total fixed when it was closed
             Map<Long, String> personTotals, // a closed period's figure fixed for each person, by person id; empty when open
-            boolean soft) { // soft-closed: its figures are fixed, but its claims can still change
+            boolean soft, // soft-closed: its figures are fixed, but its claims can still change
+            Integer cap) { // the most OPEN or PENDING claims a person may have in it; null for no cap
     }
 
     /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
@@ -86,14 +87,17 @@ public final class PeriodController {
                 Period p = periods.get(i);
                 if (p.closed()) {
                     periods.set(i, new Period(p.id(), p.name(), p.from(), p.to(), true, p.closedTotal(),
-                            fixed.getOrDefault(p.id(), Map.of()), p.soft()));
+                            fixed.getOrDefault(p.id(), Map.of()), p.soft(), p.cap()));
                 }
             }
         }
         ctx.json(periods);
     }
 
-    /** POST /api/sheets/{id}/periods {name, from, to} — add a period; a bad or overlapping one is refused. */
+    /**
+     * POST /api/sheets/{id}/periods {name, from, to, cap} — add a period; a bad or overlapping one is refused.
+     * The cap (blank for none) is a whole number of at least 1; PERIOD_ADDED gains cap=&lt;n&gt; at its end when given.
+     */
     public static void add(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         String user = SheetController.user(ctx);
@@ -110,6 +114,16 @@ public final class PeriodController {
         Object rawTo = body.get("to");
         String fromText = rawFrom == null ? "" : rawFrom.toString().trim();
         String toText = rawTo == null ? "" : rawTo.toString().trim();
+        Object rawCap = body.get("cap");
+        String capText = rawCap == null ? "" : rawCap.toString().trim();
+        Integer cap = null;
+        if (!capText.isEmpty()) {
+            if (!capText.matches("\\d{1,6}") || Integer.parseInt(capText) < 1) {
+                throw new BadRequestResponse("the cap must be a whole number of at least 1, or blank for none");
+            }
+            cap = Integer.parseInt(capText);
+        }
+        Integer capValue = cap;
         Period period = Database.transaction(c -> {
             Rollup.before(c, sheet); // locks the sheet, so periods are added one at a time
             LocalDate from = fromText.isEmpty() ? SheetController.today(c, sheet) : date(fromText, "from");
@@ -136,21 +150,25 @@ public final class PeriodController {
             }
             long id;
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO period (sheet_id, name, from_date, to_date, open_cap) VALUES (?, ?, ?, ?, ?)",
                     java.sql.Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setString(2, name);
                 ps.setDate(3, java.sql.Date.valueOf(from));
                 ps.setDate(4, java.sql.Date.valueOf(to));
+                ps.setObject(5, capValue, java.sql.Types.INTEGER);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     id = keys.getLong(1);
                 }
             }
-            Audit.recordAndCommit(c, Audit.change("PERIOD_ADDED", sheet, user,
-                    "period=" + name, "from=" + from, "to=" + to));
-            return new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false);
+            String line = Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + from, "to=" + to);
+            if (capValue != null) {
+                line += " cap=" + capValue;
+            }
+            Audit.recordAndCommit(c, line);
+            return new Period(id, name, from.toString(), to.toString(), false, null, Map.of(), false, capValue);
         });
         ctx.json(period);
     }
@@ -242,7 +260,7 @@ public final class PeriodController {
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    added.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false, null, Map.of(), false));
+                    added.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false, null, Map.of(), false, null));
                 }
             }
             lines.add(Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last));
@@ -251,12 +269,12 @@ public final class PeriodController {
         return added;
     }
 
-    private static final String COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft";
+    private static final String COLUMNS = "id, name, from_date, to_date, closed, closed_total, soft, open_cap";
 
     private static Period period(ResultSet rs) throws SQLException {
         return new Period(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate().toString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getBoolean(5), ClaimController.money(rs.getBigDecimal(6)),
-                Map.of(), rs.getBoolean(7));
+                Map.of(), rs.getBoolean(7), (Integer) rs.getObject(8));
     }
 
     /** POST /api/sheets/{id}/periods/{periodId}/close — close a period, fixing its due-total now. */
@@ -354,7 +372,7 @@ public final class PeriodController {
         if (auto) {
             line += " auto=yes";
         }
-        return new Closed(new Period(current.id(), current.name(), current.from(), current.to(), true, fixed, personTotals, soft), line);
+        return new Closed(new Period(current.id(), current.name(), current.from(), current.to(), true, fixed, personTotals, soft, current.cap()), line);
     }
 
     /**
@@ -422,7 +440,7 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             Audit.recordAndCommit(c, Audit.change("PERIOD_REOPENED", sheet, user, "period=" + current.name()));
-            return new Period(current.id(), current.name(), current.from(), current.to(), false, null, Map.of(), false);
+            return new Period(current.id(), current.name(), current.from(), current.to(), false, null, Map.of(), false, current.cap());
         });
         ctx.json(period);
     }
@@ -437,6 +455,28 @@ public final class PeriodController {
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     throw new HttpResponseException(HttpStatus.LOCKED.getCode(), "the period " + rs.getString(1) + " is closed");
+                }
+            }
+        }
+    }
+
+    /**
+     * Refuse (422) opening a claim of the person whose due-by ({@code dueBy}) is inside a period of
+     * the sheet with a cap, when the person already has that many OPEN or PENDING claims in it.
+     */
+    static void refuseIfCapped(Connection c, String sheet, long personId, LocalDate dueBy) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.name, p.open_cap, (SELECT COUNT(*) FROM claim k WHERE k.sheet_id = p.sheet_id AND k.person_id = ? "
+                        + "AND k.status IN ('OPEN', 'PENDING') AND k.due_by BETWEEN p.from_date AND p.to_date) "
+                        + "FROM period p WHERE p.sheet_id = ? AND p.open_cap IS NOT NULL AND p.from_date <= ? AND p.to_date >= ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.setDate(3, java.sql.Date.valueOf(dueBy));
+            ps.setDate(4, java.sql.Date.valueOf(dueBy));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getLong(3) >= rs.getInt(2)) {
+                    throw new HttpResponseException(422, "the period " + rs.getString(1) + " allows at most "
+                            + rs.getInt(2) + " open claims per person");
                 }
             }
         }

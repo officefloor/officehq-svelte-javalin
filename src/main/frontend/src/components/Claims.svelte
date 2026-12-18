@@ -426,6 +426,8 @@
             ? 'Your role may not void a claim on this sheet.'
             : e instanceof HttpError && e.status === 403
             ? `Only a steward can ${action} a pending claim.`
+            : e instanceof HttpError && e.status === 422 && action === 'open' && e.detail.includes('open claims per person')
+            ? 'The person already has as many open claims in its period as the period allows.'
             : e instanceof HttpError && e.status === 422 && action === 'restore'
             ? 'A deleted claim can be restored only on the day it was deleted.'
             : e instanceof HttpError && e.status === 423

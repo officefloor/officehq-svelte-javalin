@@ -222,8 +222,8 @@ public final class CloneController {
         }
         for (long id : ids) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) "
-                            + "SELECT ?, name, from_date, to_date FROM period WHERE id = ?",
+                    "INSERT INTO period (sheet_id, name, from_date, to_date, open_cap) "
+                            + "SELECT ?, name, from_date, to_date, open_cap FROM period WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, to);
                 ps.setLong(2, id);

@@ -5,6 +5,7 @@
     closedTotal: string | null; // the due-total fixed when it was closed
     personTotals: Record<string, string>; // a closed period's figure fixed for each person then on the sheet, by person id
     soft: boolean; // soft-closed (with closed): its figures are fixed, but its claims can still change
+    cap: number | null; // the most OPEN or PENDING claims a person may have in it; null for none
   };
 
   /** The period whose dates contain `date`, if any (periods never overlap). */
@@ -98,6 +99,7 @@
   let formName = $state('');
   let formFrom = $state('');
   let formTo = $state('');
+  let formCap = $state('');
   let formError = $state('');
   let saving = $state(false);
 
@@ -111,6 +113,7 @@
     const name = formName.trim();
     const from = formFrom.trim();
     const to = formTo.trim();
+    const cap = formCap.trim();
     if (!name) {
       formError = 'Type a name.';
       return;
@@ -127,6 +130,10 @@
       formError = 'The to-date must be on or after the from-date.';
       return;
     }
+    if (cap && (!/^\d+$/.test(cap) || Number(cap) < 1)) {
+      formError = 'Type the cap as a whole number of at least 1, or leave it blank.';
+      return;
+    }
     if (from && periods.some((p) => p.from <= to && from <= p.to)) {
       formError = 'The period overlaps another.';
       return;
@@ -134,12 +141,13 @@
     const path = base;
     saving = true;
     try {
-      const added = await postJson<Period>(path, { name, from, to });
+      const added = await postJson<Period>(path, { name, from, to, cap });
       if (path === base) {
         onadded(added);
         formName = '';
         formFrom = '';
         formTo = '';
+        formCap = '';
       }
     } catch (e) {
       if (path === base)
@@ -242,6 +250,10 @@
       To
       <input data-testid="period-form-to" placeholder="yyyy-mm-dd" bind:value={formTo} oninput={() => (formError = '')} />
     </label>
+    <label>
+      Cap
+      <input data-testid="period-form-cap" placeholder="open claims per person (empty: none)" bind:value={formCap} oninput={() => (formError = '')} />
+    </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if formError}<p data-testid="period-form-error">{formError}</p>{/if}
   </form>
@@ -270,7 +282,7 @@
 
   <table data-testid="periods-list">
     <thead>
-      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Due</th><th>Closed</th><th></th></tr>
+      <tr><th>Name</th><th>From</th><th>To</th><th>Fiscal year</th><th>Cap</th><th>Due</th><th>Closed</th><th></th></tr>
     </thead>
     <tbody>
       {#each periods as p (p.id)}
@@ -279,6 +291,7 @@
           <td data-testid="period-from">{p.from}</td>
           <td data-testid="period-to">{p.to}</td>
           <td data-testid="period-fy">{fiscalYearOf(p.from, fiscalStartMonth)}</td>
+          <td data-testid="period-cap">{p.cap ?? ''}</td>
           <td data-testid="period-due-total">{formatCents(dueByPeriod.get(p.id) ?? 0)}</td>
           <td data-testid="period-closed">{p.closed ? (p.soft ? 'soft' : 'yes') : 'no'}</td>
           <td>
