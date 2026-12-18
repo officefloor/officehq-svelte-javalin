@@ -1,0 +1,92 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index eb340b2a..f42bf8bd 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -180,11 +180,14 @@
+   }
+ 
+   /**
+-   * A claim is deferred while it is OPEN and the date it is deferred until is after the sheet's today:
+-   * it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
++   * A claim is deferred while the date it is deferred until is after the sheet's today and no statement
++   * binds it: it counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
++   * One deferred while bound keeps counting (and can be settled) until the binding ends; the deferral then
++   * takes effect, whatever it became meanwhile (open or settled).
+    */
+   export function deferred(claim: Claim, today: string): boolean {
+-    return claim.status === 'OPEN' && claim.deferredUntil !== null && claim.deferredUntil > today;
++    return (isOpen(claim) || claim.status === 'SETTLED') && !claim.stated
++      && claim.deferredUntil !== null && claim.deferredUntil > today;
+   }
+ 
+   /** A claim is overdue when it is open (OPEN or PENDING), not deferred, and its due-by plus its grace (see graceDueBy) is before the sheet's today. */
+@@ -1184,8 +1187,8 @@
+         bind:value={reviewUsers[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+       <button type="button" data-testid="claim-review-assign" onclick={() => assignReview(claim)}>Assign review</button>
+       <span data-testid="claim-batch">{claim.batch ?? ''}</span>
+-      <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
+-      <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
++      <!-- Shown while the date it was deferred until is ahead and no statement binds it, whatever became of it since (voided, say). -->
++      <span data-testid="claim-deferred">{!claim.stated && claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
+       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
+       <span data-testid="claim-held">{claim.held ? 'yes' : 'no'}</span>
+       <button type="button" data-testid="claim-hold" onclick={() => toggleHold(claim)}>{claim.held ? 'Release' : 'Hold'}</button>
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index 366bbe70..c85252f4 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -208,7 +208,7 @@ final class AsOf {
+         for (ClaimAt k : claims(c, sheet, personId, date)) {
+             String status = k.status();
+             boolean open = ClaimController.isOpen(status);
+-            boolean deferred = "OPEN".equals(status) && k.deferredUntil() != null && k.deferredUntil().isAfter(date);
++            boolean deferred = (open || "SETTLED".equals(status)) && !k.stated() && k.deferredUntil() != null && k.deferredUntil().isAfter(date);
+             boolean counts = ("SETTLED".equals(status)
+                     || (open && (k.stated() || !retiredReached))) && !deferred;
+             if (!counts) {
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 505db3e4..c0803e90 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1755,7 +1755,7 @@ public final class ClaimController {
+         ctx.json(reminded);
+     }
+ 
+-    /** Whether the claim is an OPEN claim deferred to a date after the sheet's today. */
++    /** Whether the claim is deferred now: deferred to a date after the sheet's today and not bound by a statement. */
+     private static boolean isDeferred(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT " + PersonController.deferred("c") + " FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
+@@ -1771,7 +1771,8 @@ public final class ClaimController {
+      * POST /api/sheets/{id}/claims/{claimId}/defer {until} — defer an OPEN claim to a date after the
+      * sheet's today. Until the sheet's today reaches that date the claim counts in no total, is not
+      * overdue, cannot be settled and is left unbound by a statement; from that day on it is an OPEN
+-     * claim like any other. Refused when the date is not a date after today (422), the claim is not
++     * claim like any other. A claim a statement binds keeps counting (and can be settled) while bound:
++     * the deferral takes effect only once the binding ends ({@link PersonController#deferred}). Refused when the date is not a date after today (422), the claim is not
+      * OPEN (409) or it is dated inside a closed period (423). Writes CLAIM_DEFERRED ending
+      * {@code until=<date>}, and the rollup lines.
+      */
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 57f72109..06ee854a 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -160,11 +160,15 @@ public final class PersonController {
+     }
+ 
+     /**
+-     * SQL true when the claim {@code claim} (its alias) is an OPEN claim deferred to a date after the
+-     * sheet's today: it counts in no total, is not overdue and is left unbound by a statement.
++     * SQL true when the claim {@code claim} (its alias) is deferred now: deferred to a date after the
++     * sheet's today and not bound by a statement. It then counts in no total, is not overdue and is left
++     * unbound by a statement. A claim deferred while a statement binds it keeps counting (and can be
++     * settled) while bound; the deferral takes effect once the binding ends (the statement is cancelled,
++     * or the next one leaves it unbound), whatever it became meanwhile (OPEN, PENDING or SETTLED).
+      */
+     static String deferred(String claim) {
+-        return "(" + claim + ".status = 'OPEN' AND " + claim + ".deferred_until IS NOT NULL AND " + claim
++        return "(" + claim + ".status IN ('OPEN', 'PENDING', 'SETTLED') AND NOT " + claim + ".stated AND "
++                + claim + ".deferred_until IS NOT NULL AND " + claim
+                 + ".deferred_until > (SELECT s.today FROM sheet s WHERE s.id = " + claim + ".sheet_id))";
+     }
+ 
