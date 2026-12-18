@@ -115,8 +115,8 @@
    * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's) for the claim
    * (leaving out forward-only rates saved after it was added, see rateFor); null (n/a)
    * when none is there. An overdue OPEN claim gains, for every full 30 days it is overdue, the late
-   * percent of that figure plus the earlier charges (compounding), each rounded like a due, added on top; then the floor in force on the claim's date
-   * (`floor`, its dated floors) is applied last: the due is the greater of the two. A statement binds
+   * percent of its figure plus the earlier charges (compounding), each rounded like a due, added on top; the floor in force on the claim's date
+   * (`floor`, its dated floors) is applied first: the charge is worked out on the greater of the floor and the rate figure. A statement binds
    * the due as shown, charge and floor included: a bound claim shows that figure as it is. A correction has neither. Both roundings are half up when the
    * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
    */
@@ -134,8 +134,9 @@
     const figure = dueCents(cents(claim.amount), rate, halfUp);
     // A correction has neither floor nor late charge.
     if (cents(claim.amount) < 0) return figure;
-    // The floor is applied last: the greater of the floor and the figure with its late charge.
-    return Math.max(figure + lateCents(claim, graceDueBy(claim, grades, late), figure, late, halfUp), cents(valueOn(floor, claim.date, START_FLOOR)));
+    // The floor is applied first; the late charge is worked out on the floored figure.
+    const floored = Math.max(figure, cents(valueOn(floor, claim.date, START_FLOOR)));
+    return floored + lateCents(claim, graceDueBy(claim, grades, late), floored, late, halfUp);
   }
 
   /** The days from one date (yyyy-mm-dd) to another. */

@@ -2497,17 +2497,19 @@ public final class ClaimController {
         }
 
         /**
-         * A non-settled claim's due: its figure (the rate figure, or the one a statement bound) with its
-         * late charge on top, but at least the floor (the sheet's in force on its date), applied last.
+         * A non-settled claim's due: its figure (the rate figure, or the one a statement bound) raised to at
+         * least the floor (the sheet's in force on its date), applied first, with the late charge worked out
+         * on that floored figure on top.
          * A correction (a negative amount) has neither floor nor charge, a waived claim no charge. Null stays null.
          */
         BigDecimal live(String status, boolean waived, String grade, LocalDate date, LocalDate dueBy, BigDecimal amount, BigDecimal figure, BigDecimal floor, RoundingMode mode) {
             if (figure == null || amount.signum() < 0) {
                 return figure;
             }
+            // The floor applies first; the late charge is worked out on the floored figure.
+            BigDecimal floored = floor == null ? figure : figure.max(floor.setScale(2));
             // A waived claim bears no late charge, whatever its overdue state.
-            BigDecimal charged = waived ? figure : withCharge(status, date, graced(grade, date, dueBy), figure, mode);
-            return floor == null ? charged : charged.max(floor.setScale(2));
+            return waived ? floored : withCharge(status, date, graced(grade, date, dueBy), floored, mode);
         }
     }
 

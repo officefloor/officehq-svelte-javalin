@@ -26,7 +26,7 @@ import java.util.Objects;
  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
  * the grade the person had on the claim's date in force on that date; none counts as 0.00),
  * an overdue OPEN claim's with its late charge on top ({@link ClaimController.Late}), and an unsettled one at least
- * the sheet's floor in force on the claim's date, applied last (a correction has neither). It is n/a when the grade
+ * the sheet's floor in force on the claim's date, applied first, the late charge worked on the floored figure (a correction has neither). It is n/a when the grade
  * the person has on the sheet's today has no rate in force then and no counting claim has a figure
  * (frozen, bound, or live at the rate of an earlier grade).</li>
  * <li>A due-total (not n/a) above the sheet's cap (in force on its today) is the cap.</li>
@@ -378,7 +378,7 @@ public final class Rollup {
 
     /**
      * A counting claim's figure: its frozen due, else its bound figure (as shown when bound, charge and
-     * floor included), else its rate figure, with the late charge of an overdue OPEN claim on top and then at least the floor; null for none (also when a statement bound it to n/a).
+     * floor included), else its rate figure, at least the floor, with the late charge of an overdue OPEN claim worked on that floored figure on top; null for none (also when a statement bound it to n/a).
      */
     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound, boolean boundNa,
             String grade, List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode,
