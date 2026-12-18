@@ -516,11 +516,11 @@ public final class PersonController {
         }
     }
 
-    /** Each person's patrons (person ids), by person id. */
+    /** Each person's patrons (person ids) in the order they were named, by person id. */
     static Map<Long, List<Long>> patronsByPerson(Connection c, String sheet) throws SQLException {
         Map<Long, List<Long>> out = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY patron_id")) {
+                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY seq, patron_id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -975,6 +975,21 @@ public final class PersonController {
      */
     private static void movePatrons(Connection c, String sheet, long fromId, long intoId) throws SQLException {
         Map<Long, List<Long>> patrons = patronsByPerson(c, sheet);
+        // Anyone naming the merged person names the other instead, keeping their place in the order.
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE person_patron SET patron_id = ? WHERE sheet_id = ? AND patron_id = ? AND person_id = ?")) {
+            for (Map.Entry<Long, List<Long>> e : patrons.entrySet()) {
+                long person = e.getKey();
+                if (person != fromId && person != intoId && e.getValue().contains(fromId)
+                        && !e.getValue().contains(intoId)) {
+                    ps.setLong(1, intoId);
+                    ps.setString(2, sheet);
+                    ps.setLong(3, fromId);
+                    ps.setLong(4, person);
+                    ps.executeUpdate();
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)")) {
             ps.setString(1, sheet);
@@ -982,28 +997,16 @@ public final class PersonController {
             ps.setLong(3, fromId);
             ps.executeUpdate();
         }
-        List<long[]> add = new ArrayList<>();
-        for (long patron : patrons.getOrDefault(fromId, List.of())) {
-            add.add(new long[] {intoId, patron});
-        }
-        for (Map.Entry<Long, List<Long>> e : patrons.entrySet()) {
-            if (e.getKey() != fromId && e.getValue().contains(fromId)) {
-                add.add(new long[] {e.getKey(), intoId});
-            }
-        }
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        // The merged person's patrons are named after the other's own, in their order.
+        List<Long> into = patrons.getOrDefault(intoId, List.of());
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)")) {
-            for (long[] pair : add) {
-                long person = pair[0];
-                long patron = pair[1];
-                if (person == patron || patron == fromId
-                        || patrons.getOrDefault(person, List.of()).contains(patron)
-                        || !seen.add(person + ":" + patron)) {
+            for (long patron : patrons.getOrDefault(fromId, List.of())) {
+                if (patron == intoId || patron == fromId || into.contains(patron)) {
                     continue;
                 }
                 ps.setString(1, sheet);
-                ps.setLong(2, person);
+                ps.setLong(2, intoId);
                 ps.setLong(3, patron);
                 ps.executeUpdate();
             }

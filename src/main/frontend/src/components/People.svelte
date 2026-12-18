@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -116,12 +116,16 @@
   // Every claim on the sheet, retired people's included, counted per status.
   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
 
-  /** The names of a person's patrons, sorted, comma and space separated. */
+  /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
   function patronNames(p: Person): string {
-    return p.patrons
-      .map((id) => people.find((x) => x.id === id)?.name)
-      .filter((n): n is string => n !== undefined)
-      .sort((a, b) => a.localeCompare(b))
+    return patronShares(p.patrons)
+      .map(({ id, share }) => {
+        const name = people.find((x) => x.id === id)?.name;
+        return name === undefined ? undefined : { name, text: `${name} ${money(share)}` };
+      })
+      .filter((n): n is { name: string; text: string } => n !== undefined)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((n) => n.text)
       .join(', ');
   }
 
@@ -132,16 +136,18 @@
     return d.toISOString().slice(0, 10);
   });
 
-  /** A person's backing in cents: their patrons' frozen settled figures over their SETTLED claims
-   *  dated within the 90 days up to and including the sheet's today; 0 with none. */
+  /** A person's backing in cents: over their patrons, the patron's frozen settled figures over
+   *  their SETTLED claims dated within the 90 days up to and including the sheet's today, times
+   *  the patron's share over 100, rounded half to even; 0 with none. */
   function backing(p: Person): number {
-    return p.patrons.reduce((sum, id) => {
+    return patronShares(p.patrons).reduce((sum, { id, share }) => {
       const patron = people.find((x) => x.id === id);
       if (!patron) return sum;
-      return sum + patron.claims
+      const figure = patron.claims
         .filter((c) => c.status === 'SETTLED' && c.settledDue !== null
           && c.date >= backingFrom && c.date <= session.today)
         .reduce((s, c) => s + cents(c.settledDue as string), 0);
+      return sum + shareOf(figure, share);
     }, 0);
   }
 

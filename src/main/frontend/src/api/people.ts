@@ -203,3 +203,25 @@ export function reassignClaim(sheet: string, claimId: number, personId: number):
 export function bulkGrade(sheet: string, personIds: number[], grade: Grade, from: string): Promise<{ changed: number }> {
   return postJson<{ changed: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-grade`, { personIds, grade, from });
 }
+
+/** n / d rounded half to even, for whole n and positive whole d. */
+function divHalfEven(n: number, d: number): number {
+  const q = Math.floor(n / d);
+  const r = n - q * d;
+  return r * 2 > d || (r * 2 === d && q % 2 !== 0) ? q + 1 : q;
+}
+
+/** The shares of a person's patrons in hundredths, in the order they were named: 100.00 split
+ *  equally, each rounded half to even to two decimals, the remainder to the first-named patron. */
+export function patronShares(patrons: number[]): { id: number; share: number }[] {
+  if (patrons.length === 0) return [];
+  const each = divHalfEven(10000, patrons.length);
+  const shares = patrons.map((id) => ({ id, share: each }));
+  shares[0].share += 10000 - each * patrons.length;
+  return shares;
+}
+
+/** cents × share / 100 in cents, rounded half to even (the share in hundredths). */
+export function shareOf(cents: number, share: number): number {
+  return cents < 0 ? -divHalfEven(-cents * share, 10000) : divHalfEven(cents * share, 10000);
+}
