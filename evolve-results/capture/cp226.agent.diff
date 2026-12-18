@@ -1,0 +1,230 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 3112e4b2..942876a0 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -43,6 +43,8 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+   if (session.user) headers.set('X-User', session.user);
+   // A screen showing the sheet as of a date reads it as it stood then; the server refuses its changes.
+   if (session.asof) headers.set('X-As-Of', session.asof);
++  // A screen previewing a date reads the sheet's current records with that date as its today.
++  if (session.preview) headers.set('X-Preview', session.preview);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, await res.text().catch(() => ''));
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 537d6634..d26b750d 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -21,6 +21,9 @@
+   // The date typed for the as-of view; the one shown is session.asof (this screen's only).
+   let asofInput = $state('');
+   let asofError = $state('');
++  // The date typed for the preview; the one shown is session.preview (this screen's only).
++  let previewInput = $state('');
++  let previewError = $state('');
+ 
+   type Sheet = { id: string; today: string; archived: boolean };
+   // Whether the loaded sheet is archived: everything stays visible, every change is refused.
+@@ -122,6 +125,26 @@
+     loaded++;
+   }
+ 
++  // Show the sheet's current records as if its today were a date (or as they are, cleared).
++  function submitPreview(event: SubmitEvent): void {
++    event.preventDefault();
++    previewError = '';
++    const date = previewInput.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      previewError = 'Type a date as yyyy-mm-dd.';
++      return;
++    }
++    session.preview = date;
++    loaded++;
++  }
++
++  function clearPreview(): void {
++    previewError = '';
++    previewInput = '';
++    session.preview = '';
++    loaded++;
++  }
++
+   async function saveLocale(): Promise<void> {
+     localeError = '';
+     const id = session.sheetId;
+@@ -245,6 +268,22 @@
+       {#if asofError}<p data-testid="asof-error">{asofError}</p>{/if}
+     </form>
+ 
++    <form data-testid="preview-form" onsubmit={submitPreview}>
++      Preview: <strong data-testid="sheet-preview">{session.preview}</strong>
++      <label>
++        Preview today as
++        <input
++          type="date"
++          data-testid="preview-date"
++          bind:value={previewInput}
++          oninput={() => (previewError = '')}
++        />
++      </label>
++      <button type="submit" data-testid="preview-set">Set preview</button>
++      <button type="button" data-testid="preview-clear" onclick={clearPreview}>Clear preview</button>
++      {#if previewError}<p data-testid="preview-error">{previewError}</p>{/if}
++    </form>
++
+     <label>
+       <input type="checkbox" data-testid="show-retired" bind:checked={showRetired} />
+       Show retired
+diff --git a/src/main/frontend/src/session.svelte.ts b/src/main/frontend/src/session.svelte.ts
+index 8e071e32..5af0e34b 100644
+--- a/src/main/frontend/src/session.svelte.ts
++++ b/src/main/frontend/src/session.svelte.ts
+@@ -6,12 +6,14 @@
+ //   session.today     // the active sheet's today (yyyy-mm-dd): use it, never the real clock,
+ //                     // for every date-dependent decision and default date
+ //   session.asof      // '' or the date this screen shows the sheet as of (yyyy-mm-dd); see viewToday()
++//   session.preview   // '' or the date this screen previews as the sheet's today, over its current records
+ 
+-export const session = $state({ user: '', sheetId: '', today: '', asof: '' });
++export const session = $state({ user: '', sheetId: '', today: '', asof: '', preview: '' });
+ 
+-/** The date every figure on the screen is worked out on: the as-of date while one is set, else the sheet's today. */
++/** The date every figure on the screen is worked out on: the as-of date while one is set, else the
++ *  preview date while one is set, else the sheet's today. Changes always go by the sheet's today. */
+ export function viewToday(): string {
+-  return session.asof || session.today;
++  return session.asof || session.preview || session.today;
+ }
+ 
+ /** Sign in by name (no password). */
+diff --git a/src/main/java/net/officefloor/hq/app/Database.java b/src/main/java/net/officefloor/hq/app/Database.java
+index d2fff3c4..980b79d9 100644
+--- a/src/main/java/net/officefloor/hq/app/Database.java
++++ b/src/main/java/net/officefloor/hq/app/Database.java
+@@ -48,20 +48,26 @@ public final class Database {
+     /**
+      * A connection to read the sheet with, for the signed-in user's screen: the sheet as it stands, or,
+      * when the screen shows it as of a date ({@link AsOfView}), as it stood then — rewound in a
+-     * transaction that closing the connection rolls back, so the read changes nothing.
++     * transaction that closing the connection rolls back, so the read changes nothing; or, when the
++     * screen previews a date ({@link PreviewView}), its current records with that date as its today.
+      */
+     public static Connection read(io.javalin.http.Context ctx, String sheet) throws SQLException {
+         java.time.LocalDate asof = AsOfView.date(ctx);
++        java.time.LocalDate preview = asof == null ? PreviewView.date(ctx) : null;
+         Connection c = DATA_SOURCE.getConnection();
+-        if (asof == null) {
++        if (asof == null && preview == null) {
+             return c;
+         }
+         try {
+             c.setAutoCommit(false);
+-            AsOfView.rewind(c, sheet, asof);
+-            // The rates the sheet inherits are its ancestors' as they stood then too.
+-            for (String ancestor : Rates.chain(c, sheet)) {
+-                AsOfView.rewind(c, ancestor, asof);
++            if (asof != null) {
++                AsOfView.rewind(c, sheet, asof);
++                // The rates the sheet inherits are its ancestors' as they stood then too.
++                for (String ancestor : Rates.chain(c, sheet)) {
++                    AsOfView.rewind(c, ancestor, asof);
++                }
++            } else {
++                PreviewView.apply(c, sheet, preview);
+             }
+         } catch (SQLException | RuntimeException e) {
+             c.rollback();
+diff --git a/src/main/java/net/officefloor/hq/app/PreviewView.java b/src/main/java/net/officefloor/hq/app/PreviewView.java
+new file mode 100644
+index 00000000..2d951f48
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/PreviewView.java
+@@ -0,0 +1,50 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++
++/**
++ * The preview date: a signed-in user's screen may show the sheet's current records as if its today
++ * were another date, sent by the screen in the {@code X-Preview} header on every request. Only reads
++ * ({@link Database#read}) take it: the sheet's today is set to the date inside a transaction that is
++ * then rolled back, so nothing a change of today does (snapshots, scores, auto-closing) happens. Every
++ * change ignores it and goes by the sheet's real today. An as-of date, when also set, wins.
++ */
++final class PreviewView {
++
++    static final String HEADER = "X-Preview";
++
++    private PreviewView() {
++    }
++
++    /** The preview date the screen sent; null when none. Refused (400) when not a date. */
++    static LocalDate date(Context ctx) {
++        String raw = ctx.header(HEADER);
++        if (raw == null || raw.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(raw.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("the preview date must be a date (yyyy-mm-dd)");
++        }
++    }
++
++    /** On this connection (in a transaction the caller rolls back), make the date the sheet's today. */
++    static void apply(Connection c, String sheet, LocalDate date) throws SQLException {
++        UndoTrigger.REWINDING.set(true);
++        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
++            ps.setDate(1, Date.valueOf(date));
++            ps.setString(2, sheet);
++            ps.executeUpdate();
++        } finally {
++            UndoTrigger.REWINDING.set(false);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 6e29cc18..b37930ba 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -158,6 +158,11 @@ public final class StatementController {
+             grade = PersonController.find(c, sheet, personId).grade(); // the grade in force on today
+             dueTotal = kept || hasRate(c, sheet, grade, today)
+                     ? SettingsController.capped(total, SettingsController.cap(c, sheet), Cuts.totals(c, sheet, today).getOrDefault(personId, 0L)).toPlainString() : "n/a";
++            // A person holding a part of a shared claim, or sharing one of theirs, states the due-total as
++            // shown: each holder's part counts for the holder, the rest for the claim's own person.
++            if (sharesInvolve(c, sheet, personId) && before.people().containsKey(personId)) {
++                dueTotal = before.people().get(personId).dueTotal();
++            }
+             }
+             LocalDate stmtDate = asof != null ? asof : today;
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -203,6 +208,21 @@ public final class StatementController {
+         ctx.json(result);
+     }
+ 
++    /** Whether the person holds a part of a shared claim, or one of their claims is shared. */
++    private static boolean sharesInvolve(java.sql.Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT 1 FROM claim_share s WHERE s.sheet_id = ? AND (s.person_id = ? OR s.claim_id IN "
++                        + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)) FETCH FIRST 1 ROW ONLY")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setString(3, sheet);
++            ps.setLong(4, personId);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next();
++            }
++        }
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId}/unstate — a steward cancels the person's last
+      * statement. The claims it bound are unbound (live again: a figure an earlier statement bound is

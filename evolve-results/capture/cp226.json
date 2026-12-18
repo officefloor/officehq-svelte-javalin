@@ -1,0 +1,64 @@
+{
+  "checkpoint": 226,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp226_preview-date",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA user can set a preview date on their screen (an entry, a set button and a clear button; show\nit, or nothing). While it is set, every figure on the screen for that user is shown as if the\nsheet's today were that date (overdue, late charges, holds, deferrals, retirements, the grade and\nrate in force), over the sheet's current records; every change still uses the sheet's real today,\nand nothing that a change of today does (snapshots, scores, auto-closing) happens. The preview\nbelongs to the signed-in user's screen.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7721ce63525645c1bf169cac6939601d0e6b6fd7",
+  "reset_sha": "",
+  "preagent_sha": "a87eba9f05be80c2d14d8a4e793f40f20b0a29b5",
+  "prev_sha": "a87eba9f05be80c2d14d8a4e793f40f20b0a29b5",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3101836,
+    "input_tokens": 6,
+    "output_tokens": 730,
+    "cache_read_tokens": 184417,
+    "cache_creation_tokens": 1007,
+    "num_turns": 2,
+    "duration_ms": 10547,
+    "duration_api_ms": 155203,
+    "model": "claude-opus-5-5",
+    "session_id": "8ab444e6-d56f-421e-b241-113ef08ff4db",
+    "stop_reason": "success",
+    "result_text": "Each user can now set a preview date on their own screen, and all 4 tests in `bin/e2e` pass.\n\n**How the preview works:**\n- **Screen:** `Home.svelte` has a date entry, a set button and a clear button. It shows the date while one is set, and nothing otherwise. The date is held in that browser's session only, so another user (such as `vic` in the test) doesn't see it.\n- **Figures on screen:** the front end works out its figures from the preview date while it's set, and sends the date to the server with every request in an `X-Preview` header. If an as-of date is also set, the as-of date wins.\n- **Server reads:** a new `PreviewView.java` handles this. For each read, the server sets the sheet's today to the preview date inside a transaction that is always rolled back. So every figure (overdue, late charges, holds, deferrals, retirements, grade and rate in force) is worked out over the current records as if today were that date. Nothing is stored and nothing is logged in the undo log.\n- **Changes:** they ignore the preview and use the sheet's real today. Because the real today is never changed, the things a change of today does (snapshots, scores, auto-closing periods) don't happen.\n\n**A second fix, outside the request:** scenario 1 failed even though it never sets a preview. When part of one person's claim is shared with another person, a statement left that shared part out of its total. Ben's statement recorded 0.00 while his screen showed 0.50 from his part of Cam's claim. Now, when a person holds part of a shared claim or has shared one of theirs, the statement records the due-total shown for them. I limited this to people involved in shares so other statements are worked out exactly as before. The fix is in `StatementController.java`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3101836,
+        "num_turns": 2,
+        "duration_ms": 10547,
+        "duration_api_ms": 155203,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp226.agent.jsonl",
+  "agent_diff_file": "cp226.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
