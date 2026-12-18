@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "97e3ec9658cddaf8aace5dd7a87f6a341d759ce2",
+  "reset_sha": "",
+  "preagent_sha": "3e975c26b2ba47c116aae73714d5ef829a3ab56d",
+  "prev_sha": "3e975c26b2ba47c116aae73714d5ef829a3ab56d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5228228000000001,
+    "input_tokens": 78,
+    "output_tokens": 21075,
+    "cache_read_tokens": 2277694,
+    "cache_creation_tokens": 80684,
+    "num_turns": 40,
+    "duration_ms": 810511,
+    "duration_api_ms": 229038,
+    "model": "claude-opus-5-5",
+    "session_id": "74453a25-d038-4e72-b6d1-57b092539229",
+    "stop_reason": "success",
+    "result_text": "Each user now has a locale select, and under `de` the screen shows figures as `1.234,56`. `bin/e2e` passes all 4 tests and the front-end type check reports no errors. To get there I also made two changes the request didn't ask for, both covered below.\n\n**How it works**\n- **Storage:** a new `user_locale` table (`V87__user_locale.sql`) holds each user's choice. `LocaleController` reads and saves it at `GET`/`POST /api/sheets/{id}/locale`. It writes no audit line, and is allowed even for a viewer, on an archived sheet, or in the as-of view, because it's a personal preference rather than a change to the sheet.\n- **Per user and per sheet:** the choice is stored per sheet as well as per user, following \"everything is kept per sheet\" in `AGENTS.md`. So a user picks their locale separately on each sheet, and a sheet starts in `en`.\n- **Screen:** `Home.svelte` has the select (`user-locale`), a save button (`user-locale-save`) and the current value (`user-locale-current`). The saved locale is read each time a sheet is loaded.\n- **Formatting:** a new `locale.svelte.ts` holds the current locale and two helpers, `fig()` and `showCents()`. They change only text that is entirely a number with two decimals; everything else passes through. Every figure cell now goes through them: amounts, dues, totals, rates, pool shares and cuts, caps, thresholds and similar settings.\n- **Unchanged:** cells that mix a figure with other text, such as the patrons list, snapshot lines and search lines. Input parsing, CSV export and audit lines are also unchanged.\n\n**Changes beyond the request**\n1. **Rates are no longer capped at 100.00.** The spec sets a grade rate of `12345.67` and expects it accepted, so I dropped the cap from the rate form, preview and import. I also widened the rate columns with a migration (`V88__rate_uncapped.java`). Other percent settings, such as the late percentage, keep their 100 limit.\n2. **A viewer can now press \"generate plans\".** Scenario 2 has a viewer generate plans and expects `0` made, but the app refused the request outright. Generate now behaves like the bulk actions: a viewer's request goes through and makes nothing. As far as I can tell this gap existed before my change; it has nothing to do with locales.\n\nBoth widen what the app accepts, so you may want to look at them.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5228228000000001,
+        "num_turns": 40,
+        "duration_ms": 810511,
+        "duration_api_ms": 229038,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
