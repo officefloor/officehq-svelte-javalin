@@ -74,8 +74,8 @@ public final class StatementController {
                             figure = figure(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor, late);
                             if (figure != null) {
                                 kept = true;
-                                // The statement binds the figure; its due-total shows the late charge on top.
-                                total += figure.add(lateCharge(claim, figure, late)).movePointRight(2).longValueExact();
+                                // The statement binds the rate figure; its due-total shows the due (late charge, then floor).
+                                total += due(claim, figure, floor, late).movePointRight(2).longValueExact();
                             }
                         }
                         ps.setBoolean(1, counts);
@@ -188,8 +188,9 @@ public final class StatementController {
     }
 
     /**
-     * The figure a claim has now: its settled due, else (unless PENDING) its bound figure, else its live due, at least
-     * the sheet's floor in force on its date (null: n/a). A live due rounds by the sheet's policy date (see {@link #rounding}).
+     * The figure a claim has now: its settled due, else (unless PENDING) its bound figure, else its rate figure
+     * (no floor: the floor is applied last, see {@link #due}) (null: n/a). A rate figure rounds by the sheet's policy
+     * date (see {@link #rounding}).
      */
     static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates, SettingsController.Dated floor, Late late) {
         if (claim.settledDue() != null) {
@@ -198,8 +199,8 @@ public final class StatementController {
         if (claim.stated() && !claim.status().equals("PENDING")) { // a pending claim's figure is live
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
-        return ClaimController.liveDue(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())),
-                floor.on(LocalDate.parse(claim.date())), rounding(claim, late));
+        return ClaimController.due(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())),
+                rounding(claim, late));
     }
 
     /**
@@ -255,9 +256,25 @@ public final class StatementController {
         return total;
     }
 
-    /** A claim's due now: its figure (see {@link #figure}) with its late charge on top; null: n/a. */
+    /**
+     * A claim's due now: a settled claim's frozen figure; else the greater of the sheet's floor in force
+     * on its date and its figure (see {@link #figure}) with its late charge on top. A correction has no
+     * floor and no charge. Null: n/a.
+     */
     static BigDecimal due(ClaimController.Claim claim, List<Rate> rates, SettingsController.Dated floor, Late late) {
-        BigDecimal figure = figure(claim, rates, floor, late);
-        return figure == null ? null : figure.add(lateCharge(claim, figure, late));
+        return due(claim, figure(claim, rates, floor, late), floor, late);
+    }
+
+    /** A claim's due on the figure given (see {@link #due(ClaimController.Claim, List, SettingsController.Dated, Late)}). */
+    static BigDecimal due(ClaimController.Claim claim, BigDecimal figure, SettingsController.Dated floor, Late late) {
+        if (figure == null || claim.settledDue() != null) {
+            return figure;
+        }
+        BigDecimal due = figure.add(lateCharge(claim, figure, late));
+        if (claim.correction()) {
+            return due;
+        }
+        BigDecimal least = floor.on(LocalDate.parse(claim.date())).setScale(2);
+        return due.compareTo(least) >= 0 ? due : least;
     }
 }

@@ -957,9 +957,10 @@ public final class ClaimController {
     /**
      * Fixes a claim's due as it is now: its amount times its person's grade's rate in force on the
      * claim's date (the one with the latest from-date on or before it), divided by 100,
-     * rounded to the cent by the sheet's policy date (see StatementController.rounding), at least the sheet's floor. With no rate for the grade nothing is fixed and null is answered.
+     * rounded to the cent by the sheet's policy date (see StatementController.rounding). With no rate for the grade nothing is fixed and null is answered.
      * A claim bound by its person's last statement fixes the figure it was bound to instead. An
-     * overdue claim's late charge as it is today is fixed in on top.
+     * overdue claim's late charge as it is today is fixed in on top, and then the sheet's floor in force
+     * on its date is applied (see StatementController.due).
      */
     private static BigDecimal fixDue(Connection c, String sheet, long claimId, String asStatus)
             throws SQLException {
@@ -1093,15 +1094,6 @@ public final class ClaimController {
     /** An amount times a rate percent, divided by 100, rounded to the cent as given; null with no rate. */
     static BigDecimal due(BigDecimal amount, BigDecimal pct, RoundingMode rounding) {
         return pct == null ? null : amount.multiply(pct).divide(BigDecimal.valueOf(100), 2, rounding);
-    }
-
-    /**
-     * A claim's live due: its due (see {@link #due}), at least the sheet's floor; null with no rate.
-     * A correction's (a negative amount's) due has no floor.
-     */
-    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode rounding) {
-        BigDecimal due = due(amount, pct, rounding);
-        return due == null || amount.signum() < 0 || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
     private static void setNumber(Connection c, String sheet, long claimId, String number) throws SQLException {
