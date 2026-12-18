@@ -8,7 +8,7 @@
   import type { Person } from '../api/people';
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
-  import { addPeriod, closePeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
@@ -40,6 +40,22 @@
         message: e instanceof HttpError && e.status === 409
           ? 'This period is already closed.'
           : 'Could not close this period.',
+      };
+    }
+  }
+
+  async function reopen(p: Period): Promise<void> {
+    actionError = null;
+    try {
+      onchange(await reopenPeriod(session.sheet, p.id));
+    } catch (e) {
+      actionError = {
+        id: p.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Only a steward can reopen a period.'
+          : e instanceof HttpError && e.status === 409
+            ? 'This period is not closed.'
+            : 'Could not reopen this period.',
       };
     }
   }
@@ -88,6 +104,7 @@
           <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.cents, lateTerms))}</span></span>
           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
+          <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
           {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}
         </li>
       {/each}

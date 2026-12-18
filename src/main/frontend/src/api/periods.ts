@@ -44,6 +44,12 @@ export function closePeriod(sheet: string, id: number): Promise<Period[]> {
   return postJson<Period[]>(`${base(sheet)}/${id}/close`, {});
 }
 
+/** Reopen a closed period (a steward only), making its due-total live again; answers every period
+ *  as it now is. Refused (403) for anyone but a steward, (409) when it is not closed. */
+export function reopenPeriod(sheet: string, id: number): Promise<Period[]> {
+  return postJson<Period[]>(`${base(sheet)}/${id}/reopen`, {});
+}
+
 /** The period whose dates contain a date, or undefined for none (periods never overlap). */
 export function periodOf(periods: Period[], date: string): Period | undefined {
   return periods.find((p) => p.from <= date && date <= p.to);

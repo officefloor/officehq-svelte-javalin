@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -160,6 +161,57 @@ public final class PeriodController {
                 }
                 Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name
                         + " total=" + total.toPlainString());
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            ctx.json(periods(c, sheet));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/{periodId}/reopen — reopen a closed period, by a steward only
+     * (anyone else is refused with 403). Its fixed due-total is dropped, so it is live again.
+     * Reopening a period that is not closed is refused (409). A refusal writes nothing. Answers
+     * every period as it now is.
+     */
+    public static void reopen(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward may reopen a period");
+                }
+                String name;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, periodId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such period");
+                        }
+                        if (!rs.getBoolean(2)) {
+                            throw new ConflictResponse("the period is not closed");
+                        }
+                        name = rs.getString(1);
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE")) {
+                    ps.setLong(1, periodId);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("the period is not closed");
+                    }
+                }
+                Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
