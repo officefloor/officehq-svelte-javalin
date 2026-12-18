@@ -1,0 +1,350 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 80f6572c..3b91bbc7 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -77,9 +77,10 @@
+   /**
+    * What the sheet charges on an overdue claim: its late percents (the one in force on a claim's
+    * date applies) and its today; and its policy date (the sheet's today when none is set), which
+-   * decides how a claim rounds.
++   * decides how a claim rounds unless a rounding mode (`rounding`: half-up or half-even, dated) is in
++   * force on the date it rounds by.
+    */
+-  export type Late = { pct: Dated; today: string; policyDate: string; grace: Record<string, Dated> };
++  export type Late = { pct: Dated; today: string; policyDate: string; grace: Record<string, Dated>; rounding?: Dated };
+ 
+   /**
+    * The date a claim is overdue after: its due-by plus the grace days of its person's grade in force
+@@ -113,7 +114,8 @@
+    */
+   export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: Dated, late: Late, rounding: string): number | null {
+     if (claim.due !== null) return cents(claim.due);
+-    const halfUp = rounding < late.policyDate;
++    const mode = valueOn(late.rounding ?? [], rounding, '');
++    const halfUp = mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
+     let figure: number;
+     // A PENDING claim is not bound by a statement: it shows its live figure.
+     // A claim bound to n/a (its rate had ended) has no figure, nor a late charge to add to.
+@@ -202,6 +204,7 @@
+     latePct,
+     grace,
+     policyDate,
++    roundingModes = [],
+     periods,
+     people,
+     voidReasons,
+@@ -219,6 +222,7 @@
+     latePct: Dated; // the sheet's late percents: the one in force on a claim's date is charged on it, overdue, for every full 30 days
+     grace: Record<string, Dated>; // each grade's dated grace days: a claim is overdue only past its due-by plus these
+     policyDate: string; // the sheet's policy date in force (its today when none is set)
++    roundingModes?: Dated; // the sheet's dated rounding modes (half-up, half-even; blank for none): the one in force on a claim's date decides its rounding
+     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its due-by
+     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
+     voidReasons: string[]; // the sheet's void reasons: while there are any, a void needs one of them
+@@ -264,7 +268,7 @@
+ 
+   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
+ 
+-  const lateOf: Late = $derived({ pct: latePct, today, policyDate, grace });
++  const lateOf: Late = $derived({ pct: latePct, today, policyDate, grace, rounding: roundingModes });
+ 
+   function dueOf(claim: Claim): string {
+     const due = claimDueCents(claim, rates, grades, floor, lateOf, roundOn(claim, claims));
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index aebe06be..4bd4818e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -64,11 +64,12 @@
+   let floors = $state<Dated>([]); // the sheet's dated floors, read and saved by the settings
+   let latePcts = $state<Dated>([]); // the sheet's dated late percents, read and saved by the settings
+   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
++  let roundings = $state<Dated>([]); // the sheet's dated rounding modes, read and saved by the settings
+   let fiscalStartMonth = $state(1); // the sheet's fiscal year start month (1 to 12), read and saved by the settings
+   let pot = $state(''); // the sheet's pot ('' for none), read and saved by the settings; shared out in the pools
+   let pools = $state<Pool[]>([]); // the sheet's pools, loaded by the pools list
+   let graces = $state<Record<string, Dated>>({}); // each grade's dated grace days, read and saved by the settings
+-  const late = $derived({ pct: latePcts, today: viewToday(), policyDate: policyDate || viewToday(), grace: graces });
++  const late = $derived({ pct: latePcts, today: viewToday(), policyDate: policyDate || viewToday(), grace: graces, rounding: roundings });
+   let listError = $state('');
+   let editingId = $state<number | null>(null);
+   let editingVersion = 0; // the version of the person the editor loaded
+@@ -1402,7 +1403,7 @@
+ 
+ <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
+ 
+-<Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:pot bind:fiscalStartMonth />
++<Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth />
+ <Delegations {sheetId} {loaded} />
+ <Holidays {sheetId} {loaded} />
+ <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
+@@ -1718,7 +1719,7 @@
+             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
+           </td>
+           <td>
+-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} {periods} {people} {voidReasons} {templates} bind:selected={selectedClaims} onsaved={claimSaved} />
++            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} roundingModes={roundings} {periods} {people} {voidReasons} {templates} bind:selected={selectedClaims} onsaved={claimSaved} />
+           </td>
+         </tr>
+       {/each}
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 6c2e38e9..7c4d8e0f 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -20,10 +20,11 @@
+     latePcts = $bindable([]),
+     graces = $bindable({}),
+     policyDate = $bindable(''),
++    roundings = $bindable([]),
+     pot = $bindable(''),
+     parent = $bindable(''),
+     fiscalStartMonth = $bindable(1),
+-  }: { sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; pot?: string } = $props();
++  }: { sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; roundings?: Dated; pot?: string } = $props();
+ 
+   // The values in force on the sheet's today.
+   let floor = $state(START_FLOOR);
+@@ -34,7 +35,7 @@
+   let numberingFrom = $state('');
+ 
+   type Role = { user: string; role: string };
+-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
++  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+ 
+   const ROLES = ['clerk', 'steward'];
+   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
+@@ -49,7 +50,7 @@
+   const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
+   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+   // The dated settings, each with a from-date input of its own.
+-  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`)];
++  const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => `terms-${g}`), 'late-pct', ...GRADES.map((g) => `grace-${g}`), ...GRADES.map((g) => `proof-threshold-${g}`), 'rounding'];
+   // The from-date typed for each dated setting ('' for the sheet's today).
+   let fromInput = $state<Record<string, string>>({});
+ 
+@@ -90,6 +91,11 @@
+   let lateTouched = false;
+   let policyInput = $state('');
+   let policyTouched = false;
++  // The rounding mode in force on the sheet's today ('' for none: the policy date decides), and its input.
++  const ROUNDING = ['half-up', 'half-even'];
++  let rounding = $state('');
++  let roundingInput = $state('');
++  let roundingTouched = false;
+   let numberingInput = $state('');
+   let numberingTouched = false;
+   // The grace days ('' when off): a today change closes every open period this many days past its to-date.
+@@ -161,6 +167,10 @@
+     lateTouched = false;
+     policyInput = '';
+     policyTouched = false;
++    rounding = '';
++    roundings = [];
++    roundingInput = '';
++    roundingTouched = false;
+     numberingFrom = '';
+     numberingInput = '';
+     numberingTouched = false;
+@@ -228,6 +238,9 @@
+           for (const g of GRADES) if (!gradeTermsTouched[g]) gradeTermsInput[g] = gradeTerms[g];
+           if (!lateTouched) lateInput = s.latePct;
+           if (!policyTouched) policyInput = s.policyDate;
++          roundings = s.dated['rounding'] ?? [];
++          rounding = s.roundingMode ?? '';
++          if (!roundingTouched) roundingInput = rounding;
+           numberingFrom = s.periodNumberingFrom;
+           if (!numberingTouched) numberingInput = s.periodNumberingFrom;
+           graceDays = s.graceDays ?? '';
+@@ -311,6 +324,11 @@
+       settingsError = 'Type the policy date as yyyy-mm-dd, or leave it blank for the sheet\'s today.';
+       return;
+     }
++    const roundingValue = roundingInput.trim();
++    if (roundingValue !== '' && !ROUNDING.includes(roundingValue)) {
++      settingsError = 'Type the rounding mode as half-up or half-even, or leave it blank for none.';
++      return;
++    }
+     const numberingValue = numberingInput.trim();
+     if (numberingValue !== '' && !DATE.test(numberingValue)) {
+       settingsError = 'Type the period numbering date as yyyy-mm-dd, or leave it blank for none.';
+@@ -377,6 +395,7 @@
+     }
+     if (lateValue !== '' && (lateTouched || dated('late-pct') || lateValue !== latePct)) changes.push({ key: 'late-pct', value: lateValue });
+     if (policyTouched || policyValue !== policyDate) changes.push({ key: 'policy-date', value: policyValue });
++    if (roundingTouched || dated('rounding') || roundingValue !== rounding) changes.push({ key: 'rounding', value: roundingValue });
+     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
+     if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
+     if (fiscalValue !== '' && (fiscalTouched || Number(fiscalValue) !== fiscalStartMonth)) changes.push({ key: 'fiscal-start-month', value: fiscalValue });
+@@ -437,6 +456,10 @@
+           policyDate = saved.value;
+           policyInput = saved.value;
+           policyTouched = false;
++        } else if (saved.key === 'rounding') {
++          rounding = saved.value;
++          roundingInput = saved.value;
++          roundingTouched = false;
+         } else if (saved.key === 'period-numbering-from') {
+           numberingFrom = saved.value;
+           numberingInput = saved.value;
+@@ -765,6 +788,25 @@
+       />
+     </label>
+     <span>Now: <strong data-testid="setting-policy-date-current">{policyDate}</strong>{policyDate === '' ? "the sheet's today" : ''}</span>
++    <label>
++      Rounding mode
++      <input
++        data-testid="setting-rounding"
++        placeholder="half-up, half-even; blank: by the policy date"
++        bind:value={roundingInput}
++        onbeforeinput={() => {
++          // also when clearing a field that is already blank, which changes no value
++          settingsError = '';
++          roundingTouched = true;
++        }}
++        oninput={() => {
++          settingsError = '';
++          roundingTouched = true;
++        }}
++      />
++    </label>
++    <span>Now: <strong data-testid="setting-rounding-current">{rounding}</strong></span>
++    {@render fromField('rounding')}
+     <label>
+       Period numbering from
+       <input
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index 881f8af3..28b9d6a4 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -207,7 +207,7 @@ final class AsOf {
+         SettingsController.Dated floor = dated(c, sheet, "floor", date);
+         ClaimController.Late late = new ClaimController.Late(dated(c, sheet, "late-pct", date), date, graces(c, sheet, date));
+         LocalDate policy = policyDate(c, sheet, date);
+-        ClaimController.Rounding rounding = new ClaimController.Rounding(policy != null ? policy : date);
++        ClaimController.Rounding rounding = new ClaimController.Rounding(policy != null ? policy : date, dated(c, sheet, "rounding", date));
+         BigDecimal cap = dated(c, sheet, "cap", date).moneyOn(date);
+         LocalDate retired = retiredFrom(c, personId, date);
+         boolean retiredReached = retired != null && !retired.isAfter(date);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 7634af05..6f166268 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1975,14 +1975,25 @@ public final class ClaimController {
+      * The sheet's rounding policy: a claim rounding by a date before the policy date (the sheet's
+      * today when none is set) rounds half up; on or after it, half to even.
+      */
+-    record Rounding(LocalDate policyDate) {
++    record Rounding(LocalDate policyDate, SettingsController.Dated modes) {
+ 
+         static Rounding of(Connection c, String sheet) throws SQLException {
+             LocalDate set = SettingsController.policyDate(c, sheet);
+-            return new Rounding(set != null ? set : SheetController.today(c, sheet));
++            return new Rounding(set != null ? set : SheetController.today(c, sheet), SettingsController.dated(c, sheet, "rounding"));
+         }
+ 
++        /**
++         * The rounding mode in force on the date ({@code rounding}: half-up or half-even, dated like the
++         * floor) decides; with none in force on it, the policy date does.
++         */
+         RoundingMode mode(LocalDate roundOn) {
++            String set = modes == null ? null : modes.on(roundOn);
++            if ("half-up".equals(set)) {
++                return RoundingMode.HALF_UP;
++            }
++            if ("half-even".equals(set)) {
++                return RoundingMode.HALF_EVEN;
++            }
+             return roundOn.isBefore(policyDate) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 34bbc1a8..fcb33cb8 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -42,7 +42,8 @@ import java.util.regex.Pattern;
+  * date; the clerk limit and the cap are those in force on the sheet's today.
+  * <p> The late percent ({@code late-pct}) in force on each 30-day boundary (the due-by plus 30, 60 ... days) is charged on an overdue claim's figure for
+  * every full 30 days it is overdue: a percent from 0.00 to 100.00 with up to two decimals (never
+- * blank), 0.00 before any is recorded. The policy date ({@code policy-date}) decides how claims round (see
++ * blank), 0.00 before any is recorded. The rounding mode ({@code rounding}, dated like the floor: half-up or
++ * half-even, blank for none) in force on a claim's date decides how it rounds; with none in force, the policy date ({@code policy-date}) decides how claims round (see
+  * {@link ClaimController.Rounding}): a date (yyyy-mm-dd), or blank for the sheet's today. Period
+  * numbering ({@code period-numbering-from}) numbers claims opened within their period from a date
+  * (yyyy-mm-dd) on, or is off when blank. The grace days ({@code grace-days}: a whole number, blank for off,
+@@ -89,11 +90,11 @@ public final class SettingsController {
+     }
+ 
+     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
+-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold) { // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
++            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode) { // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+     }
+ 
+     /** The dated settings: those that carry a figure. */
+-    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C");
++    private static final List<String> DATED = List.of("clerk-limit", "cap", "floor", "terms", "terms-A", "terms-B", "terms-C", "late-pct", "proof-threshold", "note-threshold", "grace-A", "grace-B", "grace-C", "proof-threshold-A", "proof-threshold-B", "proof-threshold-C", "rounding");
+ 
+     /**
+      * A dated setting's recorded values, by from-date (a value is null for blank), and its starting
+@@ -170,6 +171,7 @@ public final class SettingsController {
+             }
+             String latePct = ClaimController.money(latePcts(c, sheet).moneyOn(today));
+             LocalDate policy = policyDate(c, sheet);
++            String rounding = dated(c, sheet, "rounding").on(today);
+             String policyDate = policy == null ? "" : policy.toString();
+             LocalDate numbering = periodNumberingFrom(c, sheet);
+             String numberingFrom = numbering == null ? "" : numbering.toString();
+@@ -203,7 +205,7 @@ public final class SettingsController {
+             for (String action : ACTIONS) {
+                 permissions.put(action, permissionSet(c, sheet, action));
+             }
+-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert)));
++            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding));
+         }
+     }
+ 
+@@ -289,6 +291,15 @@ public final class SettingsController {
+                 throw new BadRequestResponse("a grade's grace must be a whole number of days, or blank for none");
+             }
+             shown = stored == null ? "" : stored;
++        } else if (key.equals("rounding")) {
++            if (text.isEmpty()) {
++                stored = null;
++            } else if (text.equals("half-up") || text.equals("half-even")) {
++                stored = text;
++            } else {
++                throw new BadRequestResponse("the rounding mode must be half-up or half-even, or blank for none");
++            }
++            shown = stored == null ? "" : stored;
+         } else if (key.equals("late-pct")) {
+             if (!PERCENT.matcher(text).matches() || new BigDecimal(text).compareTo(BigDecimal.valueOf(100)) > 0) {
+                 throw new BadRequestResponse("the late percent must be from 0.00 to 100.00 with up to two decimals");
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 9bd93801..1b2e1426 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -69,11 +69,10 @@ public final class SheetController {
+             boolean changed = !today.equals(today(c, id));
+             // A change of today first snapshots each person's due-total on the day being left, in list order.
+             java.util.List<String> lines = new java.util.ArrayList<>();
++            LocalDate leaving = today(c, id);
+             if (changed) {
+-                LocalDate leaving = today(c, id);
+                 for (Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
+                     Rollup.Figures f = e.getValue();
+-                    PersonController.snapshot(c, id, e.getKey(), leaving, f.dueTotal());
+                     // Made on the day being left: on a steward's behalf by the delegation in force then.
+                     lines.add(Audit.onBehalfNow(c, Audit.change("SNAPSHOT", id, user, "name=" + f.name(), "due-total=" + f.dueTotal())));
+                 }
+@@ -92,6 +91,13 @@ public final class SheetController {
+                     throw new NotFoundResponse("load the sheet first");
+                 }
+             }
++            // The snapshots are stored once the day has moved on: they are part of the change of today, so
++            // the sheet as it stood at the end of the day being left (an as-of view) does not show them.
++            if (changed) {
++                for (Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
++                    PersonController.snapshot(c, id, e.getKey(), leaving, e.getValue().dueTotal());
++                }
++            }
+             // Periods past their grace days close first; their lines come before the rollup lines.
+             lines.addAll(PeriodController.autoClose(c, id, user, today));
+             lines.addAll(Rollup.lines(c, id, user, before));

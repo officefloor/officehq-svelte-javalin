@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e7263197a506bb97bca05c4af00c378832b63342",
+  "reset_sha": "",
+  "preagent_sha": "35f77a3c4f148c27e7098c260c57922d83b06492",
+  "prev_sha": "35f77a3c4f148c27e7098c260c57922d83b06492",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4401289999999995,
+    "input_tokens": 58,
+    "output_tokens": 12716,
+    "cache_read_tokens": 2054605,
+    "cache_creation_tokens": 96832,
+    "num_turns": 30,
+    "duration_ms": 578921,
+    "duration_api_ms": 155640,
+    "model": "claude-opus-5-5",
+    "session_id": "ef8e6b3a-73b2-4366-8277-716a59a59f74",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a dated rounding mode, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- A new setting, `rounding`, sits in the settings panel with its own from-date field. It accepts `half-up`, `half-even` or blank, where blank means no mode is in force.\n- Any other value shows the settings error and nothing is saved. The panel refuses it before sending, and the server also rejects it.\n- Saving writes `SETTING_CHANGED key=rounding value=<\u2026>`, with `from=<date>` when a from-date was given. If the change moves any figures, the ROLLUP and TOTALS lines follow it.\n- For each claim, the server's rounding rule (the `Rounding` record in `ClaimController.java`) looks up the mode in force on the date the claim rounds by. A correction uses the date of the claim it corrects, as before. If no mode is in force on that date, the policy date decides, as before.\n- Every server figure uses that one rule: rollups, statements, settling and the as-of view.\n- The screen works out dues itself, so `claimDueCents` in `Claims.svelte` applies the same rule. The recorded modes come through from Settings to People to Claims.\n- Settled and statement-bound claims keep their stored figures, so only live figures change when the mode changes. The first test checks exactly this.\n\n**A fix outside the request.** Scenario 1 at first failed on an existing bug that this spec happens to catch. When the sheet's today changes, the app saves each person's snapshot for the day being left. Those rows were written before today itself moved, so the as-of view for that day still showed them, and the test expects it not to. In `SheetController.setToday` I now write the snapshot rows after today is updated. The SNAPSHOT audit lines are still written where they were, so the delegation check for the day being left is unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4401289999999995,
+        "num_turns": 30,
+        "duration_ms": 578921,
+        "duration_api_ms": 155640,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
