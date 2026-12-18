@@ -21,17 +21,21 @@ import java.util.regex.Pattern;
 
 /**
  * The sheet's pools. A pool has a unique name and members: people of the sheet, each with a share
- * percent. A pool's total share counts a retired member's share as 0.00; it is balanced when the
- * total is exactly 100.00. With a pot set, each member of a balanced pool has a cut: the pot times
- * their share over 100, rounded half to even to two decimals (0.00 when retired); the remainder,
+ * percent. A pool's total share counts every member's share, a retired member's as given; it is
+ * balanced when the total is exactly 100.00. With a pot set, each member of a balanced pool has a
+ * cut: the pot times their share over 100, rounded half to even to two decimals; the remainder,
  * the pot less the cuts summed, goes to the member with the largest share (the earliest added on
  * a tie), so the cuts total the pot. An unbalanced pool, or no pot, has no cuts.
  *
- * <p>A person with a hold in force on the sheet's today (a hold whose dates include today) gets no
- * cut (0.00): their share is spread over the other members with a cut in proportion to their
+ * <p>A retired member is left out of the cuts (0.00), their share spread over the others as a held
+ * member's is (below). A pool whose every current member is retired has no cuts.
+ *
+ * <p>A person with a hold in force on the sheet's today (a hold whose dates include today), or a
+ * retired person, gets no cut (0.00): their share is spread over the other members with a cut in proportion to their
  * shares, so each member's cut is the pot times their share over the shares of the members with a
  * cut, added up (rounded half to even, the remainder to the largest share as above; every cut is
- * 0.00 when no member is left with a cut). A hold changes neither the total share nor the balance.
+ * 0.00 when no member is left with a cut and not every member is retired). A hold, or a retirement,
+ * changes neither the total share nor the balance.
  *
  * <p>A member may instead be another pool, with a share like a person's. A pool is a member of at
  * most one pool, never contains itself through any chain, and a chain of pools is at most three
@@ -71,14 +75,14 @@ public final class PoolController {
     public record Member(Long personId, Long poolId, String name, String share, boolean retired, String cut,
             boolean held, String from, String to, boolean current) {
 
-        /** Whether the member's share counts in the pool's total: not retired, and current today. */
+        /** Whether the member's share counts in the pool's total: current today (retired or not). */
         boolean counts() {
-            return !retired && current;
+            return current;
         }
 
-        /** Whether the member has a cut of the pot: counted, and not on hold today. */
+        /** Whether the member has a cut of the pot: counted, not retired, and not on hold today. */
         boolean hasCut() {
-            return counts() && !held;
+            return counts() && !retired && !held;
         }
 
         Member withCut(String cut) {
@@ -380,7 +384,7 @@ public final class PoolController {
             List<Member> siblings = members.get(parent);
             if (above != null && siblings != null && totals.get(parent).compareTo(HUNDRED) == 0) {
                 for (Member m : cuts(siblings, above)) {
-                    if (m.poolId() != null && m.poolId() == id) {
+                    if (m.poolId() != null && m.poolId() == id && m.cut() != null) {
                         own = new BigDecimal(m.cut());
                     }
                 }
@@ -392,6 +396,10 @@ public final class PoolController {
 
     /** The members with their cuts of the pot (see the class comment); the pool is balanced. */
     private static List<Member> cuts(List<Member> members, BigDecimal pot) {
+        if (members.stream().filter(Member::current).allMatch(Member::retired)) {
+            // Every member retired: no cuts at all.
+            return members.stream().map(m -> m.withCut(null)).toList();
+        }
         BigDecimal shares = BigDecimal.ZERO.setScale(2);
         for (Member m : members) {
             if (m.hasCut()) {

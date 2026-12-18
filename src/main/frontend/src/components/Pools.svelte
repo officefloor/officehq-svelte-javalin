@@ -33,7 +33,7 @@
     return fallback;
   }
 
-  /** A member counts 0.00 once retired: as the people list now shows them, else as last read. */
+  /** A member gets no cut once retired: as the people list now shows them, else as last read. */
   function retired(m: PoolMember): boolean {
     if (m.personId === null) return false;
     const p = people.find((x) => x.id === m.personId);

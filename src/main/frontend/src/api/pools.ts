@@ -13,8 +13,8 @@ export interface PoolMember {
   name: string;
   /** Two decimals. */
   share: string;
-  /** Whether the person was retired when the pool was read: their share then counts as 0.00
-   *  (never for a pool). */
+  /** Whether the person was retired when the pool was read: their share still counts in the
+   *  total, but they get no cut (never for a pool). */
   retired: boolean;
   /** Their cut of the pot, two decimals, as read; null when the pool has no cuts. */
   cut: string | null;
@@ -34,7 +34,7 @@ export function memberCurrent(m: PoolMember, date: string): boolean {
 
 /** Whether a member gets a cut, and whether their share counts in the pool's total. */
 export interface MemberState {
-  /** Retired: their share counts 0.00 and they get no cut. */
+  /** Retired: their share still counts, but they get no cut (none at all when every member is). */
   retired: (m: PoolMember) => boolean;
   /** On hold on the sheet's today: their share still counts, but they get no cut. */
   held: (m: PoolMember) => boolean;
@@ -47,8 +47,8 @@ export interface Pool {
   name: string;
   /** In the order they were added. */
   members: PoolMember[];
-  /** The members' shares summed, a retired member's, or one whose dates do not include the
-   *  sheet's today, counting 0.00; two decimals. */
+  /** The members' shares summed, a retired member's as given, one whose dates do not include the
+   *  sheet's today counting 0.00; two decimals. */
   totalShare: string;
   /** Whether the total is exactly 100.00. */
   balanced: boolean;
@@ -91,13 +91,13 @@ export function addPoolMember(
 /** A share percent as typed: more than 0.00, at most 100.00, with at most two decimals. */
 export const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
 
-/** Whether a member's share counts in the pool's total: not retired, and current on the sheet's today. */
+/** Whether a member's share counts in the pool's total: current on the sheet's today (retired or not). */
 function counts(m: PoolMember, state: MemberState): boolean {
-  return !state.retired(m) && memberCurrent(m, state.today);
+  return memberCurrent(m, state.today);
 }
 
-/** A pool's total share in hundredths, a retired member's share, or one whose dates do not include
- *  the sheet's today, counting 0.00. */
+/** A pool's total share in hundredths, a member whose dates do not include the sheet's today
+ *  counting 0.00 (a retired member's share counts as given). */
 export function totalHundredths(members: PoolMember[], state: MemberState): number {
   return members.reduce((sum, m) => sum + (counts(m, state) ? Math.round(Number(m.share) * 100) : 0), 0);
 }
@@ -123,15 +123,16 @@ function cutOf(pot: bigint, share: bigint, shares: bigint): bigint {
 }
 
 /** The members' cuts of the pot, by member key (see memberKey), two decimals. A member with a cut is
- *  neither retired nor on hold; each such member's cut is the pot times their share over the shares
+ *  neither retired nor on hold (null when every current member is retired); each such member's cut is the pot times their share over the shares
  *  of the members with a cut, added up, rounded half to even (0.00 for the others), the remainder to
  *  the largest share (the earliest added on a tie), so they total the pot; every cut is 0.00 when no
  *  member has one; a member whose dates do not include the sheet's today has none
  *  (no entry). Null when there is no pot or the pool is unbalanced. */
 export function cuts(pot: string | null, members: PoolMember[], state: MemberState): Map<string, string> | null {
   if (pot === null || totalHundredths(members, state) !== 10000) return null;
+  if (members.filter((m) => counts(m, state)).every((m) => state.retired(m))) return null;
   const p = hundredths(pot);
-  const hasCut = (m: PoolMember) => counts(m, state) && !state.held(m);
+  const hasCut = (m: PoolMember) => counts(m, state) && !state.retired(m) && !state.held(m);
   const shares = members.reduce((sum, m) => sum + (hasCut(m) ? hundredths(m.share) : 0n), 0n);
   const each = members.map((m) => (hasCut(m) && shares > 0n ? cutOf(p, hundredths(m.share), shares) : 0n));
   let largest = -1;
