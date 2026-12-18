@@ -5,7 +5,7 @@
   import type { Person } from '../api/people';
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
-  import { addPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, closePeriod, periodDueCents, type Period } from '../api/periods';
 
   let { periods, people, rates, onchange }: {
     periods: Period[];
@@ -20,6 +20,23 @@
   let to = $state('');
   let error = $state('');
   let saving = $state(false);
+
+  /** The period whose last action was refused, and why. */
+  let actionError = $state<{ id: number; message: string } | null>(null);
+
+  async function close(p: Period): Promise<void> {
+    actionError = null;
+    try {
+      onchange(await closePeriod(session.sheet, p.id));
+    } catch (e) {
+      actionError = {
+        id: p.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'This period is already closed.'
+          : 'Could not close this period.',
+      };
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -63,6 +80,9 @@
           <span data-testid="period-name">{p.name}</span>
           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
           <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates))}</span></span>
+          <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
+          <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
+          {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}
         </li>
       {/each}
     </ul>

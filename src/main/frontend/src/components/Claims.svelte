@@ -41,7 +41,9 @@
     } catch (e) {
       actionError = {
         id: c.id,
-        message: e instanceof HttpError && e.status === 409
+        message: e instanceof HttpError && e.status === 423
+          ? `This claim is dated in a closed period, so it cannot be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 409
           ? `This claim's status does not allow it to be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 403
             ? `You opened this claim, so someone else must settle it.`
@@ -90,8 +92,10 @@
         onchange(claims.map((c) => (c.id === saved.id ? saved : c)));
       }
       reset();
-    } catch {
-      error = editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
+    } catch (e) {
+      error = e instanceof HttpError && e.status === 423
+        ? 'A claim dated in a closed period cannot be added or changed.'
+        : editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
     } finally {
       saving = false;
     }

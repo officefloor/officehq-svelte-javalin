@@ -57,6 +57,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate date = date(body, SheetController.today(c, sheet));
             String personName = requirePerson(c, sheet, personId);
+            PeriodController.requireOpenOn(c, sheet, date);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -88,6 +89,9 @@ public final class ClaimController {
             LocalDate date = date(body, SheetController.today(c, sheet));
             Claim before = requireClaim(c, sheet, claimId);
             String personName = requirePerson(c, sheet, before.personId());
+            // Neither the date it has nor the date it is moved to may be inside a closed period.
+            PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.date()));
+            PeriodController.requireOpenOn(c, sheet, date);
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
                 ps.setBigDecimal(1, amount);
@@ -129,6 +133,7 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
+                PeriodController.requireOpenOn(c, sheet, LocalDate.parse(requireClaim(c, sheet, claimId).date()));
                 // The guard on the current status is in the UPDATE itself, so two users at once cannot
                 // both change it; the row stays locked until the commit.
                 // The four-eyes guard (the opener may not settle) is in the UPDATE too.
