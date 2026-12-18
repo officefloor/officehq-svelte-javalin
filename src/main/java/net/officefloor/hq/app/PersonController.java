@@ -1,0 +1,106 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.NotFoundResponse;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** People on a sheet: each has a name (required) and a grade (A, B or C), listed in the order added. */
+public final class PersonController {
+
+    private static final Set<String> GRADES = Set.of("A", "B", "C");
+
+    private PersonController() {
+    }
+
+    /** A person as the front end sees it. */
+    public record Person(long id, String name, String grade) {
+    }
+
+    /** The request body of an add or an edit. */
+    public record PersonBody(String name, String grade) {
+    }
+
+    /** GET /api/sheets/{id}/people — everyone on the sheet, in the order they were added. */
+    public static void list(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            ctx.json(people(c, sheet));
+        }
+    }
+
+    /** POST /api/sheets/{id}/people — add a person. */
+    public static void add(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, sheet);
+                ps.setString(2, body.name());
+                ps.setString(3, body.grade());
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade()));
+                }
+            }
+        }
+    }
+
+    /** POST /api/sheets/{id}/people/{personId} — edit a person. */
+    public static void update(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setString(1, body.name());
+            ps.setString(2, body.grade());
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("no such person");
+            }
+            ctx.json(new Person(personId, body.name(), body.grade()));
+        }
+    }
+
+    private static PersonBody valid(PersonBody body) {
+        if (body == null || body.name() == null || body.name().isBlank()) {
+            throw new BadRequestResponse("a name is required");
+        }
+        String grade = body.grade() == null ? "" : body.grade().trim();
+        if (!GRADES.contains(grade)) {
+            throw new BadRequestResponse("the grade must be A, B or C");
+        }
+        return new PersonBody(body.name(), grade);
+    }
+
+    private static List<Person> people(Connection c, String sheet) throws SQLException {
+        List<Person> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                }
+            }
+        }
+        return out;
+    }
+}
