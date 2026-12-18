@@ -54,8 +54,9 @@ import java.util.regex.Pattern;
  *
  * <p>Due-by: fixed when a claim is created, the terms-th business day after its date (counting from the
  * day after, skipping Saturdays, Sundays and the sheet's holidays then; {@link HolidayController#dueBy}),
- * the terms being its person's own, else those of their grade in force on that date (the sheet's terms
- * when the grade has none of its own); later changes to the terms, the holidays or the claim's date
+ * the terms being those in force on the day it was created (the sheet's today then, kept as its
+ * created_on): its person's own on that day, else those of the grade they had that day (the sheet's
+ * terms on that day when the grade has none of its own); later changes to the terms, the holidays or the claim's date
  * leave it as it is.
  *
  * <p>Late charge: an OPEN claim past its due-by gains the sheet's
@@ -401,13 +402,14 @@ public final class ClaimController {
     static Claim insert(Connection c, String sheet, String user, long personId, Fields f) throws SQLException {
         long id;
         // A claim belongs to the period of the due-by it would be fixed with.
+        LocalDate created = SheetController.today(c, sheet);
         LocalDate dueBy = HolidayController.dueBy(c, sheet, f.date(),
-                SettingsController.termsOn(c, sheet, personId, f.date()));
+                SettingsController.termsOn(c, sheet, personId, created));
         PeriodController.refuseIfClosed(c, sheet, dueBy);
         boolean lateEntry = PeriodController.inSoftClosed(c, sheet, dueBy);
         PersonController.refuseIfRetired(c, sheet, personId, f.date());
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, tags, created_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
@@ -419,6 +421,7 @@ public final class ClaimController {
             ps.setBoolean(8, lateEntry);
             ps.setString(9, f.ref());
             ps.setString(10, f.tags());
+            ps.setDate(11, Date.valueOf(created));
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
@@ -1916,7 +1919,7 @@ public final class ClaimController {
      * less than the claim's) off an OPEN claim. The claim keeps the rest of its amount and loses any
      * figure a statement bound it to; a new OPEN claim with the split-off amount, the same date and
      * note, the next number, opened by the user, its due-by fixed now from the terms in force on the
-     * date and its split-from the original's number, is listed as its person's newest. Refused when
+     * sheet's today (its created_on) and its split-from the original's number, is listed as its person's newest. Refused when
      * the amount is not a number with up to two decimals (400) or not within those bounds (422), the
      * claim is not OPEN or is deferred (409), the user's role may not open a claim (403), or the
      * claim is dated inside a closed period (423). Writes CLAIM_SPLIT naming the original with its
@@ -1973,13 +1976,14 @@ public final class ClaimController {
                 }
             }
             History.claim(c, sheet, claimId);
+            LocalDate createdOn = SheetController.today(c, sheet);
             LocalDate dueBy = HolidayController.dueBy(c, sheet, date,
-                    SettingsController.termsOn(c, sheet, current.personId(), date));
+                    SettingsController.termsOn(c, sheet, current.personId(), createdOn));
             String number = nextNumber(c, sheet, dueBy);
             long newId;
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, opened_by, split_from, late_entry, tags) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, (SELECT tags FROM claim WHERE id = ?))",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, opened_by, split_from, late_entry, tags, created_on) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, (SELECT tags FROM claim WHERE id = ?), ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, current.personId());
@@ -1994,6 +1998,7 @@ public final class ClaimController {
                 ps.setBoolean(10, PeriodController.inSoftClosed(c, sheet, dueBy));
                 // It carries the original's tags.
                 ps.setLong(11, claimId);
+                ps.setDate(12, Date.valueOf(createdOn));
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();

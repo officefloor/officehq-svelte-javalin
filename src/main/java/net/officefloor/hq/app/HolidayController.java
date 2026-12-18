@@ -21,7 +21,7 @@ import java.util.Set;
  * it is refused (409) and writes nothing. A claim's due-by, fixed when it is created, counts business
  * days past the holidays on the list at that moment ({@link #dueBy}). Adding a holiday re-fixes the due-by of every
  * claim on the sheet that is not SETTLED or VOID and whose due-by is on or after the new holiday: it is worked out
- * again from the claim's date, with the terms it was fixed with, over the holidays now on the sheet
+ * again from the claim's date, with the terms it was fixed with (those in force on the day it was created), over the holidays now on the sheet
  * ({@link #redate}). HOLIDAY_ADDED is followed by the rollup lines when any figure moved.
  */
 public final class HolidayController {
@@ -79,7 +79,7 @@ public final class HolidayController {
         ctx.status(201).json(Map.of("date", date.toString()));
     }
 
-    private record Open(long id, long personId, LocalDate date, LocalDate dueBy) {
+    private record Open(long id, long personId, LocalDate date, LocalDate dueBy, LocalDate created) {
     }
 
     /**
@@ -89,13 +89,14 @@ public final class HolidayController {
     private static void redate(Connection c, String sheet, LocalDate holiday) throws SQLException {
         List<Open> claims = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, claim_date, due_by FROM claim WHERE sheet_id = ? AND due_by >= ?"
+                "SELECT id, person_id, claim_date, due_by, created_on FROM claim WHERE sheet_id = ? AND due_by >= ?"
                         + " AND status NOT IN ('SETTLED', 'VOID') ORDER BY id")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(holiday));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    claims.add(new Open(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()));
+                    claims.add(new Open(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
+                            rs.getDate(5).toLocalDate()));
                 }
             }
         }
@@ -104,7 +105,7 @@ public final class HolidayController {
         }
         Set<LocalDate> days = holidays(c, sheet);
         for (Open o : claims) {
-            LocalDate dueBy = businessDaysAfter(days, o.date(), SettingsController.termsOn(c, sheet, o.personId(), o.date()));
+            LocalDate dueBy = businessDaysAfter(days, o.date(), SettingsController.termsOn(c, sheet, o.personId(), o.created()));
             if (dueBy.equals(o.dueBy())) {
                 continue;
             }

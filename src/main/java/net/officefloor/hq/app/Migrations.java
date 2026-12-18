@@ -23,6 +23,15 @@ public final class Migrations {
     /** A claim's due-by: the terms-th business day after its date, with the terms in force for its person on it. */
     public static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date, Set<LocalDate> holidays)
             throws SQLException {
-        return HolidayController.businessDaysAfter(holidays, date, SettingsController.termsOn(c, sheet, personId, date));
+        return dueBy(c, sheet, personId, date, date, holidays);
+    }
+
+    /**
+     * A claim's due-by: the terms-th business day after its date, with the terms in force for its person
+     * on the day it was created.
+     */
+    public static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date, LocalDate created,
+            Set<LocalDate> holidays) throws SQLException {
+        return HolidayController.businessDaysAfter(holidays, date, SettingsController.termsOn(c, sheet, personId, created));
     }
 }

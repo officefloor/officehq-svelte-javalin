@@ -299,7 +299,7 @@ public final class CloneController {
     }
 
     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
-            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, added_seq, review_on, waived"; // a copy keeps the rates its claim went by (V86)
+            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, added_seq, review_on, waived, created_on"; // a copy keeps the rates its claim went by (V86)
 
     /** Every claim, person by person in list order, each person's oldest first; numbered afresh. */
     private static void copyClaims(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {
