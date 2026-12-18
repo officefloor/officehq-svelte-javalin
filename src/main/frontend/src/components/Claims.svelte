@@ -113,6 +113,7 @@
   <ul data-testid="claims-list">
     {#each claims as c (c.id)}
       <li data-testid="claim-row-{c.id}">
+        <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
         <span data-testid="claim-amount">{c.amount}</span>
         <span data-testid="claim-date">{c.date}</span>
         <span data-testid="claim-note">{c.note}</span>
