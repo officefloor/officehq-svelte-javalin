@@ -1,0 +1,118 @@
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index 0c8ab8f4..f5cbab0b 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -221,3 +221,26 @@ export function agedCents(claims: Claim[], rates: Rates, grades: GradeFrom[], fl
+   }
+   return out;
+ }
++
++/** A preview of a candidate rate for a grade, saving nothing: of the OPEN and PENDING claims of
++ *  the people given whose grade in force on the claim's date is that grade, how many would show a
++ *  different due if that rate applied to the grade on every date, and the sum of the differences
++ *  in cents (new due minus current due; a due of n/a counts as 0). A claim bound by a statement
++ *  keeps its figure, so it does not change; a settled claim is not counted. */
++export function ratePreviewCents(people: { grades: GradeFrom[]; claims: Claim[] }[], rates: Rates, grade: Grade,
++  pct: string, floor: DatedValue[], late: Late): { count: number; diff: number } {
++  const candidate: Rates = [...rates.filter((r) => r.grade !== grade), { grade, pct, from: null, to: null }];
++  let count = 0;
++  let diff = 0;
++  for (const p of people) {
++    for (const c of p.claims) {
++      if (!isOpen(c) || gradeOn(p.grades, c.date) !== grade) continue;
++      const now = claimDueCents(c, rates, p.grades, floor, late);
++      const then = claimDueCents(c, candidate, p.grades, floor, late);
++      if (now === then) continue;
++      count += 1;
++      diff += (then ?? 0) - (now ?? 0);
++    }
++  }
++  return { count, diff };
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index b0d7fd8e..b8ef2a40 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -587,7 +587,7 @@
+ </script>
+ 
+ <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
+-<Rates {rates} onchange={(r) => (rates = r)} />
++<Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
+ <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
+ <Summary {people} {periods} {statuses} {tagDue} {gradeToday} {personDue}
+   personActive={(p) => isActive(p, session.today)}
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 69ff044b..a36db4a4 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -1,9 +1,40 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+-  import { GRADES, type Grade } from '../api/people';
+-  import { DATE, PCT, rateOn, setRate, type Rates } from '../api/rates';
++  import { GRADES, type Grade, type Person } from '../api/people';
++  import { money } from '../api/claims';
++  import { DATE, PCT, rateOn, ratePreviewCents, setRate, type Late, type Rates } from '../api/rates';
++  import { floor } from '../state/floor.svelte';
+ 
+-  let { rates, onchange }: { rates: Rates; onchange: (rates: Rates) => void } = $props();
++  let { rates, people, late, onchange }: {
++    rates: Rates;
++    /** The sheet's people as loaded, for the preview. */
++    people: Person[];
++    /** What a claim's live figures are worked out from, for the preview. */
++    late: Late;
++    onchange: (rates: Rates) => void;
++  } = $props();
++
++  // The preview: a grade and a candidate rate, worked out on what is loaded; nothing is saved.
++  let previewGrade = $state<Grade>('A');
++  let previewPct = $state('');
++  let previewError = $state('');
++  let preview = $state<{ count: number; diff: number } | null>(null);
++
++  function clearPreview(): void {
++    previewError = '';
++    preview = null;
++  }
++
++  function runPreview(event: SubmitEvent): void {
++    event.preventDefault();
++    clearPreview();
++    const wanted = previewPct.trim();
++    if (!PCT.test(wanted)) {
++      previewError = 'Type a percent of 0.00 or more, with up to two decimals.';
++      return;
++    }
++    preview = ratePreviewCents(people, rates, previewGrade, wanted, floor.dated, late);
++  }
+ 
+   let grade = $state<Grade>('A');
+   let pct = $state('');
+@@ -89,4 +120,25 @@
+     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
+     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+   </form>
++
++  <form data-testid="rate-preview-form" onsubmit={runPreview} oninput={clearPreview}>
++    <label>
++      Preview grade
++      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={clearPreview}>
++        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++      </select>
++    </label>
++    <label>
++      Candidate rate (%)
++      <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} />
++    </label>
++    <button type="submit" data-testid="rate-preview">Preview</button>
++    {#if preview}
++      <p>
++        <span data-testid="rate-preview-count">{preview.count}</span> claims would change, by
++        <span data-testid="rate-preview-diff">{money(preview.diff)}</span>
++      </p>
++    {/if}
++    {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
++  </form>
+ </section>

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 95,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp95_rate-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The rates panel gains a preview: a grade, a candidate rate and a preview button show how many\nOPEN and PENDING claims of people on that grade (the grade in force on the claim's date) would show\na different due if that rate applied to the grade on every date, and the sum of the differences\n(new due minus current due, two decimals, negative when lower). A claim bound by a statement does\nnot change; a settled claim is not counted. Nothing is saved and nothing is written to the audit.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe rates panel gains a preview: a grade, a candidate rate and a preview button show how many\nOPEN and PENDING claims of people on that grade (the grade in force on the claim's date) would show\na different due if that rate applied to the grade on every date, and the sum of the differences\n(new due minus current due, two decimals, negative when lower). A claim bound by a statement does\nnot change; a settled claim is not counted. Nothing is saved and nothing is written to the audit.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "02ab07c3bf01f083fcd2b9e6b8fbe964d18e4837",
+  "reset_sha": "",
+  "preagent_sha": "6e6fd093b8bb7075e255ef58104bb11f646461c5",
+  "prev_sha": "6e6fd093b8bb7075e255ef58104bb11f646461c5",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5038042,
+    "input_tokens": 22,
+    "output_tokens": 5688,
+    "cache_read_tokens": 366861,
+    "cache_creation_tokens": 39573,
+    "num_turns": 11,
+    "duration_ms": 192792,
+    "duration_api_ms": 60809,
+    "model": "claude-opus-5-5",
+    "session_id": "c45214f5-60e5-4de9-9c54-a2abb4dae2d3",
+    "stop_reason": "success",
+    "result_text": "The rates panel now has a preview, and all 4 tests in `bin/e2e` pass.\n\n**What you see:** under the set-rate form there is a grade picker, a candidate-rate box and a Preview button. Pressing it shows how many claims would change (`rate-preview-count`) and the sum of the differences (`rate-preview-diff`), as new due minus current due, with two decimals and a minus sign when lower. A rate that isn't a valid percent shows `rate-preview-error` instead. The result and any error disappear as soon as you change the grade or the rate, so two presses with the same answer can still be told apart.\n\n**How it works:** the preview is worked out entirely in the browser from the sheet as it's currently loaded. Nothing goes to the server, so nothing is saved and nothing is written to the audit. It looks at OPEN and PENDING claims whose person had that grade on the claim's date. For each one it compares the claim's due under the current rates with its due if the candidate rate replaced every rate that grade has, on every date. It uses the app's existing due calculation, so the floor, late charges and rounding are applied the same way as everywhere else. Claims bound by a statement keep their figure and so never change, and settled claims are left out.\n\nTwo choices the request didn't settle:\n- **People included:** every loaded person is counted, including retired or held people and their deferred claims.\n- **\"n/a\" dues:** if a claim's due is \"n/a\" under one of the two rates, it counts as 0 in the difference.\n\nThe code is in `ratePreviewCents` in `src/main/frontend/src/api/rates.ts` and the form in `components/Rates.svelte`. `People.svelte` now passes the people and late-charge terms to the rates panel.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5038042,
+        "num_turns": 11,
+        "duration_ms": 192792,
+        "duration_api_ms": 60809,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp95.agent.jsonl",
+  "agent_diff_file": "cp95.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
