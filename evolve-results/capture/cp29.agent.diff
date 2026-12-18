@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index a5503ab7..93d8faba 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -44,6 +44,12 @@ export function closePeriod(sheet: string, id: number): Promise<Period[]> {
+   return postJson<Period[]>(`${base(sheet)}/${id}/close`, {});
+ }
+ 
++/** Reopen a closed period (a steward only), making its due-total live again; answers every period
++ *  as it now is. Refused (403) for anyone but a steward, (409) when it is not closed. */
++export function reopenPeriod(sheet: string, id: number): Promise<Period[]> {
++  return postJson<Period[]>(`${base(sheet)}/${id}/reopen`, {});
++}
++
+ /** The period whose dates contain a date, or undefined for none (periods never overlap). */
+ export function periodOf(periods: Period[], date: string): Period | undefined {
+   return periods.find((p) => p.from <= date && date <= p.to);
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index a37f069c..a2155b51 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -8,7 +8,7 @@
+   import type { Person } from '../api/people';
+   import type { Rates } from '../api/rates';
+   import { DATE } from '../api/rates';
+-  import { addPeriod, closePeriod, periodDueCents, type Period } from '../api/periods';
++  import { addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+   let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
+@@ -44,6 +44,22 @@
+     }
+   }
+ 
++  async function reopen(p: Period): Promise<void> {
++    actionError = null;
++    try {
++      onchange(await reopenPeriod(session.sheet, p.id));
++    } catch (e) {
++      actionError = {
++        id: p.id,
++        message: e instanceof HttpError && e.status === 403
++          ? 'Only a steward can reopen a period.'
++          : e instanceof HttpError && e.status === 409
++            ? 'This period is not closed.'
++            : 'Could not reopen this period.',
++      };
++    }
++  }
++
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
+     if (saving) return; // a second submit before the first has answered stores nothing more
+@@ -88,6 +104,7 @@
+           <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.cents, lateTerms))}</span></span>
+           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
+           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
++          <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
+           {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}
+         </li>
+       {/each}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index e1312fc6..4f76d4ba 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -57,6 +57,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+             config.routes.post("/api/sheets/{id}/periods", Rollup.tracked(PeriodController::add));
+             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", Rollup.tracked(PeriodController::close));
++            config.routes.post("/api/sheets/{id}/periods/{periodId}/reopen", Rollup.tracked(PeriodController::reopen));
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index a79c9a90..e34d036a 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.HttpResponseException;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+@@ -171,6 +172,57 @@ public final class PeriodController {
+         }
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/periods/{periodId}/reopen — reopen a closed period, by a steward only
++     * (anyone else is refused with 403). Its fixed due-total is dropped, so it is live again.
++     * Reopening a period that is not closed is refused (409). A refusal writes nothing. Answers
++     * every period as it now is.
++     */
++    public static void reopen(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("only a steward may reopen a period");
++                }
++                String name;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT name, closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++                    ps.setLong(1, periodId);
++                    ps.setString(2, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (!rs.next()) {
++                            throw new NotFoundResponse("no such period");
++                        }
++                        if (!rs.getBoolean(2)) {
++                            throw new ConflictResponse("the period is not closed");
++                        }
++                        name = rs.getString(1);
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE period SET closed = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE")) {
++                    ps.setLong(1, periodId);
++                    ps.setString(2, sheet);
++                    if (ps.executeUpdate() == 0) {
++                        throw new ConflictResponse("the period is not closed");
++                    }
++                }
++                Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++            ctx.json(periods(c, sheet));
++        }
++    }
++
+     /** A period's due-total as the front end works it out: the figures of the counting claims in it. */
+     private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
