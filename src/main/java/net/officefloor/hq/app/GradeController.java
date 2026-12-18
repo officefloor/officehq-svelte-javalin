@@ -134,7 +134,9 @@ public final class GradeController {
      * POST /api/sheets/{id}/grades/merge {from, into} — a steward merges a grade into another:
      * GRADE_MERGED from=<grade> into=<grade>, then every person whose grade in force on the sheet's
      * today is the merged grade is given the other from the sheet's today, in list order, each as the
-     * person form would (PERSON_EDITED and its rollup lines), then the rollup lines of the whole merge. The same grade twice, an unknown grade,
+     * person form would (PERSON_EDITED and its rollup lines); then, the merge being retroactive, every
+     * grade record of each moved person on the merged grade becomes the other (frozen and stated figures
+     * unchanged), and last the rollup lines of the whole merge. The same grade twice, an unknown grade,
      * or anyone but a steward is refused and writes nothing.
      */
     public static void merge(Context ctx) throws SQLException {

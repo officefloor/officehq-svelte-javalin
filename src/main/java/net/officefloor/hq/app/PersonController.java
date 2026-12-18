@@ -982,7 +982,27 @@ public final class PersonController {
             before = Rollup.now(c, sheet);
             result.add(after);
         }
-        return result;
+        // The merge is retroactive: every record of a moved person on the merged grade becomes the other,
+        // so all their claims, whatever their date, use the other grade from then on.
+        List<Person> moved = new ArrayList<>();
+        for (Person p : result) {
+            List<java.sql.Date> dates = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT from_date FROM person_grade WHERE person_id = ? AND grade = ? ORDER BY from_date NULLS FIRST")) {
+                ps.setLong(1, p.id());
+                ps.setString(2, from);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        dates.add(rs.getDate(1));
+                    }
+                }
+            }
+            for (java.sql.Date d : dates) {
+                recordGrade(c, p.id(), d == null ? null : d.toLocalDate(), into);
+            }
+            moved.add(find(c, sheet, p.id()));
+        }
+        return moved;
     }
 
     record BulkRetireResult(int retired, List<Person> people) {

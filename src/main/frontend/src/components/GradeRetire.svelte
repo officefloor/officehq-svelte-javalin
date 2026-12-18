@@ -6,8 +6,8 @@
   // The sheet's grades and which are retired. A retired grade cannot be chosen for a new person or
   // in an edit; people already on it keep it. `loaded` changes on every sheet load, so the list is
   // re-read then.
-  // A steward merges a grade into another: everyone on the merged grade today is given the other
-  // from today; `onmerged` hands back those people as they now are.
+  // A steward merges a grade into another: everyone on the merged grade today is moved to the other,
+  // retroactively (all their records on the merged grade); `onmerged` hands back those people as they now are.
   let {
     sheetId,
     loaded,
