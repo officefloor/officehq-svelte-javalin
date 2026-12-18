@@ -100,7 +100,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, Map<String, String> gradeClerkLimit, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) { // maxOpen: "" when none; // scoreLog: "on", or "" when blank; // scoreMid, scoreHigh: "" when blank; // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) { // pendingSla: "" when none; // maxOpen: "" when none; // scoreLog: "on", or "" when blank; // scoreMid, scoreHigh: "" when blank; // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -224,7 +224,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, gradeClerkLimit, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), shownInt(scoreThreshold(c, sheet, "score_mid")), shownInt(scoreThreshold(c, sheet, "score_high")), scoreLog(c, sheet) ? "on" : "", shownInt(maxOpen(c, sheet))));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, gradeClerkLimit, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet), shownInt(scoreThreshold(c, sheet, "score_mid")), shownInt(scoreThreshold(c, sheet, "score_high")), scoreLog(c, sheet) ? "on" : "", shownInt(maxOpen(c, sheet)), shownInt(pendingSla(c, sheet))));
         }
     }
 
@@ -259,6 +259,10 @@ public final class SettingsController {
         }
         if (key.equals("review-sla")) {
             setReviewSla(ctx, sheet, user, text);
+            return;
+        }
+        if (key.equals("pending-sla")) {
+            setPendingSla(ctx, sheet, user, text);
             return;
         }
         if (key.equals("score-mid") || key.equals("score-high")) {
@@ -537,6 +541,30 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", "review-sla", "value", shown));
+    }
+
+    /** Save the pending SLA: a whole number of days, or blank for none. Not dated. */
+    private static void setPendingSla(Context ctx, String sheet, String user, String text) throws SQLException {
+        Integer value;
+        if (text.isEmpty()) {
+            value = null;
+        } else if (DAYS.matcher(text).matches()) {
+            value = Integer.parseInt(text);
+        } else {
+            throw new BadRequestResponse("the pending SLA must be a whole number of days, or blank for none");
+        }
+        String shown = value == null ? "" : value.toString();
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pending_sla = ? WHERE id = ?")) {
+                ps.setObject(1, value);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=pending-sla", "value=" + shown));
+            return null;
+        });
+        ctx.json(Map.of("key", "pending-sla", "value", shown));
     }
 
     /** Save the pot: an amount with up to two decimals, or blank for none. Not dated. */
@@ -847,6 +875,20 @@ public final class SettingsController {
     /** The sheet's review SLA in days; null when blank (none). */
     static Integer reviewSla(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    /** The sheet's pending SLA in days; null when blank (none). */
+    static Integer pendingSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pending_sla FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {

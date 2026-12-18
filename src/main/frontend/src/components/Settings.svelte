@@ -39,7 +39,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; maxOpen?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; maxOpen?: string; reviewSla?: string; pendingSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing; a
@@ -133,6 +133,10 @@
   let reviewSla = $state('');
   let reviewSlaInput = $state('');
   let reviewSlaTouched = false;
+  // The pending SLA ('' when none): a PENDING claim whose pending day plus this many days is before the sheet's today is pending-late.
+  let pendingSla = $state('');
+  let pendingSlaInput = $state('');
+  let pendingSlaTouched = false;
   // The score thresholds ('' when blank; bound by the owner): while both are set each person shows a band. Not dated.
   let scoreMidInput = $state('');
   let scoreMidTouched = false;
@@ -236,6 +240,9 @@
     reviewSla = '';
     reviewSlaInput = '';
     reviewSlaTouched = false;
+    pendingSla = '';
+    pendingSlaInput = '';
+    pendingSlaTouched = false;
     scoreMid = '';
     scoreMidInput = '';
     scoreMidTouched = false;
@@ -328,6 +335,8 @@
           if (!proofKindsTouched) proofKindsInput = proofKinds;
           reviewSla = s.reviewSla ?? '';
           if (!reviewSlaTouched) reviewSlaInput = reviewSla;
+          pendingSla = s.pendingSla ?? '';
+          if (!pendingSlaTouched) pendingSlaInput = pendingSla;
           scoreMid = s.scoreMid ?? '';
           if (!scoreMidTouched) scoreMidInput = scoreMid;
           scoreLog = s.scoreLog ?? '';
@@ -465,6 +474,11 @@
       settingsError = 'Type the review SLA as a whole number of days, or leave it blank for none.';
       return;
     }
+    const pendingSlaValue = pendingSlaInput.trim();
+    if (pendingSlaValue !== '' && !DAYS.test(pendingSlaValue)) {
+      settingsError = 'Type the pending SLA as a whole number of days, or leave it blank for none.';
+      return;
+    }
     const scoreMidValue = scoreMidInput.trim();
     const scoreHighValue = scoreHighInput.trim();
     if ((scoreMidValue !== '' && !WHOLE.test(scoreMidValue)) || (scoreHighValue !== '' && !WHOLE.test(scoreHighValue))) {
@@ -549,6 +563,7 @@
     if (maxOpenTouched || maxOpenValue !== maxOpen) changes.push({ key: 'max-open', value: maxOpenValue });
     if (proofKindsTouched || proofKindsValue !== proofKinds) changes.push({ key: 'proof-kinds', value: proofKindsInput.trim() === '' ? '' : proofKindsValue });
     if (reviewSlaTouched || reviewSlaValue !== reviewSla) changes.push({ key: 'review-sla', value: reviewSlaValue });
+    if (pendingSlaTouched || pendingSlaValue !== pendingSla) changes.push({ key: 'pending-sla', value: pendingSlaValue });
     if (scoreMidTouched || scoreMidValue !== scoreMid) changes.push({ key: 'score-mid', value: scoreMidValue });
     if (scoreHighTouched || scoreHighValue !== scoreHigh) changes.push({ key: 'score-high', value: scoreHighValue });
     if (scoreLogTouched || scoreLogValue !== scoreLog) changes.push({ key: 'score-log', value: scoreLogValue });
@@ -648,6 +663,10 @@
           reviewSla = saved.value;
           reviewSlaInput = saved.value;
           reviewSlaTouched = false;
+        } else if (saved.key === 'pending-sla') {
+          pendingSla = saved.value;
+          pendingSlaInput = saved.value;
+          pendingSlaTouched = false;
         } else if (saved.key === 'score-mid') {
           scoreMid = saved.value;
           scoreMidInput = saved.value;
@@ -1152,6 +1171,24 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-review-sla-current">{reviewSla}</strong>{reviewSla === '' ? 'none' : ''}</span>
+    <label>
+      Pending SLA (days)
+      <input
+        data-testid="setting-pending-sla"
+        placeholder="blank: none"
+        bind:value={pendingSlaInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          pendingSlaTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          pendingSlaTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-pending-sla-current">{pendingSla}</strong>{pendingSla === '' ? 'none' : ''}</span>
     <label>
       Score mid threshold
       <input

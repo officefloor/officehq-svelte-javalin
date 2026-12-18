@@ -26,6 +26,7 @@
     comments: string[]; // its comments, oldest first: "<user> on <date>: <text>"
     batch: number | null; // the number of the bulk settle batch that settled it; null when none
     lines: string[]; // its lines, in the order they were added: "<label> <qty> x <unit>"; its amount is their total
+    pendingLate?: boolean; // PENDING, and its pending day plus the sheet's pending SLA is before the sheet's today
     reviewLate?: boolean; // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
     added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
     held?: boolean; // held on its own: shown only; it still counts in every total
@@ -1140,6 +1141,7 @@
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <span data-testid="claim-review-late">{claim.reviewLate ? 'yes' : 'no'}</span>
+      <span data-testid="claim-pending-late">{claim.pendingLate ? 'yes' : 'no'}</span>
       Reviewer: <span data-testid="claim-review-assigned">{claim.reviewUser ?? ''}</span>
       <input data-testid="claim-review-user" aria-label="Assign review to" placeholder="user"
         bind:value={reviewUsers[claim.id]} oninput={() => delete actionErrors[claim.id]} />

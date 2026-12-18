@@ -158,24 +158,25 @@ public final class ClaimController {
             int photoProofs, // how many of its proofs are photos (the rest are receipts)
             boolean held, // held on its own ({@link #hold}): it still counts in every total
             List<Share> shares, // the other people holding a share of it, in the order they were added ({@link #share})
-            String reviewUser) { // the user a steward assigned its review to ({@link #assignReview}); null when none
+            String reviewUser, // the user a steward assigned its review to ({@link #assignReview}); null when none
+            boolean pendingLate) { // PENDING, and its pending day plus the sheet's pending SLA is before the sheet's today
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of(), null);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of(), null, false);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
                 Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs, boolean held,
-                List<Share> shares, String reviewUser) {
+                List<Share> shares, String reviewUser, boolean pendingLate) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
                     reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs, held,
-                    List.copyOf(shares), reviewUser);
+                    List.copyOf(shares), reviewUser, pendingLate);
         }
     }
 
@@ -321,6 +322,23 @@ public final class ClaimController {
                 }
             }
         }
+        // Pending-late: a PENDING claim whose pending day plus the sheet's pending SLA is before its today.
+        java.util.Set<Long> pendingLate = new java.util.HashSet<>();
+        Integer pendingSla = SettingsController.pendingSla(c, sheet);
+        if (pendingSla != null) {
+            LocalDate today = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT id, pending_on FROM claim WHERE sheet_id = ? AND status = 'PENDING' AND pending_on IS NOT NULL")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (rs.getDate(2).toLocalDate().plusDays(pendingSla).isBefore(today)) {
+                            pendingLate.add(rs.getLong(1));
+                        }
+                    }
+                }
+            }
+        }
         List<Claim> loaded = new ArrayList<>();
         for (Claim claim : claims) {
             loaded.add(claim.withLog(logs.getOrDefault(claim.id(), List.of()), deferred.get(claim.id()),
@@ -330,7 +348,8 @@ public final class ClaimController {
                     lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added()),
                     reviewLate.contains(claim.id()) && "REVIEW".equals(claim.status()), waived.contains(claim.id()),
                     photos.getOrDefault(claim.id(), 0), held.contains(claim.id()),
-                    shares.getOrDefault(claim.id(), List.of()), reviewUsers.get(claim.id())));
+                    shares.getOrDefault(claim.id(), List.of()), reviewUsers.get(claim.id()),
+                    pendingLate.contains(claim.id()) && "PENDING".equals(claim.status())));
         }
         return loaded;
     }
@@ -1424,6 +1443,15 @@ public final class ClaimController {
                 ps.setString(7, current.status());
                 if (ps.executeUpdate() == 0) {
                     throw new ConflictResponse("the claim's status changed meanwhile");
+                }
+            }
+            // Pending SLA: a claim going to PENDING records the sheet's today as its pending day.
+            if ("PENDING".equals(to)) {
+                try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET pending_on = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setDate(1, Date.valueOf(SheetController.today(c, sheet)));
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
                 }
             }
             // Review SLA: a claim going to REVIEW records the sheet's today as its review day.
@@ -2750,7 +2778,7 @@ public final class ClaimController {
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of(), null);
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of(), null, false);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

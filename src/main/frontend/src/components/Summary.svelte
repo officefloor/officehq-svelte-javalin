@@ -18,6 +18,7 @@
     dueByPeriod,
     statusCounts,
     reviewLateCount,
+    pendingLateCount,
     tagDues,
     monthDues,
     voidCounts,
@@ -30,6 +31,7 @@
     dueByPeriod: Map<number, number>;
     statusCounts: Map<string, number>; // claims by status
     reviewLateCount: number; // REVIEW claims past the sheet's review SLA
+    pendingLateCount: number; // PENDING claims past the sheet's pending SLA
     tagDues: [string, number][]; // every tag ever used on the sheet, sorted, with its due-total in cents
     monthDues: [string, number][]; // every month (yyyy-mm) a claim on the sheet is dated in, sorted, with its due-total in cents
     voidCounts: Map<string, number>; // per reason on the sheet's list, in its order, the count of VOID claims voided with it
@@ -127,6 +129,7 @@
     </tbody>
     <tfoot>
       <tr><th>Review late</th><td data-testid="summary-review-late-count">{reviewLateCount}</td></tr>
+      <tr><th>Pending late</th><td data-testid="summary-pending-late-count">{pendingLateCount}</td></tr>
     </tfoot>
   </table>
   <table>

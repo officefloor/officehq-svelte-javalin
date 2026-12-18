@@ -717,6 +717,7 @@
 
   const myReviews = $derived(claims.filter((c) => c.status === 'REVIEW' && c.reviewUser === session.user).length);
   const reviewLateCount = $derived(claims.filter((c) => c.status === 'REVIEW' && c.reviewLate).length);
+  const pendingLateCount = $derived(claims.filter((c) => c.status === 'PENDING' && c.pendingLate).length);
 
   function showDue(due: number | null | undefined): string {
     return due == null ? 'n/a' : formatCents(due);
@@ -1815,7 +1816,7 @@
 
 <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onlocked={periodSaved} onopenings={(rows) => (periods = rows)} />
 
-<Summary {sheetId} gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {reviewLateCount} {tagDues} {monthDues} {voidCounts} {classicDueByPeriod} {classicDueTotal} />
+<Summary {sheetId} gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {reviewLateCount} {pendingLateCount} {tagDues} {monthDues} {voidCounts} {classicDueByPeriod} {classicDueTotal} />
 
 <section data-testid="people">
   <h2>People</h2>
