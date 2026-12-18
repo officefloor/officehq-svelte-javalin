@@ -9,6 +9,7 @@
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
+  import AuditViewer from '../components/AuditViewer.svelte';
 </script>
 
 {#if !session.user}
@@ -25,6 +26,7 @@
       <Holidays />
       <VoidReasons />
       <People />
+      <AuditViewer />
     {/key}
   {/if}
 {/if}
