@@ -107,3 +107,14 @@ export function claimedCents(claims: Claim[]): number {
   return claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
 }
 
+
+/** How a bulk open went: how many of the selected claims were opened and how many refused. */
+export interface BulkOpened {
+  opened: number;
+  refused: number;
+}
+
+/** Open the selected claims that can be opened, numbered in list order; the rest are left as they are. */
+export function bulkOpen(sheet: string, claimIds: number[]): Promise<BulkOpened> {
+  return postJson<BulkOpened>(`${sheetBase(sheet)}/bulk-open`, { claimIds });
+}

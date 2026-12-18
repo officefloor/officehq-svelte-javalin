@@ -2,7 +2,8 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, cents, claimedCents, money, type Claim } from '../api/claims';
+  import { AMOUNT, bulkOpen, cents, claimedCents, money, type BulkOpened, type Claim } from '../api/claims';
+  import { selection } from '../state/selection.svelte';
   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
@@ -217,6 +218,28 @@
     }
   }
 
+  /** How the last bulk open went; cleared while the next one runs. */
+  let bulkResult = $state<BulkOpened | null>(null);
+  let bulkError = $state('');
+  let bulkRunning = $state(false);
+
+  async function openSelected(): Promise<void> {
+    if (bulkRunning) return;
+    bulkResult = null;
+    bulkError = '';
+    bulkRunning = true;
+    try {
+      const result = await bulkOpen(sheet, selection.ids);
+      selection.ids = [];
+      await load();
+      bulkResult = result;
+    } catch {
+      bulkError = 'Could not open the selected claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
   async function load(): Promise<void> {
     try {
       let settings: Settings;
@@ -232,6 +255,7 @@
   }
 
   $effect(() => {
+    selection.ids = []; // a selection never carries from one loaded sheet to the next
     load();
   });
 
@@ -308,6 +332,17 @@
   <p>Overdue: <span data-testid="rollup-overdue-count">{overdueAll.count}</span>
     claims, due <span data-testid="rollup-overdue-total">{money(overdueAll.total)}</span></p>
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
+
+  <div data-testid="bulk-actions">
+    <button type="button" data-testid="bulk-open" disabled={bulkRunning} onclick={openSelected}>
+      Open selected ({selection.ids.length})
+    </button>
+    {#if bulkResult}
+      <p>Opened <span data-testid="bulk-opened">{bulkResult.opened}</span>,
+        refused <span data-testid="bulk-refused">{bulkResult.refused}</span></p>
+    {/if}
+    {#if bulkError}<p data-testid="bulk-error" role="alert">{bulkError}</p>{/if}
+  </div>
 
   <form data-testid="person-form" onsubmit={submit} oninput={() => (error = '')}>
     <label>

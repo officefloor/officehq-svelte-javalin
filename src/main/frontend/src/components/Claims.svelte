@@ -3,6 +3,7 @@
   import { terms } from '../state/terms.svelte';
   import { late } from '../state/late.svelte';
   import { session } from '../state/session.svelte';
+  import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
     CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
@@ -159,6 +160,8 @@
   <ul data-testid="claims-list">
     {#each claims as c (c.id)}
       <li data-testid="claim-row-{c.id}">
+        <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
+          checked={selection.ids.includes(c.id)} onchange={(e) => select(c.id, e.currentTarget.checked)} />
         <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
         <span data-testid="claim-amount">{c.amount}</span>
         <span data-testid="claim-date">{c.date}</span>

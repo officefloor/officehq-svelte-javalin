@@ -253,66 +253,143 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                PeriodController.requireOpenOn(c, sheet, LocalDate.parse(requireClaim(c, sheet, claimId).date()));
-                // The guard on the current status is in the UPDATE itself, so two users at once cannot
-                // both change it; the row stays locked until the commit.
-                // The four-eyes guard (the opener may not settle) is in the UPDATE too.
-                boolean opening = t.to().equals("OPEN");
-                boolean settling = t.to().equals("SETTLED");
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET status = ?" + (opening ? ", opened_by = ?" : "")
-                                + " WHERE id = ? AND sheet_id = ? AND status IN ("
-                                + String.join(", ", t.from().stream().map(s -> "?").toList()) + ")"
-                                + (settling ? " AND (opened_by IS NULL OR opened_by <> ?)" : ""))) {
-                    int i = 1;
-                    ps.setString(i++, t.to());
-                    if (opening) {
-                        ps.setString(i++, user);
-                    }
-                    ps.setLong(i++, claimId);
-                    ps.setString(i++, sheet);
-                    for (String from : t.from()) {
-                        ps.setString(i++, from);
-                    }
-                    if (settling) {
-                        ps.setString(i++, user);
-                    }
-                    if (ps.executeUpdate() == 0) {
-                        Claim current = requireClaim(c, sheet, claimId);
-                        if (settling && t.from().contains(current.status()) && user.equals(current.openedBy())) {
-                            throw new ForbiddenResponse("the user who opened this claim cannot settle it");
-                        }
-                        throw new ConflictResponse("this claim's status does not allow that change");
-                    }
-                }
-                if (settling) {
-                    requireWithinClerkLimit(c, sheet, claimId, user);
-                }
-                Claim before = requireClaim(c, sheet, claimId);
-                Long number = before.number();
-                if (t.to().equals("OPEN")) {
-                    number = nextNumber(c, sheet);
-                    setNumber(c, sheet, claimId, number);
-                }
-                // A voided claim keeps its number; numbers are never reused.
-                String dueField = "";
-                if (t.to().equals("SETTLED")) {
-                    BigDecimal due = fixDue(c, sheet, claimId);
-                    dueField = " due=" + (due == null ? "n/a" : due.toPlainString());
-                }
-                Claim claim = requireClaim(c, sheet, claimId);
-                String personName = requirePerson(c, sheet, claim.personId());
+                Changed changed = transition(c, sheet, user, claimId, t);
                 // Recorded while the rows are still locked, so audit lines follow the order of the changes.
-                audit(t.event(), sheet, user, personName, new BigDecimal(claim.amount()),
-                        LocalDate.parse(claim.date()), number, dueField);
+                Audit.record(changed.line());
                 c.commit();
-                ctx.json(claim);
+                ctx.json(changed.claim());
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
                 throw e;
             } finally {
                 c.setAutoCommit(true);
             }
+        }
+    }
+
+    /** A claim as a status change left it, and the audit line of the change. */
+    private record Changed(Claim claim, String line) {
+    }
+
+    /**
+     * Makes a status change in the connection's transaction, refusing it (throwing, the caller rolls
+     * back) as {@link #changeStatus} describes; the audit line is answered, not written.
+     */
+    private static Changed transition(Connection c, String sheet, String user, long claimId, Transition t)
+            throws SQLException {
+        PeriodController.requireOpenOn(c, sheet, LocalDate.parse(requireClaim(c, sheet, claimId).date()));
+        // The guard on the current status is in the UPDATE itself, so two users at once cannot
+        // both change it; the row stays locked until the commit.
+        // The four-eyes guard (the opener may not settle) is in the UPDATE too.
+        boolean opening = t.to().equals("OPEN");
+        boolean settling = t.to().equals("SETTLED");
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET status = ?" + (opening ? ", opened_by = ?" : "")
+                        + " WHERE id = ? AND sheet_id = ? AND status IN ("
+                        + String.join(", ", t.from().stream().map(s -> "?").toList()) + ")"
+                        + (settling ? " AND (opened_by IS NULL OR opened_by <> ?)" : ""))) {
+            int i = 1;
+            ps.setString(i++, t.to());
+            if (opening) {
+                ps.setString(i++, user);
+            }
+            ps.setLong(i++, claimId);
+            ps.setString(i++, sheet);
+            for (String from : t.from()) {
+                ps.setString(i++, from);
+            }
+            if (settling) {
+                ps.setString(i++, user);
+            }
+            if (ps.executeUpdate() == 0) {
+                Claim current = requireClaim(c, sheet, claimId);
+                if (settling && t.from().contains(current.status()) && user.equals(current.openedBy())) {
+                    throw new ForbiddenResponse("the user who opened this claim cannot settle it");
+                }
+                throw new ConflictResponse("this claim's status does not allow that change");
+            }
+        }
+        if (settling) {
+            requireWithinClerkLimit(c, sheet, claimId, user);
+        }
+        Claim before = requireClaim(c, sheet, claimId);
+        Long number = before.number();
+        if (t.to().equals("OPEN")) {
+            number = nextNumber(c, sheet);
+            setNumber(c, sheet, claimId, number);
+        }
+        // A voided claim keeps its number; numbers are never reused.
+        String dueField = "";
+        if (t.to().equals("SETTLED")) {
+            BigDecimal due = fixDue(c, sheet, claimId);
+            dueField = " due=" + (due == null ? "n/a" : due.toPlainString());
+        }
+        Claim claim = requireClaim(c, sheet, claimId);
+        String personName = requirePerson(c, sheet, claim.personId());
+        return new Changed(claim, auditLine(t.event(), sheet, user, personName,
+                new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, dueField));
+    }
+
+    /** The ids of the claims to take in a bulk action. */
+    public record BulkBody(List<Long> claimIds) {
+    }
+
+    /** How a bulk open went: how many claims were opened and how many refused. */
+    public record BulkOpened(int opened, int refused) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-open — opens each selected claim that can be opened, in list
+     * order (people in the order added, each person's newest claim first), numbering them in that
+     * order; each that cannot is refused and left as it is. Each claim is its own change, with its
+     * own audit and rollup lines.
+     *
+     * Registered untracked: it holds the sheet's rollup lock itself, working out the rollup lines
+     * claim by claim.
+     */
+    public static void bulkOpen(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        BulkBody body = ctx.bodyAsClass(BulkBody.class);
+        List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
+        Transition t = TRANSITIONS.get("open");
+        synchronized (Rollup.lock(sheet)) {
+            int opened = 0;
+            int refused = 0;
+            try (Connection c = Database.dataSource().getConnection()) {
+                List<Long> ordered = new ArrayList<>();
+                Map<Long, List<Claim>> byPerson = claimsByPerson(c, sheet);
+                byPerson.keySet().stream().sorted().forEach(personId -> {
+                    for (Claim claim : byPerson.get(personId)) {
+                        if (selected.contains(claim.id())) {
+                            ordered.add(claim.id());
+                        }
+                    }
+                });
+                refused += (int) selected.stream().distinct().filter(id -> !ordered.contains(id)).count();
+                for (long claimId : ordered) {
+                    c.setAutoCommit(false);
+                    try {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        Changed changed = transition(c, sheet, user, claimId, t);
+                        List<String> lines = new ArrayList<>();
+                        lines.add(changed.line());
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                        c.commit();
+                        lines.forEach(Audit::record);
+                        opened++;
+                    } catch (HttpResponseException e) {
+                        c.rollback();
+                        refused++;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+            }
+            ctx.json(new BulkOpened(opened, refused));
         }
     }
 
