@@ -71,6 +71,8 @@ export interface Person {
   contact: string | null;
   /** The person's aliases, sorted as names are compared (ignoring case). */
   aliases: string[];
+  /** Whether the person's name or an alias is already a name or alias on another sheet of the tree. */
+  clashing: boolean;
 }
 
 /** Whether the sheet's today has reached the person's retirement date (today on or after it). */

@@ -201,6 +201,7 @@ public final class ClaimController {
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     Long personId = personNamed(c, sheet, personBody.name());
                     if (personId == null) {
+                        PersonController.requireFreeInTree(c, sheet, List.of(personBody.name()), null);
                         try (PreparedStatement ps = c.prepareStatement(
                                 "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
                                 Statement.RETURN_GENERATED_KEYS)) {

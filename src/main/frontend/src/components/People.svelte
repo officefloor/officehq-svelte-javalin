@@ -702,7 +702,9 @@
       refuse(e instanceof HttpError && e.status === 409
         ? (/contact/i.test(String((e.body as { title?: unknown } | undefined)?.title ?? ''))
           ? 'That contact is already in use on this sheet.'
-          : 'That name is already in use on this sheet.')
+          : /tree/i.test(String((e.body as { title?: unknown } | undefined)?.title ?? ''))
+            ? 'That name, or one of this person\'s aliases, is already in use on a sheet of this tree.'
+            : 'That name is already in use on this sheet.')
         : editingId === null ? 'Could not add this person.' : 'Could not save this person.');
     } finally {
       saving = false;
@@ -864,6 +866,7 @@
             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
+          <span>clashing <span data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</span></span>
           <span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>
           <label>
             Alias
