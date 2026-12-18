@@ -60,8 +60,8 @@ import java.util.regex.Pattern;
  *
  * <p>Late charge: an OPEN claim past its due-by gains the sheet's
  * late percent in force on each 30-day boundary (due-by plus 30, 60 ... days) of its figure (its bound figure,
- * else its live due) plus the charges of the boundaries before it (compounding) for every full 30 days it is overdue, each rounded like a due, summed and added on top ({@link Late}). A statement never binds the charge:
- * it keeps following the sheet's today. Settling freezes the figure with its charge.
+ * else its live due) plus the charges of the boundaries before it (compounding) for every full 30 days it is overdue, each rounded like a due, summed and added on top ({@link Late}). A statement binds the due as shown, charge
+ * and floor included: while bound, the charge no longer follows the sheet's today. Settling freezes the figure with its charge.
  *
  * <p>Opening a claim records who opened it ({@code openedBy}); voiding clears it. Four eyes: the
  * user who opened a claim cannot settle it — that is refused (403) and writes nothing. Nor can the
@@ -1101,9 +1101,9 @@ public final class ClaimController {
                 BigDecimal threshold = SettingsController.noteThresholds(c, sheet).moneyOn(date);
                 if (threshold != null && !boundNa(current)) {
                     RoundingMode noteMode = Rounding.of(c, sheet).mode(roundOn);
-                    BigDecimal liveDue = Late.of(c, sheet).live(current.status(), waived, PersonController.gradeOn(c, current.personId(), date), date, LocalDate.parse(current.dueBy()),
-                            new BigDecimal(current.amount()),
-                            boundFigure(current) != null ? boundFigure(current) : due(new BigDecimal(current.amount()), pct, noteMode),
+                    BigDecimal liveDue = boundFigure(current) != null ? boundFigure(current) // bound as shown, charge and floor included
+                            : Late.of(c, sheet).live(current.status(), waived, PersonController.gradeOn(c, current.personId(), date), date, LocalDate.parse(current.dueBy()),
+                            new BigDecimal(current.amount()), due(new BigDecimal(current.amount()), pct, noteMode),
                             SettingsController.floors(c, sheet).moneyOn(date), noteMode);
                     if (liveDue != null && liveDue.compareTo(threshold) > 0) {
                         throw new HttpResponseException(422, "a claim with a due above the note threshold needs a note to be opened");
@@ -1173,9 +1173,9 @@ public final class ClaimController {
                 BigDecimal threshold = SettingsController.reviewThresholds(c, sheet).moneyOn(date);
                 if (threshold != null && !boundNa(current)) {
                     RoundingMode reviewMode = Rounding.of(c, sheet).mode(roundOn);
-                    BigDecimal liveDue = Late.of(c, sheet).live(current.status(), waived, PersonController.gradeOn(c, current.personId(), date), date, LocalDate.parse(current.dueBy()),
-                            new BigDecimal(current.amount()),
-                            boundFigure(current) != null ? boundFigure(current) : due(new BigDecimal(current.amount()), pct, reviewMode),
+                    BigDecimal liveDue = boundFigure(current) != null ? boundFigure(current) // bound as shown, charge and floor included
+                            : Late.of(c, sheet).live(current.status(), waived, PersonController.gradeOn(c, current.personId(), date), date, LocalDate.parse(current.dueBy()),
+                            new BigDecimal(current.amount()), due(new BigDecimal(current.amount()), pct, reviewMode),
                             SettingsController.floors(c, sheet).moneyOn(date), reviewMode);
                     toReview = liveDue != null && liveDue.compareTo(threshold) > 0;
                 }
@@ -1199,11 +1199,9 @@ public final class ClaimController {
                     : !freezes
                     ? (current.due() == null ? null : new BigDecimal(current.due()))
                     : boundNa(current) ? null // bound to n/a: nothing to freeze, nor a late charge to add to
+                    : boundFigure(current) != null ? boundFigure(current) // bound as shown, charge and floor included
                     : Late.of(c, sheet).live(current.status(), waived, PersonController.gradeOn(c, current.personId(), LocalDate.parse(current.date())), LocalDate.parse(current.date()), LocalDate.parse(current.dueBy()),
-                            new BigDecimal(current.amount()),
-                            boundFigure(current) != null
-                                    ? boundFigure(current)
-                                    : due(new BigDecimal(current.amount()), pct, mode),
+                            new BigDecimal(current.amount()), due(new BigDecimal(current.amount()), pct, mode),
                             SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode);
             // Proof threshold: a claim whose due is above the threshold in force on its date (its person's grade's, else the sheet's) cannot be
             // settled or approved without a proof; this comes before the clerk limit (never PENDING).

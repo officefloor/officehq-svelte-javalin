@@ -371,8 +371,8 @@ public final class Rollup {
     }
 
     /**
-     * A counting claim's figure: its frozen due, else its bound figure, else its rate figure, with the late
-     * charge of an overdue OPEN claim on top and then at least the floor; null for none (also when a statement bound it to n/a).
+     * A counting claim's figure: its frozen due, else its bound figure (as shown when bound, charge and
+     * floor included), else its rate figure, with the late charge of an overdue OPEN claim on top and then at least the floor; null for none (also when a statement bound it to n/a).
      */
     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound, boolean boundNa,
             String grade, List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode,
@@ -383,7 +383,10 @@ public final class Rollup {
         if (boundNa) {
             return null; // bound to n/a (its rate had ended): no figure, nor a late charge to add to
         }
-        BigDecimal base = bound != null ? bound : ClaimController.due(amount, rateFor(gradeRates, date, added), mode);
+        if (bound != null) {
+            return bound; // a statement binds the figure as shown, late charge and floor included
+        }
+        BigDecimal base = ClaimController.due(amount, rateFor(gradeRates, date, added), mode);
         return late.live(status, waived, grade, date, dueBy, amount, base, floor.moneyOn(date), mode);
     }
 

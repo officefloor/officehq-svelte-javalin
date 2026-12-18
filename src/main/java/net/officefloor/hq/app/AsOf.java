@@ -254,13 +254,16 @@ final class AsOf {
             if (figure != null) {
                 kept = true;
             }
+            // The figure as shown, late charge and floor included, is what the statement binds; one
+            // already bound stays as it is.
             BigDecimal charged = settled != null ? settled
+                    : bound != null ? bound
                     : late.live(status, k.waived(), PersonController.gradeOn(grades, k.date()), k.date(), k.dueBy(), k.amount(), figure, floor.moneyOn(k.date()), mode);
             if (charged != null) {
                 total = total.add(charged);
             }
             counting++;
-            binds.put(k.id(), new Bind(figure, na));
+            binds.put(k.id(), new Bind(charged, na));
         }
         boolean hasRate = Rollup.rateOn(rates.getOrDefault(PersonController.gradeOn(grades, date), List.of()), date) != null;
         String dueTotal = kept || hasRate ? SettingsController.capped(total, cap).toPlainString() : "n/a";

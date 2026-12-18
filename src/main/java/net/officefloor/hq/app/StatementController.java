@@ -21,14 +21,15 @@ import java.util.Map;
  * A person's statement. Taking one records their due-total at that moment and binds each of their
  * claims that counts (OPEN, PENDING or SETTLED) to the figure it has then: a settled claim's frozen due, a
  * claim already bound its bound figure, otherwise its amount at the rate of the grade the person had
- * on the claim's date, in force on that date (n/a when no rate applies to it, as when the rate that would apply has ended or none was set: it is bound to n/a). From then on the claim shows and totals that figure, whatever later
+ * on the claim's date, in force on that date, with its late charge and floor (n/a when no rate applies to it, as when the rate that would apply has ended or none was set: it is bound to n/a). From then on the claim shows and totals that figure, whatever later
  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
  * does not count (nor an open one dated within one of the person's holds, unless already bound) is left
  * unbound (live again).
  *
- * <p>A statement binds the rate figure, under any late charge and floor, never the charge or the floor
- * themselves: an overdue claim's charge keeps following the sheet's today ({@link ClaimController.Late}),
- * and the floor in force on the claim's date is applied last, on top of the bound figure and its charge.
+ * <p>A statement binds a claim's due as shown, late charge and floor included: while bound, the claim
+ * shows and totals that figure and its late charge no longer follows the sheet's today. The next
+ * statement binds the figure as shown then, so a bound figure stays as it is until the statement is
+ * cancelled. A settled claim's frozen figure is unaffected.
  *
  * <p>The due-total is the sum of the counting claims' dues, each overdue OPEN claim's with its late
  * charge on top and each unsettled one at least the floor, held to the sheet's cap; n/a (not capped) when the person's grade has no
@@ -140,14 +141,17 @@ public final class StatementController {
                         if (figure != null) {
                             kept = true;
                         }
+                        // The figure as shown, late charge and floor included, is what the statement binds;
+                        // one already bound stays as it is.
                         BigDecimal charged = settled != null ? settled
+                                : bound != null ? bound
                                 : late.live(status, rs.getBoolean(15), rs.getString(14), rs.getDate(8).toLocalDate(), rs.getDate(10).toLocalDate(), rs.getBigDecimal(3), figure,
                                         floor.moneyOn(rs.getDate(8).toLocalDate()), mode);
                         if (charged != null) {
                             total = total.add(charged);
                         }
                         counting++;
-                        binds.add(new Bind(rs.getLong(1), true, figure, na));
+                        binds.add(new Bind(rs.getLong(1), true, charged, na));
                     }
                 }
             }

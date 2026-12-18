@@ -113,25 +113,21 @@
    * when none is there. An overdue OPEN claim gains, for every full 30 days it is overdue, the late
    * percent of that figure plus the earlier charges (compounding), each rounded like a due, added on top; then the floor in force on the claim's date
    * (`floor`, its dated floors) is applied last: the due is the greater of the two. A statement binds
-   * only the rate figure, never the charge or the floor. A correction has neither. Both roundings are half up when the
+   * the due as shown, charge and floor included: a bound claim shows that figure as it is. A correction has neither. Both roundings are half up when the
    * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
    */
   export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: Dated, late: Late, rounding: string): number | null {
     if (claim.due !== null) return cents(claim.due);
     const mode = valueOn(late.rounding ?? [], rounding, '');
     const halfUp = mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
-    let figure: number;
     // A claim bound to n/a (its rate had ended) has no figure, nor a late charge to add to.
     if (claim.stated && claim.statedDue === 'n/a') return null;
-    if (claim.stated && claim.statedDue !== null) {
-      figure = cents(claim.statedDue);
-    } else {
-      const grade = gradeOn(grades, claim.date);
-      const rate = grade === undefined ? undefined : rateFor(rates, grade, claim.date, claim.added);
-      if (rate === undefined) return null;
-      const amount = cents(claim.amount);
-      figure = dueCents(amount, rate, halfUp);
-    }
+    // A statement binds the due as shown, late charge and floor included: it shows as it was bound.
+    if (claim.stated && claim.statedDue !== null) return cents(claim.statedDue);
+    const grade = gradeOn(grades, claim.date);
+    const rate = grade === undefined ? undefined : rateFor(rates, grade, claim.date, claim.added);
+    if (rate === undefined) return null;
+    const figure = dueCents(cents(claim.amount), rate, halfUp);
     // A correction has neither floor nor late charge.
     if (cents(claim.amount) < 0) return figure;
     // The floor is applied last: the greater of the floor and the figure with its late charge.
