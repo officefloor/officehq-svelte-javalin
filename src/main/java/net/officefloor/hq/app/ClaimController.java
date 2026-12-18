@@ -157,24 +157,25 @@ public final class ClaimController {
             boolean waived, // its late charge was waived by a steward: it bears none
             int photoProofs, // how many of its proofs are photos (the rest are receipts)
             boolean held, // held on its own ({@link #hold}): it still counts in every total
-            List<Share> shares) { // the other people holding a share of it, in the order they were added ({@link #share})
+            List<Share> shares, // the other people holding a share of it, in the order they were added ({@link #share})
+            String reviewUser) { // the user a steward assigned its review to ({@link #assignReview}); null when none
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of());
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of(), null);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
                 Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs, boolean held,
-                List<Share> shares) {
+                List<Share> shares, String reviewUser) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
                     reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs, held,
-                    List.copyOf(shares));
+                    List.copyOf(shares), reviewUser);
         }
     }
 
@@ -272,7 +273,8 @@ public final class ClaimController {
         java.util.Set<Long> waived = new java.util.HashSet<>();
         java.util.Set<Long> held = new java.util.HashSet<>();
         Map<Long, Integer> photos = new java.util.HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq, waived, proof_photos, held FROM claim WHERE sheet_id = ?")) {
+        Map<Long, String> reviewUsers = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq, waived, proof_photos, held, review_user FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -283,6 +285,9 @@ public final class ClaimController {
                     photos.put(rs.getLong(1), rs.getInt(4));
                     if (rs.getBoolean(5)) {
                         held.add(rs.getLong(1));
+                    }
+                    if (rs.getString(6) != null) {
+                        reviewUsers.put(rs.getLong(1), rs.getString(6));
                     }
                 }
             }
@@ -325,7 +330,7 @@ public final class ClaimController {
                     lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added()),
                     reviewLate.contains(claim.id()) && "REVIEW".equals(claim.status()), waived.contains(claim.id()),
                     photos.getOrDefault(claim.id(), 0), held.contains(claim.id()),
-                    shares.getOrDefault(claim.id(), List.of())));
+                    shares.getOrDefault(claim.id(), List.of()), reviewUsers.get(claim.id())));
         }
         return loaded;
     }
@@ -1990,6 +1995,63 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/review-assign {user} — a steward assigns a REVIEW claim's
+     * review to a user (replacing any earlier assignment); the claim keeps it once reviewed. Refused when
+     * the user is blank (400), the signed-in user is no steward (403) or the claim is not REVIEW (409).
+     * Writes REVIEW_ASSIGNED naming the claim and ending user=<user>.
+     */
+    public static void assignReview(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        String assignee = body.get("user") == null ? "" : body.get("user").toString().trim();
+        if (assignee.isEmpty() || assignee.length() > 200) {
+            throw new BadRequestResponse("a user name is required");
+        }
+        Claim assigned = Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward can assign a claim's review");
+            }
+            Claim current;
+            String person;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    current = claim(rs);
+                    person = rs.getString(16);
+                }
+            }
+            if (!"REVIEW".equals(current.status())) {
+                throw new ConflictResponse("a " + current.status() + " claim's review cannot be assigned");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET review_user = ? WHERE id = ? AND sheet_id = ? AND status = 'REVIEW'")) {
+                ps.setString(1, assignee);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("the claim changed meanwhile");
+                }
+            }
+            String line = withNumber(Audit.change("REVIEW_ASSIGNED", sheet, user,
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
+                    + " user=" + assignee;
+            Claim changed = withLog(c, sheet, current);
+            Audit.recordAndCommit(c, line);
+            return changed;
+        });
+        ctx.json(assigned);
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/reassign {personId} — a steward moves a DRAFT, OPEN or
      * PENDING claim to another person on the sheet. It keeps its date, takes the next number in its
      * sequence when it has one (see {@link #nextNumber}; the old one is never reused), loses any figure a
@@ -2682,7 +2744,7 @@ public final class ClaimController {
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of());
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of(), null);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

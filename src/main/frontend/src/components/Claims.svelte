@@ -31,6 +31,7 @@
     held?: boolean; // held on its own: shown only; it still counts in every total
     waived?: boolean; // its late charge was waived by a steward: it bears none, whatever its overdue state
     shares?: Share[]; // the other people holding a share of it, in the order they were added
+    reviewUser?: string | null; // the user a steward assigned its review to; kept once reviewed; null when none
   };
   // A person's share of a claim: the holder and their percent (two decimals).
   export type Share = { personId: number; name: string; share: string };
@@ -261,6 +262,8 @@
   let settleDates = $state<Record<number, string>>({});
   // The new date typed to re-date each claim to, by claim id.
   let redateDates = $state<Record<number, string>>({});
+  // The user typed, per claim, to assign its review to.
+  let reviewUsers = $state<Record<number, string>>({});
   // The person chosen and the percent typed to share each claim with, by claim id.
   let shareWith = $state<Record<number, string>>({});
   let sharePcts = $state<Record<number, string>>({});
@@ -550,6 +553,37 @@
               ? "The claim's late charge is already waived."
               : `A ${claim.status} claim's late charge cannot be waived.`
             : "The claim's late charge could not be waived.";
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // A steward assigns a REVIEW claim's review to a user; the server refuses a blank user, anyone
+  // else and any other status.
+  async function assignReview(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const user = (reviewUsers[claim.id] ?? '').trim();
+    if (!user) {
+      actionErrors[claim.id] = 'Type the user to assign the review to.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/review-assign`, { user });
+      if (path === base) {
+        delete reviewUsers[claim.id];
+        onsaved(saved);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? "Only a steward can assign a claim's review."
+            : e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim's review cannot be assigned.`
+            : "The claim's review could not be assigned.";
     } finally {
       changing.delete(claim.id);
     }
@@ -1106,6 +1140,10 @@
       <span data-testid="claim-stated">{claim.stated ? 'yes' : 'no'}</span>
       <span data-testid="claim-status">{claim.status}</span>
       <span data-testid="claim-review-late">{claim.reviewLate ? 'yes' : 'no'}</span>
+      Reviewer: <span data-testid="claim-review-assigned">{claim.reviewUser ?? ''}</span>
+      <input data-testid="claim-review-user" aria-label="Assign review to" placeholder="user"
+        bind:value={reviewUsers[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-review-assign" onclick={() => assignReview(claim)}>Assign review</button>
       <span data-testid="claim-batch">{claim.batch ?? ''}</span>
       <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
       <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>

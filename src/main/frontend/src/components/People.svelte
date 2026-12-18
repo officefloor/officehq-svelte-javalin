@@ -701,6 +701,7 @@
     return by;
   });
 
+  const myReviews = $derived(claims.filter((c) => c.status === 'REVIEW' && c.reviewUser === session.user).length);
   const reviewLateCount = $derived(claims.filter((c) => c.status === 'REVIEW' && c.reviewLate).length);
 
   function showDue(due: number | null | undefined): string {
@@ -1755,7 +1756,7 @@
   }
 </script>
 
-<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} />
+<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} {myReviews} />
 <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} gradeRows={summaryGrades} {statusCounts} />
 <Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
 <TreeSearch {sheetId} {loaded} />
