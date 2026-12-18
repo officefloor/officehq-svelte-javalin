@@ -11,6 +11,7 @@
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
   import { terms } from '../state/terms.svelte';
+  import { late } from '../state/late.svelte';
 
   const sheet = session.sheet;
 
@@ -18,17 +19,19 @@
   let loadError = $state('');
   let rates = $state<GradeRates>([]);
   let periods = $state<Period[]>([]);
+  // What a claim's late charge is worked out from.
+  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p)), 0));
 
   /** A person's due-total in cents: the sum of their counting claims' due figures; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDue(p: Person): number | null {
-    return personDueCents(liveClaims(p), rates, p.grade, session.today, floor.cents);
+    return personDueCents(liveClaims(p), rates, p.grade, floor.cents, lateTerms);
   }
 
   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
   function personOverdue(p: Person): { count: number; total: number } {
-    return overdueCents(liveClaims(p), rates, p.grade, session.today, floor.cents, terms.days);
+    return overdueCents(liveClaims(p), rates, p.grade, floor.cents, lateTerms);
   }
 
   let overdueAll = $derived(people.map(personOverdue).reduce(
@@ -136,6 +139,7 @@
       [people, rates, periods, settings] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet)]);
       floor.cents = cents(settings.floor);
       terms.days = settings.terms;
+      late.pct = settings.latePct;
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';

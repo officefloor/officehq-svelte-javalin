@@ -1,6 +1,7 @@
 <script lang="ts">
   import { floor } from '../state/floor.svelte';
   import { terms } from '../state/terms.svelte';
+  import { late } from '../state/late.svelte';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import {
@@ -9,6 +10,9 @@
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import type { Grade } from '../api/people';
   import { periodOf, type Period } from '../api/periods';
+
+  // What a claim's late charge is worked out from.
+  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
 
   let { personId, claims, rates, periods, grade, onchange }: {
     personId: number;
@@ -142,7 +146,7 @@
         <span data-testid="claim-date">{c.date}</span>
         <span>period <span data-testid="claim-period">{periodOf(periods, c.date)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
-        <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade, floor.cents))}</span></span>
+        <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade, floor.cents, lateTerms))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c, terms.days)}</span></span>
         <span>overdue <span data-testid="claim-overdue">{overdue(c, terms.days, session.today) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>

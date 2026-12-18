@@ -1,12 +1,17 @@
 <script lang="ts">
   import { floor } from '../state/floor.svelte';
   import { session } from '../state/session.svelte';
+  import { terms } from '../state/terms.svelte';
+  import { late } from '../state/late.svelte';
   import { HttpError } from '../api/http';
   import { money } from '../api/claims';
   import type { Person } from '../api/people';
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
   import { addPeriod, closePeriod, periodDueCents, type Period } from '../api/periods';
+
+  // What a claim's late charge is worked out from.
+  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
 
   let { periods, people, rates, onchange }: {
     periods: Period[];
@@ -80,7 +85,7 @@
         <li data-testid="period-row-{p.name}">
           <span data-testid="period-name">{p.name}</span>
           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
-          <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.cents))}</span></span>
+          <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.cents, lateTerms))}</span></span>
           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : 'no'}</span></span>
           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
           {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}

@@ -12,11 +12,13 @@ export interface RoleRow {
 
 /** A sheet's settings: its clerk limit (two decimals; null for none), its floor (two decimals: the
  *  least a claim's live due can be), its terms (days after its date a claim is due by) and the
- *  roles given to names. */
+ *  roles given to names; and its late percent. */
 export interface Settings {
   clerkLimit: string | null;
   floor: string;
   terms: number;
+  /** Two decimals: the percent of its figure an overdue claim's due gains per full 30 days overdue. */
+  latePct: string;
   roles: RoleRow[];
 }
 
@@ -42,6 +44,8 @@ export interface SettingsChange {
   floor?: string;
   /** Blank: the default 14 days. */
   terms?: string;
+  /** Blank: the default 0.00. */
+  latePct?: string;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */

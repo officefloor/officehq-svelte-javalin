@@ -2,20 +2,25 @@
   import { session } from '../state/session.svelte';
   import { floor } from '../state/floor.svelte';
   import { terms } from '../state/terms.svelte';
+  import { late } from '../state/late.svelte';
   import { cents } from '../api/claims';
+  import { PCT } from '../api/rates';
   import { DAYS, LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, roles: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [] });
 
-  // Each field shows the setting in force; only the fields typed in since are saved.
+  // Each field shows the setting in force; only the fields entered or typed in since are saved
+  // (saving a field as it is still records the setting).
   let clerkLimit = $state('');
   let clerkLimitTyped = $state(false);
   let floorValue = $state('');
   let floorTyped = $state(false);
   let termsValue = $state('');
   let termsTyped = $state(false);
+  let latePctValue = $state('');
+  let latePctTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -35,6 +40,9 @@
     terms.days = s.terms;
     termsValue = String(s.terms);
     termsTyped = false;
+    late.pct = s.latePct;
+    latePctValue = s.latePct;
+    latePctTyped = false;
   }
 
   $effect(() => {
@@ -49,6 +57,7 @@
     if (clerkLimitTyped) change.clerkLimit = clerkLimit.trim();
     if (floorTyped) change.floor = floorValue.trim();
     if (termsTyped) change.terms = termsValue.trim();
+    if (latePctTyped) change.latePct = latePctValue.trim();
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
       settingsError = 'Type the clerk limit as an amount of 0.00 or more, with up to two decimals, or leave it blank.';
       return;
@@ -59,6 +68,10 @@
     }
     if (change.terms && !DAYS.test(change.terms)) {
       settingsError = 'Type the terms as a whole number of days, 0 or more, or leave them blank for 14.';
+      return;
+    }
+    if (change.latePct && !PCT.test(change.latePct)) {
+      settingsError = 'Type the late percent as a percent of 0.00 or more, with up to two decimals, or leave it blank for 0.00.';
       return;
     }
     savingSettings = true;
@@ -104,17 +117,22 @@
     <p>Clerk limit in force: <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
     <label>
       Clerk limit (blank: no limit)
-      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={clerkLimit} oninput={() => (clerkLimitTyped = true)} />
+      <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={clerkLimit} onfocus={() => (clerkLimitTyped = true)} oninput={() => (clerkLimitTyped = true)} />
     </label>
     <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
     <label>
       Floor: the least a claim's live due can be (blank: 1.00)
-      <input data-testid="setting-floor" inputmode="decimal" bind:value={floorValue} oninput={() => (floorTyped = true)} />
+      <input data-testid="setting-floor" inputmode="decimal" bind:value={floorValue} onfocus={() => (floorTyped = true)} oninput={() => (floorTyped = true)} />
     </label>
     <p>Terms in force (days): <span data-testid="setting-terms-current">{settings.terms}</span></p>
     <label>
       Terms: days after its date a claim is due by (blank: 14)
-      <input data-testid="setting-terms" inputmode="numeric" bind:value={termsValue} oninput={() => (termsTyped = true)} />
+      <input data-testid="setting-terms" inputmode="numeric" bind:value={termsValue} onfocus={() => (termsTyped = true)} oninput={() => (termsTyped = true)} />
+    </label>
+    <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span></p>
+    <label>
+      Late percent: added to an overdue claim's due for every full 30 days overdue (blank: 0.00)
+      <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePctValue} onfocus={() => (latePctTyped = true)} oninput={() => (latePctTyped = true)} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}

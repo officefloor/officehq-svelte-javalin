@@ -1,6 +1,6 @@
 import { getJson, postJson } from './http';
 import { cents, counts } from './claims';
-import { claimDueCents, type Rates } from './rates';
+import { claimDueCents, type Late, type Rates } from './rates';
 import { liveClaims, type Person } from './people';
 
 /** A period on a sheet: a name unique on the sheet, and a from and to date, both inclusive. */
@@ -51,13 +51,13 @@ export function periodOf(periods: Period[], date: string): Period | undefined {
 
 /** A period's due-total in cents: for a closed period, the total fixed when it was closed; else the due figures (live ones at least the floor) of the counting claims dated in it (a claim with
  *  no figure adds nothing). */
-export function periodDueCents(period: Period, people: Person[], rates: Rates, floorCents: number): number {
+export function periodDueCents(period: Period, people: Person[], rates: Rates, floorCents: number, late: Late): number {
   if (period.closedTotal !== null) return cents(period.closedTotal);
   let sum = 0;
   for (const p of people) {
     for (const c of liveClaims(p)) {
       if (!counts(c) || c.date < period.from || c.date > period.to) continue;
-      sum += claimDueCents(c, rates, p.grade, floorCents) ?? 0;
+      sum += claimDueCents(c, rates, p.grade, floorCents, late) ?? 0;
     }
   }
   return sum;

@@ -176,6 +176,7 @@ public final class PeriodController {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         Map<String, List<StatementController.Rate>> rates = new HashMap<>();
         BigDecimal floor = SettingsController.floor(c, sheet);
+        StatementController.Late late = StatementController.late(c, sheet);
         try (PreparedStatement ps = c.prepareStatement("SELECT id, grade, held FROM person WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
@@ -195,7 +196,7 @@ public final class PeriodController {
                             gradeRates = StatementController.rates(c, sheet, grade);
                             rates.put(grade, gradeRates);
                         }
-                        BigDecimal figure = StatementController.figure(claim, gradeRates, floor);
+                        BigDecimal figure = StatementController.due(claim, gradeRates, floor, late);
                         if (figure != null) {
                             sum = sum.add(figure);
                         }

@@ -16,7 +16,7 @@ import java.util.Map;
 
 /**
  * Statements taken for a person. Taking one records the person's due-total at that moment and binds
- * every claim of theirs that counts (OPEN or SETTLED) to the figure it has then; a claim that does
+ * every claim of theirs that counts (OPEN or SETTLED; a held person's OPEN claims do not) to the figure it has then; a claim that does
  * not count is unbound. A bound claim shows and totals its bound figure, whatever later rate or grade
  * changes would make it, until the person's next statement. A settled claim's fixed figure is
  * unaffected.
@@ -43,8 +43,9 @@ public final class StatementController {
                 // Lock the person's row, so two statements of the same person follow one another.
                 String name;
                 String grade;
+                boolean held;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, grade FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT name, grade, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, personId);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -53,10 +54,12 @@ public final class StatementController {
                         }
                         name = rs.getString(1);
                         grade = rs.getString(2);
+                        held = rs.getBoolean(3);
                     }
                 }
                 List<Rate> rates = rates(c, sheet, grade);
                 BigDecimal floor = SettingsController.floor(c, sheet);
+                Late late = late(c, sheet);
                 long total = 0; // in cents
                 boolean kept = false;
                 int count = 0;
@@ -65,7 +68,7 @@ public final class StatementController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                     for (ClaimController.Claim claim : claims) {
-                        boolean counts = claim.status().equals("OPEN") || claim.status().equals("SETTLED");
+                        boolean counts = PersonController.countsLive(claim, held);
                         BigDecimal figure = null;
                         if (counts) {
                             count++;
@@ -74,7 +77,8 @@ public final class StatementController {
                                 kept = true;
                             }
                             if (figure != null) {
-                                total += figure.movePointRight(2).longValueExact();
+                                // The statement binds the figure; its due-total shows the late charge on top.
+                                total += figure.add(lateCharge(claim, figure, late)).movePointRight(2).longValueExact();
                             }
                         }
                         ps.setBoolean(1, counts);
@@ -178,5 +182,42 @@ public final class StatementController {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         return ClaimController.liveDue(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())), floor);
+    }
+
+    /** What a late charge is worked out from: the sheet's today, its terms in days and its late percent. */
+    record Late(LocalDate today, int terms, BigDecimal pct) {
+    }
+
+    /** The sheet's late charge terms as the connection sees them. */
+    static Late late(Connection c, String sheet) throws SQLException {
+        return new Late(SheetController.today(c, sheet), SettingsController.terms(c, sheet),
+                SettingsController.latePct(c, sheet));
+    }
+
+    /** Whether a claim is overdue: it is OPEN and its due-by (its date plus the terms) is before today. */
+    static boolean overdue(ClaimController.Claim claim, Late late) {
+        return claim.status().equals("OPEN")
+                && LocalDate.parse(claim.date()).plusDays(late.terms()).isBefore(late.today());
+    }
+
+    /**
+     * A claim's late charge on a figure: the late percent of the figure for every full 30 days the
+     * claim is overdue, rounded half to even to the cent; zero when it is not overdue or has no figure.
+     */
+    static BigDecimal lateCharge(ClaimController.Claim claim, BigDecimal figure, Late late) {
+        if (figure == null || !overdue(claim, late)) {
+            return BigDecimal.ZERO.setScale(2);
+        }
+        long days = java.time.temporal.ChronoUnit.DAYS.between(
+                LocalDate.parse(claim.date()).plusDays(late.terms()), late.today());
+        long periods = days / 30;
+        return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
+                .divide(BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_EVEN);
+    }
+
+    /** A claim's due now: its figure (see {@link #figure}) with its late charge on top; null: n/a. */
+    static BigDecimal due(ClaimController.Claim claim, List<Rate> rates, BigDecimal floor, Late late) {
+        BigDecimal figure = figure(claim, rates, floor);
+        return figure == null ? null : figure.add(lateCharge(claim, figure, late));
     }
 }

@@ -321,7 +321,8 @@ public final class ClaimController {
      * Fixes a claim's due as it is now: its amount times its person's grade's rate in force on the
      * claim's date (the one with the latest from-date on or before it), divided by 100,
      * rounded half to even to the cent, at least the sheet's floor. With no rate for the grade nothing is fixed and null is answered.
-     * A claim bound by its person's last statement fixes the figure it was bound to instead.
+     * A claim bound by its person's last statement fixes the figure it was bound to instead. An
+     * overdue claim's late charge as it is today is fixed in on top.
      */
     private static BigDecimal fixDue(Connection c, String sheet, long claimId) throws SQLException {
         BigDecimal due = dueNow(c, sheet, claimId);
@@ -359,24 +360,28 @@ public final class ClaimController {
         }
     }
 
-    /** The due a claim would have fixed if it were settled now (see fixDue); null when it has none. */
+    /**
+     * The due a claim would have fixed if it were settled now (see fixDue), with its late charge as
+     * it is today on top; null when it has none.
+     */
     private static BigDecimal dueNow(Connection c, String sheet, long claimId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.amount, r.pct, c.stated, c.stated_due FROM claim c JOIN person p ON p.id = c.person_id "
-                        + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade "
-                        + "AND (r.from_date IS NULL OR r.from_date <= c.claim_date) "
-                        + "WHERE c.id = ? AND c.sheet_id = ? "
-                        + "ORDER BY r.from_date IS NULL, r.from_date DESC LIMIT 1")) {
-            ps.setLong(1, claimId);
+        Claim claim = requireClaim(c, sheet, claimId);
+        String grade;
+        try (PreparedStatement ps = c.prepareStatement("SELECT grade FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claim.personId());
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
-                    throw new NotFoundResponse("no such claim");
+                    throw new NotFoundResponse("no such person");
                 }
-                return rs.getBoolean(3) ? rs.getBigDecimal(4)
-                        : liveDue(rs.getBigDecimal(1), rs.getBigDecimal(2), SettingsController.floor(c, sheet));
+                grade = rs.getString(1);
             }
         }
+        // Worked out as the claim is before it is settled: OPEN, so its late charge counts.
+        Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+                claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue());
+        return StatementController.due(open, StatementController.rates(c, sheet, grade),
+                SettingsController.floor(c, sheet), StatementController.late(c, sheet));
     }
 
     /** An amount times a rate percent, divided by 100, rounded half to even to the cent; null with no rate. */

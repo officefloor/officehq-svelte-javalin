@@ -18,7 +18,8 @@ import java.util.regex.Pattern;
  * the clerk limit (the highest due a clerk may settle, two decimals; none when blank) and the floor
  * (the least a claim's live due can be, two decimals; 1.00 to start with, and when saved blank)
  * and the terms (the number of days after its date a claim is due by; 14 to start with, and when
- * saved blank).
+ * saved blank) and the late percent (the percent of its figure an overdue claim's due gains for every
+ * full 30 days it is overdue, two decimals; 0.00 to start with, and when saved blank).
  */
 public final class SettingsController {
 
@@ -27,6 +28,8 @@ public final class SettingsController {
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     private static final int DEFAULT_TERMS = 14;
+    private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+    private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
@@ -39,9 +42,9 @@ public final class SettingsController {
 
     /**
      * The sheet's settings as the front end sees them; the clerk limit is null when there is none.
-     * The floor has two decimals; the terms are a whole number of days.
+     * The floor and the late percent have two decimals; the terms are a whole number of days.
      */
-    public record Settings(String clerkLimit, String floor, int terms, List<Role> roles) {
+    public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles) {
     }
 
     /** The request body of a role set. */
@@ -50,9 +53,10 @@ public final class SettingsController {
 
     /**
      * The request body of a settings save. A missing key leaves that setting as it is; a blank clerk
-     * limit means no limit, a blank floor the default 1.00 and blank terms the default 14 days.
+     * limit means no limit, a blank floor the default 1.00 and blank terms the default 14 days
+     * and a blank late percent the default 0.00.
      */
-    public record SettingsBody(String clerkLimit, String floor, String terms) {
+    public record SettingsBody(String clerkLimit, String floor, String terms, String latePct) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -111,6 +115,8 @@ public final class SettingsController {
         BigDecimal floor = setFloor ? amount(body.floor(), DEFAULT_FLOOR, "floor") : null;
         boolean setTerms = body != null && body.terms() != null;
         int terms = setTerms ? days(body.terms()) : DEFAULT_TERMS;
+        boolean setLatePct = body != null && body.latePct() != null;
+        BigDecimal latePct = setLatePct ? percent(body.latePct()) : null;
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses a sheet that was never loaded
             c.setAutoCommit(false);
@@ -135,6 +141,11 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=terms value=" + terms);
                 }
+                if (setLatePct) {
+                    update(c, sheet, "late_pct", latePct);
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=late-pct value="
+                            + latePct.toPlainString());
+                }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -156,6 +167,28 @@ public final class SettingsController {
             throw new BadRequestResponse("the " + what + " must be an amount of 0.00 or more, with up to two decimals");
         }
         return new BigDecimal(raw).setScale(2);
+    }
+
+    /** A typed late percent: 0.00 or more with up to two decimals, at scale 2; blank answers 0.00. */
+    private static BigDecimal percent(String typed) {
+        String raw = typed.trim();
+        if (raw.isEmpty()) {
+            return DEFAULT_LATE_PCT;
+        }
+        if (!PCT.matcher(raw).matches()) {
+            throw new BadRequestResponse("the late percent must be a percent of 0.00 or more, with up to two decimals");
+        }
+        return new BigDecimal(raw).setScale(2);
+    }
+
+    /** The sheet's late percent (0.00 for a sheet never loaded). */
+    static BigDecimal latePct(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT late_pct FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1).setScale(2) : DEFAULT_LATE_PCT;
+            }
+        }
     }
 
     /** Typed terms: a whole number of days, 0 or more; blank answers the default 14. */
@@ -235,6 +268,7 @@ public final class SettingsController {
             }
         }
         return new Settings(limit == null ? null : limit.setScale(2).toPlainString(),
-                floor(c, sheet).toPlainString(), terms(c, sheet), roles);
+                floor(c, sheet).toPlainString(), terms(c, sheet),
+                latePct(c, sheet).toPlainString(), roles);
     }
 }
