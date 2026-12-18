@@ -4,7 +4,7 @@
   import { GRADES, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
-  import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
+  import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -63,6 +63,17 @@
   let overdueAll = $derived.by(() => {
     const each = people.map(personOverdue);
     return { count: each.reduce((sum, o) => sum + o.count, 0), total: trimmedSum(each.map((o) => o.total)) };
+  });
+
+  /** A person's settled-total and open-total in cents (see settledOpenCents). */
+  function personSettledOpen(p: Person): { settled: number; open: number } {
+    return settledOpenCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+  }
+
+  // The sheet's settled-total and open-total: everyone's figure added up, not trimmed.
+  let settledOpenAll = $derived.by(() => {
+    const each = people.map(personSettledOpen);
+    return { settled: each.reduce((s, x) => s + x.settled, 0), open: each.reduce((s, x) => s + x.open, 0) };
   });
 
   // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
@@ -539,6 +550,8 @@
   <h2>People</h2>
   <p>Claimed in total: <span data-testid="rollup-claimed-total">{money(claimedTotal)}</span></p>
   <p>Due in total: <span data-testid="rollup-due-total">{money(dueTotal)}</span></p>
+  <p>Settled in total: <span data-testid="rollup-settled-total">{money(settledOpenAll.settled)}</span>,
+    open in total: <span data-testid="rollup-open-total">{money(settledOpenAll.open)}</span></p>
   <p>Overdue: <span data-testid="rollup-overdue-count">{overdueAll.count}</span>
     claims, due <span data-testid="rollup-overdue-total">{money(overdueAll.total)}</span></p>
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
@@ -645,6 +658,7 @@
     <ul data-testid="people-list">
       {#each shownPeople as p (p.id)}
         {@const od = personOverdue(p)}
+        {@const so = personSettledOpen(p)}
         {@const aged = agedCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms)}
         <li data-testid="person-row-{p.id}">
           <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
@@ -657,6 +671,8 @@
           {#each periods as pd (pd.id)}
             <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms))}</span></span>
           {/each}
+          <span>settled <span data-testid="person-settled-total">{money(so.settled)}</span></span>
+          <span>open <span data-testid="person-open-total">{money(so.open)}</span></span>
           <span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>
           <span>overdue due <span data-testid="person-overdue-total">{money(od.total)}</span></span>
           <span>aged 0-30 <span data-testid="person-aged-0-30">{money(aged.upTo30)}</span></span>

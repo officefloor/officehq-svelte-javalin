@@ -175,6 +175,21 @@ export function personDueCents(claims: Claim[], rates: Rates, grades: GradeFrom[
   return sum;
 }
 
+/** The due figures in cents of the claims that count (see personDueCents), split by status: SETTLED
+ *  claims at their frozen figures (corrections included), and open (OPEN, PENDING) claims. A claim
+ *  with no figure adds nothing; the two add up to the person's due-total before the cap. */
+export function settledOpenCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floor: DatedValue[],
+  late: Late): { settled: number; open: number } {
+  const out = { settled: 0, open: 0 };
+  for (const c of claims) {
+    if (!counts(c)) continue;
+    const due = claimDueCents(c, rates, grades, floor, late) ?? 0;
+    if (c.status === 'SETTLED') out.settled += due;
+    else out.open += due;
+  }
+  return out;
+}
+
 /** The overdue claims among those that count: how many, and the sum of their due figures in cents
  *  (a claim with no figure adds nothing). */
 export function overdueCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floor: DatedValue[],
