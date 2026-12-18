@@ -1,0 +1,64 @@
+{
+  "checkpoint": 171,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp171_review-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a review SLA (settings, days, not dated; SETTING_CHANGED key=review-sla\nvalue=<days>; blank means none). A REVIEW claim whose review day (the sheet's today when it went to\nREVIEW) plus the SLA days is before the sheet's today shows review-late yes; the summary counts\nsuch claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f1574f62d8694997bfcb64040f2fee1904153db3",
+  "reset_sha": "",
+  "preagent_sha": "e376b37045a6266f88b888c76631e42610433533",
+  "prev_sha": "e376b37045a6266f88b888c76631e42610433533",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0620316,
+    "input_tokens": 52,
+    "output_tokens": 12971,
+    "cache_read_tokens": 1385098,
+    "cache_creation_tokens": 65673,
+    "num_turns": 27,
+    "duration_ms": 339652,
+    "duration_api_ms": 132531,
+    "model": "claude-opus-5-5",
+    "session_id": "54999095-8f58-4534-820c-d0c7042d8dff",
+    "stop_reason": "success",
+    "result_text": "The review SLA is in place, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **Setting:** `review-sla` is a whole number of days. Blank means no SLA, and it isn't dated. Saving it writes `SETTING_CHANGED \u2026 key=review-sla value=<days>`, and the value is empty when cleared. It sits in Settings next to \"Escalate after\", built the same way. Its testids are `setting-review-sla` and `setting-review-sla-current`.\n- **Review day:** when a claim goes to REVIEW, the sheet's today is saved on it as its review day.\n- **Late flag:** each claim row shows `claim-review-late` as yes or no. It says yes only if the claim is in REVIEW, an SLA is set, and the review day plus the SLA days is before the sheet's today. With a 2-day SLA, a claim sent to review on 2026-03-10 is still \"no\" on 03-12 and becomes \"yes\" on 03-13. Once a steward reviews the claim (or the SLA is cleared) it goes back to \"no\".\n- **Summary:** `summary-review-late-count` counts the late claims.\n\n**Changes by file**\n- **Database:** the new migration `V95__review_sla.sql` adds `sheet.review_sla` and `claim.review_on`, and re-creates the undo triggers the same way V91 does.\n- **Server:**\n  - `SettingsController` saves and returns `reviewSla`.\n  - `ClaimController` records the review day and works out `reviewLate` on the server when it returns claims.\n- **Front end:** the claim row in `Claims.svelte`, the count in `Summary.svelte` (worked out in `People.svelte`) and the setting in `Settings.svelte`.\n\n**Beyond what the test checks:** cloning a sheet now copies its review SLA, and cloning a sheet or transferring a person keeps each claim's review day.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0620316,
+        "num_turns": 27,
+        "duration_ms": 339652,
+        "duration_api_ms": 132531,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp171.agent.jsonl",
+  "agent_diff_file": "cp171.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
