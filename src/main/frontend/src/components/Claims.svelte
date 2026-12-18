@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, lockClaim, unlockClaim, lockedBy, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -69,6 +69,7 @@
   let date = $state('');
   let note = $state('');
   let corrects = $state('');
+  let ref = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -303,7 +304,7 @@
       return;
     }
     try {
-      const saved = await updateClaim(session.sheet, c.id, { amount: value, date: c.date, note: c.note, corrects });
+      const saved = await updateClaim(session.sheet, c.id, { amount: value, date: c.date, note: c.note, corrects, ref: c.ref ?? '' });
       delete inlineAmounts[c.id];
       if (editingId === c.id) reset();
       onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
@@ -348,6 +349,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     error = '';
     try {
       const fresh = await lockClaim(session.sheet, c.id);
@@ -383,6 +385,7 @@
     date = c.date;
     note = c.note;
     corrects = c.corrects === null ? '' : String(c.corrects);
+    ref = c.ref ?? '';
     error = '';
   }
 
@@ -414,6 +417,7 @@
     date = '';
     note = '';
     corrects = '';
+    ref = '';
     error = '';
   }
 
@@ -422,7 +426,7 @@
     if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
     actionError = null;
-    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim() };
+    const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim() };
     if (!CLAIM_AMOUNT.test(input.amount)) {
       error = 'Type an amount with up to two decimals (below zero only for a correction).';
       return;
@@ -450,6 +454,10 @@
       }
       reset();
     } catch (e) {
+      if (e instanceof HttpError && e.status === 409 && refTaken(e.body)) {
+        error = 'This reference is already used on the sheet.';
+        return;
+      }
       if (editingId !== null && e instanceof HttpError && e.status === 409) {
         // Only a draft can be edited, and not while another user's editor holds it: the refusal is
         // shown on the claim, and the editor stays open.
@@ -492,6 +500,10 @@
     Corrects claim #
     <input data-testid="claim-form-corrects" disabled={locking !== null} bind:value={corrects} />
   </label>
+  <label>
+    Reference
+    <input data-testid="claim-form-ref" disabled={locking !== null} bind:value={ref} />
+  </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
   </button>
@@ -509,6 +521,7 @@
         <span data-testid="claim-date">{c.date}</span>
         <span>period <span data-testid="claim-period">{periodOf(periods, c.dueBy)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
+        <span>ref <span data-testid="claim-ref">{c.ref ?? ''}</span></span>
         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>

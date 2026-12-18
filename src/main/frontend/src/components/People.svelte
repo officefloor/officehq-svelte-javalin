@@ -349,6 +349,8 @@
           ? 'A line names a person retired from before its date; nothing was added.'
           : e instanceof HttpError && e.status === 404
             ? 'A line names someone not on the sheet; nothing was added.'
+            : e instanceof HttpError && e.status === 409
+            ? 'A reference is already used on the sheet, or repeated in the paste; nothing was added.'
             : 'A line is not a valid claim; nothing was added.';
     } finally {
       pasting = false;
@@ -637,7 +639,7 @@
 
   <form data-testid="paste-box" onsubmit={submitPaste} oninput={() => (pasteError = '')}>
     <label>
-      Paste claims (name,amount,date,note per line)
+      Paste claims (name,amount,date,note per line; end a note with #reference to give one)
       <textarea data-testid="paste-claims" bind:value={pasteText} rows="4"></textarea>
     </label>
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>

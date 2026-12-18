@@ -51,6 +51,9 @@ export interface Claim {
   /** The grace days in force on its date for the grade its person has in force on its date (0 for
    *  none): it is overdue only once its due-by plus them is before the sheet's today. */
   grace: number;
+  /** The claim's external reference, trimmed; null when it has none. Used at most once per sheet,
+   *  compared without regard to case. */
+  ref: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -91,6 +94,8 @@ export interface ClaimInput {
   note: string;
   /** The number of the settled claim a correction corrects; blank for any other claim. */
   corrects: string;
+  /** The claim's external reference; blank for none. */
+  ref: string;
 }
 
 function sheetBase(sheet: string): string {
@@ -118,6 +123,12 @@ export function unlockClaim(sheet: string, id: number): Promise<void> {
 }
 
 /** The user whose editor holds a claim, from a lock refusal's body; null when it does not say. */
+/** Whether a refusal (409) was for a reference another claim on the sheet already has. */
+export function refTaken(body: unknown): boolean {
+  const details = (body as { details?: { refTaken?: unknown } } | undefined)?.details;
+  return typeof details?.refTaken === 'string';
+}
+
 export function lockedBy(body: unknown): string | null {
   const details = (body as { details?: { lockedBy?: unknown } } | undefined)?.details;
   return typeof details?.lockedBy === 'string' ? details.lockedBy : null;
