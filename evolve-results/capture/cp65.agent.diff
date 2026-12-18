@@ -1,0 +1,112 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index d0d66f60..456137ca 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -82,8 +82,9 @@
+   /** The reason typed for rejecting each pending claim, by claim id. */
+   let rejectReasons = $state<Record<number, string>>({});
+ 
+-  // The server decides whether the claim's status allows the change (a SETTLED or VOID claim cannot
+-  // change), so a screen showing a stale status never refuses a change another user made allowed.
++  // The server decides whether the claim's status allows the change (a VOID claim cannot
++  // change; a steward may void a SETTLED one within 7 days of its settlement), so a screen showing
++  // a stale status never refuses a change another user made allowed.
+   async function act(c: Claim, action: ClaimAction): Promise<void> {
+     actionError = null;
+     let reason: string | undefined;
+@@ -107,12 +108,16 @@
+           ? `This claim's due is above the proof threshold, so it needs a proof before it can be ${DONE[action]}.`
+           : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(c, session.today)
+           ? `This claim is deferred until ${c.deferredUntil}, so it cannot be settled yet.`
++          : e instanceof HttpError && e.status === 409 && action === 'void' && c.status === 'SETTLED'
++          ? 'A settled claim can be voided only within 7 days of its settlement.'
+           : e instanceof HttpError && e.status === 409
+           ? `This claim's status does not allow it to be ${DONE[action]}.`
+           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
+           ? (c.openedBy === session.user && action === 'approve'
+             ? `You opened this claim, so another steward must approve it.`
+             : `Only a steward can ${action} a pending claim.`)
++          : e instanceof HttpError && e.status === 403 && action === 'void' && c.status === 'SETTLED'
++            ? 'Only a steward can void a settled claim.'
+           : e instanceof HttpError && e.status === 403 && action === 'settle' && c.openedBy === session.user
+             ? `You opened this claim, so someone else must settle it.`
+           : e instanceof HttpError && e.status === 403
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f052e3b7..a431fd03 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -357,7 +357,7 @@ public final class ClaimController {
+     private static final Map<String, Transition> TRANSITIONS = Map.of(
+             "open", new Transition(List.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
+             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
+-            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED"),
++            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"),
+             "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
+             "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"));
+ 
+@@ -373,7 +373,10 @@ public final class ClaimController {
+      * steward may approve (to SETTLED) or reject (back to OPEN, with a reason) a PENDING claim, and
+      * not the user who opened it approving it (refused with 403, writing nothing). A reject with no
+      * reason is refused (400). A settle or approve of a claim with no proofs whose due is above the
+-     * proof threshold in force on its date is refused (422) before the clerk limit is considered.
++     * proof threshold in force on its date is refused (422) before the clerk limit is considered. A
++     * SETTLED claim may be voided only by a steward (else 403) and only while the sheet's today is
++     * within 7 days of its latest SETTLED status-log date (else 409); its frozen figure then leaves
++     * every total, it keeps its number, and CLAIM_VOIDED ends with reversed=<the frozen figure>.
+      */
+     public static void changeStatus(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+@@ -437,6 +440,21 @@ public final class ClaimController {
+         // The four-eyes guard (the opener may not settle) is in the UPDATE too.
+         boolean opening = t.event().equals("CLAIM_OPENED");
+         boolean settling = t.to().equals("SETTLED");
++        // A SETTLED claim may be voided only by a steward, within VOID_SETTLED_DAYS of its settlement.
++        Claim was = requireClaim(c, sheet, claimId);
++        String reversed = null;
++        if (t.event().equals("CLAIM_VOIDED") && was.status().equals("SETTLED")) {
++            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                throw new ForbiddenResponse("only a steward can void a settled claim");
++            }
++            LocalDate settledOn = settledOn(c, sheet, claimId);
++            LocalDate today = StatementController.late(c, sheet).today();
++            if (settledOn == null || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
++                throw new ConflictResponse("a settled claim can be voided only within "
++                        + VOID_SETTLED_DAYS + " days of its settlement");
++            }
++            reversed = was.settledDue() == null ? "n/a" : was.settledDue();
++        }
+         if (settling && !approving && requireClaim(c, sheet, claimId).deferred()) {
+             throw new ConflictResponse("a deferred claim cannot be settled until its deferred-until date");
+         }
+@@ -492,6 +510,9 @@ public final class ClaimController {
+         if (rejecting) {
+             extra = " reason=" + reason;
+         }
++        if (reversed != null) {
++            extra = " reversed=" + reversed;
++        }
+         logStatus(c, sheet, user, claimId);
+         Claim claim = requireClaim(c, sheet, claimId);
+         String personName = requirePerson(c, sheet, claim.personId());
+@@ -1056,6 +1077,21 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
++    static final int VOID_SETTLED_DAYS = 7;
++
++    /** The date of the claim's latest SETTLED line in its status log; null with none. */
++    private static LocalDate settledOn(Connection c, String sheet, long claimId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT MAX(log_date) FROM claim_log WHERE sheet_id = ? AND claim_id = ? AND status = 'SETTLED'")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, claimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null;
++            }
++        }
++    }
++
+     private static void setStatus(Connection c, String sheet, long claimId, String status) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ?")) {
+             ps.setString(1, status);
