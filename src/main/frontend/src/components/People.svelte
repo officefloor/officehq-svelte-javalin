@@ -2,13 +2,14 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, bulkOpen, cents, claimedCents, money, type BulkOpened, type Claim } from '../api/claims';
+  import { AMOUNT, bulkOpen, cents, claimedCents, money, statusCounts, type BulkOpened, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import Summary from './Summary.svelte';
+  import Header from './Header.svelte';
   import { listPeriods, periodDueCents, type Period } from '../api/periods';
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
@@ -45,6 +46,9 @@
 
   // The sheet's due-total skips anyone whose grade has no rate.
   let dueTotal = $derived(people.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
+
+  // Every claim on the sheet, retired people's included, counted per status.
+  let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
 
   /** The names of a person's patrons, sorted, comma and space separated. */
   function patronNames(p: Person): string {
@@ -335,9 +339,10 @@
   }
 </script>
 
+<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
 <Rates {rates} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
-<Summary {people} {periods} {gradeToday} {personDue}
+<Summary {people} {periods} {statuses} {gradeToday} {personDue}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.cents, lateTerms)} />
 
 <section data-testid="people">

@@ -1,15 +1,14 @@
 <script lang="ts">
-  import { money } from '../api/claims';
+  import { money, type ClaimStatus } from '../api/claims';
   import { GRADES, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
 
-  /** The statuses the summary counts claims by (PENDING is listed though no claim reaches it yet). */
-  const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
-
-  let { people, periods, gradeToday, personDue, periodDue }: {
+  let { people, periods, statuses, gradeToday, personDue, periodDue }: {
     /** Everyone on the sheet, retired or not, with their claims. */
     people: Person[];
     periods: Period[];
+    /** Every claim on the sheet counted per status. */
+    statuses: { status: ClaimStatus; count: number }[];
     /** The grade a person's row shows. */
     gradeToday: (p: Person) => Grade;
     /** A person's due-total in cents as their row shows it; null for n/a. */
@@ -23,12 +22,6 @@
     const on = people.filter((p) => p.retiredFrom === null && gradeToday(p) === g);
     return { grade: g, count: on.length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
   }));
-
-  // Per status: every claim on the sheet with it.
-  let statuses = $derived(STATUSES.map((s) => ({
-    status: s,
-    count: people.reduce((n, p) => n + p.claims.filter((c) => c.status === s).length, 0),
-  })));
 </script>
 
 <section data-testid="summary">

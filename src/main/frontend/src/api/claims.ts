@@ -39,6 +39,14 @@ export interface Claim {
  *  above the clerk limit makes it PENDING instead; a steward approves it (SETTLED) or rejects it (OPEN). */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
+/** The statuses claims are counted by (PENDING is listed though no claim reaches it yet). */
+export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+
+/** How many of the given claims have each status, in STATUSES order. */
+export function statusCounts(claims: Claim[]): { status: ClaimStatus; count: number }[] {
+  return STATUSES.map((s) => ({ status: s, count: claims.filter((c) => c.status === s).length }));
+}
+
 /** A status change a claim's buttons ask for. */
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 
