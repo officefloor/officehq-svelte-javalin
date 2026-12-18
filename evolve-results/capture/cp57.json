@@ -1,0 +1,64 @@
+{
+  "checkpoint": 57,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp57_split-claim",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An OPEN claim can be split: an amount on the claim (more than 0.00 and less than the claim's\namount) and a button. The claim keeps the rest of its amount and loses any figure a statement\nbound it to; a new OPEN claim with the split-off amount, the same date and note, the next number,\nopened by the signed-in user and with a due-by fixed now from the terms in force on the date, is\nlisted under the person. Both show the original's number as split-from (the new claim; the\noriginal shows nothing). A PENDING, deferred or settled claim, or one in a closed period, cannot\nbe split, and a user whose role may not open a claim cannot split one (the new claim is theirs to\nopen). CLAIM_SPLIT is written naming the original with its remaining amount and ending\ninto=<new number>, then CLAIM_OPENED for the new claim, then the rollup lines.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn OPEN claim can be split: an amount on the claim (more than 0.00 and less than the claim's\namount) and a button. The claim keeps the rest of its amount and loses any figure a statement\nbound it to; a new OPEN claim with the split-off amount, the same date and note, the next number,\nopened by the signed-in user and with a due-by fixed now from the terms in force on the date, is\nlisted under the person. Both show the original's number as split-from (the new claim; the\noriginal shows nothing). A PENDING, deferred or settled claim, or one in a closed period, cannot\nbe split, and a user whose role may not open a claim cannot split one (the new claim is theirs to\nopen). CLAIM_SPLIT is written naming the original with its remaining amount and ending\ninto=<new number>, then CLAIM_OPENED for the new claim, then the rollup lines.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "72bd1a4a95037595ef2a636fc6ef40cdf41577be",
+  "reset_sha": "",
+  "preagent_sha": "a1d7ee7186bae52a1561de96fc7d881d02255d5c",
+  "prev_sha": "a1d7ee7186bae52a1561de96fc7d881d02255d5c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1491810000000002,
+    "input_tokens": 40,
+    "output_tokens": 9991,
+    "cache_read_tokens": 1179005,
+    "cache_creation_tokens": 89175,
+    "num_turns": 22,
+    "duration_ms": 210345,
+    "duration_api_ms": 106879,
+    "model": "claude-opus-5-5",
+    "session_id": "a65377fc-2dd5-42f5-a850-627bf1962ea0",
+    "stop_reason": "success",
+    "result_text": "You can now split an OPEN claim, and all 4 tests pass when I run `bin/e2e`: the split test and the three regression scenarios.\n\n**Stored data:** a new migration, `V41__claim_split_from.sql`, adds a `split_from` column to `claim`. It holds the original's number on the new claim and stays empty everywhere else.\n\n**Server:** there is a new endpoint, `POST /api/sheets/{id}/claims/{claimId}/split`, registered in `Application.java` before the generic `{action}` route. The logic is in `ClaimController.split`. In one transaction it:\n- **Refuses, writing nothing:**\n  - a user whose role may not open a claim (403)\n  - a claim that isn't OPEN or is deferred (409)\n  - a claim dated in a closed period (423)\n  - an amount that isn't more than 0.00 and less than the claim's amount (400)\n- **Changes the original:** it keeps the rest of the amount and loses any figure a statement bound it to.\n- **Inserts the new claim:** it is OPEN, with the same date and note, the next number, the signed-in user as opener, a due-by fixed from the terms in force on its date, and the original's number as split-from. It is listed first under the person.\n- **Writes the audit:** `CLAIM_SPLIT \u2026 into=<new number>`, then `CLAIM_OPENED` for the new claim. The rollup lines follow, the same way as for any other change.\n\nTo carry the new field, I appended `splitFrom` to the `Claim` record and updated the places that build one, including one in `PeriodController`.\n\n**Front end:** each claim row in `Claims.svelte` now shows `claim-split-from`, plus a `claim-split-amount` input and a `claim-split` button. A refused split shows its reason in `claim-error`, which clears when you type in the input or take the next action on that row. The browser only checks that the amount is a number; whether it's in range is left to the server, so a claim that's out of date on screen isn't refused by mistake.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1491810000000002,
+        "num_turns": 22,
+        "duration_ms": 210345,
+        "duration_api_ms": 106879,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp57.agent.jsonl",
+  "agent_diff_file": "cp57.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
