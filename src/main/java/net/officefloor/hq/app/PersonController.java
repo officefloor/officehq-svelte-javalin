@@ -128,11 +128,12 @@ public final class PersonController {
     }
 
     /**
-     * SQL true when the claim {@code claim} (its alias) is dated within a hold of its person.
+     * SQL true when the claim {@code claim} (its alias) is held: held on its own, or dated within a hold
+     * of its person.
      */
     static String heldOn(String claim) {
-        return "EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = " + claim + ".person_id AND h.from_date <= "
-                + claim + ".claim_date AND (h.to_date IS NULL OR h.to_date >= " + claim + ".claim_date))";
+        return "(" + claim + ".held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = " + claim + ".person_id AND h.from_date <= "
+                + claim + ".claim_date AND (h.to_date IS NULL OR h.to_date >= " + claim + ".claim_date)))";
     }
 
     /**

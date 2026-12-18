@@ -215,9 +215,9 @@
   const claimsBase = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
 
   const holdsOf = $derived(new Map(people.map((p) => [p.id, p.holds])));
-  // Whether the claim is dated within one of its person's holds.
+  // Whether the claim is held: held on its own, or dated within one of its person's holds.
   function heldOn(c: Claim): boolean {
-    return (holdsOf.get(c.personId) ?? []).some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
+    return !!c.held || (holdsOf.get(c.personId) ?? []).some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
   }
   const retiredFromOf = $derived(new Map(people.map((p) => [p.id, p.retiredFrom])));
   // Whether the claim's person has reached their retirement date (the sheet's today on or after it).

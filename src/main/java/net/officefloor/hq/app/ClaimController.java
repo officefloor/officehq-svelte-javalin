@@ -109,6 +109,9 @@ import java.util.regex.Pattern;
  * <p>Waiving: a steward waives an OPEN or PENDING claim's late charge ({@link #waive}); from then on
  * it bears none, whatever its overdue state.
  *
+ * <p>Holding: an OPEN or PENDING claim can be held and released ({@link #hold}); while held it counts
+ * in no live total, as a held person's claims do, unless bound by a statement (its bound figure stays in).
+ *
  * <p>Deferring: an OPEN claim can be deferred to a date after the sheet's today ({@link #defer}).
  * Until the sheet's today reaches that date it counts in no total, is not overdue, cannot be settled
  * (409) and is left unbound by a statement; from that day on it is an OPEN claim like any other.
@@ -151,22 +154,23 @@ public final class ClaimController {
             long added, // the number it took when it was added (V86): a forward-only rate saved with a greater one does not apply to it
             boolean reviewLate, // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
             boolean waived, // its late charge was waived by a steward: it bears none
-            int photoProofs) { // how many of its proofs are photos (the rest are receipts)
+            int photoProofs, // how many of its proofs are photos (the rest are receipts)
+            boolean held) { // held on its own ({@link #hold}): it counts in no live total unless bound by a statement
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0);
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
-                Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs) {
+                Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs, boolean held) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
-                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs);
+                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs, held);
         }
     }
 
@@ -262,8 +266,9 @@ public final class ClaimController {
         }
         Map<Long, Long> added = new java.util.HashMap<>();
         java.util.Set<Long> waived = new java.util.HashSet<>();
+        java.util.Set<Long> held = new java.util.HashSet<>();
         Map<Long, Integer> photos = new java.util.HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq, waived, proof_photos FROM claim WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq, waived, proof_photos, held FROM claim WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -272,6 +277,9 @@ public final class ClaimController {
                         waived.add(rs.getLong(1));
                     }
                     photos.put(rs.getLong(1), rs.getInt(4));
+                    if (rs.getBoolean(5)) {
+                        held.add(rs.getLong(1));
+                    }
                 }
             }
         }
@@ -311,7 +319,7 @@ public final class ClaimController {
                     comments.getOrDefault(claim.id(), List.of()), batches.get(claim.id()),
                     lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added()),
                     reviewLate.contains(claim.id()) && "REVIEW".equals(claim.status()), waived.contains(claim.id()),
-                    photos.getOrDefault(claim.id(), 0)));
+                    photos.getOrDefault(claim.id(), 0), held.contains(claim.id())));
         }
         return loaded;
     }
@@ -1630,6 +1638,58 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/hold — hold an OPEN or PENDING claim, or release it when held.
+     * While held it leaves every live total as a held person's claims do: it counts in none, unless bound
+     * by a statement (its bound figure stays in). Refused for any other status (409). Writes CLAIM_HELD or
+     * CLAIM_RELEASED naming the claim, and the rollup lines.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Claim toggled = Database.transaction(c -> {
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            Claim current;
+            String person;
+            boolean held;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name, c.held FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new NotFoundResponse("no such claim on this sheet");
+                    }
+                    current = claim(rs);
+                    person = rs.getString(16);
+                    held = rs.getBoolean(17);
+                }
+            }
+            if (!isOpen(current.status())) {
+                throw new ConflictResponse("a " + current.status() + " claim cannot be " + (held ? "released" : "held"));
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET held = ? WHERE id = ? AND sheet_id = ? AND status = ? AND held = ?")) {
+                ps.setBoolean(1, !held);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, current.status());
+                ps.setBoolean(5, held);
+                if (ps.executeUpdate() == 0) {
+                    throw new ConflictResponse("the claim changed meanwhile");
+                }
+            }
+            String line = withNumber(Audit.change(held ? "CLAIM_RELEASED" : "CLAIM_HELD", sheet, user,
+                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number());
+            Claim changed = withLog(c, sheet, current);
+            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
+            return changed;
+        });
+        ctx.json(toggled);
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/waive — a steward waives an OPEN or PENDING claim's late
      * charge: from then on it bears none, whatever its overdue state (it may still be overdue). Refused
      * when the user is no steward (403), the claim is not OPEN or PENDING or is already waived (409), or
@@ -2329,7 +2389,7 @@ public final class ClaimController {
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0);
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

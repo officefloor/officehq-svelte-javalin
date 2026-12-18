@@ -28,6 +28,7 @@
     lines: string[]; // its lines, in the order they were added: "<label> <qty> x <unit>"; its amount is their total
     reviewLate?: boolean; // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
     added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
+    held?: boolean; // held on its own: it counts in no live total, as a held person's claims do, unless bound by a statement
     waived?: boolean; // its late charge was waived by a steward: it bears none, whatever its overdue state
   };
 
@@ -483,6 +484,26 @@
             : e instanceof HttpError && (e.status === 422 || e.status === 400)
             ? 'A claim can only be deferred to a date after today.'
             : 'The claim could not be deferred.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // An OPEN or PENDING claim is held, or released when held; the server refuses any other status.
+  async function toggleHold(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/hold`, {});
+      if (path === base) onsaved(saved);
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 409
+            ? `A ${claim.status} claim cannot be ${claim.held ? 'released' : 'held'}.`
+            : `The claim could not be ${claim.held ? 'released' : 'held'}.`;
     } finally {
       changing.delete(claim.id);
     }
@@ -984,6 +1005,8 @@
       <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
       <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
+      <span data-testid="claim-held">{claim.held ? 'yes' : 'no'}</span>
+      <button type="button" data-testid="claim-hold" onclick={() => toggleHold(claim)}>{claim.held ? 'Release' : 'Hold'}</button>
       <span data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</span>
       <button type="button" data-testid="claim-waive" onclick={() => waive(claim)}>Waive late charge</button>
       <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
