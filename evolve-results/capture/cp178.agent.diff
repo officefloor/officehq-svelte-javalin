@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+new file mode 100644
+index 00000000..2ecc4d09
+--- /dev/null
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -0,0 +1,66 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++  import { session } from '../session.svelte';
++
++  // The steward's dashboard: over the sheet, the count of PENDING claims, of REVIEW claims and of
++  // overdue claims that count, each taken from the same figures the rest of the screen shows. A user
++  // who is not a steward sees the cells empty. The role is read from the server with every load, so
++  // under an as-of date it is the role the user had then (a delegation in force then included).
++  let {
++    sheetId,
++    loaded,
++    statusCounts,
++    overdueCount,
++  }: {
++    sheetId: string;
++    loaded: number; // bumped whenever the sheet is (re-)loaded: the role is re-read
++    statusCounts: Map<string, number>; // claims by status, as the summary counts them
++    overdueCount: number; // the sheet's overdue claims that count, as the rollup counts them
++  } = $props();
++
++  type MyRole = { user: string; role: string };
++  let read = $state<{ sheetId: string; asof: string; user: string; role: string } | null>(null);
++
++  $effect(() => {
++    void loaded;
++    const id = sheetId;
++    const asof = session.asof;
++    const user = session.user;
++    read = null;
++    getJson<MyRole>(`/api/sheets/${encodeURIComponent(id)}/my-role`)
++      .then((r) => {
++        if (id === sheetId) read = { sheetId: id, asof, user, role: r.role };
++      })
++      .catch(() => {
++        // The role could not be read: the cells stay empty.
++      });
++  });
++
++  const steward = $derived(
++    read !== null &&
++      read.sheetId === sheetId &&
++      read.asof === session.asof &&
++      read.user === session.user &&
++      read.role === 'steward',
++  );
++</script>
++
++<section data-testid="dashboard">
++  <h3>Steward's dashboard</h3>
++  <span>Pending: <strong data-testid="dash-pending-count">{steward ? (statusCounts.get('PENDING') ?? 0) : ''}</strong></span>
++  <span>Review: <strong data-testid="dash-review-count">{steward ? (statusCounts.get('REVIEW') ?? 0) : ''}</strong></span>
++  <span>Overdue: <strong data-testid="dash-overdue-count">{steward ? overdueCount : ''}</strong></span>
++</section>
++
++<style>
++  section {
++    display: flex;
++    flex-wrap: wrap;
++    gap: 1rem;
++    align-items: baseline;
++  }
++  h3 {
++    margin: 0;
++    font-size: 1rem;
++  }
++</style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9742227c..9b18d85c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -17,6 +17,7 @@
+   import Summary from './Summary.svelte';
+   import Header from './Header.svelte';
+   import Consolidated from './Consolidated.svelte';
++  import Dashboard from './Dashboard.svelte';
+   import TreeSearch from './TreeSearch.svelte';
+   import { session, viewToday } from '../session.svelte';
+   import { csvValue, downloadCsv } from '../csv';
+@@ -1506,6 +1507,7 @@
+ 
+ <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} />
+ <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
++<Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
+ <TreeSearch {sheetId} {loaded} />
+ 
+ <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b29b1f31..3a112aa4 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -113,6 +113,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
+             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
++            config.routes.get("/api/sheets/{id}/my-role", SettingsController::myRole);
+             config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
+             config.routes.post("/api/sheets/{id}/delegations", DelegationController::add);
+             config.routes.get("/api/sheets/{id}/tags", ClaimController::tags);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 7b75700c..0467a3b0 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -978,6 +978,22 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** The signed-in user's role, as {@link #role} gives it. */
++    record MyRole(String user, String role) {
++    }
++
++    /**
++     * GET /api/sheets/{id}/my-role — the signed-in user's role on the sheet (a delegation in force on the
++     * sheet's today included); under an as-of date, the role they had then, read from the sheet as it stood.
++     */
++    public static void myRole(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        try (Connection c = Database.read(ctx, sheet)) {
++            ctx.json(new MyRole(user, role(c, sheet, user)));
++        }
++    }
++
+     /** A user's role on the sheet in every rule: steward while a delegation to them is in force on the sheet's today, else as assigned. */
+     static String role(Connection c, String sheet, String user) throws SQLException {
+         if (DelegationController.delegator(c, sheet, user) != null) {

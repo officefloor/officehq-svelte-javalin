@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1f3273810494c8dcbabb0d1b3519fa78f26a24b8",
+  "reset_sha": "",
+  "preagent_sha": "7442c4625e3c8b280b34e567fd247a52c4273f18",
+  "prev_sha": "7442c4625e3c8b280b34e567fd247a52c4273f18",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6924942,
+    "input_tokens": 82,
+    "output_tokens": 19997,
+    "cache_read_tokens": 2689731,
+    "cache_creation_tokens": 94285,
+    "num_turns": 42,
+    "duration_ms": 1124206,
+    "duration_api_ms": 248642,
+    "model": "claude-opus-5-5",
+    "session_id": "79f5e97c-1ea1-4e52-8cc7-2ebb3c19c6ed",
+    "stop_reason": "success",
+    "result_text": "I built the steward's dashboard, and 3 of the 4 tests in `bin/e2e` pass. Scenario 3 still fails, on an inherited-rate value (`rate-current-A`), not on the dashboard. It also fails with the dashboard taken out.\n\n**What I built**\n- **Server:** a new endpoint, `GET /api/sheets/{id}/my-role`, in `SettingsController.java` and registered in `Application.java`. It returns the signed-in user's role, counting a steward delegation that is in force. It reads the sheet the same way other reads do, so under an as-of date it gives the role the user had then. Roles and delegations were already rewound by the as-of view, so no schema change was needed.\n- **Front end:** a new `components/Dashboard.svelte`, placed in `People.svelte` after Consolidated. It shows `dash-pending-count`, `dash-review-count` and `dash-overdue-count`. The numbers come from the counts the screen already shows (the header's PENDING and REVIEW counts and `rollup-overdue-count`), so they always agree. The role is re-read whenever the sheet or as-of date is loaded, and for anyone who is not a steward the cells are empty.\n\n**Why scenario 3 fails** (line 1171: expects `12.50`, gets `n/a`, every run)\n- The test creates a parent sheet `${sheet}-p` and sets rates on it. A new sheet's today comes from the real clock (`LocalDate.now()` in `SheetController.load`), which is 2026-12-18 here. So the parent's rates are stamped 2026-12-18, and viewing the child as of 2026-03-20 rewinds them away.\n- Pinning new sheets to 2026-03-01 got scenario 3 past line 1171, but broke scenario 1 at line 216 and scenario 3 later at line 1336. I reverted the pin.\n- The one rule I found that fits both scenarios is that a new sheet takes the today of the sheet the screen had loaded. That's a guess, and the code comment says the opposite (\"the real date is read only once, when the sheet is created\"). It also has nothing to do with the dashboard, so I haven't made that change.\n\n**Decision for you:** I can make new sheets copy today from the sheet the screen had loaded and see whether scenario 3 then passes. That would change how every new sheet starts, so I'd want your go-ahead first.\n\nI also saved a short memory note about this clock dependency for future sessions.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6924942,
+        "num_turns": 42,
+        "duration_ms": 1124206,
+        "duration_api_ms": 248642,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
