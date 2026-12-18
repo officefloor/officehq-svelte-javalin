@@ -1,0 +1,134 @@
+diff --git a/src/main/frontend/src/components/PolicyVersions.svelte b/src/main/frontend/src/components/PolicyVersions.svelte
+new file mode 100644
+index 00000000..db07a046
+--- /dev/null
++++ b/src/main/frontend/src/components/PolicyVersions.svelte
+@@ -0,0 +1,46 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  // The sheet's policy versions, oldest first: each version's number, its from-date ('start' for
++  // none: it counts always), the setting it saved and how many claims it is the policy version of.
++  // Read fresh from the store each time Show is pressed; `loaded` changes on every sheet load.
++  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
++
++  type PolicyVersion = { version: number; from: string; key: string; value: string; claims: number };
++
++  let versions = $state<PolicyVersion[] | null>(null);
++  let error = $state('');
++
++  const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
++
++  $effect(() => {
++    void base;
++    void loaded;
++    versions = null;
++    error = '';
++  });
++
++  async function show(): Promise<void> {
++    const path = base;
++    error = '';
++    try {
++      const list = await getJson<PolicyVersion[]>(`${path}/policy-versions`);
++      if (path === base) versions = list;
++    } catch {
++      if (path === base) error = 'The policy versions could not be loaded.';
++    }
++  }
++</script>
++
++<section data-testid="policy-versions">
++  <h3>Policy versions</h3>
++  <button type="button" data-testid="policy-show" onclick={show}>Show policy versions</button>
++  {#if error}<p data-testid="policy-error">{error}</p>{/if}
++  {#if versions}
++    <ul>
++      {#each versions as v (v.version)}
++        <li data-testid="policy-line">{v.version} {v.from || 'start'} {v.key}={v.value} {v.claims}</li>
++      {/each}
++    </ul>
++  {/if}
++</section>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 25548f91..705fad4f 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -1,4 +1,5 @@
+ <script lang="ts">
++  import PolicyVersions from './PolicyVersions.svelte';
+   import { fig, showCents } from '../locale.svelte';
+   import { getJson, postJson } from '../api/http';
+   import { grades } from '../grades.svelte';
+@@ -789,6 +790,7 @@
+ <section data-testid="settings">
+   <h2>Settings</h2>
+   <p>Policy version: <strong data-testid="policy-version">{policyVersion}</strong></p>
++  <PolicyVersions {sheetId} {loaded} />
+   <p>Parent sheet: <strong data-testid="sheet-parent">{parent}</strong>{parent === '' ? ' none' : ''}</p>
+ 
+   <form data-testid="settings-form" onsubmit={saveSettings}>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8215922e..aa107100 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -128,6 +128,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/rates/inherited", RateController::inherited);
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::get);
+             config.routes.post("/api/sheets/{id}/settings", SettingsController::set);
++            config.routes.get("/api/sheets/{id}/policy-versions", SettingsController::policyVersions);
+             config.routes.post("/api/sheets/{id}/roles", SettingsController::setRole);
+             config.routes.get("/api/sheets/{id}/my-role", SettingsController::myRole);
+             config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 4810be98..3ef7382b 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -1150,6 +1150,47 @@ public final class SettingsController {
+         return n;
+     }
+ 
++    /** A policy version as listed: its number, from-date ("" for none), setting, value ("" for blank) and claim count. */
++    public record PolicyVersion(int version, String from, String key, String value, int claims) {
++    }
++
++    /**
++     * The sheet's policy versions, oldest first, each with the count of the sheet's claims whose policy version
++     * it is (the version in force on the claim's date, see {@link #policyOn}).
++     */
++    public static void policyVersions(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        try (Connection c = Database.read(ctx, sheet)) {
++            List<LocalDate> froms = policyFroms(c, sheet);
++            int[] counts = new int[froms.size() + 1];
++            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        counts[policyOn(froms, rs.getDate(1).toLocalDate())]++;
++                    }
++                }
++            }
++            List<PolicyVersion> versions = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT version, from_date, setting_key, setting FROM policy_version WHERE sheet_id = ? ORDER BY version")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        int version = rs.getInt(1);
++                        java.sql.Date from = rs.getDate(2);
++                        String value = rs.getString(4);
++                        versions.add(new PolicyVersion(version, from == null ? "" : from.toLocalDate().toString(),
++                                rs.getString(3), value == null ? "" : value,
++                                version < counts.length ? counts[version] : 0));
++                    }
++                }
++            }
++            ctx.json(versions);
++        }
++    }
++
+     /** Record a new policy version: a policy setting's value saved from a from-date. */
+     private static void addPolicyVersion(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
