@@ -1,0 +1,227 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 2db5d7ab..db1c833c 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,7 +1,12 @@
++import { session } from '../state/session.svelte';
++
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+-// of a silent `if (res.ok)` that leaves the UI showing stale data.
++// of a silent `if (res.ok)` that leaves the UI showing stale data. Every request carries the
++// signed-in user's name.
+ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+-  const res = await fetch(path, init);
++  const headers = new Headers(init?.headers);
++  if (session.user) headers.set('X-User', session.user);
++  const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     throw new Error(`${init?.method ?? 'GET'} ${path} -> ${res.status}`);
+   }
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+new file mode 100644
+index 00000000..53f5e359
+--- /dev/null
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -0,0 +1,10 @@
++import { postJson } from './http';
++
++export interface Sheet {
++  id: string;
++}
++
++/** Load a sheet by id; an id never used before starts an empty sheet. */
++export function loadSheet(id: string): Promise<Sheet> {
++  return postJson<Sheet>(`/api/sheets/${encodeURIComponent(id)}/load`, {});
++}
+diff --git a/src/main/frontend/src/components/SheetPicker.svelte b/src/main/frontend/src/components/SheetPicker.svelte
+new file mode 100644
+index 00000000..c4a5121c
+--- /dev/null
++++ b/src/main/frontend/src/components/SheetPicker.svelte
+@@ -0,0 +1,37 @@
++<script lang="ts">
++  import { session } from '../state/session.svelte';
++  import { loadSheet } from '../api/sheets';
++
++  let id = $state('');
++  let error = $state('');
++  let loading = $state(false);
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    error = '';
++    const wanted = id.trim();
++    if (!wanted) {
++      error = 'Type a sheet id to load.';
++      return;
++    }
++    loading = true;
++    try {
++      const sheet = await loadSheet(wanted);
++      session.sheet = sheet.id;
++    } catch {
++      error = `Could not load sheet ${wanted}.`;
++    } finally {
++      loading = false;
++    }
++  }
++</script>
++
++<form data-testid="sheet-form" onsubmit={submit}>
++  <label>
++    Sheet
++    <input data-testid="sheet-id-input" bind:value={id} oninput={() => (error = '')} />
++  </label>
++  <button type="submit" data-testid="sheet-load" disabled={loading}>Load</button>
++  {#if error}<p data-testid="sheet-load-error" role="alert">{error}</p>{/if}
++</form>
++<p>Active sheet: <span data-testid="sheet-current-id">{session.sheet}</span></p>
+diff --git a/src/main/frontend/src/components/SignIn.svelte b/src/main/frontend/src/components/SignIn.svelte
+new file mode 100644
+index 00000000..ec054075
+--- /dev/null
++++ b/src/main/frontend/src/components/SignIn.svelte
+@@ -0,0 +1,25 @@
++<script lang="ts">
++  import { signIn } from '../state/session.svelte';
++
++  let name = $state('');
++  let error = $state('');
++
++  function submit(event: SubmitEvent): void {
++    event.preventDefault();
++    if (!name.trim()) {
++      error = 'Type a name to sign in.';
++      return;
++    }
++    error = '';
++    signIn(name);
++  }
++</script>
++
++<form data-testid="signin-form" onsubmit={submit}>
++  <label>
++    Name
++    <input data-testid="signin-name" bind:value={name} oninput={() => (error = '')} />
++  </label>
++  <button type="submit" data-testid="signin-submit">Sign in</button>
++  {#if error}<p data-testid="signin-error" role="alert">{error}</p>{/if}
++</form>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index c17bc8a5..d4ff43cb 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -1 +1,17 @@
+-<p data-testid="home-empty">Nothing here yet.</p>
++<script lang="ts">
++  import { session } from '../state/session.svelte';
++  import SignIn from '../components/SignIn.svelte';
++  import SheetPicker from '../components/SheetPicker.svelte';
++</script>
++
++{#if !session.user}
++  <SignIn />
++{:else}
++  <p>Signed in as <span data-testid="current-user">{session.user}</span></p>
++  <SheetPicker />
++  {#if session.sheet}
++    {#key session.sheet}
++      <p data-testid="home-empty">Nothing here yet.</p>
++    {/key}
++  {/if}
++{/if}
+diff --git a/src/main/frontend/src/state/session.svelte.ts b/src/main/frontend/src/state/session.svelte.ts
+new file mode 100644
+index 00000000..c1a866f0
+--- /dev/null
++++ b/src/main/frontend/src/state/session.svelte.ts
+@@ -0,0 +1,12 @@
++// The signed-in user and the active sheet, shared across the app.
++//
++//   import { session } from './state/session.svelte';
++//   session.user    // '' until someone signs in
++//   session.sheet   // '' until a sheet is loaded
++
++export const session = $state({ user: '', sheet: '' });
++
++export function signIn(name: string): void {
++  session.user = name.trim();
++  session.sheet = '';
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 42cae433..d8efc311 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -34,6 +34,7 @@ public class Application {
+             config.routes.get("/actuator/health", Application::health);
+ 
+             // REST endpoints.
++            config.routes.post("/api/sheets/{id}/load", SheetController::load);
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+new file mode 100644
+index 00000000..d6fd0c7b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -0,0 +1,47 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import io.javalin.http.UnauthorizedResponse;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.SQLException;
++import java.util.Map;
++
++/** Sheets: a sheet is loaded by id; an id never used before starts an empty sheet. */
++public final class SheetController {
++
++    /** The signed-in user's name, sent by the front end with every request. */
++    static final String USER_HEADER = "X-User";
++
++    private SheetController() {
++    }
++
++    /** The signed-in user of a request; refuses a request without one. */
++    static String user(Context ctx) {
++        String user = ctx.header(USER_HEADER);
++        if (user == null || user.isBlank()) {
++            throw new UnauthorizedResponse("sign in first");
++        }
++        return user.trim();
++    }
++
++    /** POST /api/sheets/{id}/load — load (and, the first time, start) the sheet. */
++    public static void load(Context ctx) throws SQLException {
++        String user = user(ctx);
++        String id = ctx.pathParam("id").trim();
++        if (id.isEmpty()) {
++            throw new BadRequestResponse("a sheet id is required");
++        }
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "MERGE INTO sheet (id, created_by) KEY (id) "
++                                + "SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)")) {
++            ps.setString(1, id);
++            ps.setString(2, user);
++            ps.setString(3, id);
++            ps.executeUpdate();
++        }
++        ctx.json(Map.of("id", id));
++    }
++}
+diff --git a/src/main/resources/db/migration/V1__sheet.sql b/src/main/resources/db/migration/V1__sheet.sql
+new file mode 100644
+index 00000000..20aa8248
+--- /dev/null
++++ b/src/main/resources/db/migration/V1__sheet.sql
+@@ -0,0 +1,6 @@
++-- A sheet: everything else in the app is kept per sheet, keyed by its id.
++CREATE TABLE sheet (
++    id VARCHAR(200) PRIMARY KEY,
++    created_by VARCHAR(200) NOT NULL,
++    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
++);

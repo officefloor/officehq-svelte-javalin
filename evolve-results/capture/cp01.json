@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ee5be276ab76cb9fb61edb625f671a3399c5b932",
+  "reset_sha": "",
+  "preagent_sha": "1baf270b9a52a4f85356d3bf64428ebe71707a15",
+  "prev_sha": "1baf270b9a52a4f85356d3bf64428ebe71707a15",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.290733,
+    "input_tokens": 14,
+    "output_tokens": 4639,
+    "cache_read_tokens": 152965,
+    "cache_creation_tokens": 20913,
+    "num_turns": 7,
+    "duration_ms": 72457,
+    "duration_api_ms": 44554,
+    "model": "claude-opus-5-5",
+    "session_id": "7a07158e-908b-4cce-99c6-ecfa0074c426",
+    "stop_reason": "success",
+    "result_text": "Sign-in and sheet loading are in, and `bin/e2e` passes the \"signin and sheet\" test.\n\n- **Sign in:** you type a name (no password) and press sign in, and the name then shows on screen. A blank name is refused with an error message. The name is sent to the server with every request.\n- **Loading a sheet:** you type a sheet id and press load, and the active id then shows on screen. The server keeps a table of sheets and adds an id the first time it's loaded, recording who loaded it first, so a new id starts as an empty sheet. A blank id is refused with an error message.\n- **Main screen:** the sheet form appears only after you've signed in. The existing \"Nothing here yet.\" placeholder now shows once a sheet is loaded.\n- **Not done:** you stay signed in only in that browser tab, so reloading the page means signing in again. The server only checks that a user name was sent, not that it matches anyone.\n\nThe server side is a new database migration (`V1__sheet.sql`), a `SheetController` and a new route in `Application.java`. The front end is a shared session state for the user and active sheet, `SignIn.svelte`, `SheetPicker.svelte` and the updated `Home.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.290733,
+        "num_turns": 7,
+        "duration_ms": 72457,
+        "duration_api_ms": 44554,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
