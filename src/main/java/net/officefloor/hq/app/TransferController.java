@@ -416,6 +416,7 @@ public final class TransferController {
                 "DELETE FROM crew_member WHERE person_id = ?",
                 "DELETE FROM person_alias WHERE person_id = ?",
                 "DELETE FROM period_person_total WHERE person_id = ?",
+                "DELETE FROM period_person_opening WHERE person_id = ?",
                 "DELETE FROM statement WHERE person_id = ?",
                 "DELETE FROM person_hold WHERE person_id = ?",
                 "DELETE FROM person_snapshot WHERE person_id = ?",

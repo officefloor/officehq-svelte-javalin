@@ -7,6 +7,7 @@
     personCarried: Record<string, string>; // a closed period's carried figure fixed for each person then on the sheet, by person id
     soft: boolean; // soft-closed (with closed): its figures are fixed, but its claims can still change
     cap: number | null; // the most OPEN or PENDING claims a person may have in it; null for none
+    personOpening: Record<string, string>; // each person's opening figure pasted for it (part of their carried figure), by person id
   };
 
   /** The period whose dates contain `date`, if any (periods never overlap). */
@@ -24,7 +25,7 @@
 
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
-  import { HttpError, postJson } from '../api/http';
+  import { HttpError, getJson, postJson } from '../api/http';
   import { formatCents } from '../money';
 
   // The sheet's periods, each with its due-total, and the form that adds one. `onadded` hands a
@@ -37,6 +38,7 @@
     onadded,
     onclosed,
     onreopened,
+    onopenings,
   }: {
     sheetId: string;
     periods: Period[];
@@ -45,6 +47,7 @@
     onadded: (period: Period) => void;
     onclosed: (period: Period) => void;
     onreopened: (period: Period) => void;
+    onopenings: (periods: Period[]) => void; // the sheet's periods, re-read after opening balances were pasted
   } = $props();
 
   // The error of the last action taken on a period, by period id.
@@ -190,6 +193,38 @@
     }
   }
 
+  // The opening balances paste box (lines of name,period,amount), and how many lines its last press added.
+  let openingText = $state('');
+  let openingError = $state('');
+  let openingDone = $state<number | null>(null);
+  let openingSaving = $state(false);
+
+  async function importOpenings(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (openingSaving) return;
+    openingError = '';
+    openingDone = null;
+    const sheetPath = `/api/sheets/${encodeURIComponent(sheetId)}`;
+    const path = base;
+    openingSaving = true;
+    try {
+      const result = await postJson<{ imported: number }>(`${sheetPath}/openings/import`, { text: openingText });
+      if (path !== base) return;
+      onopenings(await getJson<Period[]>(path));
+      if (path === base) openingDone = result.imported;
+    } catch (e) {
+      if (path === base)
+        openingError =
+          e instanceof HttpError && e.status === 404
+            ? 'A line names a person or a period not on this sheet: nothing was added.'
+            : e instanceof HttpError && e.status === 400
+              ? 'Each line must be name,period,amount with an amount of two decimals, 0.00 or more: nothing was added.'
+            : 'The opening balances could not be added.';
+    } finally {
+      openingSaving = false;
+    }
+  }
+
   // The form that generates one period per calendar month, and how many its last press made.
   let genFrom = $state('');
   let genTo = $state('');
@@ -281,6 +316,17 @@
   </form>
   <span data-testid="period-generated">{generated ?? ''}</span>
   {#if genError}<p data-testid="period-generate-error">{genError}</p>{/if}
+
+  <form data-testid="opening-import-form" onsubmit={importOpenings}>
+    <label>
+      Opening balances
+      <textarea data-testid="opening-import" placeholder="name,period,amount — one per line" bind:value={openingText}
+        oninput={() => (openingError = '')}></textarea>
+    </label>
+    <button type="submit" data-testid="opening-import-submit" disabled={openingSaving}>Add opening balances</button>
+  </form>
+  <span data-testid="opening-import-done">{openingDone ?? ''}</span>
+  {#if openingError}<p data-testid="opening-error">{openingError}</p>{/if}
 
   <table data-testid="periods-list">
     <thead>

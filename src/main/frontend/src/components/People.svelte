@@ -343,7 +343,8 @@
   }
   // Each person's due-total for each period, in cents, by period id then person id: the figures (their
   // dues as shown now) of their claims whose date falls in it and that counted at its end (none as 0.00);
-  // a closed period's are the ones fixed when it was closed (0.00 for a person added since).
+  // with their opening figure pasted for it added; a closed period's are the ones fixed when it was
+  // closed (0.00 for a person added since).
   const dueByPersonPeriod = $derived.by(() => {
     const by = new Map<number, Map<number, number>>();
     for (const p of periods) {
@@ -364,12 +365,14 @@
   // Each person's carried figure for each period, in cents, by period id then person id: the figures
   // (their dues as shown now) of their claims that count which belong to a period ending before this
   // one starts and were still OPEN or PENDING at the end of this one, by the status log (none as 0.00);
-  // a closed period's are the ones fixed when it was closed (0.00 for a person added since).
+  // with their opening figure pasted for it added; a closed period's are the ones fixed when it was
+  // closed (0.00 for a person added since).
   const carriedByPersonPeriod = $derived.by(() => {
     const by = new Map<number, Map<number, number>>();
     for (const p of periods) {
       const row = new Map<number, number>();
       if (p.closed) for (const person of people) row.set(person.id, cents(p.personCarried?.[person.id] ?? '0.00'));
+      else for (const person of people) row.set(person.id, cents(p.personOpening?.[person.id] ?? '0.00'));
       by.set(p.id, row);
     }
     for (const c of claims) {
@@ -1478,7 +1481,7 @@
 <Pools {sheetId} {loaded} {people} {pot} {crews} bind:pools />
 <Crews {sheetId} {loaded} {people} {dueByPerson} {pools} bind:crews />
 
-<Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
+<Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onopenings={(rows) => (periods = rows)} />
 
 <Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {reviewLateCount} {tagDues} {monthDues} {voidCounts} {classicDueByPeriod} {classicDueTotal} />
 

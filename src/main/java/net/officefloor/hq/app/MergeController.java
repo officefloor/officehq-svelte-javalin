@@ -61,6 +61,7 @@ public final class MergeController {
             movePools(c, sheet, fromId, intoId);
             CrewController.move(c, sheet, fromId, intoId);
             movePeriodTotals(c, fromId, intoId);
+            moveOpenings(c, fromId, intoId);
             PlanController.move(c, fromId, intoId);
             StatementController.move(c, sheet, fromId, sheet, intoId);
             drop(c, fromId);
@@ -231,10 +232,32 @@ public final class MergeController {
         }
     }
 
+    /** The merged person's opening figures are added to the other's. */
+    private static void moveOpenings(Connection c, long fromId, long intoId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period_person_opening t SET amount = t.amount + (SELECT f.amount FROM period_person_opening f "
+                        + "WHERE f.period_id = t.period_id AND f.person_id = ?) WHERE t.person_id = ? AND EXISTS "
+                        + "(SELECT 1 FROM period_person_opening f WHERE f.period_id = t.period_id AND f.person_id = ?)")) {
+            ps.setLong(1, fromId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, fromId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE period_person_opening f SET person_id = ? WHERE f.person_id = ? AND NOT EXISTS "
+                        + "(SELECT 1 FROM period_person_opening t WHERE t.period_id = f.period_id AND t.person_id = ?)")) {
+            ps.setLong(1, intoId);
+            ps.setLong(2, fromId);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+    }
+
     /** Everything else of the merged person is dropped, and then the person. */
     private static void drop(Connection c, long fromId) throws SQLException {
         for (String sql : List.of(
                 "DELETE FROM period_person_total WHERE person_id = ?",
+                "DELETE FROM period_person_opening WHERE person_id = ?",
                 "DELETE FROM statement WHERE person_id = ?",
                 "DELETE FROM person_hold WHERE person_id = ?",
                 "DELETE FROM person_snapshot WHERE person_id = ?",
