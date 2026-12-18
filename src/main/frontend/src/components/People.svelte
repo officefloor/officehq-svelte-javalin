@@ -633,6 +633,40 @@
     return due == null ? 'n/a' : formatCents(due);
   }
 
+  // Snapshot comparison: per person in list order, the due-total of the SNAPSHOT written when the
+  // sheet's today was changed away from the from-date (empty when none), against the one for the
+  // to-date, or their due-total now when the to-date is blank. A later snapshot of a day wins.
+  let snapshotFrom = $state('');
+  let snapshotTo = $state('');
+  let snapshotLines = $state<string[]>([]);
+
+  function snapshotOn(person: Person, day: string): string {
+    const found = (person.snapshots ?? []).filter((s) => s.day === day);
+    return found.length ? found[found.length - 1].dueTotal : '';
+  }
+
+  // The snapshots are re-read from the store: a change of today writes them for every person.
+  async function compareSnapshots(): Promise<void> {
+    const from = snapshotFrom.trim();
+    const to = snapshotTo.trim();
+    const path = base;
+    snapshotLines = [];
+    let stored: Person[];
+    try {
+      stored = await getJson<Person[]>(path);
+    } catch {
+      stored = people;
+    }
+    if (path !== base) return;
+    const byId = new Map(stored.map((p) => [p.id, p]));
+    snapshotLines = people.map((p) => {
+      const fresh = byId.get(p.id) ?? p;
+      const then = from ? snapshotOn(fresh, from) : '';
+      const now = to ? snapshotOn(fresh, to) : showDue(dueByPerson.get(p.id));
+      return `${p.name} ${then} ${now}`.trim();
+    });
+  }
+
   // Downloads every person, retired included, in list order with their grade today, retired-from
   // date and due-total as shown.
   async function exportPeople(): Promise<void> {
@@ -1640,6 +1674,17 @@
 
 <section data-testid="people">
   <h2>People</h2>
+
+  <div data-testid="snapshot-compare-panel">
+    <label>Snapshot from <input type="date" data-testid="snapshot-from" bind:value={snapshotFrom} /></label>
+    <label>to <input type="date" data-testid="snapshot-to" bind:value={snapshotTo} /></label>
+    <button type="button" data-testid="snapshot-compare" onclick={compareSnapshots}>Compare snapshots</button>
+    <ul data-testid="snapshot-lines">
+      {#each snapshotLines as line, i (i)}
+        <li data-testid="snapshot-line">{line}</li>
+      {/each}
+    </ul>
+  </div>
 
   <form data-testid="person-form" onsubmit={submit}>
     <label>
