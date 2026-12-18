@@ -67,6 +67,8 @@ export interface Person {
   /** The person's own terms in business days (they fix a new claim's due-by ahead of their grade's and the
    *  sheet's); null for none. */
   terms: number | null;
+  /** The person's contact (trimmed and lower-cased); null for none. */
+  contact: string | null;
 }
 
 /** Whether the sheet's today has reached the person's retirement date (today on or after it). */
@@ -100,6 +102,8 @@ export interface PersonInput {
   grade: Grade;
   /** The person's own terms in whole days; blank for none. */
   terms: string;
+  /** The person's contact; blank for none. */
+  contact: string;
 }
 
 /** An edit: the grade is recorded from `gradeFrom` (blank: the sheet's today), unless the grade is

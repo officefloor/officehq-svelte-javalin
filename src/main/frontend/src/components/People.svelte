@@ -315,6 +315,8 @@
   let gradeFrom = $state('');
   /** The person's own terms in days; blank for none. */
   let terms = $state('');
+  /** The person's contact; blank for none. */
+  let contact = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -537,6 +539,7 @@
     grade = gradeToday(p);
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
+    contact = p.contact ?? '';
     error = '';
   }
 
@@ -546,6 +549,7 @@
     grade = 'A';
     gradeFrom = '';
     terms = '';
+    contact = '';
     error = '';
   }
 
@@ -574,10 +578,10 @@
     saving = true;
     try {
       if (editingId === null) {
-        const added = await addPerson(sheet, { name: name.trim(), grade, terms: terms.trim() });
+        const added = await addPerson(sheet, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim() });
         people = [...people, added];
       } else {
-        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, terms: terms.trim(), gradeFrom: gradeFrom.trim() });
+        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), gradeFrom: gradeFrom.trim() });
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       reset();
@@ -589,12 +593,15 @@
         name = current.name;
         grade = gradeToday(current);
         terms = current.terms === null ? '' : String(current.terms);
+        contact = current.contact ?? '';
         editingVersion = current.version;
         error = 'Someone else has saved this person since you opened it; these are the values now.';
         return;
       }
       refuse(e instanceof HttpError && e.status === 409
-        ? 'That name is already in use on this sheet.'
+        ? (/contact/i.test(String((e.body as { title?: unknown } | undefined)?.title ?? ''))
+          ? 'That contact is already in use on this sheet.'
+          : 'That name is already in use on this sheet.')
         : editingId === null ? 'Could not add this person.' : 'Could not save this person.');
     } finally {
       saving = false;
@@ -686,6 +693,10 @@
       Terms (days)
       <input data-testid="person-form-terms" bind:value={terms} inputmode="numeric" placeholder="none" />
     </label>
+    <label>
+      Contact
+      <input data-testid="person-form-contact" bind:value={contact} placeholder="none" />
+    </label>
     {#if editingId !== null}
       <label>
         Grade from
@@ -745,6 +756,7 @@
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
           <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
+          <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p, session.today)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
           {#each periods as pd (pd.id)}
