@@ -1,0 +1,268 @@
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index 4f15ed89..746c9803 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -3,12 +3,14 @@ import { cents, correction, counts, dueBy, money, overdue, type Claim } from './
+ import { gradeOn, type Grade, type GradeFrom } from './people';
+ 
+ /** A grade's rate: a percent with two decimals, e.g. "12.50", from a date on (null: from the
+- *  beginning of time). */
++ *  beginning of time), through a to-date (null: no end). */
+ export interface Rate {
+   grade: Grade;
+   pct: string;
+   /** YYYY-MM-DD, or null for a rate that applies from the beginning of time. */
+   from: string | null;
++  /** YYYY-MM-DD, the last date it applies on, or null for no end. */
++  to: string | null;
+ }
+ 
+ /** Every rate on a sheet, by grade then from-date (the one with none first). */
+@@ -29,20 +31,22 @@ export function listRates(sheet: string): Promise<Rates> {
+   return getJson<Rate[]>(base(sheet));
+ }
+ 
+-/** Set a grade's rate from a date (null: from the beginning of time), replacing the one that grade
+- *  and from-date had; answers every rate as it now is. */
+-export function setRate(sheet: string, grade: Grade, pct: string, from: string | null): Promise<Rates> {
+-  return postJson<Rate[]>(base(sheet), { grade, pct, from });
++/** Set a grade's rate from a date (null: from the beginning of time) through a to-date (null: no
++ *  end), replacing the one that grade and from-date had; answers every rate as it now is. */
++export function setRate(sheet: string, grade: Grade, pct: string, from: string | null, to: string | null): Promise<Rates> {
++  return postJson<Rate[]>(base(sheet), { grade, pct, from, to });
+ }
+ 
+ /** The grade's rate percent in force on a date: the one with the latest from-date on or before it,
+- *  a rate with no from-date applying from the beginning of time; undefined when none applies. */
++ *  a rate with no from-date applying from the beginning of time; undefined when none applies, or
++ *  when that rate's to-date is before the date. */
+ export function rateOn(rates: Rates, grade: Grade, date: string): string | undefined {
+   let best: Rate | undefined;
+   for (const r of rates) {
+     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+     if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
+   }
++  if (best?.to != null && best.to < date) return undefined;
+   return best?.pct;
+ }
+ 
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index a16341cf..69ff044b 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -8,6 +8,7 @@
+   let grade = $state<Grade>('A');
+   let pct = $state('');
+   let from = $state('');
++  let to = $state('');
+   let error = $state('');
+   let saving = $state(false);
+ 
+@@ -25,11 +26,21 @@
+       error = 'Type the from-date as YYYY-MM-DD, or leave it blank.';
+       return;
+     }
++    const toDate = to.trim();
++    if (toDate && !DATE.test(toDate)) {
++      error = 'Type the to-date as YYYY-MM-DD, or leave it blank.';
++      return;
++    }
++    if (toDate && fromDate && toDate < fromDate) {
++      error = 'The to-date must not be before the from-date.';
++      return;
++    }
+     saving = true;
+     try {
+-      onchange(await setRate(session.sheet, grade, wanted, fromDate || null));
++      onchange(await setRate(session.sheet, grade, wanted, fromDate || null, toDate || null));
+       pct = '';
+       from = '';
++      to = '';
+     } catch {
+       error = `Could not set the rate for grade ${grade}.`;
+     } finally {
+@@ -47,7 +58,8 @@
+         <ul>
+           {#each rates.filter((r) => r.grade === g) as r (r.from)}
+             <li data-testid="rate-row-{g}-{r.from ?? 'start'}">
+-              <span data-testid="rate-pct">{r.pct}</span>% from {r.from ?? 'the start'}
++              <span data-testid="rate-pct">{r.pct}</span>% from {r.from ?? 'the start'}{#if r.to}
++                through <span data-testid="rate-to">{r.to}</span>{/if}
+             </li>
+           {/each}
+         </ul>
+@@ -70,6 +82,10 @@
+       From (blank: from the start)
+       <input type="date" data-testid="rate-form-from" bind:value={from} />
+     </label>
++    <label>
++      To (blank: no end)
++      <input type="date" data-testid="rate-form-to" bind:value={to} />
++    </label>
+     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
+     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+   </form>
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 28127563..12f75779 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -19,7 +19,9 @@ import java.util.regex.Pattern;
+  * optional from-date. A rate applies to claims dated on or after its from-date until the grade's
+  * next from-date; one with no from-date applies from the beginning of time. Setting a rate for a
+  * grade and from-date that already have one replaces it. A claim's due is its amount times the rate
+- * in force on its date, divided by 100 (n/a when none is); the front end works that out from the
++ * in force on its date, divided by 100 (n/a when none is). A rate may also carry a to-date, through
++ * which it applies: a claim dated after the to-date of the rate that would apply to it has no rate
++ * (n/a); a to-date before the from-date is refused. The front end works that out from the
+  * rates listed here. A claim settled while a rate applied keeps the due it had then (see
+  * ClaimController).
+  */
+@@ -31,12 +33,12 @@ public final class RateController {
+     private RateController() {
+     }
+ 
+-    /** A grade's rate as the front end sees it; the percent has two decimals, from is YYYY-MM-DD or null. */
+-    public record Rate(String grade, String pct, String from) {
++    /** A grade's rate as the front end sees it; the percent has two decimals, from and to are YYYY-MM-DD or null. */
++    public record Rate(String grade, String pct, String from, String to) {
+     }
+ 
+-    /** The request body of a set; a blank or missing from means from the beginning of time. */
+-    public record RateBody(String grade, String pct, String from) {
++    /** The request body of a set; a blank or missing from means from the beginning of time, a blank or missing to no end. */
++    public record RateBody(String grade, String pct, String from, String to) {
+     }
+ 
+     /** GET /api/sheets/{id}/rates — every grade's rate that is set, by grade. */
+@@ -62,7 +64,11 @@ public final class RateController {
+             throw new BadRequestResponse("the rate must be a percent of 0.00 or more, with up to two decimals");
+         }
+         BigDecimal pct = new BigDecimal(raw).setScale(2);
+-        LocalDate from = from(body.from());
++        LocalDate from = date(body.from(), "from");
++        LocalDate to = date(body.to(), "to");
++        if (to != null && from != null && to.isBefore(from)) {
++            throw new BadRequestResponse("the to-date must not be before the from-date");
++        }
+         try (Connection c = Database.dataSource().getConnection()) {
+             SheetController.today(c, sheet); // refuses a sheet that was never loaded
+             c.setAutoCommit(false);
+@@ -81,15 +87,16 @@ public final class RateController {
+                     ps.executeUpdate();
+                 }
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)")) {
++                        "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)")) {
+                     ps.setString(1, sheet);
+                     ps.setString(2, grade);
+                     ps.setBigDecimal(3, pct);
+                     ps.setObject(4, from);
++                    ps.setObject(5, to);
+                     ps.executeUpdate();
+                 }
+                 Audit.record("RATE_SET sheet=" + sheet + " by=" + user + " grade=" + grade
+-                        + " rate=" + pct.toPlainString() + (from == null ? "" : " from=" + from));
++                        + " rate=" + pct.toPlainString() + (from == null ? "" : " from=" + from) + (to == null ? "" : " to=" + to));
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -104,22 +111,24 @@ public final class RateController {
+     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+         List<Rate> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ? "
++                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? "
+                         + "ORDER BY grade, from_date IS NOT NULL, from_date")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     java.sql.Date d = rs.getDate(3);
++                    java.sql.Date t = rs.getDate(4);
+                     out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+-                            d == null ? null : d.toLocalDate().toString()));
++                            d == null ? null : d.toLocalDate().toString(),
++                            t == null ? null : t.toLocalDate().toString()));
+                 }
+             }
+         }
+         return out;
+     }
+ 
+-    /** A from-date as typed: blank for none, else a YYYY-MM-DD date. */
+-    private static LocalDate from(String raw) {
++    /** A from- or to-date as typed: blank for none, else a YYYY-MM-DD date. */
++    private static LocalDate date(String raw, String which) {
+         String text = raw == null ? "" : raw.trim();
+         if (text.isEmpty()) {
+             return null;
+@@ -127,7 +136,7 @@ public final class RateController {
+         try {
+             return LocalDate.parse(text);
+         } catch (DateTimeParseException e) {
+-            throw new BadRequestResponse("the from-date must be a date, YYYY-MM-DD");
++            throw new BadRequestResponse("the " + which + "-date must be a date, YYYY-MM-DD");
+         }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index dc062763..409d5920 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -134,20 +134,23 @@ public final class StatementController {
+         return out;
+     }
+ 
+-    record Rate(BigDecimal pct, LocalDate from) {
++    /** A rate: its percent, from-date (null: the beginning of time) and to-date (null: no end), inclusive. */
++    record Rate(BigDecimal pct, LocalDate from, LocalDate to) {
+     }
+ 
+     /** Every rate on the sheet, by grade. */
+     static Map<String, List<Rate>> ratesByGrade(Connection c, String sheet) throws SQLException {
+         Map<String, List<Rate>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
++                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Date d = rs.getDate(3);
++                    Date t = rs.getDate(4);
+                     out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+-                            .add(new Rate(rs.getBigDecimal(2), d == null ? null : d.toLocalDate()));
++                            .add(new Rate(rs.getBigDecimal(2), d == null ? null : d.toLocalDate(),
++                                    t == null ? null : t.toLocalDate()));
+                 }
+             }
+         }
+@@ -167,7 +170,10 @@ public final class StatementController {
+         return due(claim, ratesFor(byGrade, grades, LocalDate.parse(claim.date())), floor, late);
+     }
+ 
+-    /** The rate percent in force on a date: the latest from-date on or before it (none counts as earliest). */
++    /**
++     * The rate percent in force on a date: the latest from-date on or before it (none counts as earliest);
++     * none when that rate's to-date is before the date.
++     */
+     static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+         Rate best = null;
+         for (Rate r : rates) {
+@@ -178,7 +184,7 @@ public final class StatementController {
+                 best = r;
+             }
+         }
+-        return best == null ? null : best.pct();
++        return best == null || (best.to() != null && best.to().isBefore(date)) ? null : best.pct();
+     }
+ 
+     /**
+diff --git a/src/main/resources/db/migration/V32__rate_to_date.sql b/src/main/resources/db/migration/V32__rate_to_date.sql
+new file mode 100644
+index 00000000..9154ab67
+--- /dev/null
++++ b/src/main/resources/db/migration/V32__rate_to_date.sql
+@@ -0,0 +1,4 @@
++-- A rate may carry a to-date: it applies through it (inclusive). A claim dated after the to-date of
++-- the rate that would apply to it (the latest from-date on or before its date) has no rate (n/a).
++-- Null: no end. RateController refuses a to-date before the from-date.
++ALTER TABLE rate ADD COLUMN to_date DATE;
