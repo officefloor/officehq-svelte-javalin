@@ -2,6 +2,9 @@ package net.officefloor.hq.app;
 
 import io.javalin.Javalin;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HandlerType;
+import java.sql.Connection;
 import io.javalin.http.staticfiles.Location;
 import java.io.InputStream;
 import java.util.Map;
@@ -32,6 +35,11 @@ public class Application {
 
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
+
+            // A viewer may change nothing: every change on a sheet is refused (403) before it runs,
+            // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
+            // each selected claim by its own rules (a viewer's role is allowed no action).
+            config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
 
             // REST endpoints. Every change is wrapped with Rollup.tracked, so its rollup lines
             // follow it in the audit.
@@ -72,6 +80,26 @@ public class Application {
 
     private static void health(Context ctx) {
         ctx.json(Map.of("status", "UP"));
+    }
+
+    private static void refuseViewer(Context ctx) throws java.sql.SQLException {
+        if (ctx.method() != HandlerType.POST) {
+            return;
+        }
+        String path = ctx.path();
+        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
+            return;
+        }
+        String user = ctx.header(SheetController.USER_HEADER);
+        if (user == null || user.isBlank()) {
+            return; // the handler refuses a request that is not signed in
+        }
+        String sheet = SheetController.sheetId(ctx);
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (SettingsController.isViewer(c, sheet, user.trim())) {
+                throw new ForbiddenResponse("a viewer may change nothing on this sheet");
+            }
+        }
     }
 
     private static void spa(Context ctx) {

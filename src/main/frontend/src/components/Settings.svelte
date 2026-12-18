@@ -211,7 +211,7 @@
       return;
     }
     if (!(ROLES as string[]).includes(role)) {
-      roleError = 'The role must be clerk or steward.';
+      roleError = 'The role must be clerk, steward or viewer.';
       return;
     }
     savingRole = true;

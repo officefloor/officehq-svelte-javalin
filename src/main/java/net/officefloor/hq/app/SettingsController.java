@@ -46,7 +46,11 @@ public final class SettingsController {
 
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
+    static final String VIEWER = "viewer";
+    /** The roles a permission may name. */
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+    /** The roles a user name may be given; a viewer sees everything and may change nothing. */
+    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
     /** The actions of the permission matrix, in the order they are audited. */
     static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The standing rule: the roles that may take an action whose permission is blank. */
@@ -113,8 +117,8 @@ public final class SettingsController {
         if (name.isEmpty() || name.chars().anyMatch(Character::isWhitespace)) {
             throw new BadRequestResponse("the user must be a name without spaces");
         }
-        if (!ROLES.contains(role)) {
-            throw new BadRequestResponse("the role must be clerk or steward");
+        if (!ASSIGNABLE.contains(role)) {
+            throw new BadRequestResponse("the role must be clerk, steward or viewer");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses a sheet that was never loaded
@@ -504,7 +508,12 @@ public final class SettingsController {
         }
     }
 
-    /** A user name's role on the sheet: clerk unless it was made a steward. */
+    /** Whether a user name is a viewer on the sheet: it may change nothing. */
+    static boolean isViewer(Connection c, String sheet, String user) throws SQLException {
+        return VIEWER.equals(roleOf(c, sheet, user));
+    }
+
+    /** A user name's role on the sheet: clerk unless it was made a steward or a viewer. */
     static String roleOf(Connection c, String sheet, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {

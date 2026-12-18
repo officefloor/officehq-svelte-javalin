@@ -3,9 +3,10 @@ import type { Grade } from './people';
 import type { DatedValue } from './rates';
 
 /** A role a user name can have on a sheet; any name without one is a clerk. */
-export type Role = 'clerk' | 'steward';
+export type Role = 'clerk' | 'steward' | 'viewer';
 
-export const ROLES: Role[] = ['clerk', 'steward'];
+/** A viewer sees every screen and figure and may change nothing. */
+export const ROLES: Role[] = ['clerk', 'steward', 'viewer'];
 
 /** The actions of the permission matrix. */
 export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
