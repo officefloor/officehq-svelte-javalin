@@ -1,0 +1,71 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 2d916b01..f09a99c9 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -4,7 +4,7 @@
+ 
+   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW'; // REVIEW: opened above the review threshold, awaiting a steward's review; counted nowhere // DELETED: a deleted draft, counted nowhere
+   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+-    number: string | null; // given when opened ("7", or "P2-1"/"X-1" while period numbering is on); none for a draft
++    number: string | null; // given when settled or approved ("FY2026-1", or "P2-1"/"X-1" while period numbering is on); none before
+     due: string | null; // the due frozen when it was settled; null when none was frozen (it stays live)
+     openedBy: string | null; // the user who opened it; none for a draft; a voided claim keeps it
+     stated: boolean; // bound to a figure by its person's last statement
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 8a76a592..2d209ba3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -38,10 +38,10 @@ import java.util.regex.Pattern;
+  * <p>Only a DRAFT claim can be edited; editing any other is refused (409) and writes nothing. To
+  * change an open claim, void it and add a new one.
+  *
+- * <p>Opening a claim gives it the sheet's next number in its fiscal year ({@code FY2026-1}, {@code FY2026-2}, ...;
++ * <p>Settling or approving a claim gives it the sheet's next number in its fiscal year ({@code FY2026-1}, {@code FY2026-2}, ...;
+  * no gaps, never reused; numbers given before as 1, 2, ... stay), or, while
+  * period numbering is on, the next in its period ({@code P1-1}, ...; {@code X-1}, ... for a claim in
+- * no period; see {@link #nextNumber}); a draft has none and a voided claim keeps the one it had. Audit lines about a numbered claim end with {@code number=<n>}.
++ * no period; see {@link #nextNumber}); an OPEN, PENDING or REVIEW claim has none (claims numbered before keep theirs) and a voided claim keeps the one it had. Audit lines about a numbered claim end with {@code number=<n>}.
+  *
+  * <p>Settling a claim freezes its due: its amount at the rate of the grade its person had on the
+  * claim's date, in force on that date (the rate whose from-date is the latest on or before it) at that moment,
+@@ -1307,9 +1307,8 @@ public final class ClaimController {
+                     toReview = liveDue != null && liveDue.compareTo(threshold) > 0;
+                 }
+             }
+-            // Opening takes the sheet's next number; voiding and settling keep it (never reused).
+-            String number = toReview ? null
+-                    : t == Transition.OPEN || t == Transition.REVIEW ? nextNumber(c, sheet, LocalDate.parse(current.dueBy())) : current.number();
++            // A claim is numbered when it is settled or approved (below); a void keeps the number it had (never reused).
++            String number = current.number();
+             String openedBy = t == Transition.OPEN ? user : current.openedBy(); // voiding keeps who opened it
+             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
+             // A claim bound by a statement freezes the figure it was bound to, the one it shows.
+@@ -1361,6 +1360,10 @@ public final class ClaimController {
+                     frozen = null;
+                 }
+             }
++            // Settling or approving gives an unnumbered claim the next number in its sequence.
++            if ("SETTLED".equals(to) && number == null) {
++                number = nextNumber(c, sheet, LocalDate.parse(current.dueBy()));
++            }
+             try (PreparedStatement ps = c.prepareStatement(
+                     "UPDATE claim SET status = ?, number = ?, settled_due = ?, opened_by = ? WHERE id = ? AND sheet_id = ? AND status = ?")) {
+                 ps.setString(1, to);
+@@ -2168,7 +2171,7 @@ public final class ClaimController {
+             LocalDate createdOn = SheetController.today(c, sheet);
+             LocalDate dueBy = HolidayController.dueBy(c, sheet, date,
+                     SettingsController.termsOn(c, sheet, current.personId(), createdOn));
+-            String number = nextNumber(c, sheet, dueBy);
++            String number = null; // numbered when it is settled
+             long newId;
+             try (PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, opened_by, split_from, late_entry, tags, created_on) "
+@@ -2203,7 +2206,7 @@ public final class ClaimController {
+             List<String> lines = new ArrayList<>();
+             lines.add(withNumber(Audit.change("CLAIM_SPLIT", sheet, user,
+                     "person=" + person, "amount=" + rest.toPlainString(), "date=" + current.date()), current.number())
+-                    + " into=" + number);
++                    + " into=" + (number == null ? "" : number));
+             lines.add(withNumber(Audit.change("CLAIM_OPENED", sheet, user,
+                     "person=" + person, "amount=" + part.toPlainString(), "date=" + current.date()), number));
+             return new SplitChange(new SplitResult(original, created), lines);
