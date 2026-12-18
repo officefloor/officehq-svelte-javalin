@@ -134,20 +134,23 @@ public final class StatementController {
         return out;
     }
 
-    record Rate(BigDecimal pct, LocalDate from) {
+    /** A rate: its percent, from-date (null: the beginning of time) and to-date (null: no end), inclusive. */
+    record Rate(BigDecimal pct, LocalDate from, LocalDate to) {
     }
 
     /** Every rate on the sheet, by grade. */
     static Map<String, List<Rate>> ratesByGrade(Connection c, String sheet) throws SQLException {
         Map<String, List<Rate>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
+                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date d = rs.getDate(3);
+                    Date t = rs.getDate(4);
                     out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
-                            .add(new Rate(rs.getBigDecimal(2), d == null ? null : d.toLocalDate()));
+                            .add(new Rate(rs.getBigDecimal(2), d == null ? null : d.toLocalDate(),
+                                    t == null ? null : t.toLocalDate()));
                 }
             }
         }
@@ -167,7 +170,10 @@ public final class StatementController {
         return due(claim, ratesFor(byGrade, grades, LocalDate.parse(claim.date())), floor, late);
     }
 
-    /** The rate percent in force on a date: the latest from-date on or before it (none counts as earliest). */
+    /**
+     * The rate percent in force on a date: the latest from-date on or before it (none counts as earliest);
+     * none when that rate's to-date is before the date.
+     */
     static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
         Rate best = null;
         for (Rate r : rates) {
@@ -178,7 +184,7 @@ public final class StatementController {
                 best = r;
             }
         }
-        return best == null ? null : best.pct();
+        return best == null || (best.to() != null && best.to().isBefore(date)) ? null : best.pct();
     }
 
     /**

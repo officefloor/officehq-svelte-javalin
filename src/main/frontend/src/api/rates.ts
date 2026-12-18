@@ -3,12 +3,14 @@ import { cents, correction, counts, dueBy, money, overdue, type Claim } from './
 import { gradeOn, type Grade, type GradeFrom } from './people';
 
 /** A grade's rate: a percent with two decimals, e.g. "12.50", from a date on (null: from the
- *  beginning of time). */
+ *  beginning of time), through a to-date (null: no end). */
 export interface Rate {
   grade: Grade;
   pct: string;
   /** YYYY-MM-DD, or null for a rate that applies from the beginning of time. */
   from: string | null;
+  /** YYYY-MM-DD, the last date it applies on, or null for no end. */
+  to: string | null;
 }
 
 /** Every rate on a sheet, by grade then from-date (the one with none first). */
@@ -29,20 +31,22 @@ export function listRates(sheet: string): Promise<Rates> {
   return getJson<Rate[]>(base(sheet));
 }
 
-/** Set a grade's rate from a date (null: from the beginning of time), replacing the one that grade
- *  and from-date had; answers every rate as it now is. */
-export function setRate(sheet: string, grade: Grade, pct: string, from: string | null): Promise<Rates> {
-  return postJson<Rate[]>(base(sheet), { grade, pct, from });
+/** Set a grade's rate from a date (null: from the beginning of time) through a to-date (null: no
+ *  end), replacing the one that grade and from-date had; answers every rate as it now is. */
+export function setRate(sheet: string, grade: Grade, pct: string, from: string | null, to: string | null): Promise<Rates> {
+  return postJson<Rate[]>(base(sheet), { grade, pct, from, to });
 }
 
 /** The grade's rate percent in force on a date: the one with the latest from-date on or before it,
- *  a rate with no from-date applying from the beginning of time; undefined when none applies. */
+ *  a rate with no from-date applying from the beginning of time; undefined when none applies, or
+ *  when that rate's to-date is before the date. */
 export function rateOn(rates: Rates, grade: Grade, date: string): string | undefined {
   let best: Rate | undefined;
   for (const r of rates) {
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
     if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
   }
+  if (best?.to != null && best.to < date) return undefined;
   return best?.pct;
 }
 

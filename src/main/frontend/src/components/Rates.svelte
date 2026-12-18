@@ -8,6 +8,7 @@
   let grade = $state<Grade>('A');
   let pct = $state('');
   let from = $state('');
+  let to = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -25,11 +26,21 @@
       error = 'Type the from-date as YYYY-MM-DD, or leave it blank.';
       return;
     }
+    const toDate = to.trim();
+    if (toDate && !DATE.test(toDate)) {
+      error = 'Type the to-date as YYYY-MM-DD, or leave it blank.';
+      return;
+    }
+    if (toDate && fromDate && toDate < fromDate) {
+      error = 'The to-date must not be before the from-date.';
+      return;
+    }
     saving = true;
     try {
-      onchange(await setRate(session.sheet, grade, wanted, fromDate || null));
+      onchange(await setRate(session.sheet, grade, wanted, fromDate || null, toDate || null));
       pct = '';
       from = '';
+      to = '';
     } catch {
       error = `Could not set the rate for grade ${grade}.`;
     } finally {
@@ -47,7 +58,8 @@
         <ul>
           {#each rates.filter((r) => r.grade === g) as r (r.from)}
             <li data-testid="rate-row-{g}-{r.from ?? 'start'}">
-              <span data-testid="rate-pct">{r.pct}</span>% from {r.from ?? 'the start'}
+              <span data-testid="rate-pct">{r.pct}</span>% from {r.from ?? 'the start'}{#if r.to}
+                through <span data-testid="rate-to">{r.to}</span>{/if}
             </li>
           {/each}
         </ul>
@@ -69,6 +81,10 @@
     <label>
       From (blank: from the start)
       <input type="date" data-testid="rate-form-from" bind:value={from} />
+    </label>
+    <label>
+      To (blank: no end)
+      <input type="date" data-testid="rate-form-to" bind:value={to} />
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
