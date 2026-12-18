@@ -1,0 +1,64 @@
+{
+  "checkpoint": 199,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp199_approvers",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c0e5af2ee65229d128caa5ec39ecfb0c8fb00216",
+  "reset_sha": "",
+  "preagent_sha": "34c2120b398b40127b37f951aee17d331fa2655b",
+  "prev_sha": "34c2120b398b40127b37f951aee17d331fa2655b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6414058000000001,
+    "input_tokens": 34,
+    "output_tokens": 6901,
+    "cache_read_tokens": 657609,
+    "cache_creation_tokens": 46466,
+    "num_turns": 18,
+    "duration_ms": 336363,
+    "duration_api_ms": 77579,
+    "model": "claude-opus-5-5",
+    "session_id": "116d9bb7-2888-4702-a538-6e0f95afec3f",
+    "stop_reason": "success",
+    "result_text": "Each person now has an approver. That user can approve or reject the person's PENDING claims the way a steward can, but still can't approve a claim they opened or last edited. All 4 tests in `bin/e2e` pass.\n\n- **Stored data:** a new migration, `V108__person_approver.sql`, adds a nullable `approver` column to `person`. It drops and re-creates the person undo trigger around the change, like the earlier person migrations do.\n- **Server:**\n  - Persons now carry `approver`.\n  - The new endpoint is `POST /api/sheets/{id}/people/{personId}/approver {user}`, registered in `Application`. It writes `APPROVER_SET sheet=\u2026 by=\u2026 name=<person> user=<user>` to the audit file.\n  - In `ClaimController`, the \"only a steward can approve or reject\" check now also lets the person's approver through. The opener and last-editor checks run separately, so they still refuse those users.\n- **Front end:** in `People.svelte`, each person row shows the approver (`person-approver`) and has an entry (`person-approver-input`) with a \"Set approver\" button (`person-approver-save`). A refusal shows the row's `person-error`. I also added a \"Flag\" header, because the existing flag cell had no header and the columns would otherwise sit under the wrong headings.\n\nThree decisions the request left open, which you may want to change:\n- **Anyone may set the approver, not only stewards.** Viewers are still blocked by the sheet's general rules. The tests only have a regular user setting it, so I didn't add a steward-only check.\n- **A blank name is refused**, so there is no way to remove an approver once one is set.\n- **The approver is a single user per person.** Setting a new one replaces the old.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6414058000000001,
+        "num_turns": 18,
+        "duration_ms": 336363,
+        "duration_api_ms": 77579,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp199.agent.jsonl",
+  "agent_diff_file": "cp199.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
