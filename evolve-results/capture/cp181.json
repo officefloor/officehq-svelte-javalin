@@ -1,0 +1,64 @@
+{
+  "checkpoint": 181,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp181_sheet-notes",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2b9f7d2292be79f5585d0ec9d719856a9cc01d72",
+  "reset_sha": "",
+  "preagent_sha": "5cdb170e0a8139d56422a5f1268b3d2322a20b98",
+  "prev_sha": "5cdb170e0a8139d56422a5f1268b3d2322a20b98",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6625719999999999,
+    "input_tokens": 36,
+    "output_tokens": 7531,
+    "cache_read_tokens": 667680,
+    "cache_creation_tokens": 47284,
+    "num_turns": 19,
+    "duration_ms": 355011,
+    "duration_api_ms": 79943,
+    "model": "claude-opus-5-5",
+    "session_id": "e20bd0dc-18d7-4f92-aae6-38b52f984fc6",
+    "stop_reason": "success",
+    "result_text": "Sheet notes are working, and all 4 acceptance tests pass on the first `bin/e2e` run.\n\n**What it does:**\n- **Adding a note:** the sheet now has a note field and an add button. Each added note writes a `NOTE_ADDED sheet=<id> by=<user> text=<text>` line to the audit file.\n- **Blank notes:** a blank note is turned away on screen with an error beside the entry, and nothing is stored or audited. The server refuses it as well.\n- **Refused cases:** a viewer, an archived sheet, or an as-of view can't add notes. The app's existing checks handle this, the same way they guard every other change.\n- **Delegation:** when someone adds a note while covering for a steward, the existing audit code adds `for=<steward>` to the end of the line automatically.\n- **The list:** notes show newest first as `<sheet's today when added> <user>: <text>`.\n- **As-of dates:** under an as-of date, only notes added while the sheet's today was on or before that date appear. This uses the app's existing undo log, so there's no separate filtering logic.\n\n**Changes:**\n- `src/main/resources/db/migration/V102__sheet_note.sql`: a new `sheet_note` table that stores the text, who added it, and the sheet's today at the time, plus the undo trigger that makes as-of dates work.\n- `src/main/java/net/officefloor/hq/app/NoteController.java`: endpoints to list (`GET`) and add (`POST`) notes at `/api/sheets/{id}/notes`, registered in `Application.java`.\n- `src/main/frontend/src/components/Notes.svelte`: the note form and list, placed in `People.svelte` next to the void reasons section. It uses the test IDs the test expects: `note-text`, `note-add`, `note-error` and `note-line`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6625719999999999,
+        "num_turns": 19,
+        "duration_ms": 355011,
+        "duration_api_ms": 79943,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp181.agent.jsonl",
+  "agent_diff_file": "cp181.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
