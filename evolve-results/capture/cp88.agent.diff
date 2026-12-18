@@ -1,0 +1,50 @@
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index d5d128eb..0c8ab8f4 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -114,8 +114,8 @@ export function rounding(c: Claim, late: Late): Rounding {
+ }
+ 
+ /** A claim's late charge in cents on its figure: for each full 30 days it is overdue, the late
+- *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure, each
+- *  rounded by the policy date (see rounding), added up; 0 when it is not overdue or is a correction. */
++ *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure plus
++ *  the charges of the boundaries before it (it compounds), each rounded by the policy date (see rounding), added up; 0 when it is not overdue or is a correction. */
+ export function lateCents(c: Claim, figureCents: number, late: Late): number {
+   if (correction(c) || !overdue(c, late.today)) return 0;
+   const due = Date.parse(`${lateFrom(c)}T00:00:00Z`);
+@@ -125,7 +125,7 @@ export function lateCents(c: Claim, figureCents: number, late: Late): number {
+   let total = 0;
+   for (let k = 1; k <= periods; k++) {
+     const boundary = new Date(due + k * 30 * 86_400_000).toISOString().slice(0, 10);
+-    total += dueCents(figureCents, valueOn(late.pct, boundary, START_LATE_PCT), mode) ?? 0;
++    total += dueCents(figureCents + total, valueOn(late.pct, boundary, START_LATE_PCT), mode) ?? 0;
+   }
+   return total;
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index e5b10a48..9462a56d 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -382,9 +382,9 @@ public final class StatementController {
+ 
+     /**
+      * A claim's late charge on a figure: for each full 30 days the claim is overdue, the late percent
+-     * in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded
+-     * to the cent by the policy date (see {@link #rounding}), added up; a boundary whose percent is
+-     * 0.00 adds nothing. Zero when it is not overdue, has no figure or is a correction.
++     * in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure plus the
++     * charges of the boundaries before it (it compounds), each rounded to the cent by the policy date
++     * (see {@link #rounding}), added up; a boundary whose percent is 0.00 adds nothing. Zero when it is not overdue, has no figure or is a correction.
+      */
+     static BigDecimal lateCharge(ClaimController.Claim claim, BigDecimal figure, Late late) {
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+@@ -396,7 +396,7 @@ public final class StatementController {
+         java.math.RoundingMode mode = rounding(claim, late);
+         for (long k = 1; k <= periods; k++) {
+             BigDecimal pct = late.pct().on(dueBy.plusDays(30 * k));
+-            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
++            total = total.add(figure.add(total).multiply(pct).divide(BigDecimal.valueOf(100), 2, mode));
+         }
+         return total;
+     }
