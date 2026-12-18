@@ -29,15 +29,21 @@ export interface Claim {
   correctsDate: string | null;
 }
 
-/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
+ *  above the clerk limit makes it PENDING instead; a steward approves it (SETTLED) or rejects it (OPEN). */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A status change a claim's buttons ask for. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 
-/** Whether a claim counts toward claimed and due totals: only OPEN and SETTLED claims do. */
+/** Whether a claim is open: OPEN, or PENDING a steward's approval. */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Whether a claim counts toward claimed and due totals: only open (OPEN, PENDING) and SETTLED claims do. */
 export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+  return isOpen(c) || c.status === 'SETTLED';
 }
 
 /** A claim as typed: a blank date takes the sheet's today. */
@@ -61,9 +67,10 @@ export function updateClaim(sheet: string, id: number, input: ClaimInput): Promi
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}`, input);
 }
 
-/** Open, settle or void a claim; the server refuses a change its status does not allow. */
-export function changeClaimStatus(sheet: string, id: number, action: ClaimAction): Promise<Claim> {
-  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, {});
+/** Open, settle, void, approve or reject (with a reason) a claim; the server refuses a change its
+ *  status does not allow. */
+export function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -98,12 +105,12 @@ export function dueBy(c: Claim, termsDays: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Whether a claim is overdue: it is OPEN and its due-by is before the sheet's today. */
+/** Whether a claim is overdue: it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
 export function overdue(c: Claim, termsDays: number, today: string): boolean {
-  return c.status === 'OPEN' && dueBy(c, termsDays) < today;
+  return isOpen(c) && dueBy(c, termsDays) < today;
 }
 
-/** The sum of the amounts of the claims that count (OPEN and SETTLED), in cents. */
+/** The sum of the amounts of the claims that count (OPEN, PENDING and SETTLED), in cents. */
 export function claimedCents(claims: Claim[]): number {
   return claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
 }

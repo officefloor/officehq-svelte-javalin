@@ -363,10 +363,11 @@ public final class PersonController {
         return best == null ? null : best.grade();
     }
 
-    /** Whether a claim of a person counts in the live totals: OPEN and SETTLED claims do, but a held
-     *  person's OPEN claims do not. */
+    /** Whether a claim of a person counts in the live totals: OPEN, PENDING and SETTLED claims do, but a
+     *  held person's OPEN and PENDING claims do not. */
     static boolean countsLive(ClaimController.Claim claim, boolean held) {
-        return claim.status().equals("SETTLED") || (!held && claim.status().equals("OPEN"));
+        return claim.status().equals("SETTLED")
+                || (!held && (claim.status().equals("OPEN") || claim.status().equals("PENDING")));
     }
 
     /** The date a person is retired from, or null when they are not retired. */

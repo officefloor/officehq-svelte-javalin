@@ -182,14 +182,14 @@ public final class StatementController {
     }
 
     /**
-     * The figure a claim has now: its settled due, else its bound figure, else its live due, at least
+     * The figure a claim has now: its settled due, else (unless PENDING) its bound figure, else its live due, at least
      * the sheet's floor (null: n/a). A live due rounds by the sheet's policy date (see {@link #rounding}).
      */
     static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates, BigDecimal floor, Late late) {
         if (claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
-        if (claim.stated()) {
+        if (claim.stated() && !claim.status().equals("PENDING")) { // a pending claim's figure is live
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         return ClaimController.liveDue(new BigDecimal(claim.amount()), rateOn(rates, LocalDate.parse(claim.date())), floor,
@@ -221,9 +221,9 @@ public final class StatementController {
                 : java.math.RoundingMode.HALF_EVEN;
     }
 
-    /** Whether a claim is overdue: it is OPEN and its due-by (its date plus the terms) is before today. */
+    /** Whether a claim is overdue: it is OPEN or PENDING and its due-by (its date plus the terms) is before today. */
     static boolean overdue(ClaimController.Claim claim, Late late) {
-        return claim.status().equals("OPEN")
+        return (claim.status().equals("OPEN") || claim.status().equals("PENDING"))
                 && LocalDate.parse(claim.date()).plusDays(late.terms()).isBefore(late.today());
     }
 

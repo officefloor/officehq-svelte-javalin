@@ -42,13 +42,13 @@ export interface Person {
   /** The date the person is retired from (YYYY-MM-DD); null when not retired. Any date set counts
    *  as retired at once. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: while held, their OPEN claims count in no live total. */
+  /** Whether the person is on hold: while held, their OPEN and PENDING claims count in no live total. */
   held: boolean;
   /** The ids of the people on the sheet the person has named as their patrons. */
   patrons: number[];
 }
 
-/** The person's claims that count in the live totals: OPEN and SETTLED ones, but only the SETTLED
+/** The person's claims that count in the live totals: OPEN, PENDING and SETTLED ones, but only the SETTLED
  *  ones while the person is on hold. */
 export function liveClaims(p: Person): Claim[] {
   return p.held ? p.claims.filter((c) => c.status === 'SETTLED') : p.claims;

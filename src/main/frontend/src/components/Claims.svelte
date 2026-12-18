@@ -38,14 +38,28 @@
   /** The claim whose last status change was refused, and why. */
   let actionError = $state<{ id: number; message: string } | null>(null);
 
-  const DONE: Record<ClaimAction, string> = { open: 'opened', settle: 'settled', void: 'voided' };
+  const DONE: Record<ClaimAction, string> = {
+    open: 'opened', settle: 'settled', void: 'voided', approve: 'approved', reject: 'rejected',
+  };
+
+  /** The reason typed for rejecting each pending claim, by claim id. */
+  let rejectReasons = $state<Record<number, string>>({});
 
   // The server decides whether the claim's status allows the change (a SETTLED or VOID claim cannot
   // change), so a screen showing a stale status never refuses a change another user made allowed.
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     actionError = null;
+    let reason: string | undefined;
+    if (action === 'reject') {
+      reason = (rejectReasons[c.id] ?? '').trim();
+      if (!reason) {
+        actionError = { id: c.id, message: 'Type a reason to reject this claim.' };
+        return;
+      }
+    }
     try {
-      const saved = await changeClaimStatus(session.sheet, c.id, action);
+      const saved = await changeClaimStatus(session.sheet, c.id, action, reason);
+      if (action === 'reject') delete rejectReasons[c.id];
       onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
     } catch (e) {
       actionError = {
@@ -54,8 +68,10 @@
           ? `This claim is dated in a closed period, so it cannot be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409
           ? `This claim's status does not allow it to be ${DONE[action]}.`
-          : e instanceof HttpError && e.status === 422 && action === 'settle'
-          ? `This claim's due is above the clerk limit, so only a steward can settle it.`
+          : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
+          ? (c.openedBy === session.user && action === 'approve'
+            ? `You opened this claim, so another steward must approve it.`
+            : `Only a steward can ${action} a pending claim.`)
           : e instanceof HttpError && e.status === 403
             ? `You opened this claim, so someone else must settle it.`
             : `Could not change this claim's status.`,
@@ -177,6 +193,10 @@
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
+        <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
+        <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason to reject"
+          bind:value={() => rejectReasons[c.id] ?? '', (v) => { rejectReasons[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
         {#if editingId === c.id}
           <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
         {:else}

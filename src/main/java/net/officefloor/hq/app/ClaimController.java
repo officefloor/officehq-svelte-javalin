@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 /**
  * Claims a person has: an amount (up to two decimals; below zero only for a correction, which names
  * by number a SETTLED claim of the same person that it corrects), a date (the sheet's today when
- * left blank), a note (may be empty) and a status (DRAFT, OPEN, SETTLED or VOID). Listed under their person newest first.
+ * left blank), a note (may be empty) and a status (DRAFT, OPEN, PENDING, SETTLED or VOID). Listed under their person newest first.
  */
 public final class ClaimController {
 
@@ -234,13 +234,22 @@ public final class ClaimController {
     private static final Map<String, Transition> TRANSITIONS = Map.of(
             "open", new Transition(List.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
-            "void", new Transition(List.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
+            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING"), "VOID", "CLAIM_VOIDED"),
+            "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
+            "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"));
+
+    /** The request body of a status change: a reject's reason (ignored by any other change). */
+    public record ActionBody(String reason) {
+    }
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle or void a claim. A change its
      * current status does not allow is refused (409) and writes nothing. Opening records the user who
-     * opened the claim; that user may not settle it (refused with 403, writing nothing). A clerk may
-     * not settle a claim whose due is above the sheet's clerk limit (refused with 422, writing nothing).
+     * opened the claim; that user may not settle it (refused with 403, writing nothing). A clerk's
+     * settle of a claim whose due is above the sheet's clerk limit makes it PENDING instead. Only a
+     * steward may approve (to SETTLED) or reject (back to OPEN, with a reason) a PENDING claim, and
+     * not the user who opened it approving it (refused with 403, writing nothing). A reject with no
+     * reason is refused (400).
      */
     public static void changeStatus(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -250,10 +259,18 @@ public final class ClaimController {
         if (t == null) {
             throw new NotFoundResponse("no such action");
         }
+        String reason = null;
+        if (t.event().equals("CLAIM_REJECTED")) {
+            ActionBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ActionBody.class);
+            reason = body == null || body.reason() == null ? "" : body.reason().trim();
+            if (reason.isEmpty()) {
+                throw new BadRequestResponse("a reject must give a reason");
+            }
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                Changed changed = transition(c, sheet, user, claimId, t);
+                Changed changed = transition(c, sheet, user, claimId, t, reason);
                 // Recorded while the rows are still locked, so audit lines follow the order of the changes.
                 Audit.record(changed.line());
                 c.commit();
@@ -275,13 +292,19 @@ public final class ClaimController {
      * Makes a status change in the connection's transaction, refusing it (throwing, the caller rolls
      * back) as {@link #changeStatus} describes; the audit line is answered, not written.
      */
-    private static Changed transition(Connection c, String sheet, String user, long claimId, Transition t)
-            throws SQLException {
+    private static Changed transition(Connection c, String sheet, String user, long claimId, Transition t,
+            String reason) throws SQLException {
         PeriodController.requireOpenOn(c, sheet, LocalDate.parse(requireClaim(c, sheet, claimId).date()));
+        boolean approving = t.event().equals("CLAIM_APPROVED");
+        boolean rejecting = t.event().equals("CLAIM_REJECTED");
+        if ((approving || rejecting)
+                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
+        }
         // The guard on the current status is in the UPDATE itself, so two users at once cannot
         // both change it; the row stays locked until the commit.
         // The four-eyes guard (the opener may not settle) is in the UPDATE too.
-        boolean opening = t.to().equals("OPEN");
+        boolean opening = t.event().equals("CLAIM_OPENED");
         boolean settling = t.to().equals("SETTLED");
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET status = ?" + (opening ? ", opened_by = ?" : "")
@@ -304,30 +327,38 @@ public final class ClaimController {
             if (ps.executeUpdate() == 0) {
                 Claim current = requireClaim(c, sheet, claimId);
                 if (settling && t.from().contains(current.status()) && user.equals(current.openedBy())) {
-                    throw new ForbiddenResponse("the user who opened this claim cannot settle it");
+                    throw new ForbiddenResponse("the user who opened this claim cannot "
+                            + (approving ? "approve" : "settle") + " it");
                 }
                 throw new ConflictResponse("this claim's status does not allow that change");
             }
         }
-        if (settling) {
-            requireWithinClerkLimit(c, sheet, claimId, user);
+        String event = t.event();
+        if (settling && !approving && aboveClerkLimit(c, sheet, claimId, user)) {
+            // Waits for a steward's approval instead of settling.
+            setStatus(c, sheet, claimId, "PENDING");
+            event = "CLAIM_PENDING";
         }
         Claim before = requireClaim(c, sheet, claimId);
         String number = before.number();
-        if (t.to().equals("OPEN")) {
+        if (opening) {
             number = nextNumber(c, sheet, LocalDate.parse(before.date()));
             setNumber(c, sheet, claimId, number);
         }
         // A voided claim keeps its number; numbers are never reused.
-        String dueField = "";
-        if (t.to().equals("SETTLED")) {
-            BigDecimal due = fixDue(c, sheet, claimId);
-            dueField = " due=" + (due == null ? "n/a" : due.toPlainString());
+        String extra = "";
+        if (before.status().equals("SETTLED")) {
+            // A pending claim's live figure is frozen on approval; an open one's as it would be settled.
+            BigDecimal due = fixDue(c, sheet, claimId, approving ? "PENDING" : "OPEN");
+            extra = " due=" + (due == null ? "n/a" : due.toPlainString());
+        }
+        if (rejecting) {
+            extra = " reason=" + reason;
         }
         Claim claim = requireClaim(c, sheet, claimId);
         String personName = requirePerson(c, sheet, claim.personId());
-        return new Changed(claim, auditLine(t.event(), sheet, user, personName,
-                new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, dueField));
+        return new Changed(claim, auditLine(event, sheet, user, personName,
+                new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, extra));
     }
 
     /** The ids of the claims to take in a bulk action. */
@@ -371,7 +402,7 @@ public final class ClaimController {
                     c.setAutoCommit(false);
                     try {
                         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-                        Changed changed = transition(c, sheet, user, claimId, t);
+                        Changed changed = transition(c, sheet, user, claimId, t, null);
                         List<String> lines = new ArrayList<>();
                         lines.add(changed.line());
                         lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
@@ -475,8 +506,9 @@ public final class ClaimController {
      * A claim bound by its person's last statement fixes the figure it was bound to instead. An
      * overdue claim's late charge as it is today is fixed in on top.
      */
-    private static BigDecimal fixDue(Connection c, String sheet, long claimId) throws SQLException {
-        BigDecimal due = dueNow(c, sheet, claimId);
+    private static BigDecimal fixDue(Connection c, String sheet, long claimId, String asStatus)
+            throws SQLException {
+        BigDecimal due = dueNow(c, sheet, claimId, asStatus);
         if (due == null) {
             return null;
         }
@@ -491,31 +523,39 @@ public final class ClaimController {
     }
 
     /**
-     * Refuses (422) a clerk settling a claim whose due, as it would be fixed now, is above the sheet's
-     * clerk limit. A steward settles anything; with no limit, or a claim whose due is n/a, a clerk
-     * may settle it too.
+     * Whether a clerk settling the claim must leave it PENDING: its due, as it would be fixed now, is
+     * above the sheet's clerk limit. A steward settles anything; with no limit, or a claim whose due
+     * is n/a, a clerk settles it too.
      */
-    private static void requireWithinClerkLimit(Connection c, String sheet, long claimId, String user)
+    private static boolean aboveClerkLimit(Connection c, String sheet, long claimId, String user)
             throws SQLException {
         if (SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-            return;
+            return false;
         }
         BigDecimal limit = SettingsController.clerkLimit(c, sheet);
         if (limit == null) {
-            return;
+            return false;
         }
-        BigDecimal due = dueNow(c, sheet, claimId);
-        if (due != null && due.compareTo(limit) > 0) {
-            throw new HttpResponseException(422,
-                    "a clerk may settle a claim only when its due is at or below the clerk limit");
+        BigDecimal due = dueNow(c, sheet, claimId, "OPEN");
+        return due != null && due.compareTo(limit) > 0;
+    }
+
+    private static void setStatus(Connection c, String sheet, long claimId, String status) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setString(1, status);
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
         }
     }
 
     /**
-     * The due a claim would have fixed if it were settled now (see fixDue), with its late charge as
-     * it is today on top; null when it has none.
+     * The due a claim would have fixed if it were settled now (see fixDue) from the status given
+     * (OPEN: bound by a statement; PENDING: live), with its late charge as it is today on top; null
+     * when it has none.
      */
-    private static BigDecimal dueNow(Connection c, String sheet, long claimId) throws SQLException {
+    private static BigDecimal dueNow(Connection c, String sheet, long claimId, String asStatus)
+            throws SQLException {
         Claim claim = requireClaim(c, sheet, claimId);
         try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claim.personId());
@@ -526,8 +566,8 @@ public final class ClaimController {
                 }
             }
         }
-        // Worked out as the claim is before it is settled: OPEN, so its late charge counts.
-        Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+        // Worked out as the claim is before it is settled, so its late charge counts.
+        Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
                 claim.correctsDate());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
