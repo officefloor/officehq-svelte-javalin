@@ -978,6 +978,22 @@ public final class SettingsController {
         }
     }
 
+    /** The signed-in user's role, as {@link #role} gives it. */
+    record MyRole(String user, String role) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/my-role — the signed-in user's role on the sheet (a delegation in force on the
+     * sheet's today included); under an as-of date, the role they had then, read from the sheet as it stood.
+     */
+    public static void myRole(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        try (Connection c = Database.read(ctx, sheet)) {
+            ctx.json(new MyRole(user, role(c, sheet, user)));
+        }
+    }
+
     /** A user's role on the sheet in every rule: steward while a delegation to them is in force on the sheet's today, else as assigned. */
     static String role(Connection c, String sheet, String user) throws SQLException {
         if (DelegationController.delegator(c, sheet, user) != null) {
