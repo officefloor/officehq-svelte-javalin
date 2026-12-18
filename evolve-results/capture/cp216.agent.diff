@@ -1,0 +1,258 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 674996d5..700b4e7c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1739,7 +1739,7 @@
+ <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
+ <Notes {sheetId} {loaded} />
+ <Templates {sheetId} {loaded} bind:templates />
+-<Pools {sheetId} {loaded} {people} {pot} {crews} bind:pools />
++<Pools {sheetId} {loaded} {people} {pot} {crews} {periods} bind:pools />
+ <Crews {sheetId} {loaded} {people} {shownNames} {dueByPerson} {pools} bind:crews />
+ 
+ <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} onlocked={periodSaved} onopenings={(rows) => (periods = rows)} />
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 12fcdc61..b89a3ccd 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -13,12 +13,14 @@
+   // the sheet's pot ('' for none), shared out as cuts among the members of each balanced pool that is
+   // a member of none; a pool that is a member of another shares out its cut in the pool above. `crews` is
+   // the sheet's crews: each is shown as a pool too, after the pools, its lead and members at equal shares.
++  // `periods` is the sheet's periods: closing or reopening one fixes its cuts or makes them live again.
+   let {
+     sheetId,
+     loaded,
+     people,
+     pot = '',
+     crews = [],
++    periods = [],
+     pools = $bindable([]),
+   }: {
+     sheetId: string;
+@@ -26,6 +28,7 @@
+     people: { id: number; name: string; retiredFrom: string | null; holds: { from: string; to: string | null }[] }[];
+     pot?: string;
+     crews?: { id: number; name: string; leadId: number | null; lead: string | null; members: { personId: number; name: string }[] }[];
++    periods?: { id: number; closed: boolean; soft: boolean }[];
+     pools?: Pool[];
+   } = $props();
+ 
+@@ -54,12 +57,15 @@
+   const shown = $derived([...pools, ...crewPools(crews)]);
+   const allCuts = $derived(poolCuts(shown, retired, pot, held, viewToday()));
+ 
+-  // The pools as they stood at the end of each period whose to-date is on or before the screen's day
+-  // (from the server, which rewinds the sheet to each to-date): the pools and crews then, the pot, the
+-  // retired people and the people held on that day.
++  // The pools as they stood for each period (from the server): for a closed or soft-closed period, as
++  // they stood at the moment it was closed (its cuts fixed then); for any other whose to-date is on or
++  // before the screen's day, at the end of the period (the server rewinds the sheet to the to-date).
++  // The pools and crews then, the pot, the retired people and the people held on `day`, the day the
++  // cuts are worked out on (the to-date, or the sheet's today when the period was closed).
+   type Stood = {
+     period: string;
+     to: string;
++    day: string;
+     pools: Pool[];
+     crews: { id: number; name: string; leadId: number | null; lead: string | null; members: { personId: number; name: string }[] }[];
+     pot: string;
+@@ -68,18 +74,19 @@
+   };
+   let history = $state<Stood[]>([]);
+ 
+-  // Each ended period's cuts, worked out as the screen works out the cuts now, with the to-date as the day.
++  // Each period's cuts, worked out as the screen works out the cuts now, on the period's day.
+   const pastCuts = $derived(
+     history.map((h) => ({
+       period: h.period,
+-      cuts: poolCuts([...h.pools, ...crewPools(h.crews)], new Set(h.retired), h.pot, new Set(h.held), h.to),
++      cuts: poolCuts([...h.pools, ...crewPools(h.crews)], new Set(h.retired), h.pot, new Set(h.held), h.day),
+     })),
+   );
+ 
+   // Re-read whenever the sheet is loaded or what is shown here changes (a change made on a period's
+-  // to-date counts toward it).
++  // to-date counts toward it), a period closing or reopening included.
+   const historyKey = $derived(
+-    JSON.stringify([loaded, viewToday(), pot, pools, crews, people.map((p) => [p.id, p.retiredFrom, p.holds])]),
++    JSON.stringify([loaded, viewToday(), pot, pools, crews, people.map((p) => [p.id, p.retiredFrom, p.holds]),
++      periods.map((p) => [p.id, p.closed, p.soft])]),
+   );
+   $effect(() => {
+     const path = `${base}/history`;
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 40fabb1d..a90aea5e 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -41,6 +41,10 @@ import java.util.Map;
+  * <p>A closed period can be reopened, by a steward only (anyone else is refused, 403): its
+  * due-total and its people's figures, carried figures included, are live again, and PERIOD_REOPENED is written.
+  *
++ * <p>Closing (or soft-closing) a period also fixes every pool member's cut for it as it stood at that
++ * moment ({@link PoolController#fixed}): the screen's cut for the period shows that figure from then on,
++ * even when the period was closed after its to-date. Reopening makes the cuts live again.
++ *
+  * <p>A period can instead be soft-closed: its figures are fixed as a close fixes them (writing
+  * PERIOD_SOFT_CLOSED), but claims due by a date inside it can still be added, edited, opened, settled and
+  * voided; a claim added meanwhile is a late entry (LATE_ENTRY after its CLAIM_ADDED). A soft-closed
+@@ -509,11 +513,12 @@ public final class PeriodController {
+             total = total.add(due);
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE id = ? AND sheet_id = ? AND (closed = FALSE OR soft = TRUE)")) {
++                "UPDATE period SET closed = TRUE, soft = ?, closed_total = ?, pools_fixed = ? WHERE id = ? AND sheet_id = ? AND (closed = FALSE OR soft = TRUE)")) {
+             ps.setBoolean(1, soft);
+             ps.setBigDecimal(2, total);
+-            ps.setLong(3, current.id());
+-            ps.setString(4, sheet);
++            ps.setString(3, PoolController.fixed(c, sheet, current.name(), LocalDate.parse(current.to())));
++            ps.setLong(4, current.id());
++            ps.setString(5, sheet);
+             if (ps.executeUpdate() == 0) {
+                 throw new ConflictResponse("the period is already closed");
+             }
+@@ -600,7 +605,7 @@ public final class PeriodController {
+                 throw new HttpResponseException(HttpStatus.LOCKED.getCode(), "the period is locked");
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE AND NOT locked")) {
++                    "UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL, pools_fixed = NULL WHERE id = ? AND sheet_id = ? AND closed = TRUE AND NOT locked")) {
+                 ps.setLong(1, periodId);
+                 ps.setString(2, sheet);
+                 if (ps.executeUpdate() == 0) {
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index c4aeb6c4..fb8bf967 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app;
+ 
++import com.fasterxml.jackson.core.JsonProcessingException;
++import com.fasterxml.jackson.databind.ObjectMapper;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+@@ -63,52 +65,60 @@ public final class PoolController {
+     }
+ 
+     /**
+-     * The pools as they stood at the end of a period: the sheet's pools and crews, its pot ("" for none),
+-     * its retired people and the people with a hold in force on the period's to-date.
++     * The pools as they stood at the end of a period, or at the moment it was closed: the sheet's pools
++     * and crews, its pot ("" for none), its retired people and the people with a hold in force on
++     * {@code day} — the period's to-date, or the sheet's today when it was closed — the day the cuts
++     * are worked out on.
+      */
+-    record Stood(String period, String to, List<Pool> pools, List<CrewController.Crew> crews, String pot,
++    record Stood(String period, String to, String day, List<Pool> pools, List<CrewController.Crew> crews, String pot,
+             List<Long> retired, List<Long> held) {
+     }
+ 
++    private static final ObjectMapper JSON = new ObjectMapper();
++
+     /**
+-     * GET /api/sheets/{id}/pools/history — for every period whose to-date is on or before the sheet's
+-     * today (the as-of date while one is shown), by from-date: the pools as they stood at the end of
+-     * that period. Each is read by rewinding the sheet to the to-date ({@link AsOfView#rewind}) in a
+-     * transaction then rolled back, so the to-date stands in for the sheet's today and nothing changes.
++     * GET /api/sheets/{id}/pools/history — by from-date, every period that is closed (or soft-closed)
++     * and every other period whose to-date is on or before the sheet's today (the as-of date while one is
++     * shown). A closed period shows the pools as they stood at the moment it was closed (fixed then,
++     * see {@link #fixed}); any other the pools as they stood at the end of the period, read by rewinding
++     * the sheet to the to-date ({@link AsOfView#rewind}) in a transaction then rolled back, so the to-date
++     * stands in for the sheet's today and nothing changes.
+      */
+     public static void history(Context ctx) throws SQLException {
+         String sheet = sheetId(ctx);
+         SheetController.user(ctx);
+-        record Ended(String name, LocalDate to) {
++        record Ended(String name, LocalDate to, String fixed) {
+         }
+         List<Ended> ended = new ArrayList<>();
+         try (Connection c = Database.read(ctx, sheet)) {
+             LocalDate today = SheetController.today(c, sheet);
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
++                    "SELECT name, to_date, CASE WHEN closed THEN pools_fixed END FROM period WHERE sheet_id = ? "
++                            + "AND (to_date <= ? OR (closed AND pools_fixed IS NOT NULL)) ORDER BY from_date, id")) {
+                 ps.setString(1, sheet);
+                 ps.setDate(2, java.sql.Date.valueOf(today));
+                 try (ResultSet rs = ps.executeQuery()) {
+                     while (rs.next()) {
+-                        ended.add(new Ended(rs.getString(1), rs.getDate(2).toLocalDate()));
++                        ended.add(new Ended(rs.getString(1), rs.getDate(2).toLocalDate(), rs.getString(3)));
+                     }
+                 }
+             }
+         }
+         List<Stood> out = new ArrayList<>();
+         for (Ended e : ended) {
++            if (e.fixed() != null) {
++                try {
++                    out.add(JSON.readValue(e.fixed(), Stood.class));
++                } catch (JsonProcessingException ex) {
++                    throw new SQLException("a period's fixed pools could not be read", ex);
++                }
++                continue;
++            }
+             try (Connection c = Database.dataSource().getConnection()) {
+                 c.setAutoCommit(false);
+                 try {
+                     AsOfView.rewind(c, sheet, e.to());
+-                    BigDecimal pot = SettingsController.pot(c, sheet);
+-                    out.add(new Stood(e.name(), e.to().toString(), pools(c, sheet), CrewController.crews(c, sheet),
+-                            pot == null ? "" : ClaimController.money(pot), ids(c,
+-                                    "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL ORDER BY id",
+-                                    sheet, null),
+-                            ids(c, "SELECT DISTINCT h.person_id FROM person_hold h JOIN person p ON p.id = h.person_id "
+-                                    + "WHERE p.sheet_id = ? AND h.from_date <= ? AND (h.to_date IS NULL OR ? <= h.to_date) "
+-                                    + "ORDER BY h.person_id", sheet, e.to())));
++                    out.add(stood(c, sheet, e.name(), e.to(), e.to()));
+                 } finally {
+                     c.rollback();
+                     c.setAutoCommit(true);
+@@ -118,6 +128,29 @@ public final class PoolController {
+         ctx.json(out);
+     }
+ 
++    /** The pools as they stand now on the connection, worked out on {@code day}, for the period. */
++    private static Stood stood(Connection c, String sheet, String period, LocalDate to, LocalDate day) throws SQLException {
++        BigDecimal pot = SettingsController.pot(c, sheet);
++        return new Stood(period, to.toString(), day.toString(), pools(c, sheet), CrewController.crews(c, sheet),
++                pot == null ? "" : ClaimController.money(pot),
++                ids(c, "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL ORDER BY id", sheet, null),
++                ids(c, "SELECT DISTINCT h.person_id FROM person_hold h JOIN person p ON p.id = h.person_id "
++                        + "WHERE p.sheet_id = ? AND h.from_date <= ? AND (h.to_date IS NULL OR ? <= h.to_date) "
++                        + "ORDER BY h.person_id", sheet, day));
++    }
++
++    /**
++     * The pools as they stand at this moment (the sheet's today as the day), as JSON, for a period being
++     * closed (within its transaction): stored on the period, they fix every member's cut for it.
++     */
++    static String fixed(Connection c, String sheet, String period, LocalDate to) throws SQLException {
++        try {
++            return JSON.writeValueAsString(stood(c, sheet, period, to, SheetController.today(c, sheet)));
++        } catch (JsonProcessingException e) {
++            throw new SQLException("the pools could not be fixed", e);
++        }
++    }
++
+     /** The ids a query on the sheet (and, when given, a day bound twice) returns. */
+     private static List<Long> ids(Connection c, String sql, String sheet, LocalDate day) throws SQLException {
+         List<Long> out = new ArrayList<>();
+diff --git a/src/main/resources/db/migration/V116__period_pools_fixed.sql b/src/main/resources/db/migration/V116__period_pools_fixed.sql
+new file mode 100644
+index 00000000..e0b5fcde
+--- /dev/null
++++ b/src/main/resources/db/migration/V116__period_pools_fixed.sql
+@@ -0,0 +1,8 @@
++-- Closing (or soft-closing) a period fixes every pool member's cut for it as it stood at that moment:
++-- the pools as they stood then (pools, crews, pot, retired and held people, and the day), as JSON,
++-- from which the screen works out the cuts. Reopening clears it, so the cuts are live again.
++-- The as-of trigger (V50) is re-created around the change: altering the table would leave it bound
++-- to the table's intermediate copy.
++DROP TRIGGER period_undo;
++ALTER TABLE period ADD COLUMN pools_fixed CHARACTER VARYING(1000000);
++CREATE TRIGGER period_undo AFTER INSERT, UPDATE, DELETE ON period FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';

@@ -1,0 +1,74 @@
+{
+  "checkpoint": 216,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp216_cuts-frozen-at-close",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    187,
+    191,
+    201,
+    213
+  ],
+  "replaced_tests": [
+    "cp187_cut-history.spec.ts::cut history",
+    "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+    "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+    "cp213_parent-plans.spec.ts::parent plans scenario 3"
+  ],
+  "request": {
+    "spec": "Closing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClosing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1f14a36fdd578114fc13ac34214b1ecbd4469dd2",
+  "reset_sha": "",
+  "preagent_sha": "c1a068bba2990e649d227aecb939f556ab051d53",
+  "prev_sha": "c1a068bba2990e649d227aecb939f556ab051d53",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9877250000000002,
+    "input_tokens": 6,
+    "output_tokens": 959,
+    "cache_read_tokens": 151525,
+    "cache_creation_tokens": 1505,
+    "num_turns": 2,
+    "duration_ms": 13002,
+    "duration_api_ms": 136599,
+    "model": "claude-opus-5-5",
+    "session_id": "32074790-c04a-4208-a9bc-8592b8efc9b8",
+    "stop_reason": "success",
+    "result_text": "Closing or soft-closing a period now fixes each pool member's cut for that period, and reopening makes it live again. All 4 tests in `bin/e2e` pass. The tests only cover closing, though: they never reopen a period successfully, because the one reopen they try is refused (the user isn't a steward). So the \"reopening makes it live again\" part works by construction but hasn't been run.\n\n**How it works**\n- **What gets stored.** A new migration, `V116__period_pools_fixed.sql`, adds a `pools_fixed` column to `period`. When a period is closed or soft-closed, including the automatic close when the sheet's today moves past the grace days, the server saves the pool state at that moment in it, as JSON. That state is the pools, crews, pot, who is retired and who is held, and the day (the sheet's today).\n- **Showing the cut.** `GET /pools/history` returns that saved state for any closed period. That includes a period closed before its to-date. The screen works out the per-period cut cell from the saved state using the close day. A period that isn't closed still shows its cuts as they stood at its to-date, as before.\n- **Reopening** clears the saved state, so the cut is worked out live again.\n\n**Choices you may want to revisit**\n- **What \"as it stood at that moment\" means.** The test expects the cut at close time, not the cut as of the period's end. In the first test the period ends on 03-10 and is closed on 03-15 with the pot at 20.00. Before closing, the cell shows 5.00, worked out at 03-10. After closing it shows 10.00, the 03-15 figure, and keeps it after the pot changes and a hold is added.\n- **The inputs are stored, not the finished figures.** The screen still does the arithmetic, now from those saved inputs. That avoided rewriting the cut calculation on the server. If that calculation ever changes, old closed periods would be recomputed with the new rule.\n- **Older closed periods.** Periods that were already closed before this change, and periods copied by a sheet clone, have nothing saved. They keep showing the cut as it stood at their to-date.\n\nThe pools section now also refreshes its per-period cuts right after a period is closed or reopened, without reloading the sheet. The changes are in `PoolController.java`, `PeriodController.java`, `Pools.svelte` and `People.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9877250000000002,
+        "num_turns": 2,
+        "duration_ms": 13002,
+        "duration_api_ms": 136599,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp216.agent.jsonl",
+  "agent_diff_file": "cp216.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
