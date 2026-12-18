@@ -8,6 +8,18 @@ export interface Claim {
   /** YYYY-MM-DD */
   date: string;
   note: string;
+  status: ClaimStatus;
+}
+
+/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A status change a claim's buttons ask for. */
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Whether a claim counts toward claimed and due totals: only OPEN and SETTLED claims do. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
 }
 
 /** A claim as typed: a blank date takes the sheet's today. */
@@ -29,6 +41,11 @@ export function updateClaim(sheet: string, id: number, input: ClaimInput): Promi
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}`, input);
 }
 
+/** Open, settle or void a claim; the server refuses a change its status does not allow. */
+export function changeClaimStatus(sheet: string, id: number, action: ClaimAction): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, {});
+}
+
 /** An amount of 0.00 or more with up to two decimals. */
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
@@ -43,7 +60,7 @@ export function money(c: number): string {
   return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
 }
 
-/** The sum of claims' amounts, in cents. */
+/** The sum of the amounts of the claims that count (OPEN and SETTLED), in cents. */
 export function claimedCents(claims: Claim[]): number {
-  return claims.reduce((sum, c) => sum + cents(c.amount), 0);
+  return claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
 }

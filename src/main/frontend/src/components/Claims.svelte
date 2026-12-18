@@ -1,6 +1,9 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
-  import { AMOUNT, addClaim, cents, updateClaim, type Claim } from '../api/claims';
+  import { HttpError } from '../api/http';
+  import {
+    AMOUNT, addClaim, cents, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
+  } from '../api/claims';
   import { dueCents, dueText } from '../api/rates';
 
   let { personId, claims, rate, onchange }: {
@@ -18,7 +21,30 @@
   let error = $state('');
   let saving = $state(false);
 
+  /** The claim whose last status change was refused, and why. */
+  let actionError = $state<{ id: number; message: string } | null>(null);
+
+  const DONE: Record<ClaimAction, string> = { open: 'opened', settle: 'settled', void: 'voided' };
+
+  // The server decides whether the claim's status allows the change (a SETTLED or VOID claim cannot
+  // change), so a screen showing a stale status never refuses a change another user made allowed.
+  async function act(c: Claim, action: ClaimAction): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await changeClaimStatus(session.sheet, c.id, action);
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? `This claim's status does not allow it to be ${DONE[action]}.`
+          : `Could not change this claim's status.`,
+      };
+    }
+  }
+
   function startEdit(c: Claim): void {
+    actionError = null;
     editingId = c.id;
     amount = c.amount;
     date = c.date;
@@ -91,11 +117,16 @@
         <span data-testid="claim-date">{c.date}</span>
         <span data-testid="claim-note">{c.note}</span>
         <span>due <span data-testid="claim-due">{dueText(dueCents(cents(c.amount), rate))}</span></span>
+        <span data-testid="claim-status">{c.status}</span>
+        <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
+        <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
+        <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
         {#if editingId === c.id}
           <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
         {:else}
           <button type="button" data-testid="claim-edit" onclick={() => startEdit(c)}>Edit</button>
         {/if}
+        {#if actionError?.id === c.id}<p data-testid="claim-error" role="alert">{actionError.message}</p>{/if}
       </li>
     {/each}
   </ul>

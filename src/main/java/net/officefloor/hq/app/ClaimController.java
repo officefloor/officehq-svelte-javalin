@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.BadRequestResponse;
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
@@ -20,7 +21,7 @@ import java.util.regex.Pattern;
 
 /**
  * Claims a person has: an amount (0.00 or more, up to two decimals), a date (the sheet's today when
- * left blank) and a note (may be empty). Listed under their person newest first.
+ * left blank), a note (may be empty) and a status (DRAFT, OPEN, SETTLED or VOID). Listed under their person newest first.
  */
 public final class ClaimController {
 
@@ -30,7 +31,7 @@ public final class ClaimController {
     }
 
     /** A claim as the front end sees it; the amount has two decimals. */
-    public record Claim(long id, long personId, String amount, String date, String note) {
+    public record Claim(long id, long personId, String amount, String date, String note, String status) {
     }
 
     /** The request body of an add or an edit. */
@@ -61,7 +62,7 @@ public final class ClaimController {
                     keys.next();
                     audit("CLAIM_ADDED", sheet, user, personName, amount, date);
                     ctx.status(201).json(new Claim(keys.getLong(1), personId, amount.toPlainString(),
-                            date.toString(), note));
+                            date.toString(), note, "DRAFT"));
                 }
             }
         }
@@ -79,8 +80,9 @@ public final class ClaimController {
             LocalDate date = date(body, SheetController.today(c, sheet));
             long personId;
             String personName;
+            String status;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT c.person_id, p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                    "SELECT c.person_id, p.name, c.status FROM claim c JOIN person p ON p.id = c.person_id "
                             + "WHERE c.id = ? AND c.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
@@ -90,6 +92,7 @@ public final class ClaimController {
                     }
                     personId = rs.getLong(1);
                     personName = rs.getString(2);
+                    status = rs.getString(3);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -104,21 +107,83 @@ public final class ClaimController {
                 }
             }
             audit("CLAIM_EDITED", sheet, user, personName, amount, date);
-            ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note));
+            ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status));
         }
+    }
+
+    /** A status change: the statuses it may be taken from, the status it sets and its audit event. */
+    private record Transition(List<String> from, String to, String event) {
+    }
+
+    private static final Map<String, Transition> TRANSITIONS = Map.of(
+            "open", new Transition(List.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
+            "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
+            "void", new Transition(List.of("DRAFT", "OPEN"), "VOID", "CLAIM_VOIDED"));
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle or void a claim. A change its
+     * current status does not allow is refused (409) and writes nothing.
+     */
+    public static void changeStatus(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Transition t = TRANSITIONS.get(ctx.pathParam("action"));
+        if (t == null) {
+            throw new NotFoundResponse("no such action");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            // The guard on the current status is in the UPDATE itself, so two users at once cannot both
+            // change it.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status IN ("
+                            + String.join(", ", t.from().stream().map(s -> "?").toList()) + ")")) {
+                ps.setString(1, t.to());
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                for (int i = 0; i < t.from().size(); i++) {
+                    ps.setString(4 + i, t.from().get(i));
+                }
+                if (ps.executeUpdate() == 0) {
+                    requireClaim(c, sheet, claimId);
+                    throw new ConflictResponse("this claim's status does not allow that change");
+                }
+            }
+            Claim claim = requireClaim(c, sheet, claimId);
+            String personName = requirePerson(c, sheet, claim.personId());
+            audit(t.event(), sheet, user, personName, new BigDecimal(claim.amount()), LocalDate.parse(claim.date()));
+            ctx.json(claim);
+        }
+    }
+
+    private static Claim requireClaim(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such claim");
+                }
+                return claim(rs);
+            }
+        }
+    }
+
+    private static Claim claim(ResultSet rs) throws SQLException {
+        return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6));
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
     static Map<Long, List<Claim>> claimsByPerson(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Claim claim = new Claim(rs.getLong(1), rs.getLong(2),
-                            rs.getBigDecimal(3).setScale(2).toPlainString(),
-                            rs.getDate(4).toLocalDate().toString(), rs.getString(5));
+                    Claim claim = claim(rs);
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }
