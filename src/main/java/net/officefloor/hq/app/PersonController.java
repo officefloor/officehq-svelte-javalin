@@ -36,7 +36,7 @@ public final class PersonController {
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers, Integer terms,
-            String contact, List<String> aliases, boolean clashing, String origin) {
+            String contact, List<String> aliases, boolean clashing, String origin, List<Retirement> retirements) {
 
         /**
          * The person with their grade history; their grade is the one in force on {@code today}. Clashing:
@@ -45,9 +45,10 @@ public final class PersonController {
         Person(long id, String name, List<GradeFrom> grades, LocalDate today, long version,
                 List<ClaimController.Claim> claims, StatementController.Summary s, String retiredFrom, List<Hold> holds,
                 List<Long> patrons, List<String> watchers, Integer terms, String contact, List<String> aliases,
-                boolean clashing, String origin) {
+                boolean clashing, String origin, List<Retirement> retirements) {
             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
-                    !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing, origin);
+                    !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing, origin,
+                    retirements);
         }
     }
 
@@ -58,6 +59,10 @@ public final class PersonController {
         boolean covers(String date) {
             return date.compareTo(from) >= 0 && (to == null || date.compareTo(to) <= 0);
         }
+    }
+
+    /** A past retirement of a person: from the date retired from to the sheet's today when unretired (YYYY-MM-DD). */
+    public record Retirement(String from, String to) {
     }
 
     /** A grade a person has from a date on (YYYY-MM-DD; null: from the beginning of time). */
@@ -105,7 +110,7 @@ public final class PersonController {
             Audit.record(addedLine(sheet, user, body));
             ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
                     1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(),
-                    termsOf(body), contact, List.of(), false, null));
+                    termsOf(body), contact, List.of(), false, null, List.of()));
         }
     }
 
@@ -684,6 +689,69 @@ public final class PersonController {
         }
     }
 
+    /**
+     * POST /api/sheets/{id}/people/{personId}/unretire — unretire a retired person on the sheet's today:
+     * they are no longer retired, and the retirement is kept as a past one, from its date to today.
+     * Refused (422) for anyone not retired.
+     */
+    public static void unretire(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            Person current = person(c, sheet, personId);
+            if (current == null) {
+                throw new NotFoundResponse("no such person");
+            }
+            if (current.retiredFrom() == null) {
+                throw new HttpResponseException(422, "the person is not retired");
+            }
+            LocalDate today = SheetController.today(c, sheet);
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.setDate(3, Date.valueOf(current.retiredFrom()));
+                    ps.setDate(4, Date.valueOf(today));
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    ps.executeUpdate();
+                }
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            Audit.record("PERSON_UNRETIRED sheet=" + sheet + " by=" + user + " name=" + current.name()
+                    + " on=" + today);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    /** Each person's past retirements on the sheet, by person id, in the order they ended. */
+    static Map<Long, List<Retirement>> retirementsByPerson(Connection c, String sheet) throws SQLException {
+        Map<Long, List<Retirement>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(new Retirement(dateText(rs.getDate(2)), dateText(rs.getDate(3))));
+                }
+            }
+        }
+        return out;
+    }
+
     /** The request body of a hold: its from-date (blank for the sheet's today) and optional to-date. */
     public record HoldBody(String from, String to) {
     }
@@ -989,6 +1057,20 @@ public final class PersonController {
         if (from != null && date.isAfter(from)) {
             throw new HttpResponseException(422, "the person is retired from " + from);
         }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT from_date, to_date FROM person_retirement WHERE sheet_id = ? AND person_id = ? "
+                        + "AND from_date < ? AND to_date > ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setDate(3, Date.valueOf(date));
+            ps.setDate(4, Date.valueOf(date));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    throw new HttpResponseException(422, "the person was retired from " + rs.getDate(1)
+                            + " to " + rs.getDate(2));
+                }
+            }
+        }
     }
 
     private static String dateText(java.sql.Date d) {
@@ -1014,7 +1096,8 @@ public final class PersonController {
                         dateText(rs.getDate(4)), holdsByPerson(c, sheet).getOrDefault(personId, List.of()),
                         patronsByPerson(c, sheet).getOrDefault(personId, List.of()),
                         watchers(c, sheet, personId), rs.getObject(5, Integer.class), rs.getString(6),
-                        aliases, clashes(treeKeys(c, sheet, null), rs.getString(1), aliases), rs.getString(7));
+                        aliases, clashes(treeKeys(c, sheet, null), rs.getString(1), aliases), rs.getString(7),
+                        retirementsByPerson(c, sheet).getOrDefault(personId, List.of()));
             }
         }
     }
@@ -1242,6 +1325,7 @@ public final class PersonController {
                 for (String sql : List.of(
                         "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?",
                         "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?",
+                "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?",
                         "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?",
                         "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?",
                         "DELETE FROM person WHERE sheet_id = ? AND id = ?")) {
@@ -1520,6 +1604,7 @@ public final class PersonController {
                 "DELETE FROM claim WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?",
+                "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?",
@@ -1818,6 +1903,7 @@ public final class PersonController {
         Map<Long, List<String>> aliases = aliasesByPerson(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         java.util.Set<String> tree = treeKeys(c, sheet, null);
+        Map<Long, List<Retirement>> retirements = retirementsByPerson(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
             ps.setString(1, sheet);
@@ -1830,7 +1916,8 @@ public final class PersonController {
                             dateText(rs.getDate(5)), holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()),
                             watchers.getOrDefault(id, List.of()), rs.getObject(6, Integer.class), rs.getString(7),
                             aliases.getOrDefault(id, List.of()),
-                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())), rs.getString(8)));
+                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())), rs.getString(8),
+                            retirements.getOrDefault(id, List.of())));
                 }
             }
         }

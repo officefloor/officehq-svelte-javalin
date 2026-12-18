@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -240,6 +240,18 @@
       retireDates[p.id] = '';
     } catch {
       rowError = { id: p.id, message: 'Could not retire this person.' };
+    }
+  }
+
+  async function unretire(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    try {
+      const saved = await unretirePerson(sheet, p.id);
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 422
+        ? 'This person is not retired.' : 'Could not unretire this person.' };
     }
   }
 
@@ -1016,6 +1028,9 @@
           <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
           <span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>
           <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+          <ul data-testid="person-retirements">
+            {#each p.retirements as r, i (i)}<li data-testid="person-retirement-line">{r.from} to {r.to}</li>{/each}
+          </ul>
           <span>active <span data-testid="person-active">{isActive(p, session.today) ? 'yes' : 'no'}</span></span>
           <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
           <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
@@ -1061,6 +1076,7 @@
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
           </label>
           <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
+          <button type="button" data-testid="person-unretire" onclick={() => unretire(p)}>Unretire</button>
           <label>
             Merge into
             <select data-testid="person-merge-into" bind:value={mergeChoices[p.id]}

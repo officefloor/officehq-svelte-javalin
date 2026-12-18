@@ -56,6 +56,8 @@ export interface Person {
   /** The date the person is retired from (YYYY-MM-DD); null when not retired. Any date set counts
    *  as retired at once; from the day today reaches it, their open claims leave the live totals. */
   retiredFrom: string | null;
+  /** The person's past retirements, in the order they ended: from the date retired from to the day unretired. */
+  retirements: Retirement[];
   /** Whether the person has any hold. */
   held: boolean;
   /** The person's holds, by from-date. */
@@ -75,6 +77,12 @@ export interface Person {
   origin: string | null;
   /** Whether the person's name or an alias is already a name or alias on another sheet of the tree. */
   clashing: boolean;
+}
+
+/** A past retirement: from the date retired from to the sheet's today when unretired (YYYY-MM-DD). */
+export interface Retirement {
+  from: string;
+  to: string;
 }
 
 /** Whether the sheet's today has reached the person's retirement date (today on or after it). */
@@ -160,6 +168,12 @@ export function cancelStatement(sheet: string, id: number): Promise<Person> {
  *  whose body is the person as stored now, when someone else has saved the person since. */
 export function updatePerson(sheet: string, id: number, version: number, input: PersonEdit): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}`, { ...input, version });
+}
+
+/** Unretire a retired person on the sheet's today; answers the person as it now is. Refused (422)
+ *  for anyone not retired. */
+export function unretirePerson(sheet: string, id: number): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/unretire`, {});
 }
 
 /** Retire the person from a date (blank for the sheet's today); answers the person as it now is. */

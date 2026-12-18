@@ -69,6 +69,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::add));
             config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
             config.routes.post("/api/sheets/{id}/people/{personId}/retire", Rollup.tracked(PersonController::retire));
+            config.routes.post("/api/sheets/{id}/people/{personId}/unretire", Rollup.tracked(PersonController::unretire));
             config.routes.post("/api/sheets/{id}/people/{personId}/hold", Rollup.tracked(PersonController::hold));
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", Rollup.tracked(PersonController::watch));
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", Rollup.tracked(PersonController::addPatron));
