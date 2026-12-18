@@ -134,12 +134,23 @@ public final class Rollup {
 
     /**
      * A grade's rate: {@code level} is 0 for the sheet's own, 1 for its parent's, 2 for the parent's
-     * parent and 3 for the one above that.
+     * parent and 3 for the one above that. A list may hold several versions of the rate for one from-date:
+     * {@code order} tells them apart (the higher the newer). {@code after} is a forward-only version's
+     * number (see V86): it applies only to claims added with a greater number; null applies to every claim.
      */
-    record Rate(LocalDate from, LocalDate to, BigDecimal pct, int level) { // from: null applies from the start; to: null has no end
+    record Rate(LocalDate from, LocalDate to, BigDecimal pct, int level, Long after, long order) { // from: null applies from the start; to: null has no end
+
+        Rate(LocalDate from, LocalDate to, BigDecimal pct, int level) {
+            this(from, to, pct, level, null, 0);
+        }
 
         Rate(LocalDate from, LocalDate to, BigDecimal pct) {
             this(from, to, pct, 0);
+        }
+
+        /** Whether this version applies to a claim added with the number (null: without regard to forward-only). */
+        boolean appliesTo(Long added) {
+            return added == null || after == null || after < added;
         }
     }
 
@@ -149,11 +160,20 @@ public final class Rollup {
 
     /**
      * The rate in force on the date: the sheet's own, else (when it has none in force) its parent's,
-     * then the parent's parent, up to {@link Rates#LEVELS} levels up; null when none is.
+     * then the parent's parent, up to {@link Rates#LEVELS} levels up; null when none is. This is the
+     * rate as the rates panel shows it, without regard to forward-only rates.
      */
     static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+        return rateFor(rates, date, null);
+    }
+
+    /**
+     * {@link #rateOn} for a claim added with the number {@code added}: leaving out the forward-only
+     * versions saved after it was added (null: none left out).
+     */
+    static BigDecimal rateFor(List<Rate> rates, LocalDate date, Long added) {
         for (int level = 0; level <= Rates.LEVELS; level++) {
-            BigDecimal pct = rateOn(rates, date, level);
+            BigDecimal pct = rateOn(rates, date, level, added);
             if (pct != null) {
                 return pct;
             }
@@ -161,13 +181,13 @@ public final class Rollup {
         return null;
     }
 
-    private static BigDecimal rateOn(List<Rate> rates, LocalDate date, int level) {
+    private static BigDecimal rateOn(List<Rate> rates, LocalDate date, int level, Long added) {
         Rate best = null;
         for (Rate r : rates) {
-            if (r.level() != level || (r.from() != null && r.from().isAfter(date))) {
+            if (r.level() != level || (r.from() != null && r.from().isAfter(date)) || !r.appliesTo(added)) {
                 continue;
             }
-            if (best == null || key(r).isAfter(key(best))) {
+            if (best == null || key(r).isAfter(key(best)) || (key(r).equals(key(best)) && r.order() > best.order())) {
                 best = r;
             }
         }
@@ -203,7 +223,7 @@ public final class Rollup {
         ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.added_seq FROM claim c "
                         + "WHERE c.sheet_id = ? AND " + countedAtEnd("c")
                         + " AND c.due_by >= ? AND c.due_by <= ?")) {
             ps.setString(1, sheet);
@@ -220,7 +240,7 @@ public final class Rollup {
                             rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rs.getBoolean(5) && rs.getBoolean(10),
                             grade, rates.getOrDefault(grade, List.of()), floor,
                             rs.getString(7), rs.getDate(9).toLocalDate(), late,
-                            rounding.mode(rs.getDate(8).toLocalDate()));
+                            rounding.mode(rs.getDate(8).toLocalDate()), rs.getLong(11));
                     if (figure != null && byPerson.containsKey(rs.getLong(1))) {
                         byPerson.merge(rs.getLong(1), figure, BigDecimal::add);
                     }
@@ -256,7 +276,7 @@ public final class Rollup {
     static String claimDue(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.added_seq FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -271,7 +291,7 @@ public final class Rollup {
                         grade, rates(c, sheet).getOrDefault(grade, List.of()),
                         SettingsController.floors(c, sheet), rs.getString(7), rs.getDate(9).toLocalDate(),
                         ClaimController.Late.of(c, sheet),
-                        ClaimController.Rounding.of(c, sheet).mode(rs.getDate(8).toLocalDate()));
+                        ClaimController.Rounding.of(c, sheet).mode(rs.getDate(8).toLocalDate()), rs.getLong(11));
                 return figure == null ? "n/a" : ClaimController.money(figure);
             }
         }
@@ -297,7 +317,7 @@ public final class Rollup {
         BigDecimal diff = BigDecimal.ZERO.setScale(2);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.added_seq FROM claim c "
                         + "WHERE c.sheet_id = ? AND c.status IN ('OPEN', 'PENDING')")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -314,9 +334,9 @@ public final class Rollup {
                     LocalDate dueBy = rs.getDate(9).toLocalDate();
                     java.math.RoundingMode mode = rounding.mode(rs.getDate(8).toLocalDate());
                     BigDecimal now = figure(amount, date, settled, bound, boundNa, grade,
-                            rates.getOrDefault(grade, List.of()), floor, status, dueBy, late, mode);
+                            rates.getOrDefault(grade, List.of()), floor, status, dueBy, late, mode, rs.getLong(11));
                     BigDecimal then = figure(amount, date, settled, bound, boundNa, grade,
-                            candidate, floor, status, dueBy, late, mode);
+                            candidate, floor, status, dueBy, late, mode, null);
                     BigDecimal a = now == null ? BigDecimal.ZERO : now;
                     BigDecimal b = then == null ? BigDecimal.ZERO : then;
                     if (now == null ? then != null : then == null || now.compareTo(then) != 0) {
@@ -334,7 +354,8 @@ public final class Rollup {
      * charge of an overdue OPEN claim on top and then at least the floor; null for none (also when a statement bound it to n/a).
      */
     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound, boolean boundNa,
-            String grade, List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode) {
+            String grade, List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode,
+            Long added) {
         if (settled != null) {
             return settled;
         }
@@ -342,7 +363,7 @@ public final class Rollup {
         if (boundNa && !"PENDING".equals(status)) {
             return null; // bound to n/a (its rate had ended): no figure, nor a late charge to add to
         }
-        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.due(amount, rateOn(gradeRates, date), mode);
+        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.due(amount, rateFor(gradeRates, date, added), mode);
         return late.live(status, grade, date, dueBy, amount, base, floor.moneyOn(date), mode);
     }
 
@@ -382,7 +403,7 @@ public final class Rollup {
         }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects FROM claim c "
+                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects, c.added_seq FROM claim c "
                         + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c"))) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -403,7 +424,7 @@ public final class Rollup {
                     String grade = PersonController.gradeOn(a.grades, date);
                     BigDecimal figure = figure(amount, date, settled, bound, rs.getBoolean(5) && rs.getBoolean(10),
                             grade, rates.getOrDefault(grade, List.of()), floor, status, dueBy, late,
-                            rounding.mode(rs.getDate(8).toLocalDate()));
+                            rounding.mode(rs.getDate(8).toLocalDate()), rs.getLong(12));
                     if (figure != null) {
                         a.kept = true;
                         a.due = a.due.add(figure);

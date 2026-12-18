@@ -49,10 +49,11 @@ final class History {
     }
 
     /** A rate set for a grade from a date (null: from the start). */
-    static void rate(Connection c, String sheet, String grade, Date from, java.math.BigDecimal pct, Date to)
+    static void rate(Connection c, String sheet, String grade, Date from, java.math.BigDecimal pct, Date to, Long after)
             throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on) VALUES (?, ?, ?, ?, ?, ?)")) {
+                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on, forward_seq) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+            ps.setObject(7, after);
             ps.setString(1, sheet);
             ps.setString(2, grade);
             ps.setDate(3, from);

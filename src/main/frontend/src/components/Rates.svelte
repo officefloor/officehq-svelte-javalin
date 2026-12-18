@@ -4,7 +4,21 @@
   // `to` is the date it applies through; null (or absent) when it has no end.
   // `version` is the rate's version count: setting it again for the same grade and from-date adds a version.
   // `level` is absent (0) for a rate set on this sheet, 1 for one set on its parent, 2 on the parent's parent, 3 above that.
-  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null; version?: number; level?: number };
+  // `after` is set on a forward-only rate (saved with a from-date on or after the sheet's today): it applies
+  // only to claims added after it was saved, those whose `added` number is greater; null applies to every claim.
+  // `older` are the versions it replaced, oldest first: a claim added before a forward-only version goes by
+  // the newest version that applied to it.
+  export type RateVersion = { version: number; pct: string; to?: string | null; after?: number | null };
+  export type Rate = {
+    grade: Grade;
+    from: string | null;
+    pct: string;
+    to?: string | null;
+    version?: number;
+    level?: number;
+    after?: number | null;
+    older?: RateVersion[];
+  };
   /** How many levels up a sheet's rates are looked for. */
   export const LEVELS = 3;
   export const grades: Grade[] = ['A', 'B', 'C'];
@@ -14,11 +28,33 @@
    * parent's, then the parent's parent, up to LEVELS levels up; undefined when none is.
    */
   export function rateOn(rates: Rate[], grade: Grade, date: string): string | undefined {
+    return rateFor(rates, grade, date, undefined);
+  }
+
+  /**
+   * {@link rateOn} for a claim added with the number `added`: each rate goes by its newest version that
+   * applies to the claim (a forward-only version applies only to claims added after it), and a rate with
+   * none is left out. With `added` undefined, every rate goes by its newest version (the rate in force).
+   */
+  export function rateFor(rates: Rate[], grade: Grade, date: string, added: number | undefined): string | undefined {
+    const applying = added === undefined ? rates : rates.flatMap((r) => versionFor(r, added));
     for (let level = 0; level <= LEVELS; level++) {
-      const pct = rateAt(rates, grade, date, level);
+      const pct = rateAt(applying, grade, date, level);
       if (pct !== undefined) return pct;
     }
     return undefined;
+  }
+
+  /** The rate as it stands for a claim added with the number: its newest version that applies to it; none when none does. */
+  function versionFor(rate: Rate, added: number): Rate[] {
+    const applies = (after: number | null | undefined) => after == null || after < added;
+    if (applies(rate.after)) return [rate];
+    const older = rate.older ?? [];
+    for (let i = older.length - 1; i >= 0; i--) {
+      const v = older[i];
+      if (applies(v.after)) return [{ ...rate, pct: v.pct, to: v.to ?? null, version: v.version, after: v.after ?? null }];
+    }
+    return [];
   }
 
   /**

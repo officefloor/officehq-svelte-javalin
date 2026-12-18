@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import { cents, dueCents } from '../money';
-  import { gradeOn, rateOn, type DatedGrade, type Rate } from './Rates.svelte';
+  import { gradeOn, rateFor, type DatedGrade, type Rate } from './Rates.svelte';
 
   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW'; // REVIEW: opened above the review threshold, awaiting a steward's review; counted nowhere // DELETED: a deleted draft, counted nowhere
   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
@@ -25,6 +25,7 @@
     comments: string[]; // its comments, oldest first: "<user> on <date>: <text>"
     batch: number | null; // the number of the bulk settle batch that settled it; null when none
     lines: string[]; // its lines, in the order they were added: "<label> <qty> x <unit>"; its amount is their total
+    added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
   };
 
   /** A claim's tags, sorted; none when it has none. */
@@ -105,7 +106,8 @@
   /**
    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
    * last statement bound it to, otherwise its amount at the rate of the grade the person had on the
-   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's); null (n/a)
+   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's) for the claim
+   * (leaving out forward-only rates saved after it was added, see rateFor); null (n/a)
    * when none is there. An overdue OPEN claim gains, for every full 30 days it is overdue, the late
    * percent of that figure plus the earlier charges (compounding), each rounded like a due, added on top; then the floor in force on the claim's date
    * (`floor`, its dated floors) is applied last: the due is the greater of the two. A statement binds
@@ -124,7 +126,7 @@
       figure = cents(claim.statedDue);
     } else {
       const grade = gradeOn(grades, claim.date);
-      const rate = grade === undefined ? undefined : rateOn(rates, grade, claim.date);
+      const rate = grade === undefined ? undefined : rateFor(rates, grade, claim.date, claim.added);
       if (rate === undefined) return null;
       const amount = cents(claim.amount);
       figure = dueCents(amount, rate, halfUp);

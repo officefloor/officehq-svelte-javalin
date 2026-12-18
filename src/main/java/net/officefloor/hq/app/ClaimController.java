@@ -141,22 +141,23 @@ public final class ClaimController {
             String voidReason, // the reason it was voided with, from the sheet's list; null when none
             List<String> comments, // its comments, oldest first: "<user> on <date>: <text>"
             Integer batch, // the number of the bulk settle batch that settled it; null when none
-            List<String> lines) { // its lines, in the order they were added: "<label> <qty> x <unit>" // the number of the bulk settle batch that settled it; null when none
+            List<String> lines, // its lines, in the order they were added: "<label> <qty> x <unit>"
+            long added) { // the number it took when it was added (V86): a forward-only rate saved with a greater one does not apply to it
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
                 String dueBy) {
             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of());
+                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0);
         }
 
         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
-                Integer batch, List<String> lines) {
+                Integer batch, List<String> lines, long added) {
             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
-                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines));
+                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added);
         }
     }
 
@@ -250,6 +251,15 @@ public final class ClaimController {
                 }
             }
         }
+        Map<Long, Long> added = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq FROM claim WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    added.put(rs.getLong(1), rs.getLong(2));
+                }
+            }
+        }
         Map<Long, List<String>> lines = new java.util.HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY id")) {
@@ -267,7 +277,7 @@ public final class ClaimController {
                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
                     late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id()), tags.get(claim.id()), voidReasons.get(claim.id()),
                     comments.getOrDefault(claim.id(), List.of()), batches.get(claim.id()),
-                    lines.getOrDefault(claim.id(), List.of())));
+                    lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added())));
         }
         return loaded;
     }
@@ -2018,9 +2028,10 @@ public final class ClaimController {
 
     /**
      * SQL for the rate a claim (aliased {@code c}) goes by: its person's grade on its date in force on
-     * that date, the sheet's own else its ancestors' ({@link Rates}); NULL when none is.
+     * that date, the sheet's own else its ancestors' ({@link Rates}), leaving out forward-only rates saved
+     * after the claim was added (V86); NULL when none is.
      */
-    static final String RATE = "RATE_ON(c.sheet_id, " + PersonController.gradeOn("c.person_id", "c.claim_date") + ", c.claim_date)";
+    static final String RATE = "RATE_FOR(c.sheet_id, " + PersonController.gradeOn("c.person_id", "c.claim_date") + ", c.claim_date, c.added_seq)";
 
     /**
      * SQL for the date a claim (aliased {@code c}) rounds by: the date of the claim it corrects for a
@@ -2162,7 +2173,7 @@ public final class ClaimController {
         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
                 boolean stated, String statedDue, long listOrder, String dueBy) {
             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of());
+                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0);
         }
 
         /** The audit record of this claim's change: who it is for, its amount and its date. */

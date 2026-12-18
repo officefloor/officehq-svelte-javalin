@@ -28,7 +28,8 @@ final class AsOf {
 
     /** A claim as it stood. */
     record ClaimAt(long id, BigDecimal amount, LocalDate date, LocalDate dueBy, String status, BigDecimal settled,
-            boolean stated, BigDecimal statedDue, boolean statedNa, LocalDate deferredUntil, LocalDate roundOn) {
+            boolean stated, BigDecimal statedDue, boolean statedNa, LocalDate deferredUntil, LocalDate roundOn,
+            long added) { // added: the number it took when it was added (V86)
     }
 
     /** How a statement as of the date binds one claim. */
@@ -59,7 +60,7 @@ final class AsOf {
         List<ClaimAt> list = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT h.claim_id, h.amount, h.claim_date, h.due_by, h.status, h.settled_due, h.stated, h.stated_due, "
-                        + "h.stated_na, h.deferred_until, " + ClaimController.ROUND_ON + " FROM claim_history h "
+                        + "h.stated_na, h.deferred_until, " + ClaimController.ROUND_ON + ", c.added_seq FROM claim_history h "
                         + "JOIN claim c ON c.id = h.claim_id WHERE h.sheet_id = ? AND h.id = (SELECT MAX(h2.id) FROM "
                         + "claim_history h2 WHERE h2.claim_id = h.claim_id AND h2.made_on <= ?) AND h.person_id = ? "
                         + "ORDER BY h.claim_id")) {
@@ -72,7 +73,7 @@ final class AsOf {
                     list.add(new ClaimAt(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
                             rs.getDate(4).toLocalDate(), rs.getString(5), rs.getBigDecimal(6), rs.getBoolean(7),
                             rs.getBigDecimal(8), rs.getBoolean(9), deferred == null ? null : deferred.toLocalDate(),
-                            rs.getDate(11).toLocalDate()));
+                            rs.getDate(11).toLocalDate(), rs.getLong(12)));
                 }
             }
         }
@@ -90,20 +91,25 @@ final class AsOf {
         return rates;
     }
 
+    /**
+     * One sheet's rates as they stood, at a level: every entry made by then, the newest for each grade and
+     * from-date last (a claim added before a forward-only entry goes by the newest one that applied to it, V86).
+     */
     private static void rates(Connection c, String sheet, LocalDate date, int level, Map<String, List<Rollup.Rate>> rates) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT h.grade, h.from_date, h.pct, h.to_date FROM rate_history h WHERE h.sheet_id = ? AND h.id = ("
-                        + "SELECT MAX(h2.id) FROM rate_history h2 WHERE h2.sheet_id = h.sheet_id AND h2.grade = h.grade "
-                        + "AND h2.from_date IS NOT DISTINCT FROM h.from_date AND h2.made_on <= ?)")) {
+                "SELECT h.grade, h.from_date, h.pct, h.to_date, h.forward_seq, h.id FROM rate_history h "
+                        + "WHERE h.sheet_id = ? AND h.made_on <= ? ORDER BY h.id")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date from = rs.getDate(2);
                     Date to = rs.getDate(4);
+                    long after = rs.getLong(5);
+                    Long forward = rs.wasNull() ? null : after;
                     rates.computeIfAbsent(rs.getString(1), g -> new ArrayList<>()).add(new Rollup.Rate(
                             from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
-                            rs.getBigDecimal(3), level));
+                            rs.getBigDecimal(3), level, forward, rs.getLong(6)));
                 }
             }
         }
@@ -241,7 +247,7 @@ final class AsOf {
             BigDecimal figure = settled != null ? settled
                     : bound != null ? bound
                     : na ? null
-                    : ClaimController.due(k.amount(), Rollup.rateOn(gradeRates, k.date()), mode);
+                    : ClaimController.due(k.amount(), Rollup.rateFor(gradeRates, k.date(), k.added()), mode);
             if (figure == null) {
                 na = true; // no figure (no rate applies to its date): bound to n/a, whatever later rates or grades
             }

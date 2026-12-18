@@ -32,32 +32,68 @@ public final class RateController {
     private RateController() {
     }
 
-    record Rate(String grade, String from, String pct, String to, int version) { // from: null when it applies from the start; to: null with no end
+    /**
+     * A rate as stored: {@code after} is the number a forward-only version took when it was saved (V86),
+     * null when it applies to every claim; {@code older} are the versions it replaced, oldest first (a
+     * claim added before a forward-only version goes by the version that applied to it).
+     */
+    record Rate(String grade, String from, String pct, String to, int version, Long after, List<Version> older) { // from: null when it applies from the start; to: null with no end
+    }
+
+    /** An older version of a rate. */
+    record Version(int version, String pct, String to, Long after) {
+    }
+
+    /** Every rate set on a sheet, by grade and from-date, each with its older versions. */
+    static List<Rate> stored(Connection c, String sheet) throws SQLException {
+        Map<String, List<Version>> older = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT v.grade, v.from_date, v.version, v.pct, v.to_date, v.forward_seq FROM rate_version v "
+                        + "JOIN rate r ON r.sheet_id = v.sheet_id AND r.grade = v.grade "
+                        + "AND r.from_date IS NOT DISTINCT FROM v.from_date AND v.version < r.version "
+                        + "WHERE v.sheet_id = ? ORDER BY v.version")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long after = rs.getLong(6);
+                    older.computeIfAbsent(rs.getString(1).trim() + "|" + date(rs.getDate(2)), k -> new ArrayList<>())
+                            .add(new Version(rs.getInt(3), rs.getBigDecimal(4).setScale(2).toPlainString(), date(rs.getDate(5)),
+                                    rs.wasNull() ? null : after));
+                }
+            }
+        }
+        List<Rate> rates = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, from_date, pct, to_date, version, forward_seq FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long after = rs.getLong(6);
+                    String grade = rs.getString(1).trim();
+                    String from = date(rs.getDate(2));
+                    rates.add(new Rate(grade, from, rs.getBigDecimal(3).setScale(2).toPlainString(), date(rs.getDate(4)),
+                            rs.getInt(5), rs.wasNull() ? null : after, older.getOrDefault(grade + "|" + from, List.of())));
+                }
+            }
+        }
+        return rates;
+    }
+
+    private static String date(java.sql.Date d) {
+        return d == null ? null : d.toLocalDate().toString();
     }
 
     /** GET /api/sheets/{id}/rates — every rate set on the sheet, by grade. */
     public static void list(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);
         SheetController.user(ctx);
-        List<Rate> rates = new ArrayList<>();
-        try (Connection c = Database.read(ctx, sheet);
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT grade, from_date, pct, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    java.sql.Date from = rs.getDate(2);
-                    rates.add(new Rate(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
-                            rs.getBigDecimal(3).setScale(2).toPlainString(),
-                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString(), rs.getInt(5)));
-                }
-            }
+        try (Connection c = Database.read(ctx, sheet)) {
+            ctx.json(stored(c, sheet));
         }
-        ctx.json(rates);
     }
 
     /** A rate set on an ancestor of the sheet: {@code level} 1 for the parent, 2 for its parent, 3 above that. */
-    record Inherited(String grade, String from, String pct, String to, int level) {
+    record Inherited(String grade, String from, String pct, String to, int level, Long after, List<Version> older) {
     }
 
     /**
@@ -72,17 +108,8 @@ public final class RateController {
         try (Connection c = Database.read(ctx, sheet)) {
             int level = 1;
             for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
-                    ps.setString(1, ancestor);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) {
-                            java.sql.Date from = rs.getDate(2);
-                            java.sql.Date to = rs.getDate(4);
-                            rates.add(new Inherited(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
-                                    rs.getBigDecimal(3).setScale(2).toPlainString(), to == null ? null : to.toLocalDate().toString(), level));
-                        }
-                    }
+                for (Rate r : stored(c, ancestor)) {
+                    rates.add(new Inherited(r.grade(), r.from(), r.pct(), r.to(), level, r.after(), r.older()));
                 }
                 level++;
             }
@@ -144,6 +171,16 @@ public final class RateController {
         Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
         java.sql.Date fromDate = in.from() == null ? null : java.sql.Date.valueOf(in.from());
         java.sql.Date toDate = in.to() == null ? null : java.sql.Date.valueOf(in.to());
+        // A rate from the sheet's today or later is forward-only (V86): it takes the next number, and applies
+        // only to claims added after it (with a greater one).
+        Long after = null;
+        if (in.from() != null && !in.from().isBefore(SheetController.today(c, sheet))) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT NEXT VALUE FOR change_seq");
+                 ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                after = rs.getLong(1);
+            }
+        }
         // Add a new version of the grade's rate for this from-date; the one it replaces is kept in rate_version.
         int version = 0;
         try (PreparedStatement ps = c.prepareStatement(
@@ -159,38 +196,41 @@ public final class RateController {
         }
         if (version > 0) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE rate SET pct = ?, to_date = ?, version = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                    "UPDATE rate SET pct = ?, to_date = ?, version = ?, forward_seq = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
                 ps.setBigDecimal(1, in.pct());
                 ps.setDate(2, toDate);
                 ps.setInt(3, version + 1);
-                ps.setString(4, sheet);
-                ps.setString(5, in.grade());
-                ps.setDate(6, fromDate);
+                ps.setObject(4, after);
+                ps.setString(5, sheet);
+                ps.setString(6, in.grade());
+                ps.setDate(7, fromDate);
                 ps.executeUpdate();
             }
         } else {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version) VALUES (?, ?, ?, ?, ?, 1)")) {
+                    "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version, forward_seq) VALUES (?, ?, ?, ?, ?, 1, ?)")) {
                 ps.setString(1, sheet);
                 ps.setString(2, in.grade());
                 ps.setDate(3, fromDate);
                 ps.setBigDecimal(4, in.pct());
                 ps.setDate(5, toDate);
+                ps.setObject(6, after);
                 ps.executeUpdate();
             }
         }
         version++;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) VALUES (?, ?, ?, ?, ?, ?)")) {
+                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, forward_seq) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, sheet);
             ps.setString(2, in.grade());
             ps.setDate(3, fromDate);
             ps.setInt(4, version);
             ps.setBigDecimal(5, in.pct());
             ps.setDate(6, toDate);
+            ps.setObject(7, after);
             ps.executeUpdate();
         }
-        History.rate(c, sheet, in.grade(), fromDate, in.pct(), toDate);
+        History.rate(c, sheet, in.grade(), fromDate, in.pct(), toDate, after);
         String shown = in.pct().toPlainString();
         String line = Audit.change("RATE_SET", sheet, user, "grade=" + in.grade(), "rate=" + shown);
         if (in.from() != null) {
@@ -200,8 +240,13 @@ public final class RateController {
             line += " to=" + in.to();
         }
         lines.addAll(Rollup.withLines(line, c, sheet, user, before));
-        return new Rate(in.grade(), in.from() == null ? null : in.from().toString(), shown,
-                in.to() == null ? null : in.to().toString(), version);
+        String from = in.from() == null ? null : in.from().toString();
+        for (Rate r : stored(c, sheet)) {
+            if (r.grade().equals(in.grade()) && java.util.Objects.equals(r.from(), from)) {
+                return r;
+            }
+        }
+        throw new IllegalStateException("rate not stored");
     }
 
     /** POST /api/sheets/{id}/rates {grade, pct, from, to} — set a grade's rate from a date (or from the start), through a date (or with no end). */

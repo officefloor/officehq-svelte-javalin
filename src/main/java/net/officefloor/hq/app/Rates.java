@@ -60,17 +60,28 @@ public final class Rates {
         return rates;
     }
 
-    /** The rates set on one sheet, added to {@code into} at a level. */
+    /**
+     * The rates set on one sheet, added to {@code into} at a level: each rate's version in force, and
+     * the older versions it replaced (a claim added before a forward-only version goes by the version
+     * that applied to it, V86).
+     */
     private static void own(Connection c, String sheet, int level, Map<String, List<Rollup.Rate>> into) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade, from_date, pct, to_date, version, forward_seq FROM rate WHERE sheet_id = ? "
+                        + "UNION ALL SELECT v.grade, v.from_date, v.pct, v.to_date, v.version, v.forward_seq FROM rate_version v "
+                        + "JOIN rate r ON r.sheet_id = v.sheet_id AND r.grade = v.grade "
+                        + "AND r.from_date IS NOT DISTINCT FROM v.from_date AND v.version < r.version WHERE v.sheet_id = ?")) {
             ps.setString(1, sheet);
+            ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     java.sql.Date from = rs.getDate(2);
                     java.sql.Date to = rs.getDate(4);
+                    long after = rs.getLong(6);
                     into.computeIfAbsent(rs.getString(1).trim(), g -> new ArrayList<>())
                             .add(new Rollup.Rate(from == null ? null : from.toLocalDate(),
-                                    to == null ? null : to.toLocalDate(), rs.getBigDecimal(3), level));
+                                    to == null ? null : to.toLocalDate(), rs.getBigDecimal(3), level,
+                                    rs.wasNull() ? null : after, rs.getInt(5)));
                 }
             }
         }
@@ -82,6 +93,19 @@ public final class Rates {
             return null;
         }
         return Rollup.rateOn(layered(c, sheet).getOrDefault(grade.trim(), List.of()), date);
+    }
+
+    /** {@link #on} for a claim added with the number {@code added} (V86): forward-only rates saved after it are left out. */
+    static BigDecimal on(Connection c, String sheet, String grade, LocalDate date, Long added) throws SQLException {
+        if (grade == null || date == null) {
+            return null;
+        }
+        return Rollup.rateFor(layered(c, sheet).getOrDefault(grade.trim(), List.of()), date, added);
+    }
+
+    /** {@link #on(Connection, String, String, LocalDate, Long)} for queries: {@code RATE_FOR(sheet, grade, date, added_seq)} (V86). */
+    public static BigDecimal rateFor(Connection c, String sheet, String grade, java.sql.Date date, Long added) throws SQLException {
+        return on(c, sheet, grade, date == null ? null : date.toLocalDate(), added);
     }
 
     /** {@link #on} for queries: the database function {@code RATE_ON(sheet, grade, date)} (V67). */

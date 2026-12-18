@@ -109,12 +109,12 @@ public final class CloneController {
                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?",
                 "INSERT INTO sheet_parent (sheet_id, parent_id) SELECT ?, parent_id FROM sheet_parent WHERE sheet_id = ?",
                 "INSERT INTO sheet_role (sheet_id, user_name, role) SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?",
-                "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version) "
-                        + "SELECT ?, grade, from_date, pct, to_date, version FROM rate WHERE sheet_id = ?",
-                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) "
-                        + "SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ? ORDER BY id",
-                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on) "
-                        + "SELECT ?, grade, from_date, pct, to_date, made_on FROM rate_history WHERE sheet_id = ? ORDER BY id",
+                "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version, forward_seq) "
+                        + "SELECT ?, grade, from_date, pct, to_date, version, forward_seq FROM rate WHERE sheet_id = ?",
+                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, forward_seq) "
+                        + "SELECT ?, grade, from_date, version, pct, to_date, forward_seq FROM rate_version WHERE sheet_id = ? ORDER BY id",
+                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on, forward_seq) "
+                        + "SELECT ?, grade, from_date, pct, to_date, made_on, forward_seq FROM rate_history WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO sheet_holiday (sheet_id, holiday) SELECT ?, holiday FROM sheet_holiday WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO sheet_void_reason (sheet_id, reason) "
                         + "SELECT ?, reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY id",
@@ -296,7 +296,7 @@ public final class CloneController {
     }
 
     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
-            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by";
+            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, added_seq"; // a copy keeps the rates its claim went by (V86)
 
     /** Every claim, person by person in list order, each person's oldest first; numbered afresh. */
     private static void copyClaims(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {
