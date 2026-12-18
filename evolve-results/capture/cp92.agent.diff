@@ -1,0 +1,180 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 77977139..bab7537c 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -16,6 +16,9 @@ export interface Claim {
+   settledDue: string | null;
+   /** The signed-in user who opened the claim; null until it is opened. That user may not settle it. */
+   openedBy: string | null;
++  /** The signed-in user who last edited the claim (its form or its row's amount entry); null when
++   *  never edited. Like the opener, that user may not settle or approve it. */
++  editedBy: string | null;
+   /** Whether the person's last statement bound the claim to a figure. */
+   stated: boolean;
+   /** The figure the last statement bound the claim to, two decimals; null when it had none (n/a) or
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index b52f7d22..138b8430 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -133,11 +133,15 @@
+           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
+           ? (c.openedBy === session.user && action === 'approve'
+             ? `You opened this claim, so another steward must approve it.`
++            : c.editedBy === session.user && action === 'approve'
++            ? `You last edited this claim, so another steward must approve it.`
+             : `Only a steward can ${action} a pending claim.`)
+           : e instanceof HttpError && e.status === 403 && action === 'void' && c.status === 'SETTLED'
+             ? 'Only a steward can void a settled claim.'
+           : e instanceof HttpError && e.status === 403 && action === 'settle' && c.openedBy === session.user
+             ? `You opened this claim, so someone else must settle it.`
++          : e instanceof HttpError && e.status === 403 && action === 'settle' && c.editedBy === session.user
++            ? `You last edited this claim, so someone else must settle it.`
+           : e instanceof HttpError && e.status === 403
+             ? `Your role may not ${action} a claim on this sheet.`
+             : `Could not change this claim's status.`,
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e089b550..6d1fa2c2 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -48,12 +48,14 @@ public final class ClaimController {
+      * The locked-by is the user whose open editor holds the claim (see {@link #lock}); null when none.
+      * The reminded-on is the last sheet-today a reminder was written for the claim (see {@link #remind}); null when none.
+      * The comments are the claim's comments, oldest first, each as {@code <user> on <date>: <text>} (see {@link #addComment}).
++     * The edited-by is the user who last edited the claim (its form or its row's amount entry); null when never
++     * edited. Like its opener, that user may not settle or approve it.
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+             String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags, String voidReason,
+-            List<String> comments) {
++            List<String> comments, String editedBy) {
+ 
+         /**
+          * The claim with the grace days given: those in force on its date for the grade its person
+@@ -62,7 +64,7 @@ public final class ClaimController {
+         Claim withGrace(int days) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, correctsDate, dueBy, log, deferredUntil, deferred, proofs, splitFrom,
+-                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments);
++                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments, editedBy);
+         }
+ 
+         /** The day the claim's lateness counts from: its due-by plus its grace days. */
+@@ -399,7 +401,7 @@ public final class ClaimController {
+             requireRefFree(c, sheet, ref, claimId);
+             String tags = tags(body);
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, locked_by = NULL "
++                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?, locked_by = NULL, edited_by = ? "
+                             + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                 ps.setBigDecimal(1, amount);
+                 ps.setDate(2, Date.valueOf(date));
+@@ -407,8 +409,9 @@ public final class ClaimController {
+                 ps.setObject(4, corrects);
+                 ps.setString(5, ref);
+                 ps.setString(6, tags);
+-                ps.setLong(7, claimId);
+-                ps.setString(8, sheet);
++                ps.setString(7, user);
++                ps.setLong(8, claimId);
++                ps.setString(9, sheet);
+                 if (executeRefUnique(ps) == 0) {
+                     throw new ConflictResponse("only a draft claim can be edited");
+                 }
+@@ -626,7 +629,8 @@ public final class ClaimController {
+                 "UPDATE claim SET status = ?" + (opening ? ", opened_by = ?" : "")
+                         + " WHERE id = ? AND sheet_id = ? AND status IN ("
+                         + String.join(", ", t.from().stream().map(s -> "?").toList()) + ")"
+-                        + (settling ? " AND (opened_by IS NULL OR opened_by <> ?)" : ""))) {
++                        + (settling ? " AND (opened_by IS NULL OR opened_by <> ?)"
++                                + " AND (edited_by IS NULL OR edited_by <> ?)" : ""))) {
+             int i = 1;
+             ps.setString(i++, t.to());
+             if (opening) {
+@@ -639,6 +643,7 @@ public final class ClaimController {
+             }
+             if (settling) {
+                 ps.setString(i++, user);
++                ps.setString(i++, user);
+             }
+             if (ps.executeUpdate() == 0) {
+                 Claim current = requireClaim(c, sheet, claimId);
+@@ -646,6 +651,10 @@ public final class ClaimController {
+                     throw new ForbiddenResponse("the user who opened this claim cannot "
+                             + (approving ? "approve" : "settle") + " it");
+                 }
++                if (settling && t.from().contains(current.status()) && user.equals(current.editedBy())) {
++                    throw new ForbiddenResponse("the user who last edited this claim cannot "
++                            + (approving ? "approve" : "settle") + " it");
++                }
+                 throw new ConflictResponse("this claim's status does not allow that change");
+             }
+         }
+@@ -932,7 +941,7 @@ public final class ClaimController {
+                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
+                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
+                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
+-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments());
++                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments(), before.editedBy());
+                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
+                         PersonController.grades(c, sheet, before.personId()),
+                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
+@@ -1492,7 +1501,7 @@ public final class ClaimController {
+         // Worked out as the claim is before it is settled, so its late charge counts.
+         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
+                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
+-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments());
++                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments(), claim.editedBy());
+         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
+                 PersonController.grades(c, sheet, claim.personId()),
+                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
+@@ -1518,7 +1527,7 @@ public final class ClaimController {
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                         + "AND k.claim_number = claim.corrects), deferred_until, "
+-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason "
++                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by "
+                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+@@ -1587,7 +1596,7 @@ public final class ClaimController {
+                 rs.getDate(13).toLocalDate().toString(), log,
+                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16),
+                 rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
+-                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24), comments);
++                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24), comments, rs.getString(25));
+     }
+ 
+     /** Every claim on the sheet by person id, each person's newest first. */
+@@ -1597,7 +1606,7 @@ public final class ClaimController {
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                         + "AND k.claim_number = claim.corrects), deferred_until, "
+-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason "
++                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by "
+                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
+             ps.setString(1, sheet);
+             Map<Long, List<String>> logs = logs(c, sheet, null);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index a1f16151..b735989c 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -524,7 +524,7 @@ public final class PeriodController {
+     private static ClaimController.Claim withStatus(ClaimController.Claim c, String status) {
+         return new ClaimController.Claim(c.id(), c.personId(), c.amount(), c.date(), c.note(), status, c.number(),
+                 c.settledDue(), c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.correctsDate(), c.dueBy(),
+-                c.log(), c.deferredUntil(), c.deferred(), c.proofs(), c.splitFrom(), c.lockedBy(), c.lateEntry(), c.remindedOn(), c.grace(), c.ref(), c.tags(), c.voidReason(), c.comments());
++                c.log(), c.deferredUntil(), c.deferred(), c.proofs(), c.splitFrom(), c.lockedBy(), c.lateEntry(), c.remindedOn(), c.grace(), c.ref(), c.tags(), c.voidReason(), c.comments(), c.editedBy());
+     }
+ 
+     /**
+diff --git a/src/main/resources/db/migration/V58__claim_edited_by.sql b/src/main/resources/db/migration/V58__claim_edited_by.sql
+new file mode 100644
+index 00000000..4970561b
+--- /dev/null
++++ b/src/main/resources/db/migration/V58__claim_edited_by.sql
+@@ -0,0 +1,3 @@
++-- The user who last edited the claim (its form or its row's amount entry); null when never edited.
++-- Like its opener, that user may not settle or approve it.
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(100);
