@@ -1,0 +1,64 @@
+{
+  "checkpoint": 229,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp229_grades-editable",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f60ffb7f0ab00e36529ea3e93de9435dca4f36a0",
+  "reset_sha": "",
+  "preagent_sha": "c25ebacd776380135de5c72d368146270560ba3e",
+  "prev_sha": "c25ebacd776380135de5c72d368146270560ba3e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4233542000000001,
+    "input_tokens": 64,
+    "output_tokens": 15416,
+    "cache_read_tokens": 2140211,
+    "cache_creation_tokens": 85842,
+    "num_turns": 33,
+    "duration_ms": 405863,
+    "duration_api_ms": 173311,
+    "model": "claude-opus-5-5",
+    "session_id": "e44186b9-a17a-404d-83ef-1dbfb7a65049",
+    "stop_reason": "success",
+    "result_text": "Grades can now be added, and all 4 tests in the e2e spec pass on the first `bin/e2e` run.\n\nOn the Grades panel there's a new code entry (`grade-add-code`) and an \"Add grade\" button (`grade-add`). A code that is one to three capital letters, and not already a grade, is saved and writes `GRADE_ADDED sheet=<id> by=<user> grade=<code>`. Spaces around the code are trimmed, so \" XY \" becomes XY. Lowercase codes, codes that are too long, codes with digits and existing grades all show `grade-error` and write nothing. A new grade shows up in every grade select, the summary, the rates, the rate calendar and the consolidated view.\n\n**What changed:**\n- **Database:** a new migration `V121__grade_added.java` adds a `sheet_grade` table holding each sheet's added grades in the order they were added. It also removes the old A/B/C-only checks on every grade column and widens those columns to three characters. The undo triggers on those tables are recreated around the change, the same way earlier migrations did it.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/grades` (in `GradeController.add`). Every place that used to accept only A/B/C now accepts any of the sheet's grades: adding and editing people, the bulk grade change, imports, setting and previewing rates, retiring and merging grades, and the default-grade setting.\n- **Front end:** the fixed A/B/C list is replaced by one shared list in `grades.svelte.ts`. The Grades panel reloads it each time a sheet is loaded and adds to it when a grade is added. `Rates.svelte` re-exports it, so the components that use grades didn't need changes.\n\n**Choices to check:**\n- The per-grade settings (`terms-*`, `grace-*`, `proof-threshold-*`, `clerk-limit-*`) still exist only for A, B and C. The request didn't ask for them, so a new grade falls back to the sheet-wide settings.\n- Added grades aren't rolled back by the as-of view: looking at an earlier date still lists them. The test expects this.\n\nI couldn't run `svelte-check` because the front end's dependencies aren't installed locally. The front end did compile as part of the `bin/e2e` build.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4233542000000001,
+        "num_turns": 33,
+        "duration_ms": 405863,
+        "duration_api_ms": 173311,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp229.agent.jsonl",
+  "agent_diff_file": "cp229.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
