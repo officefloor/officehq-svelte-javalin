@@ -303,6 +303,35 @@ public final class History implements org.h2.api.Trigger {
         }
     }
 
+    /**
+     * The sheet as it stood at the end of a date, as a plain connection to read through: closing it
+     * forgets the view (see {@link #asOf}).
+     */
+    static Connection view(String sheet, LocalDate date) throws SQLException {
+        AsOf then = asOf(sheet, date);
+        Connection c = then.connection();
+        return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "close" -> {
+                            then.close();
+                            return null;
+                        }
+                        // The view is never kept: a read's own transaction handling is ignored.
+                        case "commit", "rollback", "setAutoCommit", "releaseSavepoint" -> {
+                            return null;
+                        }
+                        default -> {
+                            try {
+                                return method.invoke(c, args);
+                            } catch (java.lang.reflect.InvocationTargetException e) {
+                                throw e.getCause();
+                            }
+                        }
+                    }
+                });
+    }
+
     /** The sheet as it stood at the end of a date, through {@link #connection()}; closing it forgets it. */
     static final class AsOf implements AutoCloseable {
         private final Connection connection;

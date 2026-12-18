@@ -43,6 +43,9 @@ public class Application {
             // Readiness probe.
             config.routes.get("/actuator/health", Application::health);
 
+            // While the signed-in user's screen shows the sheet as of a date, every change is refused
+            // (409) before it runs, writing nothing; reads see the sheet as it stood then.
+            config.routes.before("/api/sheets/{id}/*", Application::refuseAsOf);
             // A viewer may change nothing: every change on a sheet is refused (403) before it runs,
             // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
             // each selected claim by its own rules (a viewer's role is allowed no action).
@@ -105,6 +108,15 @@ public class Application {
 
     private static void health(Context ctx) {
         ctx.json(Map.of("status", "UP"));
+    }
+
+    private static void refuseAsOf(Context ctx) {
+        if (ctx.method() != HandlerType.POST || ctx.path().endsWith("/load")) {
+            return;
+        }
+        if (SheetController.asOf(ctx) != null) {
+            throw new ConflictResponse("the screen shows the sheet as of a date: it may not be changed");
+        }
     }
 
     private static void refuseViewer(Context ctx) throws java.sql.SQLException {

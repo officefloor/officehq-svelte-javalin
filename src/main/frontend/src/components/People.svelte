@@ -218,6 +218,8 @@
     rowError = null;
     patronError = null;
     const asOf = (statementAsOfs[p.id] ?? '').trim();
+    // The typed date belongs to this one attempt: taken or refused, the next statement starts blank.
+    statementAsOfs[p.id] = '';
     if (asOf !== '' && asOf > session.today) {
       rowError = { id: p.id, message: 'A statement cannot be taken as of a date after today.' };
       return;
@@ -225,7 +227,6 @@
     try {
       const saved = await takeStatement(sheet, p.id, asOf);
       people = people.map((x) => (x.id === saved.id ? saved : x));
-      statementAsOfs[p.id] = '';
     } catch {
       rowError = { id: p.id, message: 'Could not take a statement for this person.' };
     }

@@ -25,6 +25,13 @@ public final class SheetController {
     /** The signed-in user's name, sent by the front end with every request. */
     static final String USER_HEADER = "X-User";
 
+    /**
+     * The as-of date of the signed-in user's screen, sent by the front end with every request while
+     * it is set: reads then see the sheet as it stood at the end of that date, and every change is
+     * refused (see {@code Application}).
+     */
+    static final String ASOF_HEADER = "X-As-Of";
+
     private SheetController() {
     }
 
@@ -44,6 +51,28 @@ public final class SheetController {
             throw new BadRequestResponse("a sheet id is required");
         }
         return id;
+    }
+
+    /** The as-of date of a request, or null when the screen shows the sheet as it stands now. */
+    static LocalDate asOf(Context ctx) {
+        String raw = ctx.header(ASOF_HEADER);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("the as-of date must be a date (YYYY-MM-DD)");
+        }
+    }
+
+    /**
+     * A connection to read the sheet through: as it stood at the end of the request's as-of date
+     * (see {@link History#view}), or as it stands now. Close it when done.
+     */
+    static Connection reading(Context ctx, String sheet) throws SQLException {
+        LocalDate asOf = asOf(ctx);
+        return asOf == null ? Database.dataSource().getConnection() : History.view(sheet, asOf);
     }
 
     /** The sheet's today: the date to use for every date-dependent decision on the sheet. */
@@ -74,6 +103,8 @@ public final class SheetController {
                 ps.setString(4, id);
                 ps.executeUpdate();
             }
+        }
+        try (Connection c = reading(ctx, id)) {
             ctx.json(sheet(c, id, today(c, id)));
         }
     }

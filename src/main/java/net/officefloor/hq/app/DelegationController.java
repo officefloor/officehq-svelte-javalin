@@ -36,7 +36,7 @@ public final class DelegationController {
     public static void list(Context ctx) throws SQLException {
         SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
-        try (Connection c = Database.dataSource().getConnection()) {
+        try (Connection c = SheetController.reading(ctx, sheet)) {
             ctx.json(delegations(c, sheet));
         }
     }

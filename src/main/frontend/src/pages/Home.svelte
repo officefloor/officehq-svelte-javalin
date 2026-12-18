@@ -3,6 +3,7 @@
   import SignIn from '../components/SignIn.svelte';
   import SheetPicker from '../components/SheetPicker.svelte';
   import SheetToday from '../components/SheetToday.svelte';
+  import AsOf from '../components/AsOf.svelte';
   import People from '../components/People.svelte';
   import Settings from '../components/Settings.svelte';
   import Delegations from '../components/Delegations.svelte';
@@ -14,7 +15,8 @@
   <p>Signed in as <span data-testid="current-user">{session.user}</span></p>
   <SheetPicker />
   {#if session.sheet}
-    {#key session.sheet}
+    <AsOf />
+    {#key `${session.sheet}|${session.asOf}`}
       <SheetToday />
       <Settings />
       <Delegations />

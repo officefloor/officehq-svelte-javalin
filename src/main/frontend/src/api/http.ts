@@ -18,6 +18,8 @@ export class HttpError extends Error {
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (session.user) headers.set('X-User', session.user);
+  // While the screen shows the sheet as of a date, reads see it as it stood then and changes are refused.
+  if (session.asOf && !headers.has('X-As-Of')) headers.set('X-As-Of', session.asOf);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => undefined);
@@ -30,10 +32,10 @@ export function getJson<T>(path: string): Promise<T> {
   return send<T>(path);
 }
 
-export function postJson<T>(path: string, body: unknown): Promise<T> {
+export function postJson<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
   return send<T>(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
     body: JSON.stringify(body),
   });
 }
