@@ -9,6 +9,8 @@ import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Locale;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,12 @@ import java.util.Set;
  * day, with that date as its today. Per grade, the tree's people not retired (by their grade on their
  * sheet's today) have their due-totals added up; per status, the tree's claims are counted: the screen's own figures are as of the date, and so is each
  * descendant here (the tree itself is the parents as set; they are not dated).
+ *
+ * <p>The tree's people count, due-total and overdue-total are taken over the whole tree, the sheet
+ * itself included: people whose names or aliases match (as names are compared, case and surrounding
+ * spaces ignored), on any sheets of the tree, are one person; and the trim rule applies once, over
+ * every person's figure of the tree (each person row's figure on its sheet; n/a is no figure),
+ * leaving out the single highest and the single lowest when three or more have one.
  */
 public final class ConsolidatedController {
 
@@ -33,7 +41,8 @@ public final class ConsolidatedController {
 
     /** The descendants' figures, summed: people count, due-total and overdue-total. */
     record Figures(List<String> sheets, int peopleCount, String dueTotal, String overdueTotal,
-            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
+            Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
+            int treePeopleCount, String treeDueTotal, String treeOverdueTotal) {
     }
 
     /** GET /api/sheets/{id}/consolidated — the figures of the sheet's descendants (itself excluded). */
@@ -61,8 +70,80 @@ public final class ConsolidatedController {
         }
         Map<String, String> gradeDueTotals = new TreeMap<>();
         gradeDues.forEach((g, v) -> gradeDueTotals.put(g, ClaimController.money(v)));
+        Tree tree = tree(ctx, sheet, descendants);
         ctx.json(new Figures(descendants, people, ClaimController.money(due), ClaimController.money(overdue),
-                gradeDueTotals, statuses));
+                gradeDueTotals, statuses, tree.people(), ClaimController.money(tree.due()),
+                ClaimController.money(tree.overdue())));
+    }
+
+    private record Tree(int people, BigDecimal due, BigDecimal overdue) {
+    }
+
+    /**
+     * The whole tree's figures (the sheet and its descendants, each read as the screen reads it):
+     * the people counted once across the tree, matched by name or alias as names are compared; and
+     * the due- and overdue-totals over every person's figure of the tree, trimmed once.
+     */
+    private static Tree tree(Context ctx, String sheet, List<String> descendants) throws SQLException {
+        List<String> sheets = new ArrayList<>();
+        sheets.add(sheet);
+        sheets.addAll(descendants);
+        List<BigDecimal> dues = new ArrayList<>();
+        List<BigDecimal> overdues = new ArrayList<>();
+        // Union-find over the tree's person rows, joined through the name keys they carry.
+        List<Integer> parent = new ArrayList<>();
+        Map<String, Integer> byKey = new HashMap<>();
+        for (String d : sheets) {
+            try (Connection c = Database.read(ctx, d)) {
+                Rollup.Snapshot s = Rollup.now(c, d);
+                Map<Long, List<String>> keys = new HashMap<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
+                    ps.setString(1, d);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            keys.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(key(rs.getString(2)));
+                        }
+                    }
+                }
+                for (Map.Entry<Long, Rollup.Figures> e : s.people().entrySet()) {
+                    Rollup.Figures f = e.getValue();
+                    if (!"n/a".equals(f.dueTotal())) {
+                        dues.add(new BigDecimal(f.dueTotal()));
+                    }
+                    overdues.add(new BigDecimal(f.overdueTotal()));
+                    int me = parent.size();
+                    parent.add(me);
+                    List<String> mine = new ArrayList<>(keys.getOrDefault(e.getKey(), List.of()));
+                    mine.add(key(f.name()));
+                    for (String k : mine) {
+                        Integer other = byKey.putIfAbsent(k, me);
+                        if (other != null) {
+                            parent.set(find(parent, me), find(parent, other));
+                        }
+                    }
+                }
+            }
+        }
+        int people = 0;
+        for (int i = 0; i < parent.size(); i++) {
+            if (find(parent, i) == i) {
+                people++;
+            }
+        }
+        return new Tree(people, Rollup.trimmedSum(dues), Rollup.trimmedSum(overdues));
+    }
+
+    private static int find(List<Integer> parent, int i) {
+        while (parent.get(i) != i) {
+            parent.set(i, parent.get(parent.get(i)));
+            i = parent.get(i);
+        }
+        return i;
+    }
+
+    private static String key(String name) {
+        return name.strip().toLowerCase(Locale.ROOT);
     }
 
     /**

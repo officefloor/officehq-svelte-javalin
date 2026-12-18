@@ -7,8 +7,9 @@
   import { statuses } from './Summary.svelte';
 
   // Consolidated figures over the sheet and all its descendants (the sheets naming it as their
-  // parent, and theirs in turn): the sheet's own figures as this screen shows them, plus each
-  // descendant's, read from the server. While the screen shows an as-of date, both are as of that
+  // parent, and theirs in turn). The people count, due- and overdue-totals are the whole tree's, read
+  // from the server (each person once across the tree; the trim applied once over the tree). Per
+  // grade and per status: the sheet's own figures as this screen shows them, plus each descendant's. While the screen shows an as-of date, both are as of that
   // date: every sheet of the tree as it stood at the end of that day.
   let {
     sheetId,
@@ -34,6 +35,9 @@
     overdueTotal: string;
     gradeDueTotals: Record<string, string>;
     statusCounts: Record<string, number>;
+    treePeopleCount: number; // the whole tree, the sheet included: each person once
+    treeDueTotal: string; // the whole tree, trimmed once over every person's figure
+    treeOverdueTotal: string;
   };
   let below = $state<{
     sheetId: string;
@@ -43,11 +47,19 @@
     overdue: number;
     gradeDues: Map<string, number>;
     statusCounts: Map<string, number>;
+    treePeople: number;
+    treeDue: number;
+    treeOverdue: number;
   } | null>(null);
   let error = $state('');
 
   $effect(() => {
     void loaded;
+    // The tree's people, due- and overdue-totals are taken over the whole tree on the server (each
+    // person once, trimmed once), so a change to the sheet's own figures re-reads them.
+    void peopleCount;
+    void dueTotal;
+    void overdueTotal;
     const id = sheetId;
     const asof = session.asof;
     below = null;
@@ -63,6 +75,9 @@
             overdue: cents(f.overdueTotal),
             gradeDues: new Map(Object.entries(f.gradeDueTotals ?? {}).map(([g, v]) => [g, cents(v)])),
             statusCounts: new Map(Object.entries(f.statusCounts ?? {})),
+            treePeople: f.treePeopleCount,
+            treeDue: cents(f.treeDueTotal),
+            treeOverdue: cents(f.treeOverdueTotal),
           };
       })
       .catch(() => {
@@ -72,8 +87,6 @@
 
   // The descendants' part, once read for this sheet and the as-of date the screen shows now.
   const current = $derived(below && below.sheetId === sheetId && below.asof === session.asof ? below : null);
-  // The sheet's own part: as this screen shows it.
-  const own = $derived({ people: peopleCount, due: dueTotal, overdue: overdueTotal });
   // Per grade, the sheet's own people's due-totals (n/a as 0.00), by their grade today.
   const ownGradeDues = $derived.by(() => {
     const by = new Map<string, number>();
@@ -85,9 +98,9 @@
 <section data-testid="consolidated">
   <h3>Consolidated (this sheet and its descendants)</h3>
   {#if current}
-    <span>People: <strong data-testid="consolidated-people-count">{own.people + current.people}</strong></span>
-    <span>Due: <strong data-testid="consolidated-due-total">{showCents(own.due + current.due)}</strong></span>
-    <span>Overdue: <strong data-testid="consolidated-overdue-total">{showCents(own.overdue + current.overdue)}</strong></span>
+    <span>People: <strong data-testid="consolidated-people-count">{current.treePeople}</strong></span>
+    <span>Due: <strong data-testid="consolidated-due-total">{showCents(current.treeDue)}</strong></span>
+    <span>Overdue: <strong data-testid="consolidated-overdue-total">{showCents(current.treeOverdue)}</strong></span>
     {#each grades as g (g)}
       <span>Due {g}: <strong data-testid="consolidated-grade-{g}-due-total">{showCents((ownGradeDues.get(g) ?? 0) + (current.gradeDues.get(g) ?? 0))}</strong></span>
     {/each}
