@@ -1,0 +1,499 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index f09a99c9..733c5574 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -30,7 +30,10 @@
+     added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
+     held?: boolean; // held on its own: shown only; it still counts in every total
+     waived?: boolean; // its late charge was waived by a steward: it bears none, whatever its overdue state
++    shares?: Share[]; // the other people holding a share of it, in the order they were added
+   };
++  // A person's share of a claim: the holder and their percent (two decimals).
++  export type Share = { personId: number; name: string; share: string };
+ 
+   /** A claim's tags, sorted; none when it has none. */
+   export function tagsOf(claim: Claim): string[] {
+@@ -192,7 +195,7 @@
+   import { fig, showCents } from '../locale.svelte';
+   import { untrack } from 'svelte';
+   import { HttpError, getJson, postJson } from '../api/http';
+-  import { AMOUNT, SIGNED_AMOUNT, formatCents } from '../money';
++  import { AMOUNT, PERCENT, SIGNED_AMOUNT, formatCents } from '../money';
+   import { periodOf, type Period } from './Periods.svelte';
+   import { session } from '../session.svelte';
+   import type { Template } from './Templates.svelte';
+@@ -258,6 +261,9 @@
+   let settleDates = $state<Record<number, string>>({});
+   // The new date typed to re-date each claim to, by claim id.
+   let redateDates = $state<Record<number, string>>({});
++  // The person chosen and the percent typed to share each claim with, by claim id.
++  let shareWith = $state<Record<number, string>>({});
++  let sharePcts = $state<Record<number, string>>({});
+   // The comment typed for each claim, by claim id.
+   let commentTexts = $state<Record<number, string>>({});
+   // The proof kind chosen on each claim's row ('' for none: a receipt, written without a kind).
+@@ -841,6 +847,53 @@
+     }
+   }
+ 
++  // Share the claim with another person at a percent; the server refuses the claim's own person, a
++  // person already holding a share, shares totalling more than 100.00, and a SETTLED, VOID or DELETED claim.
++  async function share(claim: Claim): Promise<void> {
++    if (changing.has(claim.id)) return;
++    delete actionErrors[claim.id];
++    const to = Number(shareWith[claim.id] ?? '');
++    const pct = (sharePcts[claim.id] ?? '').trim();
++    if (!to) {
++      actionErrors[claim.id] = 'Choose the person to share it with.';
++      return;
++    }
++    if (!PERCENT.test(pct) || cents(pct) <= 0) {
++      actionErrors[claim.id] = 'Type a share above 0.00 with up to two decimals.';
++      return;
++    }
++    if (to === claim.personId) {
++      actionErrors[claim.id] = "A claim cannot be shared with its own person.";
++      return;
++    }
++    changing.add(claim.id);
++    const path = base;
++    try {
++      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/share`, { personId: to, share: pct });
++      if (path === base) {
++        delete shareWith[claim.id];
++        delete sharePcts[claim.id];
++        onsaved(saved);
++      }
++    } catch (e) {
++      if (path === base)
++        actionErrors[claim.id] =
++          e instanceof HttpError && e.status === 403
++            ? 'Your role may not share a claim on this sheet.'
++            : e instanceof HttpError && e.status === 409
++            ? `A ${claim.status} claim cannot be shared.`
++            : e instanceof HttpError && e.status === 422 && e.detail.includes('already')
++            ? 'That person already holds a share of the claim.'
++            : e instanceof HttpError && e.status === 422 && e.detail.includes('100.00')
++            ? 'The shares would total more than 100.00.'
++            : e instanceof HttpError && e.status === 422
++            ? 'A claim cannot be shared with its own person.'
++            : 'The claim could not be shared.';
++    } finally {
++      changing.delete(claim.id);
++    }
++  }
++
+   // Change a draft's amount in its row, by the claim form's rules; the server refuses a claim that
+   // cannot be edited, one another user has locked, one in a closed period, and a viewer.
+   async function saveInlineAmount(claim: Claim): Promise<void> {
+@@ -1106,6 +1159,15 @@
+         {#each others as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+       </select>
+       <button type="button" data-testid="claim-reassign" onclick={() => reassign(claim)}>Move</button>
++      <span data-testid="claim-shares">{(claim.shares ?? []).map((s) => `${s.name} ${s.share}`).join(', ')}</span>
++      <select data-testid="claim-share-select" aria-label="Share with" bind:value={shareWith[claim.id]}
++        onchange={() => delete actionErrors[claim.id]}>
++        <option value="">Share with…</option>
++        {#each people as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
++      </select>
++      <input data-testid="claim-share-pct" aria-label="Share percent" inputmode="decimal" placeholder="share %"
++        bind:value={sharePcts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
++      <button type="button" data-testid="claim-share-add" onclick={() => share(claim)}>Share</button>
+       <input data-testid="claim-split-amount" aria-label="Amount to split off" inputmode="decimal" placeholder="amount"
+         bind:value={splitAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+       <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 700b4e7c..c608ed9c 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig, showCents } from '../locale.svelte';
+   import { getJson, postJson, HttpError, settled } from '../api/http';
+-  import { AMOUNT, cents, formatCents } from '../money';
++  import { AMOUNT, cents, formatCents, sharePart } from '../money';
+   import Claims, { byListOrder, claimDueCents, counts, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
+   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
+   import Periods, { periodOf, type Period } from './Periods.svelte';
+@@ -280,6 +280,38 @@
+     }
+     return by;
+   });
++  // The shares each person holds in other people's claims, by holder id.
++  const sharesByHolder = $derived.by(() => {
++    const by = new Map<number, { claim: Claim; share: string }[]>();
++    for (const c of claims) {
++      for (const s of c.shares ?? []) {
++        const list = by.get(s.personId);
++        if (list) list.push({ claim: c, share: s.share });
++        else by.set(s.personId, [{ claim: c, share: s.share }]);
++      }
++    }
++    return by;
++  });
++  // What the claim's own person counts of its figure (in cents): all of it less its holders' parts.
++  function ownPart(c: Claim, due: number): number {
++    return (c.shares ?? []).reduce((rest, s) => rest - sharePart(due, s.share), due);
++  }
++  // Each person's figures (in cents) of the claims that count for them: their own claims at their own
++  // part, and the claims they hold a share of at that part; null for a claim with no figure.
++  function figuresOf(p: Person): { claim: Claim; due: number | null }[] {
++    const out: { claim: Claim; due: number | null }[] = [];
++    for (const c of claimsByPerson.get(p.id) ?? []) {
++      if (!live(c)) continue;
++      const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c));
++      out.push({ claim: c, due: due === null ? null : ownPart(c, due) });
++    }
++    for (const { claim: c, share } of sharesByHolder.get(p.id) ?? []) {
++      if (!live(c)) continue;
++      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c));
++      out.push({ claim: c, due: due === null ? null : sharePart(due, share) });
++    }
++    return out;
++  }
+   // The date a claim rounds by (a correction: the date of the claim it corrects).
+   function roundingOf(c: Claim): string {
+     return roundOn(c, claimsByPerson.get(c.personId) ?? []);
+@@ -314,9 +346,7 @@
+     for (const p of people) {
+       let sum = 0;
+       let frozen = false;
+-      for (const c of claimsByPerson.get(p.id) ?? []) {
+-        if (!live(c)) continue;
+-        const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c));
++      for (const { due } of figuresOf(p)) {
+         if (due !== null) frozen = true;
+         sum += due ?? 0;
+       }
+@@ -332,9 +362,8 @@
+     const by = new Map<number, { settled: number; open: number; scored: number }>();
+     for (const p of people) {
+       const acc = { settled: 0, open: 0, scored: 0 }; // scored: the settled figures less corrections
+-      for (const c of claimsByPerson.get(p.id) ?? []) {
+-        if (!live(c)) continue;
+-        const due = claimDueCents(c, rateList, p.grades, floors, late, roundingOf(c)) ?? 0;
++      for (const { claim: c, due: figure } of figuresOf(p)) {
++        const due = figure ?? 0;
+         if (c.status === 'SETTLED') {
+           acc.settled += due;
+           if (c.corrects === null) acc.scored += due;
+diff --git a/src/main/frontend/src/money.ts b/src/main/frontend/src/money.ts
+index 23ef0963..316ae5a3 100644
+--- a/src/main/frontend/src/money.ts
++++ b/src/main/frontend/src/money.ts
+@@ -44,3 +44,11 @@ export function dueCents(amountCents: number, pct: string, halfUp = false): numb
+   const up = rest > 5000n || (rest === 5000n && (halfUp || whole % 2n === 1n));
+   return Number(up ? whole + 1n : whole);
+ }
++
++/**
++ * A holder's part (whole cents) of a shared claim's figure `dueCents` at `share` (a percent string with
++ * two decimals): the figure times the share divided by 100, rounded half to even.
++ */
++export function sharePart(figureCents: number, share: string): number {
++  return dueCents(figureCents, share);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 4a571b4d..e63348ea 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -95,6 +95,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/amount", ClaimController::updateAmount);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", ClaimController::reassign);
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/share", ClaimController::share);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", ClaimController::defer);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", ClaimController::waive);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", ClaimController::hold);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index a208be13..2bbfee83 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -156,22 +156,25 @@ public final class ClaimController {
+             boolean reviewLate, // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
+             boolean waived, // its late charge was waived by a steward: it bears none
+             int photoProofs, // how many of its proofs are photos (the rest are receipts)
+-            boolean held) { // held on its own ({@link #hold}): it still counts in every total
++            boolean held, // held on its own ({@link #hold}): it still counts in every total
++            List<Share> shares) { // the other people holding a share of it, in the order they were added ({@link #share})
+ 
+         /** A claim whose log is not loaded yet ({@link #withLog}). */
+         Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
+                 String dueBy) {
+             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false);
++                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of());
+         }
+ 
+         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
+-                Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs, boolean held) {
++                Integer batch, List<String> lines, long added, boolean reviewLate, boolean waived, int photoProofs, boolean held,
++                List<Share> shares) {
+             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
+-                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs, held);
++                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added, reviewLate, waived, photoProofs, held,
++                    List.copyOf(shares));
+         }
+     }
+ 
+@@ -295,6 +298,7 @@ public final class ClaimController {
+                 }
+             }
+         }
++        Map<Long, List<Share>> shares = shares(c, sheet);
+         // Review-late: a REVIEW claim whose review day plus the sheet's review SLA is before its today.
+         java.util.Set<Long> reviewLate = new java.util.HashSet<>();
+         Integer sla = SettingsController.reviewSla(c, sheet);
+@@ -320,11 +324,41 @@ public final class ClaimController {
+                     comments.getOrDefault(claim.id(), List.of()), batches.get(claim.id()),
+                     lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added()),
+                     reviewLate.contains(claim.id()) && "REVIEW".equals(claim.status()), waived.contains(claim.id()),
+-                    photos.getOrDefault(claim.id(), 0), held.contains(claim.id())));
++                    photos.getOrDefault(claim.id(), 0), held.contains(claim.id()),
++                    shares.getOrDefault(claim.id(), List.of())));
+         }
+         return loaded;
+     }
+ 
++    /** A person's share of a claim: the holder, by id and name, and their percent (two decimals). */
++    record Share(long personId, String name, String share) {
++    }
++
++    /** Every claim's shares on the sheet, by claim id, each claim's in the order they were added. */
++    static Map<Long, List<Share>> shares(Connection c, String sheet) throws SQLException {
++        Map<Long, List<Share>> shares = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT s.claim_id, s.person_id, p.name, s.share FROM claim_share s JOIN person p ON p.id = s.person_id "
++                        + "WHERE s.sheet_id = ? ORDER BY s.id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    shares.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
++                            .add(new Share(rs.getLong(2), rs.getString(3), rs.getBigDecimal(4).setScale(2).toPlainString()));
++                }
++            }
++        }
++        return shares;
++    }
++
++    /**
++     * A holder's part of a claim's figure: the figure times their share divided by 100, rounded half to
++     * even to whole cents.
++     */
++    static BigDecimal part(BigDecimal figure, BigDecimal share) {
++        return figure.multiply(share).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
++    }
++
+     /** The claim with its status log loaded. */
+     static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
+         return withLogs(c, sheet, List.of(claim)).get(0);
+@@ -1808,6 +1842,95 @@ public final class ClaimController {
+         ctx.json(toggled);
+     }
+ 
++    private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/share {personId, share} — share a claim with another person
++     * on the sheet at a percent (up to two decimals, more than 0.00). Each holder's due-total counts the
++     * claim's due times their share divided by 100, rounded half to even, and the claim's own person's the
++     * rest ({@link Rollup}). Refused when the share is not a percent above 0.00 (400), the claim is
++     * SETTLED, VOID or DELETED (409), or the person is the claim's own, already holds a share of it, or
++     * the shares would total more than 100.00 (422). Writes CLAIM_SHARED naming the claim and ending
++     * {@code with=<person> share=<share>}, and the rollup lines.
++     */
++    public static void share(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        Map<?, ?> body = ctx.body().isBlank() ? Map.of() : ctx.bodyAsClass(Map.class);
++        long withId;
++        try {
++            withId = Long.parseLong(String.valueOf(body.get("personId")).trim());
++        } catch (NumberFormatException e) {
++            throw new BadRequestResponse("personId must name a person on the sheet");
++        }
++        String rawShare = body.get("share") == null ? "" : String.valueOf(body.get("share")).trim();
++        if (!SHARE.matcher(rawShare).matches()) {
++            throw new BadRequestResponse("share must be a percent with up to two decimals");
++        }
++        BigDecimal share = new BigDecimal(rawShare).setScale(2);
++        if (share.signum() <= 0) {
++            throw new BadRequestResponse("share must be more than 0.00");
++        }
++        Claim shared = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet);
++            Claim current;
++            String person;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT " + COLUMNS.replaceAll("(^|, )", "$1c.") + ", p.name FROM claim c JOIN person p ON p.id = c.person_id "
++                            + "WHERE c.id = ? AND c.sheet_id = ? FOR UPDATE")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        throw new NotFoundResponse("no such claim on this sheet");
++                    }
++                    current = claim(rs);
++                    person = rs.getString(16);
++                }
++            }
++            if (List.of("SETTLED", "VOID", "DELETED").contains(current.status())) {
++                throw new ConflictResponse("a " + current.status() + " claim cannot be shared");
++            }
++            String with = personName(c, sheet, withId);
++            if (current.personId() == withId) {
++                throw new HttpResponseException(422, "a claim cannot be shared with its own person");
++            }
++            BigDecimal total = share;
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT person_id, share FROM claim_share WHERE claim_id = ? AND sheet_id = ?")) {
++                ps.setLong(1, claimId);
++                ps.setString(2, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        if (rs.getLong(1) == withId) {
++                            throw new HttpResponseException(422, "the person already holds a share of the claim");
++                        }
++                        total = total.add(rs.getBigDecimal(2));
++                    }
++                }
++            }
++            if (total.compareTo(BigDecimal.valueOf(100)) > 0) {
++                throw new HttpResponseException(422, "the shares would total more than 100.00");
++            }
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)")) {
++                ps.setString(1, sheet);
++                ps.setLong(2, claimId);
++                ps.setLong(3, withId);
++                ps.setBigDecimal(4, share);
++                ps.executeUpdate();
++            }
++            String line = withNumber(Audit.change("CLAIM_SHARED", sheet, user,
++                    "person=" + person, "amount=" + current.amount(), "date=" + current.date()), current.number())
++                    + " with=" + with + " share=" + share.toPlainString();
++            Claim changed = withLog(c, sheet, current);
++            Audit.recordAndCommit(c, Rollup.withLines(line, c, sheet, user, before));
++            return changed;
++        });
++        ctx.json(shared);
++    }
++
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/waive — a steward waives an OPEN or PENDING claim's late
+      * charge: from then on it bears none, whatever its overdue state (it may still be overdue). Refused
+@@ -2559,7 +2682,7 @@ public final class ClaimController {
+         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
+                 boolean stated, String statedDue, long listOrder, String dueBy) {
+             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
+-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false);
++                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0, false, false, 0, false, List.of());
+         }
+ 
+         /** The audit record of this claim's change: who it is for, its amount and its date. */
+diff --git a/src/main/java/net/officefloor/hq/app/MergeController.java b/src/main/java/net/officefloor/hq/app/MergeController.java
+index c65dbd08..8113cf9a 100644
+--- a/src/main/java/net/officefloor/hq/app/MergeController.java
++++ b/src/main/java/net/officefloor/hq/app/MergeController.java
+@@ -256,6 +256,7 @@ public final class MergeController {
+     /** Everything else of the merged person is dropped, and then the person. */
+     private static void drop(Connection c, long fromId) throws SQLException {
+         for (String sql : List.of(
++                "DELETE FROM claim_share WHERE person_id = ?",
+                 "DELETE FROM period_person_total WHERE person_id = ?",
+                 "DELETE FROM period_person_opening WHERE person_id = ?",
+                 "DELETE FROM statement WHERE person_id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 75afa6f6..41ff07d0 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -444,9 +444,10 @@ public final class Rollup {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
+                         + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects, c.added_seq, c.waived, "
+-                        + "CASE WHEN " + PersonController.countsLive("c") + " THEN TRUE ELSE FALSE END FROM claim c "
++                        + "CASE WHEN " + PersonController.countsLive("c") + " THEN TRUE ELSE FALSE END, c.id FROM claim c "
+                         + "WHERE c.sheet_id = ? AND " + PersonController.countsClaimed("c"))) {
+             ps.setString(1, sheet);
++            Map<Long, List<ClaimController.Share>> shares = ClaimController.shares(c, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Acc a = people.get(rs.getLong(1));
+@@ -471,9 +472,24 @@ public final class Rollup {
+                             rounding.mode(rs.getDate(8).toLocalDate()), rs.getLong(12), rs.getBoolean(13));
+                     if (figure != null) {
+                         a.kept = true;
+-                        a.due = a.due.add(figure);
++                        // A shared claim's holders each count their part; its own person counts the rest.
++                        BigDecimal own = figure;
++                        for (ClaimController.Share sh : shares.getOrDefault(rs.getLong(15), List.of())) {
++                            Acc h = people.get(sh.personId());
++                            if (h == null) {
++                                continue;
++                            }
++                            BigDecimal part = ClaimController.part(figure, new BigDecimal(sh.share()));
++                            own = own.subtract(part);
++                            h.kept = true;
++                            h.due = h.due.add(part);
++                            if ("SETTLED".equals(status) && rs.getString(11) == null) {
++                                h.settled = h.settled.add(part);
++                            }
++                        }
++                        a.due = a.due.add(own);
+                         if ("SETTLED".equals(status) && rs.getString(11) == null) { // a correction is left out of the score
+-                            a.settled = a.settled.add(figure);
++                            a.settled = a.settled.add(own);
+                         }
+                         // Overdue: open (OPEN or PENDING) and its due-by plus its grade's grace before the sheet's today, as the screen shows.
+                         if (late.overdue(status, grade, date, dueBy)) {
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 60dfa87d..aa3ccae2 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -418,6 +418,7 @@ public final class TransferController {
+                     "DELETE FROM claim_log WHERE claim_id = ?",
+                     "DELETE FROM claim_comment WHERE claim_id = ?",
+                     "DELETE FROM claim_line WHERE claim_id = ?",
++                    "DELETE FROM claim_share WHERE claim_id = ?",
+                     "DELETE FROM claim_history WHERE claim_id = ?",
+                     "DELETE FROM claim WHERE id = ?")) {
+                 try (PreparedStatement ps = c.prepareStatement(sql)) {
+@@ -477,6 +478,7 @@ public final class TransferController {
+                 "DELETE FROM person_alias WHERE person_id = ?",
+                 "DELETE FROM period_person_total WHERE person_id = ?",
+                 "DELETE FROM period_person_opening WHERE person_id = ?",
++                "DELETE FROM claim_share WHERE person_id = ?",
+                 "DELETE FROM statement WHERE person_id = ?",
+                 "DELETE FROM person_hold WHERE person_id = ?",
+                 "DELETE FROM person_snapshot WHERE person_id = ?",
+diff --git a/src/main/resources/db/migration/V117__claim_share.sql b/src/main/resources/db/migration/V117__claim_share.sql
+new file mode 100644
+index 00000000..abb03672
+--- /dev/null
++++ b/src/main/resources/db/migration/V117__claim_share.sql
+@@ -0,0 +1,21 @@
++-- A claim's shares: other people on the sheet each holding a part of it, a percent with two decimals
++-- (more than 0.00; a claim's shares total at most 100.00). Each holder's due-total counts the claim's
++-- due times their share divided by 100, rounded half to even; the claim's own person counts the rest.
++-- Listed in the order they were added (by id). Recorded for the as-of view like every table of a
++-- sheet; the triggers on the tables it references are re-created around it (see V50).
++DROP TRIGGER claim_undo;
++DROP TRIGGER person_undo;
++DROP TRIGGER sheet_undo;
++CREATE TABLE claim_share (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200)   NOT NULL REFERENCES sheet (id),
++    claim_id  BIGINT         NOT NULL REFERENCES claim (id),
++    person_id BIGINT         NOT NULL REFERENCES person (id),
++    share     DECIMAL(5, 2)  NOT NULL,
++    UNIQUE (claim_id, person_id)
++);
++CREATE INDEX claim_share_claim ON claim_share (claim_id, id);
++CREATE TRIGGER claim_share_undo AFTER INSERT, UPDATE, DELETE ON claim_share FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER claim_undo AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER person_undo AFTER INSERT, UPDATE, DELETE ON person FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++CREATE TRIGGER sheet_undo AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
