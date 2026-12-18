@@ -1,0 +1,169 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 76e9916e..6b0c49a4 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1368,7 +1368,11 @@ public final class PersonController {
+      * not carried, nor references. The person leaves this sheet entirely: patron links (either way),
+      * pool memberships, holds, watches and closed-period figures are dropped. Refused, writing
+      * nothing: by anyone but a steward (403); this sheet's own id or none (400); a retired person
+-     * (422); an archived other sheet (409); a name, alias or contact already on the other sheet (409).
++     * (422); an archived other sheet (409); a contact already on the other sheet (409). When their name
++     * or an alias equals (as names are compared) the name or an alias of one person on the other sheet,
++     * they are merged into that person there, exactly as a merge does (refused, 422, when that person
++     * is retired; 409 when the names match more than one person there), and the other sheet's
++     * PERSON_TRANSFERRED line is followed by its PERSON_MERGED line.
+      * Registered untracked: it holds both sheets' rollup locks (in id order) and writes each sheet's
+      * PERSON_TRANSFERRED line followed by that sheet's rollup lines once it commits. Answers everyone
+      * left on this sheet.
+@@ -1416,18 +1420,28 @@ public final class PersonController {
+                         if (SheetController.archived(c, to)) {
+                             throw new ConflictResponse("the other sheet is archived: it may not be changed");
+                         }
+-                        requireFreeOn(c, to, p);
++                        Person into = matchOn(c, to, p);
++                        if (into == null) {
++                            requireFreeOn(c, to, p);
++                        } else if (into.retiredFrom() != null) {
++                            throw new HttpResponseException(422, "a retired person cannot be merged");
++                        }
+                         List<String> names = new ArrayList<>();
+                         names.add(p.name());
+                         names.addAll(p.aliases());
+                         requireFreeInTree(c, to, names, personId); // the person leaves this sheet
+                         Rollup.Snapshot fromBefore = Rollup.snapshot(c, sheet);
+                         Rollup.Snapshot toBefore = Rollup.snapshot(c, to);
+-                        copyPerson(c, sheet, to, p);
++                        long arrived = copyPerson(c, sheet, to, p, into != null);
+                         removePerson(c, sheet, personId);
+                         lines.add("PERSON_TRANSFERRED sheet=" + sheet + " by=" + user + " name=" + p.name() + " to=" + to);
+                         lines.addAll(Rollup.lines(sheet, user, fromBefore, Rollup.snapshot(c, sheet)));
+                         lines.add("PERSON_TRANSFERRED sheet=" + to + " by=" + user + " name=" + p.name() + " from=" + sheet);
++                        if (into != null) {
++                            mergeArrived(c, to, arrived, p.name(), into.id());
++                            lines.add("PERSON_MERGED sheet=" + to + " by=" + user + " from=" + p.name()
++                                    + " into=" + into.name());
++                        }
+                         lines.addAll(Rollup.lines(to, user, toBefore, Rollup.snapshot(c, to)));
+                         left = people(c, sheet);
+                         c.commit();
+@@ -1467,17 +1481,96 @@ public final class PersonController {
+         requireUniqueContact(c, to, p.contact(), null);
+     }
+ 
+-    /** Writes the person, their grades, aliases and claims (with logs, comments and new numbers) onto the other sheet. */
+-    private static void copyPerson(Connection c, String sheet, String to, Person p) throws SQLException {
++    /**
++     * The person on the other sheet whose name or an alias equals, as names are compared, the
++     * person's name or one of their aliases; null when none. Refused (409) when they match more than
++     * one person there.
++     */
++    private static Person matchOn(Connection c, String to, Person p) throws SQLException {
++        List<String> names = new ArrayList<>();
++        names.add(p.name());
++        names.addAll(p.aliases());
++        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
++        for (String name : names) {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?) "
++                            + "UNION SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)")) {
++                ps.setString(1, to);
++                ps.setString(2, name.trim());
++                ps.setString(3, to);
++                ps.setString(4, name.trim());
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        ids.add(rs.getLong(1));
++                    }
++                }
++            }
++        }
++        if (ids.size() > 1) {
++            throw new ConflictResponse("the person's names are in use by more than one person on the other sheet");
++        }
++        return ids.isEmpty() ? null : person(c, to, ids.iterator().next());
++    }
++
++    /**
++     * Merges the person who just arrived on the sheet into the one already there of the same name or
++     * alias, exactly as a merge does: their claims after the other's (each losing any bound figure),
++     * their aliases and name joined to the other's; they arrive with no statements, holds, watchers,
++     * patrons or pools, so there are none of those to move.
++     */
++    private static void mergeArrived(Connection c, String sheet, long arrivedId, String name, long intoId)
++            throws SQLException {
++        moveClaims(c, sheet, arrivedId, intoId);
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
++            ps.setLong(1, intoId);
++            ps.setString(2, sheet);
++            ps.setLong(3, arrivedId);
++            ps.executeUpdate();
++        }
++        for (String sql : List.of(
++                "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?",
++                "DELETE FROM person WHERE sheet_id = ? AND id = ?")) {
++            try (PreparedStatement ps = c.prepareStatement(sql)) {
++                ps.setString(1, sheet);
++                ps.setLong(2, arrivedId);
++                ps.executeUpdate();
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, intoId);
++            ps.setString(3, name);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, intoId);
++            ps.setString(2, sheet);
++            ps.executeUpdate();
++        }
++    }
++
++    /**
++     * Writes the person, their grades, aliases and claims (with logs, comments and new numbers) onto the
++     * other sheet, answering their id there. One who is to be merged there arrives under a placeholder
++     * name and without a contact, so as not to clash with the person they merge into.
++     */
++    private static long copyPerson(Connection c, String sheet, String to, Person p, boolean merging)
++            throws SQLException {
+         long newId;
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO person (sheet_id, name, grade, terms, contact, origin_sheet) "
+-                        + "SELECT ?, name, grade, terms, contact, ? FROM person WHERE id = ? AND sheet_id = ?",
++                        + "SELECT ?, COALESCE(?, name), grade, terms, CASE WHEN ? THEN NULL ELSE contact END, ? "
++                        + "FROM person WHERE id = ? AND sheet_id = ?",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, to);
+-            ps.setString(2, sheet);
+-            ps.setLong(3, p.id());
++            ps.setString(2, merging ? "merging-" + java.util.UUID.randomUUID() : null);
++            ps.setBoolean(3, merging);
+             ps.setString(4, sheet);
++            ps.setLong(5, p.id());
++            ps.setString(6, sheet);
+             executeUnique(ps);
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+@@ -1594,6 +1687,7 @@ public final class PersonController {
+                 }
+             }
+         }
++        return newId;
+     }
+ 
+     /** Removes the person and everything of theirs from the sheet. */
+diff --git a/src/main/resources/db/migration/V74__person_alias_joined.sql b/src/main/resources/db/migration/V74__person_alias_joined.sql
+new file mode 100644
+index 00000000..1d6be71a
+--- /dev/null
++++ b/src/main/resources/db/migration/V74__person_alias_joined.sql
+@@ -0,0 +1,5 @@
++-- A transfer that merges a person into one already on the other sheet joins both people's aliases,
++-- which may then hold the same alias twice (as names are compared). An alias added on its own is
++-- still refused when it is already in use; that is checked when it is added.
++DROP INDEX person_alias_sheet_key;
++CREATE INDEX person_alias_sheet_key ON person_alias (sheet_id, alias_key);
