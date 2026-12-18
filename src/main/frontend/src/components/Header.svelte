@@ -1,7 +1,8 @@
 <script lang="ts">
   import { money, type ClaimStatus } from '../api/claims';
+  import { dueText } from '../api/rates';
 
-  let { peopleCount, statuses, dueTotal, overdueTotal }: {
+  let { peopleCount, statuses, dueTotal, overdueTotal, mine }: {
     /** Everyone on the sheet, retired people included. */
     peopleCount: number;
     /** The claims per status, as the summary counts them. */
@@ -10,6 +11,9 @@
     dueTotal: number;
     /** The sheet's overdue-total in cents. */
     overdueTotal: number;
+    /** The signed-in user's own person's figures in cents (due null for n/a); null when no person
+     *  on the sheet has the user's name or alias. */
+    mine: { due: number | null; overdue: number } | null;
   } = $props();
 </script>
 
@@ -20,6 +24,8 @@
   {/each}
   <span>Due <span data-testid="header-due-total">{money(dueTotal)}</span></span>
   <span>Overdue <span data-testid="header-overdue-total">{money(overdueTotal)}</span></span>
+  <span>My due <span data-testid="my-due-total">{mine ? dueText(mine.due) : ''}</span></span>
+  <span>My overdue <span data-testid="my-overdue-total">{mine ? money(mine.overdue) : ''}</span></span>
 </header>
 
 <style>

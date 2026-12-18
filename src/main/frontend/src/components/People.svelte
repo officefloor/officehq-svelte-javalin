@@ -119,6 +119,16 @@
     }));
   });
 
+  // The person on the sheet who has the signed-in user's name, or an alias equal to it, as names are
+  // compared (trimmed, ignoring case); with their due-total and overdue-total. null for no such person.
+  let mine = $derived.by(() => {
+    const key = session.user.trim().toLowerCase();
+    if (key === '') return null;
+    const p = people.find((x) => x.name.trim().toLowerCase() === key)
+      ?? people.find((x) => x.aliases.some((a) => a.trim().toLowerCase() === key));
+    return p ? { due: personDue(p), overdue: personOverdue(p).total } : null;
+  });
+
   // Every claim on the sheet, retired people's included, counted per status.
   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
 
@@ -821,7 +831,7 @@
   }
 </script>
 
-<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
+<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} />
 <!-- As of a date, the consolidated figures are the sheet's own as they stand now, with its descendants'. -->
 {#if session.asOf}
   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
