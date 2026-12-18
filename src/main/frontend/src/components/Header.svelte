@@ -14,6 +14,7 @@
     myOverdue,
     myCrewDue,
     myReviews,
+    watchedDue,
   }: {
     peopleCount: number; // every person on the sheet, retired included
     statusCounts: Map<string, number>; // claims by status, as the summary counts them
@@ -23,6 +24,7 @@
     myOverdue: string; // the signed-in user's own person's overdue-total, shown; '' with no such person
     myCrewDue: string; // the due-totals of the crews the user's person leads, added up, shown; '' when none
     myReviews: number; // the REVIEW claims assigned to the signed-in user
+    watchedDue: number; // the due-totals of the people the signed-in user watches, added up, in cents
   } = $props();
 </script>
 
@@ -37,6 +39,7 @@
   <span>My overdue: <strong data-testid="my-overdue-total">{fig(myOverdue)}</strong></span>
   <span>My crews' due: <strong data-testid="my-crew-due-total">{fig(myCrewDue)}</strong></span>
   <span>My reviews: <strong data-testid="my-reviews-count">{myReviews}</strong></span>
+  <span>Watched due: <strong data-testid="watched-due-total">{showCents(watchedDue)}</strong></span>
 </header>
 
 <style>

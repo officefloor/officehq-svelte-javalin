@@ -614,6 +614,10 @@
     return led.length ? formatCents(led.reduce((sum, k) => sum + crewDueTotal(k, dueByPerson), 0)) : '';
   });
 
+  // The signed-in user's watched total: the due-totals of the people they watch, added up (an n/a
+  // due-total counting as nothing); 0 when they watch no one.
+  const watchedDue = $derived([...watched].reduce((sum, id) => sum + (dueByPerson.get(id) ?? 0), 0));
+
   // The summary's figures: each person not retired with their grade today and due-total, and the
   // sheet's claims counted by status.
   // The rows as shown: list order, or sorted by the chosen key (names as names are compared, without
@@ -1768,7 +1772,7 @@
   }
 </script>
 
-<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} {myReviews} />
+<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} {myReviews} {watchedDue} />
 <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} gradeRows={summaryGrades} {statusCounts} />
 <Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
 <TreeSearch {sheetId} {loaded} />
