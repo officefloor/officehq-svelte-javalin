@@ -42,10 +42,9 @@ public final class StatementController {
                 LocalDate today = SheetController.today(c, sheet);
                 // Lock the person's row, so two statements of the same person follow one another.
                 String name;
-                String grade;
                 boolean held;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, grade, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, personId);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -53,11 +52,11 @@ public final class StatementController {
                             throw new NotFoundResponse("no such person");
                         }
                         name = rs.getString(1);
-                        grade = rs.getString(2);
-                        held = rs.getBoolean(3);
+                        held = rs.getBoolean(2);
                     }
                 }
-                List<Rate> rates = rates(c, sheet, grade);
+                List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
+                Map<String, List<Rate>> rates = ratesByGrade(c, sheet);
                 BigDecimal floor = SettingsController.floor(c, sheet);
                 Late late = late(c, sheet);
                 long total = 0; // in cents
@@ -72,11 +71,9 @@ public final class StatementController {
                         BigDecimal figure = null;
                         if (counts) {
                             count++;
-                            figure = figure(claim, rates, floor);
-                            if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
-                                kept = true;
-                            }
+                            figure = figure(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor);
                             if (figure != null) {
+                                kept = true;
                                 // The statement binds the figure; its due-total shows the late charge on top.
                                 total += figure.add(lateCharge(claim, figure, late)).movePointRight(2).longValueExact();
                             }
@@ -89,8 +86,8 @@ public final class StatementController {
                     }
                     ps.executeBatch();
                 }
-                // As on screen: n/a when the grade has no rate today, unless a counting claim keeps a figure.
-                BigDecimal dueTotal = !kept && rateOn(rates, today) == null
+                // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
+                BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
                         ? null
                         : BigDecimal.valueOf(total, 2);
                 try (PreparedStatement ps = c.prepareStatement(
@@ -140,20 +137,34 @@ public final class StatementController {
     record Rate(BigDecimal pct, LocalDate from) {
     }
 
-    static List<Rate> rates(Connection c, String sheet, String grade) throws SQLException {
-        List<Rate> out = new ArrayList<>();
+    /** Every rate on the sheet, by grade. */
+    static Map<String, List<Rate>> ratesByGrade(Connection c, String sheet) throws SQLException {
+        Map<String, List<Rate>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pct, from_date FROM rate WHERE sheet_id = ? AND grade = ?")) {
+                "SELECT grade, pct, from_date FROM rate WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
-            ps.setString(2, grade);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Date d = rs.getDate(2);
-                    out.add(new Rate(rs.getBigDecimal(1), d == null ? null : d.toLocalDate()));
+                    Date d = rs.getDate(3);
+                    out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+                            .add(new Rate(rs.getBigDecimal(2), d == null ? null : d.toLocalDate()));
                 }
             }
         }
         return out;
+    }
+
+    /** The rates of the grade a person has in force on a date (none when they have no grade then). */
+    static List<Rate> ratesFor(Map<String, List<Rate>> byGrade, List<PersonController.GradeFrom> grades,
+            LocalDate date) {
+        String grade = PersonController.gradeOn(grades, date);
+        return grade == null ? List.of() : byGrade.getOrDefault(grade, List.of());
+    }
+
+    /** A claim's due now (see {@link #due}), using the rates of the person's grade in force on its date. */
+    static BigDecimal due(ClaimController.Claim claim, Map<String, List<Rate>> byGrade,
+            List<PersonController.GradeFrom> grades, BigDecimal floor, Late late) {
+        return due(claim, ratesFor(byGrade, grades, LocalDate.parse(claim.date())), floor, late);
     }
 
     /** The rate percent in force on a date: the latest from-date on or before it (none counts as earliest). */

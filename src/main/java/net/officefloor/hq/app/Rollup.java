@@ -106,30 +106,31 @@ public final class Rollup {
         BigDecimal floor = SettingsController.floor(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
+        Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
-                    List<StatementController.Rate> rates = StatementController.rates(c, sheet, rs.getString(3));
+                    List<PersonController.GradeFrom> personGrades = grades.getOrDefault(id, List.of());
                     long claimed = 0;
                     long due = 0;
                     boolean kept = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
-                        if (!PersonController.countsLive(claim, rs.getBoolean(4))) {
+                        if (!PersonController.countsLive(claim, rs.getBoolean(3))) {
                             continue;
                         }
                         claimed += toCents(new BigDecimal(claim.amount()));
-                        if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
-                            kept = true;
-                        }
-                        BigDecimal figure = StatementController.due(claim, rates, floor, late);
+                        BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
                         if (figure != null) {
+                            kept = true;
                             due += toCents(figure);
                         }
                     }
-                    boolean na = !kept && StatementController.rateOn(rates, today) == null;
+                    boolean na = !kept && StatementController.rateOn(
+                            StatementController.ratesFor(rates, personGrades, today), today) == null;
                     claimedTotal += claimed;
                     if (!na) {
                         dueTotal += due;

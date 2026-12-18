@@ -57,7 +57,7 @@ export function periodDueCents(period: Period, people: Person[], rates: Rates, f
   for (const p of people) {
     for (const c of liveClaims(p)) {
       if (!counts(c) || c.date < period.from || c.date > period.to) continue;
-      sum += claimDueCents(c, rates, p.grade, floorCents, late) ?? 0;
+      sum += claimDueCents(c, rates, p.grades, floorCents, late) ?? 0;
     }
   }
   return sum;

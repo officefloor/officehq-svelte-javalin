@@ -99,7 +99,7 @@ public final class ClaimController {
         String sheet = SheetController.sheetId(ctx);
         QuickAddBody body = ctx.bodyAsClass(QuickAddBody.class);
         PersonController.PersonBody personBody = PersonController.valid(
-                new PersonController.PersonBody(body == null ? null : body.name(), "A", null));
+                new PersonController.PersonBody(body == null ? null : body.name(), "A", null, null));
         BigDecimal amount = amount(new ClaimBody(body.amount(), null, null));
         synchronized (Rollup.lock(sheet)) {
             List<String> lines = new ArrayList<>();
@@ -124,6 +124,7 @@ public final class ClaimController {
                                 personId = keys.getLong(1);
                             }
                         }
+                        PersonController.recordGrade(c, sheet, personId, personBody.grade(), null);
                         lines.add(PersonController.auditLine("PERSON_ADDED", sheet, user, personBody));
                         Rollup.Snapshot added = Rollup.snapshot(c, sheet);
                         lines.addAll(Rollup.lines(sheet, user, before, added));
@@ -366,21 +367,20 @@ public final class ClaimController {
      */
     private static BigDecimal dueNow(Connection c, String sheet, long claimId) throws SQLException {
         Claim claim = requireClaim(c, sheet, claimId);
-        String grade;
-        try (PreparedStatement ps = c.prepareStatement("SELECT grade FROM person WHERE id = ? AND sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claim.personId());
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such person");
                 }
-                grade = rs.getString(1);
             }
         }
         // Worked out as the claim is before it is settled: OPEN, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue());
-        return StatementController.due(open, StatementController.rates(c, sheet, grade),
+        return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
+                PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
     }
 

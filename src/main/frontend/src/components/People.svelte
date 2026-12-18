@@ -1,9 +1,9 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, cents, claimedCents, money, type Claim } from '../api/claims';
-  import { dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
+  import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
@@ -23,15 +23,20 @@
   let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p)), 0));
 
+  /** The grade a person has in force on the sheet's today: the one their row shows. */
+  function gradeToday(p: Person): Grade {
+    return gradeOn(p.grades, session.today) ?? p.grade;
+  }
+
   /** A person's due-total in cents: the sum of their counting claims' due figures; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDue(p: Person): number | null {
-    return personDueCents(liveClaims(p), rates, p.grade, floor.cents, lateTerms);
+    return personDueCents(liveClaims(p), rates, p.grades, floor.cents, lateTerms);
   }
 
   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
   function personOverdue(p: Person): { count: number; total: number } {
-    return overdueCents(liveClaims(p), rates, p.grade, floor.cents, lateTerms);
+    return overdueCents(liveClaims(p), rates, p.grades, floor.cents, lateTerms);
   }
 
   let overdueAll = $derived(people.map(personOverdue).reduce(
@@ -151,6 +156,8 @@
   let editingVersion = 0;
   let name = $state('');
   let grade = $state<Grade>('A');
+  /** The date an edit records the grade from; blank for the sheet's today. */
+  let gradeFrom = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -213,7 +220,8 @@
     editingId = p.id;
     editingVersion = p.version;
     name = p.name;
-    grade = p.grade;
+    grade = gradeToday(p);
+    gradeFrom = '';
     error = '';
   }
 
@@ -221,6 +229,7 @@
     editingId = null;
     name = '';
     grade = 'A';
+    gradeFrom = '';
     error = '';
   }
 
@@ -232,13 +241,17 @@
       error = 'Type a name.';
       return;
     }
+    if (editingId !== null && gradeFrom.trim() && !DATE.test(gradeFrom.trim())) {
+      error = 'The grade\'s from-date must be a date (YYYY-MM-DD).';
+      return;
+    }
     saving = true;
     try {
       if (editingId === null) {
         const added = await addPerson(sheet, { name: name.trim(), grade });
         people = [...people, added];
       } else {
-        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade });
+        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, gradeFrom: gradeFrom.trim() });
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       reset();
@@ -248,7 +261,7 @@
         const current = e.body as Person;
         people = people.map((p) => (p.id === current.id ? current : p));
         name = current.name;
-        grade = current.grade;
+        grade = gradeToday(current);
         editingVersion = current.version;
         error = 'Someone else has saved this person since you opened it; these are the values now.';
         return;
@@ -284,6 +297,12 @@
         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
+    {#if editingId !== null}
+      <label>
+        Grade from
+        <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} />
+      </label>
+    {/if}
     <button type="submit" data-testid="person-form-submit" disabled={saving}>
       {editingId === null ? 'Add' : 'Save'}
     </button>
@@ -319,7 +338,7 @@
         {@const od = personOverdue(p)}
         <li data-testid="person-row-{p.id}">
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
-          <span data-testid="person-grade">{p.grade}</span>
+          <span data-testid="person-grade">{gradeToday(p)}</span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
           <span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>
@@ -352,7 +371,7 @@
           </label>
           <button type="button" data-testid="person-retire" onclick={() => retire(p)}>Retire</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
-          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grade={p.grade} onchange={(claims) => setClaims(p.id, claims)} />
+          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} onchange={(claims) => setClaims(p.id, claims)} />
         </li>
       {/each}
     </ul>

@@ -1,6 +1,6 @@
 import { getJson, postJson } from './http';
 import { cents, counts, dueBy, money, overdue, type Claim } from './claims';
-import type { Grade } from './people';
+import { gradeOn, type Grade, type GradeFrom } from './people';
 
 /** A grade's rate: a percent with two decimals, e.g. "12.50", from a date on (null: from the
  *  beginning of time). */
@@ -79,50 +79,59 @@ export function lateCents(c: Claim, figureCents: number, late: Late): number {
   return dueCents(figureCents * periods, late.pct) ?? 0;
 }
 
+/** The rate percent in force on a date for the grade a person has in force on that date. */
+export function personRateOn(rates: Rates, grades: GradeFrom[], date: string): string | undefined {
+  const grade = gradeOn(grades, date);
+  return grade === undefined ? undefined : rateOn(rates, grade, date);
+}
+
 /** A claim's figure in cents: the figure fixed when it was settled, or else the figure its person's
- *  last statement bound it to, or else (live) its amount times its person's grade's rate in force on
- *  its date, at least the sheet's floor (in cents); null when it has none. */
-export function claimFigureCents(c: Claim, rates: Rates, grade: Grade, floorCents: number): number | null {
+ *  last statement bound it to, or else (live) its amount times the rate in force on its date of the
+ *  grade its person has in force on its date, at least the sheet's floor (in cents); null when it
+ *  has none. */
+export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
-  const due = dueCents(cents(c.amount), rateOn(rates, grade, c.date));
+  const due = dueCents(cents(c.amount), personRateOn(rates, grades, c.date));
   return due === null ? null : Math.max(due, floorCents);
 }
 
 /** A claim's due in cents: its figure with its late charge on top. The charge is never bound by a
  *  statement (it follows the sheet's today); a settled claim's fixed figure already has it in. Null
  *  when it has no figure. */
-export function claimDueCents(c: Claim, rates: Rates, grade: Grade, floorCents: number, late: Late): number | null {
-  const figure = claimFigureCents(c, rates, grade, floorCents);
+export function claimDueCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
+  const figure = claimFigureCents(c, rates, grades, floorCents);
   return figure === null ? null : figure + lateCents(c, figure, late);
 }
 
 /** A person's due-total in cents: the sum of the due figures of their claims that count (0 with
- *  none). Null (n/a) when their grade has no rate on `today`, unless a counting claim keeps a
- *  settled or stated figure: then it is the sum of the figures there are. */
-export function personDueCents(claims: Claim[], rates: Rates, grade: Grade, floorCents: number, late: Late): number | null {
+ *  none). Null (n/a) when their grade in force on `today` has no rate on it, unless a counting claim has a
+ *  figure (settled, stated, or live from the grade in force on its own date): then it is the sum of
+ *  the figures there are. */
+export function personDueCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
   const today = late.today;
   let sum = 0;
-  let settled = false;
+  let figured = false;
   for (const c of claims) {
     if (!counts(c)) continue;
-    if (c.settledDue !== null || (c.stated && c.statedDue !== null)) settled = true;
-    sum += claimDueCents(c, rates, grade, floorCents, late) ?? 0;
+    const due = claimDueCents(c, rates, grades, floorCents, late);
+    if (due !== null) figured = true;
+    sum += due ?? 0;
   }
-  if (!settled && rateOn(rates, grade, today) === undefined) return null;
+  if (!figured && personRateOn(rates, grades, today) === undefined) return null;
   return sum;
 }
 
 /** The overdue claims among those that count: how many, and the sum of their due figures in cents
  *  (a claim with no figure adds nothing). */
-export function overdueCents(claims: Claim[], rates: Rates, grade: Grade, floorCents: number,
+export function overdueCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floorCents: number,
   late: Late): { count: number; total: number } {
   let count = 0;
   let total = 0;
   for (const c of claims) {
     if (!overdue(c, late.termsDays, late.today)) continue;
     count += 1;
-    total += claimDueCents(c, rates, grade, floorCents, late) ?? 0;
+    total += claimDueCents(c, rates, grades, floorCents, late) ?? 0;
   }
   return { count, total };
 }

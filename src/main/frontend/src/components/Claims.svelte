@@ -8,20 +8,21 @@
     AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
-  import type { Grade } from '../api/people';
+  import type { GradeFrom } from '../api/people';
   import { periodOf, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
 
-  let { personId, claims, rates, periods, grade, onchange }: {
+  let { personId, claims, rates, periods, grades, onchange }: {
     personId: number;
     claims: Claim[];
     /** Every rate on the sheet; a claim's due uses its person's grade's rate in force on its date. */
     rates: Rates;
     /** The sheet's periods; a claim belongs to the one whose dates contain its date. */
     periods: Period[];
-    grade: Grade;
+    /** The person's grades by from-date; a claim uses the one in force on its date. */
+    grades: GradeFrom[];
     onchange: (claims: Claim[]) => void;
   } = $props();
 
@@ -146,7 +147,7 @@
         <span data-testid="claim-date">{c.date}</span>
         <span>period <span data-testid="claim-period">{periodOf(periods, c.date)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
-        <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade, floor.cents, lateTerms))}</span></span>
+        <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.cents, lateTerms))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c, terms.days)}</span></span>
         <span>overdue <span data-testid="claim-overdue">{overdue(c, terms.days, session.today) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>

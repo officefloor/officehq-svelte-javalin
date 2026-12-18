@@ -4,10 +4,31 @@ import type { Claim } from './claims';
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
 
+/** A grade a person has from a date on, until their next later from-date. */
+export interface GradeFrom {
+  grade: Grade;
+  /** YYYY-MM-DD, or null for the first grade, which applies from the beginning of time. */
+  from: string | null;
+}
+
+/** The grade in force on a date: the one with the latest from-date on or before it, the first
+ *  grade (no from-date) applying from the beginning of time; undefined when none does. */
+export function gradeOn(grades: GradeFrom[], date: string): Grade | undefined {
+  let best: GradeFrom | undefined;
+  for (const g of grades) {
+    if (g.from !== null && g.from > date) continue;
+    if (best === undefined || (best.from ?? '') < (g.from ?? '')) best = g;
+  }
+  return best?.grade;
+}
+
 export interface Person {
   id: number;
   name: string;
+  /** The grade in force on the sheet's today when the person was read; show gradeOn(grades, today). */
   grade: Grade;
+  /** Every grade the person has been given, by from-date (the first, with none, first). */
+  grades: GradeFrom[];
   /** One more on every saved edit; an edit names the version it was loaded from. */
   version: number;
   /** Newest first. */
@@ -38,6 +59,12 @@ export interface PersonInput {
   grade: Grade;
 }
 
+/** An edit: the grade is recorded from `gradeFrom` (blank: the sheet's today), unless the grade is
+ *  left as the row showed it with `gradeFrom` blank. */
+export interface PersonEdit extends PersonInput {
+  gradeFrom: string;
+}
+
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}/people`;
 }
@@ -59,7 +86,7 @@ export function takeStatement(sheet: string, id: number): Promise<Person> {
 
 /** Save an edit of the person as loaded at `version`. Rejects with an HttpError of status 412,
  *  whose body is the person as stored now, when someone else has saved the person since. */
-export function updatePerson(sheet: string, id: number, version: number, input: PersonInput): Promise<Person> {
+export function updatePerson(sheet: string, id: number, version: number, input: PersonEdit): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}`, { ...input, version });
 }
 

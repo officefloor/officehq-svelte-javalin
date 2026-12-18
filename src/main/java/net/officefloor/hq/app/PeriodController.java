@@ -174,29 +174,25 @@ public final class PeriodController {
     /** A period's due-total as the front end works it out: the figures of the counting claims in it. */
     private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
-        Map<String, List<StatementController.Rate>> rates = new HashMap<>();
+        Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
-        try (PreparedStatement ps = c.prepareStatement("SELECT id, grade, held FROM person WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, held FROM person WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    String grade = rs.getString(2);
+                    List<PersonController.GradeFrom> personGrades = grades.getOrDefault(rs.getLong(1), List.of());
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
-                        if (!PersonController.countsLive(claim, rs.getBoolean(3))) {
+                        if (!PersonController.countsLive(claim, rs.getBoolean(2))) {
                             continue;
                         }
                         LocalDate date = LocalDate.parse(claim.date());
                         if (date.isBefore(from) || date.isAfter(to)) {
                             continue;
                         }
-                        List<StatementController.Rate> gradeRates = rates.get(grade);
-                        if (gradeRates == null) {
-                            gradeRates = StatementController.rates(c, sheet, grade);
-                            rates.put(grade, gradeRates);
-                        }
-                        BigDecimal figure = StatementController.due(claim, gradeRates, floor, late);
+                        BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
                         if (figure != null) {
                             sum = sum.add(figure);
                         }
