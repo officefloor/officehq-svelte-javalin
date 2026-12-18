@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * Statements taken for a person. Taking one records the person's due-total at that moment and binds
- * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim dated within a hold of theirs does not, unless already bound) to the figure it has then; a claim that does
+ * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim dated within a hold of theirs, or of a person whose retirement date today has reached, does not, unless already bound) to the figure it has then; a claim that does
  * not count is unbound. A bound claim shows and totals its bound figure, whatever later rate or grade
  * changes would make it, until the person's next statement. A settled claim's fixed figure is
  * unaffected.
@@ -58,6 +58,7 @@ public final class StatementController {
                 List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
                 List<PersonController.Hold> holds = PersonController.holdsByPerson(c, sheet)
                         .getOrDefault(personId, List.of());
+                boolean retired = PersonController.retiredOn(c, sheet, today).contains(personId);
                 Map<String, List<Rate>> rates = ratesByGrade(c, sheet);
                 SettingsController.Dated floor = SettingsController.floor(c, sheet);
                 Late late = late(c, sheet);
@@ -69,7 +70,7 @@ public final class StatementController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                     for (ClaimController.Claim claim : claims) {
-                        boolean counts = PersonController.countsLive(claim, holds);
+                        boolean counts = PersonController.countsLive(claim, holds, retired);
                         BigDecimal figure = null;
                         if (counts) {
                             count++;

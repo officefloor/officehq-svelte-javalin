@@ -461,6 +461,7 @@ public final class PeriodController {
         SettingsController.Dated floor = SettingsController.floor(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
+        java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, late.today());
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
@@ -474,7 +475,7 @@ public final class PeriodController {
                             continue;
                         }
                         // counted by the status it had at the end of the period's last day
-                        // by the live rules, except that a hold leaves out only a claim still open now
+                        // by the live rules, except that a hold (or a retirement reached) leaves out only a claim still open now
                         String status = statusAt(claim, to);
                         if (status == null) {
                             continue;
@@ -482,7 +483,8 @@ public final class PeriodController {
                         boolean openNow = claim.status().equals("OPEN") || claim.status().equals("PENDING");
                         List<PersonController.Hold> personHolds = openNow
                                 ? holds.getOrDefault(rs.getLong(1), List.of()) : List.of();
-                        if (!PersonController.countsLive(withStatus(claim, status), personHolds)) {
+                        if (!PersonController.countsLive(withStatus(claim, status), personHolds,
+                                openNow && retired.contains(rs.getLong(1)))) {
                             continue;
                         }
                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);

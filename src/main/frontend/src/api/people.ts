@@ -54,7 +54,7 @@ export interface Person {
   /** The sheet's today when the last statement was taken (YYYY-MM-DD); null before the first. */
   statementDate: string | null;
   /** The date the person is retired from (YYYY-MM-DD); null when not retired. Any date set counts
-   *  as retired at once. */
+   *  as retired at once; from the day today reaches it, their open claims leave the live totals. */
   retiredFrom: string | null;
   /** Whether the person has any hold. */
   held: boolean;
@@ -69,12 +69,18 @@ export interface Person {
   terms: number | null;
 }
 
+/** Whether the sheet's today has reached the person's retirement date (today on or after it). */
+export function retiredOn(p: Person, today: string): boolean {
+  return p.retiredFrom !== null && p.retiredFrom <= today;
+}
+
 /** The person's claims that count in the live totals on the sheet's today: OPEN, PENDING and SETTLED
- *  ones, less the deferred ones and the OPEN and PENDING ones dated within one of the person's holds and
- *  not bound by a statement. */
+ *  ones, less the deferred ones and the OPEN and PENDING ones not bound by a statement that are dated
+ *  within one of the person's holds, or are the person's once today reaches their retirement date. */
 export function liveClaims(p: Person, today: string): Claim[] {
+  const retired = retiredOn(p, today);
   return p.claims.filter((c) => !deferred(c, today) && (c.status === 'SETTLED' || c.stated
-    || !((c.status === 'OPEN' || c.status === 'PENDING') && p.holds.some((h) => holdCovers(h, c.date)))));
+    || !((c.status === 'OPEN' || c.status === 'PENDING') && (retired || p.holds.some((h) => holdCovers(h, c.date))))));
 }
 
 /** How many days up to and including the sheet's today a claim's date may lie in for the person to be active. */

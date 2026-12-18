@@ -88,7 +88,7 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
   }
   // Each claim dated in the period, with the status it had at the end of the period's last day; a
   // claim not yet added then is left out. The live rules apply to that status, except that a hold
-  // leaves out only a claim still open now: once settled or voided, a hold no longer hides it.
+  // (or a retirement reached) leaves out only a claim still open now: once settled or voided, a hold no longer hides it.
   const now = new Map<number, Claim>();
   const dated: Claim[] = [];
   for (const c of person.claims) {
@@ -102,7 +102,8 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
   for (const then of dated) {
     const c = now.get(then.id)!;
     const holds = isOpen(c) ? person.holds : [];
-    if (!counts(then) || liveClaims({ ...person, holds, claims: [then] }, late.today).length === 0) continue;
+    const retiredFrom = isOpen(c) ? person.retiredFrom : null;
+    if (!counts(then) || liveClaims({ ...person, holds, retiredFrom, claims: [then] }, late.today).length === 0) continue;
     // the figure counted is the claim's due as shown now
     sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
   }

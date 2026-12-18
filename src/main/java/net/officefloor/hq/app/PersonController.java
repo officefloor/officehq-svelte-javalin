@@ -194,7 +194,9 @@ public final class PersonController {
 
     /**
      * POST /api/sheets/{id}/people/{personId}/retire — retire a person from a date (the sheet's today
-     * when blank). Retiring again moves the date. A retired person's claims keep counting; a claim
+     * when blank). Retiring again moves the date. From the day the date is reached (the sheet's today on
+     * or after it) their OPEN and PENDING claims leave the live totals, as a hold's do, unless a
+     * statement binds them; their SETTLED claims keep counting. A claim
      * dated after the date is refused.
      */
     public static void retire(Context ctx) throws SQLException {
@@ -486,7 +488,7 @@ public final class PersonController {
     /** Whether a claim of a person counts in the live totals: OPEN, PENDING and SETTLED claims do, but an
      *  OPEN or PENDING claim dated within one of the person's holds does not, unless a statement binds it,
      *  and a deferred claim does not at all. */
-    static boolean countsLive(ClaimController.Claim claim, List<Hold> holds) {
+    static boolean countsLive(ClaimController.Claim claim, List<Hold> holds, boolean retired) {
         if (claim.deferred()) {
             return false;
         }
@@ -496,7 +498,26 @@ public final class PersonController {
         if (!claim.status().equals("OPEN") && !claim.status().equals("PENDING")) {
             return false;
         }
-        return claim.stated() || holds.stream().noneMatch(h -> h.covers(claim.date()));
+        return claim.stated() || (!retired && holds.stream().noneMatch(h -> h.covers(claim.date())));
+    }
+
+    /**
+     * Each person on the sheet whose retirement date the sheet's today has reached (today on or after
+     * it): their OPEN and PENDING claims not bound by a statement leave the live totals, as a hold's do.
+     */
+    static java.util.Set<Long> retiredOn(Connection c, String sheet, LocalDate today) throws SQLException {
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL AND retired_from <= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, java.sql.Date.valueOf(today));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
     }
 
     /** The date a person is retired from, or null when they are not retired. */
