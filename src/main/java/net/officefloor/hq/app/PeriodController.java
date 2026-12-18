@@ -252,7 +252,8 @@ public final class PeriodController {
      * that counted then, belong to a period of the old year and were OPEN or PENDING then) is added to
      * their opening figure for the new year's first period, writing OPENING_SET for each (people with
      * 0.00 are left out; none are carried when the year was already rolled over and that rollover
-     * not undone); then ROLLOVER fy=FY&lt;year&gt; periods=&lt;made&gt; is written, and the rollover is
+     * not undone); then ROLLOVER fy=FY&lt;year&gt; periods=&lt;made&gt; is written, then every period of the old
+     * year still open is soft-closed, by from-date, as {@link #softClose} would (PERIOD_SOFT_CLOSED), and the rollover is
      * kept in {@code rollover_log} so that it can be undone ({@link #undoRollover}). A year that is
      * not four digits is refused (400), anyone but a steward (403), a year with no periods (404).
      * Answers how many periods were made.
@@ -363,6 +364,23 @@ public final class PeriodController {
                 ps.executeUpdate();
             }
             lines.add(Audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + count));
+            // every period of the old year still open is soft-closed, by start date, as a soft close would
+            List<Period> stillOpen = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT " + COLUMNS + " FROM period WHERE sheet_id = ? AND closed = FALSE "
+                            + "AND from_date >= ? AND from_date <= ? ORDER BY from_date, id")) {
+                ps.setString(1, sheet);
+                ps.setDate(2, java.sql.Date.valueOf(oldFrom));
+                ps.setDate(3, java.sql.Date.valueOf(oldTo));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        stillOpen.add(period(rs));
+                    }
+                }
+            }
+            for (Period p : stillOpen) {
+                lines.add(fix(c, sheet, user, p, false, true).line());
+            }
             Audit.recordAndCommit(c, lines);
             return count;
         });
