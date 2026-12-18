@@ -1,0 +1,140 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 885e10f4..95a2c490 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -3,9 +3,10 @@ import type { Grade } from './people';
+ import type { DatedValue } from './rates';
+ 
+ /** A role a user name can have on a sheet; any name without one is a clerk. */
+-export type Role = 'clerk' | 'steward';
++export type Role = 'clerk' | 'steward' | 'viewer';
+ 
+-export const ROLES: Role[] = ['clerk', 'steward'];
++/** A viewer sees every screen and figure and may change nothing. */
++export const ROLES: Role[] = ['clerk', 'steward', 'viewer'];
+ 
+ /** The actions of the permission matrix. */
+ export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 471e81bf..4d92f143 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -211,7 +211,7 @@
+       return;
+     }
+     if (!(ROLES as string[]).includes(role)) {
+-      roleError = 'The role must be clerk or steward.';
++      roleError = 'The role must be clerk, steward or viewer.';
+       return;
+     }
+     savingRole = true;
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 8d0bded9..62b3e0e7 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -2,6 +2,9 @@ package net.officefloor.hq.app;
+ 
+ import io.javalin.Javalin;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
++import io.javalin.http.HandlerType;
++import java.sql.Connection;
+ import io.javalin.http.staticfiles.Location;
+ import java.io.InputStream;
+ import java.util.Map;
+@@ -33,6 +36,11 @@ public class Application {
+             // Readiness probe.
+             config.routes.get("/actuator/health", Application::health);
+ 
++            // A viewer may change nothing: every change on a sheet is refused (403) before it runs,
++            // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
++            // each selected claim by its own rules (a viewer's role is allowed no action).
++            config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
++
+             // REST endpoints. Every change is wrapped with Rollup.tracked, so its rollup lines
+             // follow it in the audit.
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+@@ -74,6 +82,26 @@ public class Application {
+         ctx.json(Map.of("status", "UP"));
+     }
+ 
++    private static void refuseViewer(Context ctx) throws java.sql.SQLException {
++        if (ctx.method() != HandlerType.POST) {
++            return;
++        }
++        String path = ctx.path();
++        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
++            return;
++        }
++        String user = ctx.header(SheetController.USER_HEADER);
++        if (user == null || user.isBlank()) {
++            return; // the handler refuses a request that is not signed in
++        }
++        String sheet = SheetController.sheetId(ctx);
++        try (Connection c = Database.dataSource().getConnection()) {
++            if (SettingsController.isViewer(c, sheet, user.trim())) {
++                throw new ForbiddenResponse("a viewer may change nothing on this sheet");
++            }
++        }
++    }
++
+     private static void spa(Context ctx) {
+         if (ctx.path().startsWith("/api/")) {
+             ctx.status(404);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 2bdf4917..6e1586bd 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -46,7 +46,11 @@ public final class SettingsController {
+ 
+     static final String CLERK = "clerk";
+     static final String STEWARD = "steward";
++    static final String VIEWER = "viewer";
++    /** The roles a permission may name. */
+     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
++    /** The roles a user name may be given; a viewer sees everything and may change nothing. */
++    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
+     /** The actions of the permission matrix, in the order they are audited. */
+     static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+     /** The standing rule: the roles that may take an action whose permission is blank. */
+@@ -113,8 +117,8 @@ public final class SettingsController {
+         if (name.isEmpty() || name.chars().anyMatch(Character::isWhitespace)) {
+             throw new BadRequestResponse("the user must be a name without spaces");
+         }
+-        if (!ROLES.contains(role)) {
+-            throw new BadRequestResponse("the role must be clerk or steward");
++        if (!ASSIGNABLE.contains(role)) {
++            throw new BadRequestResponse("the role must be clerk, steward or viewer");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             SheetController.today(c, sheet); // refuses a sheet that was never loaded
+@@ -504,7 +508,12 @@ public final class SettingsController {
+         }
+     }
+ 
+-    /** A user name's role on the sheet: clerk unless it was made a steward. */
++    /** Whether a user name is a viewer on the sheet: it may change nothing. */
++    static boolean isViewer(Connection c, String sheet, String user) throws SQLException {
++        return VIEWER.equals(roleOf(c, sheet, user));
++    }
++
++    /** A user name's role on the sheet: clerk unless it was made a steward or a viewer. */
+     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?")) {
+diff --git a/src/main/resources/db/migration/V39__role_viewer.sql b/src/main/resources/db/migration/V39__role_viewer.sql
+new file mode 100644
+index 00000000..95eeb1f4
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__role_viewer.sql
+@@ -0,0 +1,10 @@
++-- A third role, viewer: sees everything on the sheet and may change nothing.
++CREATE TABLE sheet_role_new (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role VARCHAR(20) NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
