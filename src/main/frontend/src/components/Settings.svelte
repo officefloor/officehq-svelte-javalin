@@ -36,7 +36,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -109,6 +109,10 @@
   let fiscalTouched = false;
   let graceInput = $state('');
   let graceTouched = false;
+  // The escalation gap ('' when off): reminding a claim this many days or more after its previous reminder escalates it.
+  let escalateAfter = $state('');
+  let escalateInput = $state('');
+  let escalateTouched = false;
   // The entry date ('' when off): while set, the default date of a new claim in place of the sheet's today.
   let entryDate = $state('');
   let entryInput = $state('');
@@ -184,6 +188,9 @@
     graceDays = '';
     graceInput = '';
     graceTouched = false;
+    escalateAfter = '';
+    escalateInput = '';
+    escalateTouched = false;
     fiscalStartMonth = 1;
     fiscalInput = '1';
     fiscalTouched = false;
@@ -254,6 +261,8 @@
           if (!numberingTouched) numberingInput = s.periodNumberingFrom;
           graceDays = s.graceDays ?? '';
           if (!graceTouched) graceInput = graceDays;
+          escalateAfter = s.escalateAfter ?? '';
+          if (!escalateTouched) escalateInput = escalateAfter;
           fiscalStartMonth = s.fiscalStartMonth ?? 1;
           if (!fiscalTouched) fiscalInput = String(fiscalStartMonth);
           entryDate = s.entryDate ?? '';
@@ -353,6 +362,11 @@
       settingsError = 'Type the grace days as a whole number of days, or leave them blank for off.';
       return;
     }
+    const escalateValue = escalateInput.trim();
+    if (escalateValue !== '' && !DAYS.test(escalateValue)) {
+      settingsError = 'Type the escalation gap as a whole number of days, or leave it blank for off.';
+      return;
+    }
     const fiscalValue = fiscalInput.trim();
     if ((fiscalTouched || fiscalValue !== '') && !(MONTH.test(fiscalValue) && Number(fiscalValue) >= 1 && Number(fiscalValue) <= 12)) {
       settingsError = 'Type the fiscal year start month as a whole number from 1 to 12.';
@@ -413,6 +427,7 @@
     if (roundingTouched || dated('rounding') || roundingValue !== rounding) changes.push({ key: 'rounding', value: roundingValue });
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
     if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
+    if (escalateTouched || escalateValue !== escalateAfter) changes.push({ key: 'escalate-after', value: escalateValue });
     if (fiscalValue !== '' && (fiscalTouched || Number(fiscalValue) !== fiscalStartMonth)) changes.push({ key: 'fiscal-start-month', value: fiscalValue });
     if (entryTouched || entryValue !== entryDate) changes.push({ key: 'entry-date', value: entryValue });
     if (potTouched || potValue !== pot) changes.push({ key: 'pot', value: potValue });
@@ -487,6 +502,10 @@
           graceDays = saved.value;
           graceInput = saved.value;
           graceTouched = false;
+        } else if (saved.key === 'escalate-after') {
+          escalateAfter = saved.value;
+          escalateInput = saved.value;
+          escalateTouched = false;
         } else if (saved.key === 'fiscal-start-month') {
           fiscalStartMonth = Number(saved.value);
           fiscalInput = saved.value;
@@ -882,6 +901,24 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-grace-days-current">{graceDays}</strong>{graceDays === '' ? 'off' : ''}</span>
+    <label>
+      Escalate after (days)
+      <input
+        data-testid="setting-escalate-after"
+        placeholder="blank: off"
+        bind:value={escalateInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          escalateTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          escalateTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-escalate-after-current">{escalateAfter}</strong>{escalateAfter === '' ? 'off' : ''}</span>
     <label>
       Fiscal year start month
       <input
