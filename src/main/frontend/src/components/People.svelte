@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -481,6 +481,38 @@
     }
   }
 
+  let importText = $state('');
+  /** How many people the last import added; cleared while the next one runs. */
+  let importAdded = $state<number | null>(null);
+  let importError = $state('');
+  let importing = $state(false);
+
+  async function submitImport(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (importing) return;
+    importAdded = null;
+    importError = '';
+    if (!importText.trim()) {
+      importError = 'Paste at least one line of name,grade,terms,contact.';
+      return;
+    }
+    importing = true;
+    try {
+      const result = await importPeople(sheet, importText);
+      await load();
+      importText = '';
+      importAdded = result.added;
+    } catch (e) {
+      importError = e instanceof HttpError && e.status === 403
+        ? 'You may not change this sheet; nobody was added.'
+        : e instanceof HttpError && e.status === 409
+          ? 'A name or contact is already in use, or repeated in the paste; nobody was added.'
+          : 'A line is not a valid person; nobody was added.';
+    } finally {
+      importing = false;
+    }
+  }
+
   /** How the last bulk open went; cleared while the next one runs. */
   let bulkResult = $state<BulkOpened | null>(null);
   let bulkError = $state('');
@@ -844,6 +876,16 @@
     <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
     {#if pasteAdded !== null}<p>Added <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
+  </form>
+
+  <form data-testid="import-box" onsubmit={submitImport} oninput={() => (importError = '')}>
+    <label>
+      Import people (name,grade,terms,contact per line; terms and contact may be left out)
+      <textarea data-testid="import-people" bind:value={importText} rows="4"></textarea>
+    </label>
+    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
+    {#if importAdded !== null}<p>Added <span data-testid="import-added">{importAdded}</span></p>{/if}
+    {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
   </form>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>

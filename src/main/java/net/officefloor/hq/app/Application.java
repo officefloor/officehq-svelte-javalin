@@ -103,6 +103,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
             // Bulk grade holds the rollup lock itself: each person it grades is a change of its own.
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
+            config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);

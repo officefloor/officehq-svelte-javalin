@@ -101,33 +101,123 @@ public final class PersonController {
             requireFreeInTree(c, sheet, List.of(body.name()), null);
             String contact = contactOf(body);
             requireUniqueContact(c, sheet, contact, null);
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setString(2, body.name());
-                ps.setString(3, body.grade());
-                Integer terms = termsOf(body);
-                if (terms == null) {
-                    ps.setNull(4, java.sql.Types.INTEGER);
-                } else {
-                    ps.setInt(4, terms);
-                }
-                ps.setString(5, contact);
-                executeUnique(ps);
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    long id = keys.getLong(1);
-                    recordGrade(c, sheet, id, body.grade(), null);
-                    Audit.record(auditLine("PERSON_ADDED", sheet, user, body)
-                            + (terms == null ? "" : " terms=" + terms)
-                            + (contact == null ? "" : " contact=" + contact));
-                    ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
-                            1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(), terms,
-                            contact, List.of(), false));
-                }
+            long id = insert(c, sheet, body);
+            Audit.record(addedLine(sheet, user, body));
+            ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
+                    1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(),
+                    termsOf(body), contact, List.of(), false));
+        }
+    }
+
+    /** The request body of an import: lines of name,grade,terms,contact (the last two may be absent or blank). */
+    public record ImportBody(String text) {
+    }
+
+    /** How an import went: how many people it added. */
+    public record Imported(int added) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/import-people — adds a person per line of name,grade,terms,contact, in order.
+     * Every line is checked first by exactly the rules of the person form (and a name, compared as names
+     * are, or a contact repeated within the paste is refused); if any line fails, nothing is written.
+     * Blank lines are skipped; a paste with no lines is refused. Each person is added as the form adds
+     * them, with their PERSON_ADDED line followed by their rollup lines. Holds the sheet's rollup lock
+     * itself (registered untracked).
+     */
+    public static void importPeople(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        ImportBody raw = ctx.bodyAsClass(ImportBody.class);
+        String text = raw == null || raw.text() == null ? "" : raw.text();
+        List<PersonBody> bodies = new ArrayList<>();
+        for (String line : text.split("\\r?\\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] f = line.split(",", -1);
+            if (f.length < 2 || f.length > 4) {
+                throw new BadRequestResponse("each line must be name,grade,terms,contact");
+            }
+            bodies.add(valid(new PersonBody(f[0], f[1], null, null, f.length > 2 ? f[2] : "",
+                    f.length > 3 ? f[3] : "")));
+        }
+        if (bodies.isEmpty()) {
+            throw new BadRequestResponse("paste at least one line");
+        }
+        java.util.Set<String> names = new java.util.HashSet<>();
+        java.util.Set<String> contacts = new java.util.HashSet<>();
+        for (PersonBody b : bodies) {
+            if (!names.add(key(b.name()))) {
+                throw new ConflictResponse("the name " + b.name() + " is repeated in the paste");
+            }
+            String contact = contactOf(b);
+            if (contact != null && !contacts.add(contact)) {
+                throw new ConflictResponse("the contact " + contact + " is repeated in the paste");
             }
         }
+        synchronized (Rollup.lock(sheet)) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                SheetController.today(c, sheet); // refuses a sheet that was never loaded
+                for (PersonBody b : bodies) {
+                    requireUniqueName(c, sheet, b.name(), null);
+                    requireFreeInTree(c, sheet, List.of(b.name()), null);
+                    requireUniqueContact(c, sheet, contactOf(b), null);
+                }
+                List<String> lines = new ArrayList<>();
+                c.setAutoCommit(false);
+                try {
+                    for (PersonBody b : bodies) {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        insert(c, sheet, b);
+                        lines.add(addedLine(sheet, user, b));
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                    }
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                lines.forEach(Audit::record);
+            }
+        }
+        ctx.json(new Imported(bodies.size()));
+    }
+
+    /** Inserts a valid person body with their first grade; answers the new person's id. */
+    private static long insert(Connection c, String sheet, PersonBody body) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setString(2, body.name());
+            ps.setString(3, body.grade());
+            Integer terms = termsOf(body);
+            if (terms == null) {
+                ps.setNull(4, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(4, terms);
+            }
+            ps.setString(5, contactOf(body));
+            executeUnique(ps);
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                long id = keys.getLong(1);
+                recordGrade(c, sheet, id, body.grade(), null);
+                return id;
+            }
+        }
+    }
+
+    /** The PERSON_ADDED line of a valid person body. */
+    private static String addedLine(String sheet, String user, PersonBody body) {
+        Integer terms = termsOf(body);
+        String contact = contactOf(body);
+        return auditLine("PERSON_ADDED", sheet, user, body)
+                + (terms == null ? "" : " terms=" + terms)
+                + (contact == null ? "" : " contact=" + contact);
     }
 
     /**

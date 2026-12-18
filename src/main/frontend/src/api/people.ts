@@ -129,6 +129,16 @@ export function addPerson(sheet: string, input: PersonInput): Promise<Person> {
   return postJson<Person>(base(sheet), input);
 }
 
+/** How an import went: how many people it added. */
+export interface Imported {
+  added: number;
+}
+
+/** Add a person per line of name,grade,terms,contact, as the person form would; refused whole if any line fails. */
+export function importPeople(sheet: string, text: string): Promise<Imported> {
+  return postJson<Imported>(`/api/sheets/${encodeURIComponent(sheet)}/import-people`, { text });
+}
+
 /** Take a statement for the person: records their due-total now and binds their counting claims to
  *  their figures; with a date (on or before the sheet's today), as the sheet stood at the end of that
  *  date. Answers the person as it now is. */
