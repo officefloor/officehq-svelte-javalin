@@ -1,0 +1,248 @@
+diff --git a/src/main/java/db/migration/V101__terms_on_created.java b/src/main/java/db/migration/V101__terms_on_created.java
+new file mode 100644
+index 00000000..f631b84b
+--- /dev/null
++++ b/src/main/java/db/migration/V101__terms_on_created.java
+@@ -0,0 +1,71 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import net.officefloor.hq.app.Migrations;
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * The terms that fix a claim's due-by are those in force on the day it was created (the sheet's today
++ * then), not on its date. Each claim now keeps that day (created_on): for a claim already on a sheet, the
++ * earliest day its history or log records for it (its date when neither has one). Every claim's due-by is
++ * then worked out again with the terms in force on its created_on, over the sheet's holidays now; its
++ * history rows carry the same due-by. The undo trigger is re-created around the change (see V97), so the
++ * re-working is not itself an undoable change.
++ */
++public class V101__terms_on_created extends BaseJavaMigration {
++
++    private record Row(long id, String sheet, long personId, LocalDate date, LocalDate created) {
++    }
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        try (Statement s = c.createStatement()) {
++            s.execute("DROP TRIGGER claim_undo");
++            s.execute("ALTER TABLE claim ADD COLUMN created_on DATE");
++            String history = "(SELECT MIN(h.made_on) FROM claim_history h WHERE h.claim_id = claim.id "
++                    + "AND h.made_on > DATE '0001-01-01')";
++            String log = "(SELECT MIN(l.on_date) FROM claim_log l WHERE l.claim_id = claim.id)";
++            s.execute("UPDATE claim SET created_on = COALESCE(LEAST(" + history + ", " + log + "), " + history + ", "
++                    + log + ", claim_date)");
++            s.execute("ALTER TABLE claim ALTER COLUMN created_on SET NOT NULL");
++        }
++        List<Row> rows = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, sheet_id, person_id, claim_date, created_on FROM claim");
++             ResultSet rs = ps.executeQuery()) {
++            while (rs.next()) {
++                rows.add(new Row(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getDate(4).toLocalDate(),
++                        rs.getDate(5).toLocalDate()));
++            }
++        }
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (PreparedStatement claim = c.prepareStatement("UPDATE claim SET due_by = ? WHERE id = ?");
++             PreparedStatement history = c.prepareStatement("UPDATE claim_history SET due_by = ? WHERE claim_id = ?")) {
++            for (Row r : rows) {
++                Set<LocalDate> days = holidays.computeIfAbsent(r.sheet(), s -> Migrations.holidays(c, s));
++                Date dueBy = Date.valueOf(Migrations.dueBy(c, r.sheet(), r.personId(), r.date(), r.created(), days));
++                claim.setDate(1, dueBy);
++                claim.setLong(2, r.id());
++                claim.executeUpdate();
++                history.setDate(1, dueBy);
++                history.setLong(2, r.id());
++                history.executeUpdate();
++            }
++        }
++        try (Statement s = c.createStatement()) {
++            s.execute("CREATE TRIGGER claim_undo AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL "
++                    + "'net.officefloor.hq.app.UndoTrigger'");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 545d4efc..dcb4f909 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -54,8 +54,9 @@ import java.util.regex.Pattern;
+  *
+  * <p>Due-by: fixed when a claim is created, the terms-th business day after its date (counting from the
+  * day after, skipping Saturdays, Sundays and the sheet's holidays then; {@link HolidayController#dueBy}),
+- * the terms being its person's own, else those of their grade in force on that date (the sheet's terms
+- * when the grade has none of its own); later changes to the terms, the holidays or the claim's date
++ * the terms being those in force on the day it was created (the sheet's today then, kept as its
++ * created_on): its person's own on that day, else those of the grade they had that day (the sheet's
++ * terms on that day when the grade has none of its own); later changes to the terms, the holidays or the claim's date
+  * leave it as it is.
+  *
+  * <p>Late charge: an OPEN claim past its due-by gains the sheet's
+@@ -401,13 +402,14 @@ public final class ClaimController {
+     static Claim insert(Connection c, String sheet, String user, long personId, Fields f) throws SQLException {
+         long id;
+         // A claim belongs to the period of the due-by it would be fixed with.
++        LocalDate created = SheetController.today(c, sheet);
+         LocalDate dueBy = HolidayController.dueBy(c, sheet, f.date(),
+-                SettingsController.termsOn(c, sheet, personId, f.date()));
++                SettingsController.termsOn(c, sheet, personId, created));
+         PeriodController.refuseIfClosed(c, sheet, dueBy);
+         boolean lateEntry = PeriodController.inSoftClosed(c, sheet, dueBy);
+         PersonController.refuseIfRetired(c, sheet, personId, f.date());
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
++                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, ref, tags, created_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 Statement.RETURN_GENERATED_KEYS)) {
+             ps.setString(1, sheet);
+             ps.setLong(2, personId);
+@@ -419,6 +421,7 @@ public final class ClaimController {
+             ps.setBoolean(8, lateEntry);
+             ps.setString(9, f.ref());
+             ps.setString(10, f.tags());
++            ps.setDate(11, Date.valueOf(created));
+             ps.executeUpdate();
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+@@ -1916,7 +1919,7 @@ public final class ClaimController {
+      * less than the claim's) off an OPEN claim. The claim keeps the rest of its amount and loses any
+      * figure a statement bound it to; a new OPEN claim with the split-off amount, the same date and
+      * note, the next number, opened by the user, its due-by fixed now from the terms in force on the
+-     * date and its split-from the original's number, is listed as its person's newest. Refused when
++     * sheet's today (its created_on) and its split-from the original's number, is listed as its person's newest. Refused when
+      * the amount is not a number with up to two decimals (400) or not within those bounds (422), the
+      * claim is not OPEN or is deferred (409), the user's role may not open a claim (403), or the
+      * claim is dated inside a closed period (423). Writes CLAIM_SPLIT naming the original with its
+@@ -1973,13 +1976,14 @@ public final class ClaimController {
+                 }
+             }
+             History.claim(c, sheet, claimId);
++            LocalDate createdOn = SheetController.today(c, sheet);
+             LocalDate dueBy = HolidayController.dueBy(c, sheet, date,
+-                    SettingsController.termsOn(c, sheet, current.personId(), date));
++                    SettingsController.termsOn(c, sheet, current.personId(), createdOn));
+             String number = nextNumber(c, sheet, dueBy);
+             long newId;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, opened_by, split_from, late_entry, tags) "
+-                            + "VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, (SELECT tags FROM claim WHERE id = ?))",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, number, opened_by, split_from, late_entry, tags, created_on) "
++                            + "VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, (SELECT tags FROM claim WHERE id = ?), ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+                 ps.setString(1, sheet);
+                 ps.setLong(2, current.personId());
+@@ -1994,6 +1998,7 @@ public final class ClaimController {
+                 ps.setBoolean(10, PeriodController.inSoftClosed(c, sheet, dueBy));
+                 // It carries the original's tags.
+                 ps.setLong(11, claimId);
++                ps.setDate(12, Date.valueOf(createdOn));
+                 ps.executeUpdate();
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index c18d290e..dd029541 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -299,7 +299,7 @@ public final class CloneController {
+     }
+ 
+     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
+-            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, added_seq, review_on, waived"; // a copy keeps the rates its claim went by (V86)
++            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, added_seq, review_on, waived, created_on"; // a copy keeps the rates its claim went by (V86)
+ 
+     /** Every claim, person by person in list order, each person's oldest first; numbered afresh. */
+     private static void copyClaims(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/HolidayController.java b/src/main/java/net/officefloor/hq/app/HolidayController.java
+index 79ea93ea..3666049a 100644
+--- a/src/main/java/net/officefloor/hq/app/HolidayController.java
++++ b/src/main/java/net/officefloor/hq/app/HolidayController.java
+@@ -21,7 +21,7 @@ import java.util.Set;
+  * it is refused (409) and writes nothing. A claim's due-by, fixed when it is created, counts business
+  * days past the holidays on the list at that moment ({@link #dueBy}). Adding a holiday re-fixes the due-by of every
+  * claim on the sheet that is not SETTLED or VOID and whose due-by is on or after the new holiday: it is worked out
+- * again from the claim's date, with the terms it was fixed with, over the holidays now on the sheet
++ * again from the claim's date, with the terms it was fixed with (those in force on the day it was created), over the holidays now on the sheet
+  * ({@link #redate}). HOLIDAY_ADDED is followed by the rollup lines when any figure moved.
+  */
+ public final class HolidayController {
+@@ -79,7 +79,7 @@ public final class HolidayController {
+         ctx.status(201).json(Map.of("date", date.toString()));
+     }
+ 
+-    private record Open(long id, long personId, LocalDate date, LocalDate dueBy) {
++    private record Open(long id, long personId, LocalDate date, LocalDate dueBy, LocalDate created) {
+     }
+ 
+     /**
+@@ -89,13 +89,14 @@ public final class HolidayController {
+     private static void redate(Connection c, String sheet, LocalDate holiday) throws SQLException {
+         List<Open> claims = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, claim_date, due_by FROM claim WHERE sheet_id = ? AND due_by >= ?"
++                "SELECT id, person_id, claim_date, due_by, created_on FROM claim WHERE sheet_id = ? AND due_by >= ?"
+                         + " AND status NOT IN ('SETTLED', 'VOID') ORDER BY id")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(holiday));
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    claims.add(new Open(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate()));
++                    claims.add(new Open(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
++                            rs.getDate(5).toLocalDate()));
+                 }
+             }
+         }
+@@ -104,7 +105,7 @@ public final class HolidayController {
+         }
+         Set<LocalDate> days = holidays(c, sheet);
+         for (Open o : claims) {
+-            LocalDate dueBy = businessDaysAfter(days, o.date(), SettingsController.termsOn(c, sheet, o.personId(), o.date()));
++            LocalDate dueBy = businessDaysAfter(days, o.date(), SettingsController.termsOn(c, sheet, o.personId(), o.created()));
+             if (dueBy.equals(o.dueBy())) {
+                 continue;
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/Migrations.java b/src/main/java/net/officefloor/hq/app/Migrations.java
+index f307c78d..4ca569ea 100644
+--- a/src/main/java/net/officefloor/hq/app/Migrations.java
++++ b/src/main/java/net/officefloor/hq/app/Migrations.java
+@@ -23,6 +23,15 @@ public final class Migrations {
+     /** A claim's due-by: the terms-th business day after its date, with the terms in force for its person on it. */
+     public static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date, Set<LocalDate> holidays)
+             throws SQLException {
+-        return HolidayController.businessDaysAfter(holidays, date, SettingsController.termsOn(c, sheet, personId, date));
++        return dueBy(c, sheet, personId, date, date, holidays);
++    }
++
++    /**
++     * A claim's due-by: the terms-th business day after its date, with the terms in force for its person
++     * on the day it was created.
++     */
++    public static LocalDate dueBy(Connection c, String sheet, long personId, LocalDate date, LocalDate created,
++            Set<LocalDate> holidays) throws SQLException {
++        return HolidayController.businessDaysAfter(holidays, date, SettingsController.termsOn(c, sheet, personId, created));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/TransferController.java b/src/main/java/net/officefloor/hq/app/TransferController.java
+index 5d6e688c..90f5c5a8 100644
+--- a/src/main/java/net/officefloor/hq/app/TransferController.java
++++ b/src/main/java/net/officefloor/hq/app/TransferController.java
+@@ -340,7 +340,7 @@ public final class TransferController {
+     }
+ 
+     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
+-            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, stated, stated_due, stated_na, review_on, waived";
++            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, stated, stated_due, stated_na, review_on, waived, created_on";
+ 
+     /** The person's claims, in their list order, on the other sheet. */
+     private static void copyClaims(Connection c, String sheet, String to, long personId, long arrived)
