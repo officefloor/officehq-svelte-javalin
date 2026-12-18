@@ -31,7 +31,8 @@ import java.util.regex.Pattern;
  * before the sheet's today, a claim opened is numbered within its period; off when blank) and the
  * terms per grade (a grade's own terms, in days; a grade without its own uses the sheet's terms, and
  * saving them blank removes them) and the cap (the most a person's due-total can be, two decimals;
- * none when blank).
+ * none when blank) and the proof threshold (a claim whose due is above the one in force on its date
+ * cannot be settled or approved while it has no proofs, two decimals; none when blank).
  *
  * The settings that carry a figure (the clerk limit, the floor, the terms, the late percent, the terms
  * per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
@@ -65,7 +66,7 @@ public final class SettingsController {
      */
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
-            List<DatedValue> floorDated, List<DatedValue> latePctDated) {
+            List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold) {
     }
 
     /** The request body of a role set. */
@@ -82,7 +83,7 @@ public final class SettingsController {
     public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate,
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, String clerkLimitFrom,
             String floorFrom, String termsFrom, String latePctFrom, Map<String, String> gradeTermsFrom,
-            String capFrom) {
+            String capFrom, String proofThreshold, String proofThresholdFrom) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -136,7 +137,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -173,6 +174,11 @@ public final class SettingsController {
         if (body.cap() != null) {
             BigDecimal cap = amount(body.cap(), null, "cap");
             datedAfter.add(new String[] {"cap", cap == null ? "" : cap.toPlainString(), body.capFrom()});
+        }
+        if (body.proofThreshold() != null) {
+            BigDecimal threshold = amount(body.proofThreshold(), null, "proof threshold");
+            datedAfter.add(new String[] {"proof-threshold", threshold == null ? "" : threshold.toPlainString(),
+                    body.proofThresholdFrom()});
         }
         for (String[] d : dated) {
             date(d[2] == null ? "" : d[2], d[0] + " from-date");
@@ -431,6 +437,15 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
+    /**
+     * The sheet's proof threshold in force on a date: a claim of that date whose due is above it
+     * needs a proof to be settled or approved; null when there is none.
+     */
+    static BigDecimal proofThreshold(Connection c, String sheet, LocalDate date) throws SQLException {
+        String v = valueOn(c, sheet, "proof-threshold", date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
     /** A due-total in cents held to the cap (none when null). */
     static long capped(long dueCents, BigDecimal cap) {
         return cap == null ? dueCents : Math.min(dueCents, cap.movePointRight(2).longValueExact());
@@ -447,6 +462,7 @@ public final class SettingsController {
         Dated latePct = latePct(c, sheet);
         BigDecimal limit = clerkLimit(c, sheet);
         BigDecimal cap = cap(c, sheet);
+        BigDecimal proofThreshold = proofThreshold(c, sheet, today);
         LocalDate policyDate = policyDate(c, sheet);
         LocalDate numberingFrom = periodNumberingFrom(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -464,6 +480,7 @@ public final class SettingsController {
                 latePct.on(today).toPlainString(), roles,
                 policyDate == null ? null : policyDate.toString(),
                 numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet, today),
-                cap == null ? null : cap.toPlainString(), floor.list(), latePct.list());
+                cap == null ? null : cap.toPlainString(), floor.list(), latePct.list(),
+                proofThreshold == null ? null : proofThreshold.toPlainString());
     }
 }

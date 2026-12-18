@@ -35,6 +35,9 @@ export interface Claim {
   log: string[];
   /** YYYY-MM-DD: the date an OPEN claim was deferred until; null when it was never deferred. */
   deferredUntil: string | null;
+  /** How many proofs the claim has; one with a due above the proof threshold in force on its date
+   *  cannot be settled or approved while it has none. */
+  proofs: number;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -98,6 +101,11 @@ export function changeClaimStatus(sheet: string, id: number, action: ClaimAction
 /** Defer an OPEN claim until a date after the sheet's today; the server refuses any other. */
 export function deferClaim(sheet: string, id: number, until: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/defer`, { until });
+}
+
+/** Add a proof to a claim (not a SETTLED or VOID one, nor one dated in a closed period). */
+export function addClaimProof(sheet: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
 }
 
 /** Re-settle a SETTLED claim (a steward only): its due is frozen again at today's figure. */

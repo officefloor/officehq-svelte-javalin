@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, resettleClaim, updateClaim, type Claim, type ClaimAction,
+    CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, resettleClaim, addClaimProof, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -103,6 +103,8 @@
         id: c.id,
         message: e instanceof HttpError && e.status === 423
           ? `This claim is dated in a closed period, so it cannot be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 422
+          ? `This claim's due is above the proof threshold, so it needs a proof before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(c, session.today)
           ? `This claim is deferred until ${c.deferredUntil}, so it cannot be settled yet.`
           : e instanceof HttpError && e.status === 409
@@ -144,6 +146,25 @@
           : e instanceof HttpError && e.status === 400
           ? 'A claim can only be deferred to a date after today.'
           : 'Could not defer this claim.',
+      };
+    }
+  }
+
+  // The server decides whether the claim may gain a proof (not a SETTLED or VOID claim, nor one in a
+  // closed period), as for a status change.
+  async function addProof(c: Claim): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await addClaimProof(session.sheet, c.id);
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'A settled or void claim cannot gain a proof.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim is dated in a closed period, so it cannot gain a proof.'
+          : 'Could not add a proof to this claim.',
       };
     }
   }
@@ -280,7 +301,9 @@
         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
         <span>deferred <span data-testid="claim-deferred">{deferred(c, session.today) ? 'yes' : 'no'}</span></span>
-        <span>until <span data-testid="claim-deferred-until">{deferred(c, session.today) ? c.deferredUntil : ''}</span></span>
+        <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
+        <span>proofs <span data-testid="claim-proofs">{c.proofs}</span></span>
+        <button type="button" data-testid="claim-proof" onclick={() => addProof(c)}>Add proof</button>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
         <input type="date" data-testid="claim-defer-date" aria-label="Defer until"

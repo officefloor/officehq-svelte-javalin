@@ -10,11 +10,11 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap';
-  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '' };
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold';
+  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' };
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
 
@@ -36,6 +36,8 @@
   let numberingFromTyped = $state(false);
   let capValue = $state('');
   let capTyped = $state(false);
+  let proofThresholdValue = $state('');
+  let proofThresholdTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -69,6 +71,8 @@
     cap.cents = s.cap === null ? null : cents(s.cap);
     capValue = s.cap ?? '';
     capTyped = false;
+    proofThresholdValue = s.proofThreshold ?? '';
+    proofThresholdTyped = false;
     fromValue = { ...NO_FROM };
   }
 
@@ -119,7 +123,11 @@
       change.cap = capValue.trim();
       change.capFrom = fromOf('cap');
     }
-    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom,
+    if (proofThresholdTyped) {
+      change.proofThreshold = proofThresholdValue.trim();
+      change.proofThresholdFrom = fromOf('proof-threshold');
+    }
+    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom,
       ...Object.values(change.gradeTermsFrom ?? {})];
     if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
       settingsError = "Type each from-date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
@@ -127,6 +135,10 @@
     }
     if (change.cap && !LIMIT.test(change.cap)) {
       settingsError = 'Type the cap as an amount of 0.00 or more, with up to two decimals, or leave it blank for no cap.';
+      return;
+    }
+    if (change.proofThreshold && !LIMIT.test(change.proofThreshold)) {
+      settingsError = 'Type the proof threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
       return;
     }
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
@@ -265,6 +277,15 @@
     <label>
       Cap from (blank: the sheet's today)
       <input data-testid="setting-cap-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['cap']} oninput={() => (capTyped = true)} />
+    </label>
+    <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</span></p>
+    <label>
+      Proof threshold: a claim whose due is above the one in force on its date needs a proof to be settled or approved (blank: none)
+      <input data-testid="setting-proof-threshold" inputmode="decimal" bind:value={proofThresholdValue} onfocus={() => (proofThresholdTyped = true)} oninput={() => (proofThresholdTyped = true)} />
+    </label>
+    <label>
+      Proof threshold from (blank: the sheet's today)
+      <input data-testid="setting-proof-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['proof-threshold']} oninput={() => (proofThresholdTyped = true)} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}

@@ -36,6 +36,9 @@ export interface Settings {
   floorDated: DatedValue[];
   /** Every late percent recorded, by from-date (a claim takes the one in force on its date). */
   latePctDated: DatedValue[];
+  /** Two decimals, or null for none: the proof threshold in force on the sheet's today (a claim
+   *  whose due is above the one in force on its date needs a proof to be settled or approved). */
+  proofThreshold: string | null;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -78,6 +81,9 @@ export interface SettingsChange {
   latePctFrom?: string;
   gradeTermsFrom?: Partial<Record<Grade, string>>;
   capFrom?: string;
+  /** Blank: no proof threshold. */
+  proofThreshold?: string;
+  proofThresholdFrom?: string;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */
