@@ -1389,7 +1389,8 @@ public final class ClaimController {
 
     /**
      * Whether settling (or approving) the claim is refused for want of a proof: it has no proofs and
-     * its due, as it would be fixed now, is above the sheet's proof threshold in force on its date.
+     * its due, as it would be fixed now, is above the proof threshold in force on its date: its
+     * person's grade's (the grade the person has on that date) when one is in force, else the sheet's.
      * With no threshold, or a claim whose due is n/a, a proof is not needed.
      */
     private static boolean needsProof(Connection c, String sheet, long claimId, String asStatus)
@@ -1398,7 +1399,9 @@ public final class ClaimController {
         if (claim.proofs() > 0) {
             return false;
         }
-        BigDecimal threshold = SettingsController.proofThreshold(c, sheet, LocalDate.parse(claim.date()));
+        LocalDate date = LocalDate.parse(claim.date());
+        String grade = PersonController.gradeOn(PersonController.grades(c, sheet, claim.personId()), date);
+        BigDecimal threshold = SettingsController.proofThresholdFor(c, sheet, grade, date);
         if (threshold == null) {
             return false;
         }

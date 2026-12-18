@@ -10,11 +10,11 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {} });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
-  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
+  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' };
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
 
@@ -40,6 +40,8 @@
   let capTyped = $state(false);
   let proofThresholdValue = $state('');
   let proofThresholdTyped = $state(false);
+  let gradeProofValue = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeProofTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let noteThresholdValue = $state('');
   let noteThresholdTyped = $state(false);
   const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
@@ -72,6 +74,8 @@
       gradeTermsTyped[g] = false;
       gradeGraceValue[g] = s.gradeGrace[g] === undefined ? '' : String(s.gradeGrace[g]);
       gradeGraceTyped[g] = false;
+      gradeProofValue[g] = s.gradeProofThreshold[g] ?? '';
+      gradeProofTyped[g] = false;
     }
     late.pct = s.latePctDated;
     latePctValue = s.latePct;
@@ -158,6 +162,14 @@
       change.proofThreshold = proofThresholdValue.trim();
       change.proofThresholdFrom = fromOf('proof-threshold');
     }
+    const typedProofs = GRADES.filter((g) => gradeProofTyped[g]);
+    if (typedProofs.length > 0) {
+      change.gradeProofThreshold = Object.fromEntries(typedProofs.map((g) => [g, gradeProofValue[g].trim()]));
+      change.gradeProofThresholdFrom = Object.fromEntries(typedProofs.flatMap((g) => {
+        const from = fromOf(`proof-threshold-${g}`);
+        return from === undefined ? [] : [[g, from]];
+      }));
+    }
     if (noteThresholdTyped) {
       change.noteThreshold = noteThresholdValue.trim();
       change.noteThresholdFrom = fromOf('note-threshold');
@@ -176,7 +188,8 @@
       }
     }
     const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom, change.noteThresholdFrom,
-      ...Object.values(change.gradeTermsFrom ?? {}), ...Object.values(change.gradeGraceFrom ?? {})];
+      ...Object.values(change.gradeTermsFrom ?? {}), ...Object.values(change.gradeGraceFrom ?? {}),
+      ...Object.values(change.gradeProofThresholdFrom ?? {})];
     if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
       settingsError = "Type each from-date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
       return;
@@ -188,6 +201,13 @@
     if (change.proofThreshold && !LIMIT.test(change.proofThreshold)) {
       settingsError = 'Type the proof threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
       return;
+    }
+    for (const g of typedProofs) {
+      const amount = change.gradeProofThreshold?.[g];
+      if (amount && !LIMIT.test(amount)) {
+        settingsError = `Type the proof threshold for grade ${g} as an amount of 0.00 or more, with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
     }
     if (change.noteThreshold && !LIMIT.test(change.noteThreshold)) {
       settingsError = 'Type the note threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
@@ -365,6 +385,17 @@
       Proof threshold from (blank: the sheet's today)
       <input data-testid="setting-proof-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['proof-threshold']} oninput={() => (proofThresholdTyped = true)} />
     </label>
+    {#each GRADES as g (g)}
+      <p>Proof threshold for grade {g} in force (blank: the sheet's): <span data-testid="setting-proof-threshold-{g}-current">{settings.gradeProofThreshold[g] ?? ''}</span></p>
+      <label>
+        Proof threshold for grade {g}: used instead of the sheet's for a claim of a person of grade {g} on its date (blank: none, the sheet's)
+        <input data-testid="setting-proof-threshold-{g}" inputmode="decimal" bind:value={gradeProofValue[g]} onfocus={() => (gradeProofTyped[g] = true)} oninput={() => (gradeProofTyped[g] = true)} />
+      </label>
+      <label>
+        Proof threshold for grade {g} from (blank: the sheet's today)
+        <input data-testid="setting-proof-threshold-{g}-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue[`proof-threshold-${g}`]} oninput={() => (gradeProofTyped[g] = true)} />
+      </label>
+    {/each}
     <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</span></p>
     <label>
       Note threshold: a claim whose due is above the one in force on its date cannot be opened with an empty note (blank: none)

@@ -70,6 +70,10 @@ export interface Settings {
    *  claim whose person's grade on its date has a grace in force on its date is overdue only once
    *  its due-by plus them is past. Dated. */
   gradeGrace: Partial<Record<Grade, number>>;
+  /** The grades' own proof thresholds in force on the sheet's today (two decimals), by grade; a
+   *  grade left out has none and uses the sheet's. A claim takes its person's grade's (the grade on
+   *  its date) in force on its date when there is one, else the sheet's. Dated. */
+  gradeProofThreshold: Partial<Record<Grade, string>>;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -127,6 +131,9 @@ export interface SettingsChange {
   /** A grade's grace days; blank: none. */
   gradeGrace?: Partial<Record<Grade, string>>;
   gradeGraceFrom?: Partial<Record<Grade, string>>;
+  /** A grade's own proof threshold; blank: none (the grade uses the sheet's). */
+  gradeProofThreshold?: Partial<Record<Grade, string>>;
+  gradeProofThresholdFrom?: Partial<Record<Grade, string>>;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */
