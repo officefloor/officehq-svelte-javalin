@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
-  import { getJson, postJson, HttpError } from '../api/http';
+  import { getJson, postJson, HttpError, settled } from '../api/http';
   import { cents, formatCents } from '../money';
   import { viewToday } from '../session.svelte';
   import { csvValue, downloadCsv } from '../csv';
@@ -76,7 +76,8 @@
 
   // Downloads every pool's members: pools in the order added, each pool's members in the order added,
   // a pool member as `pool:<name>`, with the share and the cut as shown (empty when none).
-  function exportPools(): void {
+  async function exportPools(): Promise<void> {
+    await settled(); // the cuts as the screen shows them once a reload (an as-of date set) is done
     const lines = ['pool,member,share,cut'];
     for (const pool of pools) {
       const cuts = allCuts.get(pool.id) ?? new Map<string, number>();

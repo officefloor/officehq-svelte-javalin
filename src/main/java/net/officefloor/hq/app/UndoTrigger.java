@@ -43,6 +43,9 @@ public final class UndoTrigger implements Trigger {
     public void init(Connection conn, String schemaName, String triggerName, String tableName, boolean before, int type)
             throws SQLException {
         this.table = tableName;
+        // A trigger is (re-)created after its table changes shape (a migration adding a column), so its
+        // columns are read afresh: kept from an earlier shape, the columns added since would not be undone.
+        TABLES.remove(tableName);
         table(conn, tableName);
     }
 

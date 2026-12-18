@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
-  import { getJson, postJson, HttpError } from '../api/http';
+  import { getJson, postJson, HttpError, settled } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
   import Claims, { byListOrder, claimDueCents, counts, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
@@ -593,7 +593,8 @@
 
   // Downloads every person, retired included, in list order with their grade today, retired-from
   // date and due-total as shown.
-  function exportPeople(): void {
+  async function exportPeople(): Promise<void> {
+    await settled(); // the figures as the screen shows them once a reload (an as-of date set) is done
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of people) {
       const fields = [p.name, gradeNow(p) ?? '', p.retiredFrom ?? '', showDue(dueByPerson.get(p.id))];
@@ -604,7 +605,8 @@
 
   // Downloads every claim, one line each: people in list order (retired included, shown or not),
   // each person's claims oldest first, with the figures as their row shows them.
-  function exportClaims(): void {
+  async function exportClaims(): Promise<void> {
+    await settled();
     const lines = ['person,number,date,amount,due,status,period'];
     for (const p of people) {
       const own = [...(claimsByPerson.get(p.id) ?? [])].sort(byListOrder).reverse();
