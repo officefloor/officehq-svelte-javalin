@@ -207,6 +207,28 @@ public final class Rollup {
      */
     static Map<Long, BigDecimal> dueBetweenByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
+        return figuresByPerson(c, sheet, to, " AND c.due_by >= ? AND c.due_by <= ?", from, to);
+    }
+
+    /**
+     * Each person's carried figure for the period from {@code from} to {@code to}, by person id (every
+     * person on the sheet, 0.00 for none): the figures (their dues as shown now) of their claims that
+     * counted at the end of {@code to}, belong to a period ending before {@code from} and were OPEN or
+     * PENDING at the end of {@code to}, by the status log.
+     */
+    static Map<Long, BigDecimal> carriedByPerson(Connection c, String sheet, LocalDate from, LocalDate to)
+            throws SQLException {
+        return figuresByPerson(c, sheet, to, " AND " + statusAtEnd("c") + " IN ('OPEN', 'PENDING')"
+                + " AND EXISTS (SELECT 1 FROM period q WHERE q.sheet_id = c.sheet_id AND q.from_date <= c.due_by"
+                + " AND q.to_date >= c.due_by AND q.to_date < ?)", to, from);
+    }
+
+    /**
+     * Each person's figures (every person on the sheet, 0.00 for none) of their claims that counted at the
+     * end of {@code to} and match {@code extra} (an SQL condition on claim {@code c}, bound to {@code params}).
+     */
+    private static Map<Long, BigDecimal> figuresByPerson(Connection c, String sheet, LocalDate to, String extra,
+            LocalDate... params) throws SQLException {
         Map<Long, BigDecimal> byPerson = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id")) {
             ps.setString(1, sheet);
@@ -224,14 +246,15 @@ public final class Rollup {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
                         + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.added_seq FROM claim c "
-                        + "WHERE c.sheet_id = ? AND " + countedAtEnd("c")
-                        + " AND c.due_by >= ? AND c.due_by <= ?")) {
+                        + "WHERE c.sheet_id = ? AND " + countedAtEnd("c") + extra)) {
             ps.setString(1, sheet);
             ps.setDate(2, java.sql.Date.valueOf(to));
             ps.setDate(3, java.sql.Date.valueOf(to));
             ps.setDate(4, java.sql.Date.valueOf(to));
-            ps.setDate(5, java.sql.Date.valueOf(from));
-            ps.setDate(6, java.sql.Date.valueOf(to));
+            int i = 5;
+            for (LocalDate d : params) {
+                ps.setDate(i++, java.sql.Date.valueOf(d));
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     LocalDate date = rs.getDate(3).toLocalDate();

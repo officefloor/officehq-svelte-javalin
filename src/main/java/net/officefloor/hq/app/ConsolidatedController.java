@@ -17,20 +17,18 @@ import java.util.Set;
  * Consolidated figures: a sheet's children are the sheets naming it as their parent, its descendants
  * their children in turn. The screen shows, over the sheet and all its descendants, the number of
  * people and the due-total and overdue-total (each sheet's as that sheet shows it, added up). This
- * endpoint gives the descendants' part; the screen adds the sheet's own figures as it shows them, or,
- * while it shows the sheet as of a date, the sheet's own figures as they stand now (also given here).
+ * endpoint gives the descendants' part; the screen adds the sheet's own figures as it shows them.
+ * While the screen shows an as-of date, every sheet of the tree is read as it stood at the end of that
+ * day, with that date as its today: the screen's own figures are as of the date, and so is each
+ * descendant here (the tree itself is the parents as set; they are not dated).
  */
 public final class ConsolidatedController {
 
     private ConsolidatedController() {
     }
 
-    /**
-     * The descendants' figures, summed: people count, due-total and overdue-total; and the sheet's own
-     * as it stands now, which the screen counts in place of its own while it shows an as-of date.
-     */
-    record Figures(List<String> sheets, int peopleCount, String dueTotal, String overdueTotal,
-            int ownPeopleCount, String ownDueTotal, String ownOverdueTotal) {
+    /** The descendants' figures, summed: people count, due-total and overdue-total. */
+    record Figures(List<String> sheets, int peopleCount, String dueTotal, String overdueTotal) {
     }
 
     /** GET /api/sheets/{id}/consolidated — the figures of the sheet's descendants (itself excluded). */
@@ -44,7 +42,7 @@ public final class ConsolidatedController {
         BigDecimal due = BigDecimal.ZERO.setScale(2);
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
         for (String d : descendants) {
-            // Each descendant as it shows itself: read as the screen reads it (as of its date, when set).
+            // Each descendant read as the screen reads its own sheet: as of the screen's date, when set.
             try (Connection c = Database.read(ctx, d)) {
                 Rollup.Snapshot s = Rollup.now(c, d);
                 people += s.people().size();
@@ -52,13 +50,7 @@ public final class ConsolidatedController {
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
             }
         }
-        // The sheet itself as it stands now (never rewound): the screen's own part while it shows an as-of date.
-        Rollup.Snapshot own;
-        try (Connection c = Database.dataSource().getConnection()) {
-            own = Rollup.now(c, sheet);
-        }
-        ctx.json(new Figures(descendants, people, ClaimController.money(due), ClaimController.money(overdue),
-                own.people().size(), own.dueTotal(), own.overdueTotal()));
+        ctx.json(new Figures(descendants, people, ClaimController.money(due), ClaimController.money(overdue)));
     }
 
     /** Every sheet below this one (children, their children, ...), each once, never the sheet itself. */

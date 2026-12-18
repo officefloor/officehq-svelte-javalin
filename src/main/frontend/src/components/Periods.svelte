@@ -4,6 +4,7 @@
     closed: boolean; // a closed period's due-total is fixed and its claims cannot change
     closedTotal: string | null; // the due-total fixed when it was closed
     personTotals: Record<string, string>; // a closed period's figure fixed for each person then on the sheet, by person id
+    personCarried: Record<string, string>; // a closed period's carried figure fixed for each person then on the sheet, by person id
     soft: boolean; // soft-closed (with closed): its figures are fixed, but its claims can still change
     cap: number | null; // the most OPEN or PENDING claims a person may have in it; null for none
   };

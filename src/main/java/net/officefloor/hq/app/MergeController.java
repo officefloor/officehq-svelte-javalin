@@ -209,11 +209,11 @@ public final class MergeController {
         }
     }
 
-    /** A closed period's fixed due-total of the merged person is added to the other's. */
+    /** A closed period's fixed due-total and carried figure of the merged person are added to the other's. */
     private static void movePeriodTotals(Connection c, long fromId, long intoId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE period_person_total t SET total = total + (SELECT f.total FROM period_person_total f "
-                        + "WHERE f.period_id = t.period_id AND f.person_id = ?) WHERE t.person_id = ? AND EXISTS "
+                "UPDATE period_person_total t SET (total, carried) = (SELECT t.total + f.total, t.carried + f.carried "
+                        + "FROM period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?) WHERE t.person_id = ? AND EXISTS "
                         + "(SELECT 1 FROM period_person_total f WHERE f.period_id = t.period_id AND f.person_id = ?)")) {
             ps.setLong(1, fromId);
             ps.setLong(2, intoId);

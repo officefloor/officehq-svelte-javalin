@@ -5,9 +5,9 @@
   import { session } from '../session.svelte';
 
   // Consolidated figures over the sheet and all its descendants (the sheets naming it as their
-  // parent, and theirs in turn): the sheet's own figures as this screen shows them (while it shows
-  // an as-of date, as they stand now, read from the server), plus each descendant's as that sheet
-  // shows it, read from the server.
+  // parent, and theirs in turn): the sheet's own figures as this screen shows them, plus each
+  // descendant's, read from the server. While the screen shows an as-of date, both are as of that
+  // date: every sheet of the tree as it stood at the end of that day.
   let {
     sheetId,
     loaded,
@@ -26,12 +26,8 @@
     peopleCount: number;
     dueTotal: string;
     overdueTotal: string;
-    ownPeopleCount: number;
-    ownDueTotal: string;
-    ownOverdueTotal: string;
   };
-  type Part = { people: number; due: number; overdue: number };
-  let below = $state<{ sheetId: string; asof: string; people: number; due: number; overdue: number; own: Part } | null>(null);
+  let below = $state<{ sheetId: string; asof: string; people: number; due: number; overdue: number } | null>(null);
   let error = $state('');
 
   $effect(() => {
@@ -49,7 +45,6 @@
             people: f.peopleCount,
             due: cents(f.dueTotal),
             overdue: cents(f.overdueTotal),
-            own: { people: f.ownPeopleCount, due: cents(f.ownDueTotal), overdue: cents(f.ownOverdueTotal) },
           };
       })
       .catch(() => {
@@ -57,11 +52,10 @@
       });
   });
 
-  const current = $derived(below && below.sheetId === sheetId ? below : null);
-  // The sheet's own part: as this screen shows it, or, while it shows an as-of date, as it stands now.
-  const own = $derived<Part>(
-    current && current.asof ? current.own : { people: peopleCount, due: dueTotal, overdue: overdueTotal },
-  );
+  // The descendants' part, once read for this sheet and the as-of date the screen shows now.
+  const current = $derived(below && below.sheetId === sheetId && below.asof === session.asof ? below : null);
+  // The sheet's own part: as this screen shows it.
+  const own = $derived({ people: peopleCount, due: dueTotal, overdue: overdueTotal });
 </script>
 
 <section data-testid="consolidated">

@@ -355,15 +355,20 @@
   });
   // Each person's carried figure for each period, in cents, by period id then person id: the figures
   // (their dues as shown now) of their claims that count which belong to a period ending before this
-  // one starts and were still OPEN or PENDING at the end of this one, by the status log (none as 0.00).
+  // one starts and were still OPEN or PENDING at the end of this one, by the status log (none as 0.00);
+  // a closed period's are the ones fixed when it was closed (0.00 for a person added since).
   const carriedByPersonPeriod = $derived.by(() => {
     const by = new Map<number, Map<number, number>>();
-    for (const p of periods) by.set(p.id, new Map());
+    for (const p of periods) {
+      const row = new Map<number, number>();
+      if (p.closed) for (const person of people) row.set(person.id, cents(p.personCarried?.[person.id] ?? '0.00'));
+      by.set(p.id, row);
+    }
     for (const c of claims) {
       const own = periodOf(periods, c.dueBy);
       if (!own) continue;
       for (const p of periods) {
-        if (own.to >= p.from) continue;
+        if (p.closed || own.to >= p.from) continue;
         const status = statusAt(c, p.to);
         if ((status !== 'OPEN' && status !== 'PENDING') || !countedAtEnd(c, p.to)) continue;
         const row = by.get(p.id)!;
