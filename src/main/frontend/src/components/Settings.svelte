@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson } from '../api/http';
-  import { START_FLOOR, START_LATE_PCT, type Dated } from './Claims.svelte';
+  import { START_FLOOR, START_LATE_PCT, PROOF_KINDS, type Dated } from './Claims.svelte';
 
   // The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, each grade's own terms and the late percent) and the roles assigned to user names. A
   // name with no role listed is a clerk. `loaded` changes on every sheet load, so the settings are
@@ -36,7 +36,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -113,6 +113,10 @@
   let escalateAfter = $state('');
   let escalateInput = $state('');
   let escalateTouched = false;
+  // The proof kinds ('' when none): a comma separated list; a claim above the proof threshold needs a proof of each before it is settled or approved.
+  let proofKinds = $state('');
+  let proofKindsInput = $state('');
+  let proofKindsTouched = false;
   // The review SLA ('' when none): a REVIEW claim whose review day plus this many days is before the sheet's today is review-late.
   let reviewSla = $state('');
   let reviewSlaInput = $state('');
@@ -195,6 +199,9 @@
     escalateAfter = '';
     escalateInput = '';
     escalateTouched = false;
+    proofKinds = '';
+    proofKindsInput = '';
+    proofKindsTouched = false;
     reviewSla = '';
     reviewSlaInput = '';
     reviewSlaTouched = false;
@@ -270,6 +277,8 @@
           if (!graceTouched) graceInput = graceDays;
           escalateAfter = s.escalateAfter ?? '';
           if (!escalateTouched) escalateInput = escalateAfter;
+          proofKinds = s.proofKinds ?? '';
+          if (!proofKindsTouched) proofKindsInput = proofKinds;
           reviewSla = s.reviewSla ?? '';
           if (!reviewSlaTouched) reviewSlaInput = reviewSla;
           fiscalStartMonth = s.fiscalStartMonth ?? 1;
@@ -376,6 +385,14 @@
       settingsError = 'Type the escalation gap as a whole number of days, or leave it blank for off.';
       return;
     }
+    const proofKindsValue = proofKindsInput
+      .split(',')
+      .map((k) => k.trim())
+      .join(',');
+    if (proofKindsInput.trim() !== '' && !proofKindsValue.split(',').every((k) => PROOF_KINDS.includes(k))) {
+      settingsError = 'Type the proof kinds as a comma separated list of receipt and photo, or leave them blank for none.';
+      return;
+    }
     const reviewSlaValue = reviewSlaInput.trim();
     if (reviewSlaValue !== '' && !DAYS.test(reviewSlaValue)) {
       settingsError = 'Type the review SLA as a whole number of days, or leave it blank for none.';
@@ -442,6 +459,7 @@
     if (numberingTouched || numberingValue !== numberingFrom) changes.push({ key: 'period-numbering-from', value: numberingValue });
     if (graceTouched || graceValue !== graceDays) changes.push({ key: 'grace-days', value: graceValue });
     if (escalateTouched || escalateValue !== escalateAfter) changes.push({ key: 'escalate-after', value: escalateValue });
+    if (proofKindsTouched || proofKindsValue !== proofKinds) changes.push({ key: 'proof-kinds', value: proofKindsInput.trim() === '' ? '' : proofKindsValue });
     if (reviewSlaTouched || reviewSlaValue !== reviewSla) changes.push({ key: 'review-sla', value: reviewSlaValue });
     if (fiscalValue !== '' && (fiscalTouched || Number(fiscalValue) !== fiscalStartMonth)) changes.push({ key: 'fiscal-start-month', value: fiscalValue });
     if (entryTouched || entryValue !== entryDate) changes.push({ key: 'entry-date', value: entryValue });
@@ -521,6 +539,10 @@
           escalateAfter = saved.value;
           escalateInput = saved.value;
           escalateTouched = false;
+        } else if (saved.key === 'proof-kinds') {
+          proofKinds = saved.value;
+          proofKindsInput = saved.value;
+          proofKindsTouched = false;
         } else if (saved.key === 'review-sla') {
           reviewSla = saved.value;
           reviewSlaInput = saved.value;
@@ -938,6 +960,23 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-escalate-after-current">{escalateAfter}</strong>{escalateAfter === '' ? 'off' : ''}</span>
+    <label>
+      Proof kinds
+      <input
+        data-testid="setting-proof-kinds"
+        placeholder="e.g. receipt,photo; blank: none"
+        bind:value={proofKindsInput}
+        onbeforeinput={() => {
+          settingsError = '';
+          proofKindsTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          proofKindsTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-proof-kinds-current">{proofKinds}</strong>{proofKinds === '' ? 'none' : ''}</span>
     <label>
       Review SLA (days)
       <input

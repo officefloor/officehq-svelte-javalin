@@ -744,7 +744,11 @@ public final class PersonController {
             requireContactFree(c, sheet, f.contact(), personId);
             Person stored = find(c, sheet, personId);
             Integer baseBefore = baseTerms(c, personId);
-            boolean termsChanged = f.termsFrom() == null
+            // Terms given with no from-date that are those already in force on the sheet's today (as the
+            // editor shows them) are left as they are: a save that does not change them records nothing.
+            boolean termsKept = f.termsFrom() == null && java.util.Objects.equals(stored.terms(), f.terms());
+            boolean termsChanged = termsKept ? false
+                    : f.termsFrom() == null
                     ? !java.util.Objects.equals(baseBefore, f.terms())
                     : !datedTerms(c, personId, f.termsFrom()).equals(java.util.Optional.of(java.util.Optional.ofNullable(f.terms())));
             String contactBefore = stored.contact();
@@ -752,7 +756,7 @@ public final class PersonController {
                     "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                             + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, f.name());
-                ps.setObject(2, f.termsFrom() == null ? f.terms() : baseBefore, java.sql.Types.INTEGER);
+                ps.setObject(2, f.termsFrom() == null && !termsKept ? f.terms() : baseBefore, java.sql.Types.INTEGER);
                 ps.setString(3, f.contact());
                 ps.setString(4, f.tagsGiven() ? f.tags() : stored.tags());
                 ps.setLong(5, personId);

@@ -94,7 +94,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla) { // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) { // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -213,7 +213,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString()));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet))));
         }
     }
 
@@ -240,6 +240,10 @@ public final class SettingsController {
         }
         if (key.equals("review-sla")) {
             setReviewSla(ctx, sheet, user, text);
+            return;
+        }
+        if (key.equals("proof-kinds")) {
+            setProofKinds(ctx, sheet, user, text);
             return;
         }
         if (key.equals("pot")) {
@@ -376,6 +380,46 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", "grace-days", "value", shown));
+    }
+
+    /** Save the proof kinds: a comma separated list of kinds (receipt, photo), or blank for none. Not dated. */
+    private static void setProofKinds(Context ctx, String sheet, String user, String text) throws SQLException {
+        java.util.LinkedHashSet<String> kinds = new java.util.LinkedHashSet<>();
+        if (!text.isEmpty()) {
+            for (String part : text.split(",", -1)) {
+                String kind = part.trim();
+                if (!ClaimController.PROOF_KINDS.contains(kind)) {
+                    throw new BadRequestResponse("the proof kinds must be a comma separated list of receipt and photo, or blank for none");
+                }
+                kinds.add(kind);
+            }
+        }
+        String shown = String.join(",", kinds);
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                ps.setString(1, shown.isEmpty() ? null : shown);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=proof-kinds", "value=" + shown));
+            return null;
+        });
+        ctx.json(Map.of("key", "proof-kinds", "value", shown));
+    }
+
+    /** The sheet's proof kinds, in the order listed; empty when none. */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                String v = rs.getString(1);
+                return v == null || v.isEmpty() ? List.of() : List.of(v.split(","));
+            }
+        }
     }
 
     /** Save the escalation gap: a whole number of days, or blank for off. Not dated. */

@@ -82,8 +82,8 @@ public final class CloneController {
     /** The clone's sheet row: this sheet's today and its undated settings; nothing numbered yet. */
     private static void copySheet(Connection c, String sheet, String to, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla) "
-                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla "
+                "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, entry_date, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds) "
+                        + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds "
                         + "FROM sheet WHERE id = ?")) {
             ps.setString(1, to);
             ps.setString(2, user);
@@ -299,7 +299,7 @@ public final class CloneController {
     }
 
     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
-            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, added_seq, review_on, waived"; // a copy keeps the rates its claim went by (V86)
+            + "deferred_until, proofs, proof_photos, late_entry, reminded_on, tags, void_reason, edited_by, added_seq, review_on, waived"; // a copy keeps the rates its claim went by (V86)
 
     /** Every claim, person by person in list order, each person's oldest first; numbered afresh. */
     private static void copyClaims(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {

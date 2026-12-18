@@ -15,6 +15,7 @@
     log: string[]; // its status log, oldest first: "<STATUS> by <user> on <date> due=<due>"
     deferredUntil: string | null; // the date it is deferred until (yyyy-mm-dd); null when never deferred
     proofs: number; // its proofs count: one with a due above the proof threshold on its date needs one to be settled or approved
+    photoProofs: number; // how many of its proofs are photos; the rest are receipts
     splitFrom: string | null; // the number of the claim it was split off; null for any other claim
     lockedBy: string | null; // the user whose open editor locks it for everyone else; null when unlocked
     lateEntry: boolean; // added while its period was soft-closed
@@ -75,6 +76,8 @@
 
   /** A sheet's starting floor and late percent, in force before every from-date. */
   export const START_FLOOR = '1.00';
+  // The kinds a proof may have; one added with none chosen is a receipt.
+  export const PROOF_KINDS = ['receipt', 'photo'];
   export const START_LATE_PCT = '0.00';
 
   /**
@@ -253,6 +256,8 @@
   let redateDates = $state<Record<number, string>>({});
   // The comment typed for each claim, by claim id.
   let commentTexts = $state<Record<number, string>>({});
+  // The proof kind chosen on each claim's row ('' for none: a receipt, written without a kind).
+  let proofKinds = $state<Record<number, string>>({});
   // The line typed for each claim (label, quantity, unit amount), by claim id.
   let lineLabels = $state<Record<number, string>>({});
   let lineQtys = $state<Record<number, string>>({});
@@ -552,8 +557,12 @@
     changing.add(claim.id);
     const path = base;
     try {
-      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/proof`, {});
-      if (path === base) onsaved(saved);
+      const kind = proofKinds[claim.id] ?? '';
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/proof`, kind === '' ? {} : { kind });
+      if (path === base) {
+        proofKinds[claim.id] = '';
+        onsaved(saved);
+      }
     } catch (e) {
       if (path === base)
         actionErrors[claim.id] =
@@ -561,6 +570,8 @@
             ? "The claim's period is closed."
             : e instanceof HttpError && e.status === 409
             ? `A ${claim.status} claim cannot gain a proof.`
+            : e instanceof HttpError && e.status === 400
+            ? 'Choose receipt or photo as the proof kind.'
             : 'The proof could not be added.';
     } finally {
       changing.delete(claim.id);
@@ -977,6 +988,14 @@
       <button type="button" data-testid="claim-waive" onclick={() => waive(claim)}>Waive late charge</button>
       <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
       <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
+      (receipts <span data-testid="claim-proofs-receipt">{(claim.proofs ?? 0) - (claim.photoProofs ?? 0)}</span>,
+      photos <span data-testid="claim-proofs-photo">{claim.photoProofs ?? 0}</span>)
+      <select data-testid="claim-proof-kind" bind:value={() => proofKinds[claim.id] ?? '', (v) => (proofKinds[claim.id] = v)} onchange={() => delete actionErrors[claim.id]}>
+        <option value="">kind: receipt</option>
+        {#each PROOF_KINDS as kind (kind)}
+          <option value={kind}>{kind}</option>
+        {/each}
+      </select>
       <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
       <span data-testid="claim-reminded">{claim.reminded ?? ''}</span>
       <button type="button" data-testid="claim-remind" onclick={() => remind(claim)}>Remind</button>
