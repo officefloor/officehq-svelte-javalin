@@ -119,7 +119,7 @@ public final class ClaimController {
         String sheet = SheetController.sheetId(ctx);
         QuickAddBody body = ctx.bodyAsClass(QuickAddBody.class);
         PersonController.PersonBody personBody = PersonController.valid(
-                new PersonController.PersonBody(body == null ? null : body.name(), "A", null, null));
+                new PersonController.PersonBody(body == null ? null : body.name(), "A", null, null, null));
         BigDecimal amount = amount(new ClaimBody(body.amount(), null, null, null));
         if (amount.signum() < 0) {
             throw new BadRequestResponse("a quick-add cannot add a correction");
@@ -280,10 +280,15 @@ public final class ClaimController {
     }
 
     /**
-     * The due-by a new claim of the person dated so is given: its date plus the terms of the person's
-     * grade in force on that date (the grade's own terms, else the sheet's, each as in force on that date). It is fixed from then on.
+     * The due-by a new claim of the person dated so is given: its date plus the first of the person's own
+     * terms, the terms of their grade in force on that date, the sheet's terms (each as in force on that
+     * date). It is fixed from then on.
      */
     private static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        Integer own = PersonController.terms(c, sheet, personId);
+        if (own != null) {
+            return date.plusDays(own);
+        }
         List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
         String grade = PersonController.gradeOn(grades, date);
         if (grade == null && !grades.isEmpty()) {

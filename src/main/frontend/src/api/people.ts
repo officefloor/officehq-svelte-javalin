@@ -64,6 +64,9 @@ export interface Person {
   patrons: number[];
   /** The users watching the person, in the order they started watching. */
   watchers: string[];
+  /** The person's own terms in days (they fix a new claim's due-by ahead of their grade's and the
+   *  sheet's); null for none. */
+  terms: number | null;
 }
 
 /** The person's claims that count in the live totals on the sheet's today: OPEN, PENDING and SETTLED
@@ -77,6 +80,8 @@ export function liveClaims(p: Person, today: string): Claim[] {
 export interface PersonInput {
   name: string;
   grade: Grade;
+  /** The person's own terms in whole days; blank for none. */
+  terms: string;
 }
 
 /** An edit: the grade is recorded from `gradeFrom` (blank: the sheet's today), unless the grade is

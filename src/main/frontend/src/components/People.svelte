@@ -236,6 +236,8 @@
   let grade = $state<Grade>('A');
   /** The date an edit records the grade from; blank for the sheet's today. */
   let gradeFrom = $state('');
+  /** The person's own terms in days; blank for none. */
+  let terms = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -389,6 +391,7 @@
     name = p.name;
     grade = gradeToday(p);
     gradeFrom = '';
+    terms = p.terms === null ? '' : String(p.terms);
     error = '';
   }
 
@@ -397,7 +400,14 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    terms = '';
     error = '';
+  }
+
+  /** A refused save: an edit closes the editor (nothing is saved) and the form shows why. */
+  function refuse(message: string): void {
+    if (editingId !== null) reset();
+    error = message;
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -405,20 +415,24 @@
     if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
     if (!name.trim()) {
-      error = 'Type a name.';
+      refuse('Type a name.');
       return;
     }
     if (editingId !== null && gradeFrom.trim() && !DATE.test(gradeFrom.trim())) {
-      error = 'The grade\'s from-date must be a date (YYYY-MM-DD).';
+      refuse('The grade\'s from-date must be a date (YYYY-MM-DD).');
+      return;
+    }
+    if (terms.trim() && !/^\d+$/.test(terms.trim())) {
+      refuse('The terms must be a whole number of days, 0 or more.');
       return;
     }
     saving = true;
     try {
       if (editingId === null) {
-        const added = await addPerson(sheet, { name: name.trim(), grade });
+        const added = await addPerson(sheet, { name: name.trim(), grade, terms: terms.trim() });
         people = [...people, added];
       } else {
-        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, gradeFrom: gradeFrom.trim() });
+        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, terms: terms.trim(), gradeFrom: gradeFrom.trim() });
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       reset();
@@ -429,13 +443,14 @@
         people = people.map((p) => (p.id === current.id ? current : p));
         name = current.name;
         grade = gradeToday(current);
+        terms = current.terms === null ? '' : String(current.terms);
         editingVersion = current.version;
         error = 'Someone else has saved this person since you opened it; these are the values now.';
         return;
       }
-      error = e instanceof HttpError && e.status === 409
+      refuse(e instanceof HttpError && e.status === 409
         ? 'That name is already in use on this sheet.'
-        : editingId === null ? 'Could not add this person.' : 'Could not save this person.';
+        : editingId === null ? 'Could not add this person.' : 'Could not save this person.');
     } finally {
       saving = false;
     }
@@ -485,6 +500,10 @@
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (error = '')}>
         {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
       </select>
+    </label>
+    <label>
+      Terms (days)
+      <input data-testid="person-form-terms" bind:value={terms} inputmode="numeric" placeholder="none" />
     </label>
     {#if editingId !== null}
       <label>
@@ -540,6 +559,7 @@
         <li data-testid="person-row-{p.id}">
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
+          <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p, session.today)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
           {#each periods as pd (pd.id)}

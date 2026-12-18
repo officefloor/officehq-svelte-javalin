@@ -35,14 +35,14 @@ public final class PersonController {
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
-            List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers) {
+            List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers, Integer terms) {
 
         /** The person with their grade history; their grade is the one in force on {@code today}. */
         Person(long id, String name, List<GradeFrom> grades, LocalDate today, long version,
                 List<ClaimController.Claim> claims, StatementController.Summary s, String retiredFrom, List<Hold> holds,
-                List<Long> patrons, List<String> watchers) {
+                List<Long> patrons, List<String> watchers, Integer terms) {
             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
-                    !holds.isEmpty(), patrons, grades, holds, watchers);
+                    !holds.isEmpty(), patrons, grades, holds, watchers, terms);
         }
     }
 
@@ -63,8 +63,11 @@ public final class PersonController {
     public record RetireBody(String from) {
     }
 
-    /** The request body of an add or an edit; an edit carries the version of the person it loaded. */
-    public record PersonBody(String name, String grade, Long version, String gradeFrom) {
+    /**
+     * The request body of an add or an edit; an edit carries the version of the person it loaded. The
+     * terms are the person's own, whole days (blank for none).
+     */
+    public record PersonBody(String name, String grade, Long version, String gradeFrom, String terms) {
     }
 
     /** GET /api/sheets/{id}/people — everyone on the sheet, in the order they were added. */
@@ -85,19 +88,26 @@ public final class PersonController {
             LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
             requireUniqueName(c, sheet, body.name(), null);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",
+                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setString(2, body.name());
                 ps.setString(3, body.grade());
+                Integer terms = termsOf(body);
+                if (terms == null) {
+                    ps.setNull(4, java.sql.Types.INTEGER);
+                } else {
+                    ps.setInt(4, terms);
+                }
                 executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     long id = keys.getLong(1);
                     recordGrade(c, sheet, id, body.grade(), null);
-                    audit("PERSON_ADDED", sheet, user, body);
+                    Audit.record(auditLine("PERSON_ADDED", sheet, user, body)
+                            + (terms == null ? "" : " terms=" + terms));
                     ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
-                            1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of()));
+                            1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(), terms));
                 }
             }
         }
@@ -126,12 +136,18 @@ public final class PersonController {
         }
         try (Connection c = Database.dataSource().getConnection();
                 PreparedStatement ps = c.prepareStatement(
-                        "UPDATE person SET name = ?, version = version + 1"
+                        "UPDATE person SET name = ?, terms = ?, version = version + 1"
                                 + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
+            Integer terms = termsOf(body);
             ps.setString(1, body.name());
-            ps.setLong(2, personId);
-            ps.setString(3, sheet);
-            ps.setLong(4, body.version());
+            if (terms == null) {
+                ps.setNull(2, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(2, terms);
+            }
+            ps.setLong(3, personId);
+            ps.setString(4, sheet);
+            ps.setLong(5, body.version());
             LocalDate today = SheetController.today(c, sheet);
             Person current = person(c, sheet, personId);
             if (current == null) {
@@ -167,7 +183,11 @@ public final class PersonController {
             } finally {
                 c.setAutoCommit(true);
             }
-            audit("PERSON_EDITED", sheet, user, new PersonBody(saved.name(), saved.grade(), saved.version(), null));
+            // the terms are recorded when they differ from those the row showed before the save
+            String termsChange = java.util.Objects.equals(terms, current.terms()) ? ""
+                    : " terms=" + (terms == null ? "" : terms);
+            Audit.record(auditLine("PERSON_EDITED", sheet, user,
+                    new PersonBody(saved.name(), saved.grade(), saved.version(), null, null)) + termsChange);
             ctx.json(saved);
         }
     }
@@ -506,7 +526,7 @@ public final class PersonController {
     /** The person as stored now, or null when there is no such person on the sheet. */
     static Person person(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, grade, version, retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, grade, version, retired_from, terms FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -520,14 +540,9 @@ public final class PersonController {
                         StatementController.summaries(c, sheet).getOrDefault(personId, StatementController.Summary.NONE),
                         dateText(rs.getDate(4)), holdsByPerson(c, sheet).getOrDefault(personId, List.of()),
                         patronsByPerson(c, sheet).getOrDefault(personId, List.of()),
-                        watchers(c, sheet, personId));
+                        watchers(c, sheet, personId), rs.getObject(5, Integer.class));
             }
         }
-    }
-
-    /** Records a person change, once it is written: the event, sheet, user, then name, grade. */
-    private static void audit(String event, String sheet, String user, PersonBody body) {
-        Audit.record(auditLine(event, sheet, user, body));
     }
 
     static String auditLine(String event, String sheet, String user, PersonBody body) {
@@ -542,7 +557,34 @@ public final class PersonController {
         if (!GRADES.contains(grade)) {
             throw new BadRequestResponse("the grade must be A, B or C");
         }
-        return new PersonBody(body.name().trim(), grade, body.version(), body.gradeFrom());
+        String terms = body.terms() == null ? "" : body.terms().trim();
+        if (!terms.isEmpty()) {
+            if (!terms.matches("\\d{1,6}")) {
+                throw new BadRequestResponse("the terms must be a whole number of days, 0 or more");
+            }
+            terms = String.valueOf(Integer.parseInt(terms));
+        }
+        return new PersonBody(body.name().trim(), grade, body.version(), body.gradeFrom(), terms);
+    }
+
+    /** The person's own terms a valid body gives, in days; null for none. */
+    private static Integer termsOf(PersonBody body) {
+        return body.terms() == null || body.terms().isEmpty() ? null : Integer.valueOf(body.terms());
+    }
+
+    /** A person's own terms in days, or null when they have none. */
+    static Integer terms(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int t = rs.getInt(1);
+                return rs.wasNull() ? null : t;
+            }
+        }
     }
 
     /** Refuses a name already used on the sheet by someone else (case-insensitive, trimmed). */
@@ -583,7 +625,7 @@ public final class PersonController {
         Map<Long, List<String>> watchers = watchersByPerson(c, sheet);
         LocalDate today = SheetController.today(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, version, retired_from, terms FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -592,7 +634,7 @@ public final class PersonController {
                             claims.getOrDefault(id, List.of()),
                             statements.getOrDefault(id, StatementController.Summary.NONE),
                             dateText(rs.getDate(5)), holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()),
-                            watchers.getOrDefault(id, List.of())));
+                            watchers.getOrDefault(id, List.of()), rs.getObject(6, Integer.class)));
                 }
             }
         }
