@@ -24,6 +24,12 @@ import java.util.regex.Pattern;
  * the pot less the cuts summed, goes to the member with the largest share (the earliest added on
  * a tie), so the cuts total the pot. An unbalanced pool, or no pot, has no cuts.
  *
+ * <p>A person with a hold in force on the sheet's today (a hold whose dates include today) gets no
+ * cut (0.00): their share is spread over the other members with a cut in proportion to their
+ * shares, so each member's cut is the pot times their share over the shares of the members with a
+ * cut, added up (rounded half to even, the remainder to the largest share as above; every cut is
+ * 0.00 when no member is left with a cut). A hold changes neither the total share nor the balance.
+ *
  * <p>A member may instead be another pool, with a share like a person's. A pool is a member of at
  * most one pool, never contains itself through any chain, and a chain of pools is at most three
  * deep. A pool that is a member of another has no pot of its own: its pot is its cut in the pool
@@ -51,9 +57,16 @@ public final class PoolController {
     /**
      * A pool's member: the person (or, with poolId set and personId null, the member pool), the
      * name, the share (two decimals), whether they are retired (never for a pool) and their cut of
-     * the pool's pot (two decimals; null when the pool has no cuts).
+     * the pool's pot (two decimals; null when the pool has no cuts), and whether a hold of theirs is
+     * in force on the sheet's today (never for a pool).
      */
-    public record Member(Long personId, Long poolId, String name, String share, boolean retired, String cut) {
+    public record Member(Long personId, Long poolId, String name, String share, boolean retired, String cut,
+            boolean held) {
+
+        /** Whether the member has a cut of the pot: neither retired nor on hold today. */
+        boolean hasCut() {
+            return !retired && !held;
+        }
     }
 
     /**
@@ -262,15 +275,22 @@ public final class PoolController {
                     String share = rs.getBigDecimal(4).setScale(2).toPlainString();
                     long memberPool = rs.getLong(6);
                     if (rs.wasNull()) {
-                        list.add(new Member(rs.getLong(2), null, rs.getString(3), share, rs.getDate(5) != null, null));
+                        list.add(new Member(rs.getLong(2), null, rs.getString(3), share, rs.getDate(5) != null, null, false));
                     } else {
-                        list.add(new Member(null, memberPool, rs.getString(7), share, false, null));
+                        list.add(new Member(null, memberPool, rs.getString(7), share, false, null, false));
                         parents.put(memberPool, poolId);
                     }
                 }
             }
         }
         BigDecimal pot = SettingsController.pot(c, sheet);
+        String today = SheetController.today(c, sheet).toString();
+        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
+        for (List<Member> list : members.values()) {
+            list.replaceAll(m -> m.personId() == null ? m
+                    : new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), m.cut(),
+                            holds.getOrDefault(m.personId(), List.of()).stream().anyMatch(h -> h.covers(today))));
+        }
         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
         for (Map.Entry<Long, List<Member>> e : members.entrySet()) {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -329,17 +349,23 @@ public final class PoolController {
 
     /** The members with their cuts of the pot (see the class comment); the pool is balanced. */
     private static List<Member> cuts(List<Member> members, BigDecimal pot) {
+        BigDecimal shares = BigDecimal.ZERO.setScale(2);
+        for (Member m : members) {
+            if (m.hasCut()) {
+                shares = shares.add(new BigDecimal(m.share()));
+            }
+        }
         List<BigDecimal> cuts = new ArrayList<>();
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         int largest = -1;
         for (int i = 0; i < members.size(); i++) {
             Member m = members.get(i);
             BigDecimal share = new BigDecimal(m.share());
-            BigDecimal cut = m.retired() ? BigDecimal.ZERO.setScale(2)
-                    : pot.multiply(share).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+            BigDecimal cut = !m.hasCut() || shares.signum() == 0 ? BigDecimal.ZERO.setScale(2)
+                    : pot.multiply(share).divide(shares, 2, RoundingMode.HALF_EVEN);
             cuts.add(cut);
             sum = sum.add(cut);
-            if (!m.retired() && (largest < 0 || share.compareTo(new BigDecimal(members.get(largest).share())) > 0)) {
+            if (m.hasCut() && (largest < 0 || share.compareTo(new BigDecimal(members.get(largest).share())) > 0)) {
                 largest = i;
             }
         }
@@ -349,7 +375,8 @@ public final class PoolController {
         List<Member> out = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {
             Member m = members.get(i);
-            out.add(new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), cuts.get(i).toPlainString()));
+            out.add(new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), cuts.get(i).toPlainString(),
+                    m.held()));
         }
         return out;
     }

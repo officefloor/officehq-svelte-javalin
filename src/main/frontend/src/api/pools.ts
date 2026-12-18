@@ -18,6 +18,17 @@ export interface PoolMember {
   retired: boolean;
   /** Their cut of the pot, two decimals, as read; null when the pool has no cuts. */
   cut: string | null;
+  /** Whether a hold of the person was in force on the sheet's today when the pool was read: they
+   *  then get no cut, their share spread over the others with a cut (never for a pool). */
+  held: boolean;
+}
+
+/** Whether a member gets a cut, and whether their share counts in the pool's total. */
+export interface MemberState {
+  /** Retired: their share counts 0.00 and they get no cut. */
+  retired: (m: PoolMember) => boolean;
+  /** On hold on the sheet's today: their share still counts, but they get no cut. */
+  held: (m: PoolMember) => boolean;
 }
 
 export interface Pool {
@@ -83,24 +94,28 @@ function money(h: bigint): string {
   return `${sign}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
 }
 
-/** pot × share / 100 in hundredths, rounded half to even (both are in hundredths). */
-function cutOf(pot: bigint, share: bigint): bigint {
+/** pot × share / shares in hundredths, rounded half to even (all three are in hundredths; shares > 0). */
+function cutOf(pot: bigint, share: bigint, shares: bigint): bigint {
   const n = pot * share;
-  const q = n / 10000n;
-  const r = n % 10000n;
-  return r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n) ? q + 1n : q;
+  const q = n / shares;
+  const r = n % shares;
+  return r * 2n > shares || (r * 2n === shares && q % 2n === 1n) ? q + 1n : q;
 }
 
-/** The members' cuts of the pot, by member key (see memberKey), two decimals: each the pot times their share over
- *  100 rounded half to even (0.00 when retired), the remainder to the largest share (the earliest
- *  added on a tie), so they total the pot. Null when there is no pot or the pool is unbalanced. */
-export function cuts(pot: string | null, members: PoolMember[], retired: (m: PoolMember) => boolean): Map<string, string> | null {
-  if (pot === null || totalHundredths(members, retired) !== 10000) return null;
+/** The members' cuts of the pot, by member key (see memberKey), two decimals. A member with a cut is
+ *  neither retired nor on hold; each such member's cut is the pot times their share over the shares
+ *  of the members with a cut, added up, rounded half to even (0.00 for the others), the remainder to
+ *  the largest share (the earliest added on a tie), so they total the pot; every cut is 0.00 when no
+ *  member has one. Null when there is no pot or the pool is unbalanced. */
+export function cuts(pot: string | null, members: PoolMember[], state: MemberState): Map<string, string> | null {
+  if (pot === null || totalHundredths(members, state.retired) !== 10000) return null;
   const p = hundredths(pot);
-  const each = members.map((m) => (retired(m) ? 0n : cutOf(p, hundredths(m.share))));
+  const hasCut = (m: PoolMember) => !state.retired(m) && !state.held(m);
+  const shares = members.reduce((sum, m) => sum + (hasCut(m) ? hundredths(m.share) : 0n), 0n);
+  const each = members.map((m) => (hasCut(m) && shares > 0n ? cutOf(p, hundredths(m.share), shares) : 0n));
   let largest = -1;
   members.forEach((m, i) => {
-    if (!retired(m) && (largest < 0 || hundredths(m.share) > hundredths(members[largest].share))) largest = i;
+    if (hasCut(m) && (largest < 0 || hundredths(m.share) > hundredths(members[largest].share))) largest = i;
   });
   if (largest >= 0) each[largest] += p - each.reduce((a, b) => a + b, 0n);
   return new Map(members.map((m, i) => [memberKey(m), money(each[i])]));
@@ -108,7 +123,7 @@ export function cuts(pot: string | null, members: PoolMember[], retired: (m: Poo
 
 /** Each pool's cuts, by pool id: a pool that is a member of none shares the sheet's pot; one that
  *  is a member of another shares its cut there (none when that pool has no cuts). */
-export function allCuts(pools: Pool[], retired: (m: PoolMember) => boolean): Map<number, Map<string, string> | null> {
+export function allCuts(pools: Pool[], state: MemberState): Map<number, Map<string, string> | null> {
   const byId = new Map(pools.map((p) => [p.id, p]));
   const out = new Map<number, Map<string, string> | null>();
   const of = (p: Pool, seen: Set<number>): Map<string, string> | null => {
@@ -118,7 +133,7 @@ export function allCuts(pools: Pool[], retired: (m: PoolMember) => boolean): Map
     if (parent) {
       pot = seen.has(parent.id) ? null : (of(parent, new Set([...seen, p.id]))?.get(`pool-${p.name}`) ?? null);
     }
-    const c = cuts(pot, p.members, retired);
+    const c = cuts(pot, p.members, state);
     out.set(p.id, c);
     return c;
   };
@@ -128,9 +143,9 @@ export function allCuts(pools: Pool[], retired: (m: PoolMember) => boolean): Map
 
 /** Each person's cut total in cents, by person id: their cuts across every pool they are a member
  *  of, added up (a pool with no cuts adds nothing). */
-export function personCutTotals(pools: Pool[], retired: (m: PoolMember) => boolean): Map<number, number> {
+export function personCutTotals(pools: Pool[], state: MemberState): Map<number, number> {
   const out = new Map<number, number>();
-  const all = allCuts(pools, retired);
+  const all = allCuts(pools, state);
   for (const p of pools) {
     const c = all.get(p.id);
     if (!c) continue;

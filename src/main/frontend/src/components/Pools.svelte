@@ -2,7 +2,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { SHARE, addPool, addPoolMember, allCuts, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
-  import type { Person } from '../api/people';
+  import { holdCovers, type Person } from '../api/people';
 
   let { people, pools = $bindable([]) }: { people: Person[]; pools?: Pool[] } = $props();
 
@@ -37,11 +37,18 @@
     return p ? p.retiredFrom !== null : m.retired;
   }
 
+  /** A member gets no cut while on hold on the sheet's today: as the people list now shows them, else as last read. */
+  function held(m: PoolMember): boolean {
+    if (m.personId === null) return false;
+    const p = people.find((x) => x.id === m.personId);
+    return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
+  }
+
   function memberName(m: PoolMember): string {
     return people.find((x) => x.id === m.personId)?.name ?? m.name;
   }
 
-  const poolCuts = $derived(allCuts(pools, retired));
+  const poolCuts = $derived(allCuts(pools, { retired, held }));
 
   function total(p: Pool): number {
     return totalHundredths(p.members, retired);

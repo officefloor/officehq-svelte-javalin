@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, movePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -123,14 +123,19 @@
   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
 
   // The sheet's pools, as the pools list last read them; with them each person's cut total and
-  // the sheet's (a member counts retired as the people list now shows them).
+  // the sheet's (a member counts retired, and on hold today, as the people list now shows them).
   let pools = $state<Pool[]>([]);
   function poolMemberRetired(m: PoolMember): boolean {
     if (m.personId === null) return false;
     const p = people.find((x) => x.id === m.personId);
     return p ? p.retiredFrom !== null : m.retired;
   }
-  let cutTotals = $derived(personCutTotals(pools, poolMemberRetired));
+  function poolMemberHeld(m: PoolMember): boolean {
+    if (m.personId === null) return false;
+    const p = people.find((x) => x.id === m.personId);
+    return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
+  }
+  let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld }));
   let cutTotal = $derived(people.reduce((sum, p) => sum + (cutTotals.get(p.id) ?? 0), 0));
 
   /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
