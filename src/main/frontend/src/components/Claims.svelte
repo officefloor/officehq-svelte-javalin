@@ -188,7 +188,7 @@
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
   import { untrack } from 'svelte';
-  import { HttpError, postJson } from '../api/http';
+  import { HttpError, getJson, postJson } from '../api/http';
   import { AMOUNT, SIGNED_AMOUNT, formatCents } from '../money';
   import { periodOf, type Period } from './Periods.svelte';
   import { session } from '../session.svelte';
@@ -621,6 +621,21 @@
   }
 
   // Remind an OPEN or PENDING claim, once per sheet-today; the server refuses any other.
+  // Each claim's timeline as last shown: the audit lines about it, newest first.
+  let timelines = $state<Record<number, string[]>>({});
+
+  async function showTimeline(claim: Claim): Promise<void> {
+    delete actionErrors[claim.id];
+    delete timelines[claim.id];
+    const path = base;
+    try {
+      const lines = await getJson<string[]>(`${path}/claims/${claim.id}/timeline`);
+      if (path === base) timelines[claim.id] = lines;
+    } catch {
+      if (path === base) actionErrors[claim.id] = 'The timeline could not be read.';
+    }
+  }
+
   async function remind(claim: Claim): Promise<void> {
     if (changing.has(claim.id)) return;
     delete actionErrors[claim.id];
@@ -981,6 +996,12 @@
       <ol class="claim-log" aria-label="Status log">
         {#each claim.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
       </ol>
+      <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(claim)}>Timeline</button>
+      {#if timelines[claim.id]}
+        <ol class="claim-timeline" aria-label="Timeline">
+          {#each timelines[claim.id] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
+        </ol>
+      {/if}
       <ol class="claim-comments" aria-label="Comments">
         {#each claim.comments ?? [] as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
       </ol>

@@ -114,6 +114,71 @@ public final class AuditController {
         return false;
     }
 
+    /** A line's key=value field; its value runs up to the next " key=" field or the line's end. */
+    private static final Pattern FIELD = Pattern.compile(" ([^ =]+)=(.*?)(?= [^ =]+=|$)");
+
+    /**
+     * GET /api/sheets/{id}/claims/{claimId}/timeline — the audit lines about a claim, newest first,
+     * exactly as the file holds them: those carrying its number ({@code number=<its number>}); for a
+     * claim with no number, the lines (with no number of their own) naming its person, amount and
+     * date together.
+     */
+    public static void timeline(Context ctx) throws SQLException {
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("sheet id required");
+        }
+        SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        String number;
+        String person;
+        String amount;
+        String date;
+        try (Connection c = Database.read(ctx, sheet);
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT c.number, p.name, c.amount, c.claim_date FROM claim c JOIN person p ON p.id = c.person_id"
+                             + " WHERE c.id = ? AND c.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new io.javalin.http.NotFoundResponse("no such claim on this sheet");
+                }
+                number = rs.getString(1);
+                person = key(rs.getString(2));
+                amount = rs.getBigDecimal(3).setScale(2).toPlainString();
+                date = rs.getDate(4).toLocalDate().toString();
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        for (String line : Audit.lines(sheet)) {
+            List<String> numbers = values(line, "number");
+            boolean about = number != null
+                    ? numbers.contains(number)
+                    : numbers.isEmpty()
+                            && values(line, "person").stream().anyMatch(v -> key(v).equals(person))
+                            && values(line, "amount").contains(amount)
+                            && values(line, "date").contains(date);
+            if (about) {
+                lines.add(line);
+            }
+        }
+        Collections.reverse(lines);
+        ctx.json(lines);
+    }
+
+    /** The values a line gives a field. */
+    private static List<String> values(String line, String field) {
+        List<String> out = new ArrayList<>();
+        Matcher m = FIELD.matcher(line);
+        while (m.find()) {
+            if (m.group(1).equals(field)) {
+                out.add(m.group(2));
+            }
+        }
+        return out;
+    }
+
     private static String key(String name) {
         return name.strip().toLowerCase(Locale.ROOT);
     }
