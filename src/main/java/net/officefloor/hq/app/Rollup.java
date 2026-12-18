@@ -96,8 +96,8 @@ public final class Rollup {
     static Snapshot snapshot(Connection c, String sheet) throws SQLException {
         Map<Long, Figures> people = new LinkedHashMap<>();
         long claimedTotal = 0;
-        long dueTotal = 0;
-        long overdueTotal = 0;
+        List<Long> dueFigures = new java.util.ArrayList<>();
+        List<Long> overdueFigures = new java.util.ArrayList<>();
         LocalDate today;
         try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
@@ -144,16 +144,29 @@ public final class Rollup {
                             StatementController.ratesFor(rates, personGrades, today), today) == null;
                     due = SettingsController.capped(due, cap);
                     claimedTotal += claimed;
-                    overdueTotal += overdue;
+                    overdueFigures.add(overdue);
                     if (!na) {
-                        dueTotal += due;
+                        dueFigures.add(due);
                     }
                     people.put(id, new Figures(rs.getString(2), cents(claimed), na ? "n/a" : cents(due),
                             cents(overdue)));
                 }
             }
         }
-        return new Snapshot(people, cents(claimedTotal), cents(dueTotal), cents(overdueTotal));
+        return new Snapshot(people, cents(claimedTotal), cents(trimmedSum(dueFigures)),
+                cents(trimmedSum(overdueFigures)));
+    }
+
+    /** The sum of figures, leaving out the single highest and single lowest when there are three or more. */
+    static long trimmedSum(List<Long> figures) {
+        long sum = 0;
+        for (long f : figures) {
+            sum += f;
+        }
+        if (figures.size() >= 3) {
+            sum -= java.util.Collections.max(figures) + java.util.Collections.min(figures);
+        }
+        return sum;
     }
 
     private static long toCents(BigDecimal value) {

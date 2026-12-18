@@ -54,11 +54,19 @@
     return overdueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
   }
 
-  let overdueAll = $derived(people.map(personOverdue).reduce(
-    (sum, o) => ({ count: sum.count + o.count, total: sum.total + o.total }), { count: 0, total: 0 }));
+  /** The sum of figures, leaving out the single highest and single lowest when there are three or more. */
+  function trimmedSum(figures: number[]): number {
+    const sum = figures.reduce((a, b) => a + b, 0);
+    return figures.length >= 3 ? sum - Math.max(...figures) - Math.min(...figures) : sum;
+  }
 
-  // The sheet's due-total skips anyone whose grade has no rate.
-  let dueTotal = $derived(people.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
+  let overdueAll = $derived.by(() => {
+    const each = people.map(personOverdue);
+    return { count: each.reduce((sum, o) => sum + o.count, 0), total: trimmedSum(each.map((o) => o.total)) };
+  });
+
+  // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
+  let dueTotal = $derived(trimmedSum(people.map(personDue).filter((d): d is number => d !== null)));
 
   // Every claim on the sheet, retired people's included, counted per status.
   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
