@@ -27,6 +27,9 @@ export interface Claim {
   /** For a correction: the date (YYYY-MM-DD) of the claim it corrects, which it rounds by; null
    *  for any other claim. */
   correctsDate: string | null;
+  /** YYYY-MM-DD: the date the claim is due by, fixed when it was created from the terms of its
+   *  person's grade in force on its date; it does not change later. */
+  dueBy: string;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -98,16 +101,14 @@ export function money(c: number): string {
   return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
 }
 
-/** A claim's due-by (YYYY-MM-DD): its date plus the terms in days. */
-export function dueBy(c: Claim, termsDays: number): string {
-  const d = new Date(`${c.date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + termsDays);
-  return d.toISOString().slice(0, 10);
+/** A claim's due-by (YYYY-MM-DD), fixed when the claim was created. */
+export function dueBy(c: Claim): string {
+  return c.dueBy;
 }
 
 /** Whether a claim is overdue: it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
-export function overdue(c: Claim, termsDays: number, today: string): boolean {
-  return isOpen(c) && dueBy(c, termsDays) < today;
+export function overdue(c: Claim, today: string): boolean {
+  return isOpen(c) && dueBy(c) < today;
 }
 
 /** The sum of the amounts of the claims that count (OPEN, PENDING and SETTLED), in cents. */

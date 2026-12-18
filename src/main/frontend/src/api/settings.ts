@@ -1,4 +1,5 @@
 import { getJson, postJson } from './http';
+import type { Grade } from './people';
 
 /** A role a user name can have on a sheet; any name without one is a clerk. */
 export type Role = 'clerk' | 'steward';
@@ -26,6 +27,8 @@ export interface Settings {
   /** YYYY-MM-DD, or null for off: while the sheet's today is on or after it, a claim opened is
    *  numbered within its period (<period name>-<n>, or X-<n> in no period). */
   periodNumberingFrom: string | null;
+  /** The grades' own terms in days, by grade; a grade left out uses the sheet's terms. */
+  gradeTerms: Partial<Record<Grade, number>>;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -56,6 +59,8 @@ export interface SettingsChange {
   policyDate?: string;
   /** Blank: off. */
   periodNumberingFrom?: string;
+  /** A grade's own terms in days; blank: none (the grade uses the sheet's terms). */
+  gradeTerms?: Partial<Record<Grade, string>>;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */

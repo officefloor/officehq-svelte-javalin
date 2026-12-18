@@ -39,11 +39,12 @@ public final class ClaimController {
      * when the claim was settled, with two decimals; null when it has none (its due is then live).
      * Stated is whether the person's last statement bound the claim; the stated due is the figure it
      * was bound to (null when it had none, or when it is not bound). A correction's corrects date is
-     * the date of the claim it corrects (null for any other claim): it rounds by that date.
+     * the date of the claim it corrects (null for any other claim): it rounds by that date. The due-by
+     * was fixed when the claim was created (see {@link #dueByFor}).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String correctsDate) {
+            String correctsDate, String dueBy) {
 
         /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
         LocalDate roundingDate() {
@@ -75,7 +76,7 @@ public final class ClaimController {
             PeriodController.requireOpenOn(c, sheet, date);
             String corrects = requireCorrects(c, sheet, personId, amount, body);
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, sheet);
                 ps.setLong(2, personId);
@@ -83,6 +84,7 @@ public final class ClaimController {
                 ps.setDate(4, Date.valueOf(date));
                 ps.setString(5, note);
                 ps.setObject(6, corrects);
+                ps.setDate(7, Date.valueOf(dueByFor(c, sheet, personId, date)));
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
@@ -150,12 +152,13 @@ public final class ClaimController {
                     String personName = requirePerson(c, sheet, personId);
                     PersonController.requireNotRetiredOn(c, sheet, personId, date);
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)")) {
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)")) {
                         ps.setString(1, sheet);
                         ps.setLong(2, personId);
                         ps.setBigDecimal(3, amount);
                         ps.setDate(4, Date.valueOf(date));
                         ps.setString(5, "");
+                        ps.setDate(6, Date.valueOf(dueByFor(c, sheet, personId, date)));
                         ps.executeUpdate();
                     }
                     lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
@@ -172,6 +175,19 @@ public final class ClaimController {
             lines.forEach(Audit::record);
             ctx.status(201).json(person);
         }
+    }
+
+    /**
+     * The due-by a new claim of the person dated so is given: its date plus the terms of the person's
+     * grade in force on that date (the grade's own terms, else the sheet's). It is fixed from then on.
+     */
+    private static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
+        String grade = PersonController.gradeOn(grades, date);
+        if (grade == null && !grades.isEmpty()) {
+            grade = grades.get(0).grade(); // dated before the person's first grade: that grade
+        }
+        return date.plusDays(SettingsController.termsFor(c, sheet, grade));
     }
 
     /** The id of the person on the sheet with that name (trimmed, ignoring case), or null. */
@@ -638,7 +654,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate());
+                claim.correctsDate(), claim.dueBy());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -670,7 +686,7 @@ public final class ClaimController {
 
     private static Claim requireClaim(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects) FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
@@ -692,14 +708,15 @@ public final class ClaimController {
                 rs.getString(9), rs.getBoolean(10),
                 rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
                 rs.getString(12),
-                rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString());
+                rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(),
+                rs.getDate(13).toLocalDate().toString());
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
     static Map<Long, List<Claim>> claimsByPerson(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);

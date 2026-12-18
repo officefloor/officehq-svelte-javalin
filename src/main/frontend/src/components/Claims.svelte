@@ -1,6 +1,5 @@
 <script lang="ts">
   import { floor } from '../state/floor.svelte';
-  import { terms } from '../state/terms.svelte';
   import { late } from '../state/late.svelte';
   import { session } from '../state/session.svelte';
   import { selection, select } from '../state/selection.svelte';
@@ -13,7 +12,7 @@
   import { periodOf, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
+  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
 
   let { personId, claims, rates, periods, grades, people, onchange, onreassign }: {
     personId: number;
@@ -223,8 +222,8 @@
         <span data-testid="claim-note">{c.note}</span>
         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.cents, lateTerms))}</span></span>
-        <span>due by <span data-testid="claim-due-by">{dueBy(c, terms.days)}</span></span>
-        <span>overdue <span data-testid="claim-overdue">{overdue(c, terms.days, session.today) ? 'yes' : 'no'}</span></span>
+        <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
+        <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>
         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>

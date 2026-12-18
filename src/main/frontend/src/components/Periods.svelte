@@ -1,7 +1,6 @@
 <script lang="ts">
   import { floor } from '../state/floor.svelte';
   import { session } from '../state/session.svelte';
-  import { terms } from '../state/terms.svelte';
   import { late } from '../state/late.svelte';
   import { HttpError } from '../api/http';
   import { money } from '../api/claims';
@@ -11,7 +10,7 @@
   import { addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
+  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
 
   let { periods, people, rates, onchange }: {
     periods: Period[];

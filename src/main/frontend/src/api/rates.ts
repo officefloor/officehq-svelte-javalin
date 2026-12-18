@@ -69,11 +69,10 @@ export function dueText(c: number | null): string {
   return c === null ? 'n/a' : money(c);
 }
 
-/** What a claim's live figures are worked out from: the sheet's today, its terms in days, its late
+/** What a claim's live figures are worked out from: the sheet's today, its late
  *  percent (two decimals) and its policy date ('' for none: the sheet's today). */
 export interface Late {
   today: string;
-  termsDays: number;
   pct: string;
   policyDate: string;
 }
@@ -88,8 +87,8 @@ export function rounding(c: Claim, late: Late): Rounding {
 /** A claim's late charge in cents on its figure: the late percent of the figure for every full 30
  *  days it is overdue, rounded by the policy date (see rounding); 0 when it is not overdue or is a correction. */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
-  if (correction(c) || !overdue(c, late.termsDays, late.today)) return 0;
-  const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - Date.parse(`${dueBy(c, late.termsDays)}T00:00:00Z`)) / 86_400_000);
+  if (correction(c) || !overdue(c, late.today)) return 0;
+  const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - Date.parse(`${dueBy(c)}T00:00:00Z`)) / 86_400_000);
   const periods = Math.floor(days / 30);
   return dueCents(figureCents * periods, late.pct, rounding(c, late)) ?? 0;
 }
@@ -144,7 +143,7 @@ export function overdueCents(claims: Claim[], rates: Rates, grades: GradeFrom[],
   let count = 0;
   let total = 0;
   for (const c of claims) {
-    if (!overdue(c, late.termsDays, late.today)) continue;
+    if (!overdue(c, late.today)) continue;
     count += 1;
     total += claimDueCents(c, rates, grades, floorCents, late) ?? 0;
   }

@@ -1,15 +1,15 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { floor } from '../state/floor.svelte';
-  import { terms } from '../state/terms.svelte';
   import { late } from '../state/late.svelte';
   import { cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
+  import { GRADES, type Grade } from '../api/people';
   import { DAYS, LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {} });
 
   // Each field shows the setting in force; only the fields entered or typed in since are saved
   // (saving a field as it is still records the setting).
@@ -19,6 +19,8 @@
   let floorTyped = $state(false);
   let termsValue = $state('');
   let termsTyped = $state(false);
+  let gradeTermsValue = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeTermsTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePctValue = $state('');
   let latePctTyped = $state(false);
   let policyDateValue = $state('');
@@ -41,9 +43,12 @@
     clerkLimitTyped = false;
     floorValue = s.floor;
     floorTyped = false;
-    terms.days = s.terms;
     termsValue = String(s.terms);
     termsTyped = false;
+    for (const g of GRADES) {
+      gradeTermsValue[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
+      gradeTermsTyped[g] = false;
+    }
     late.pct = s.latePct;
     latePctValue = s.latePct;
     latePctTyped = false;
@@ -66,6 +71,10 @@
     if (clerkLimitTyped) change.clerkLimit = clerkLimit.trim();
     if (floorTyped) change.floor = floorValue.trim();
     if (termsTyped) change.terms = termsValue.trim();
+    const typedGrades = GRADES.filter((g) => gradeTermsTyped[g]);
+    if (typedGrades.length > 0) {
+      change.gradeTerms = Object.fromEntries(typedGrades.map((g) => [g, gradeTermsValue[g].trim()]));
+    }
     if (latePctTyped) change.latePct = latePctValue.trim();
     if (policyDateTyped) change.policyDate = policyDateValue.trim();
     if (numberingFromTyped) change.periodNumberingFrom = numberingFromValue.trim();
@@ -80,6 +89,13 @@
     if (change.terms && !DAYS.test(change.terms)) {
       settingsError = 'Type the terms as a whole number of days, 0 or more, or leave them blank for 14.';
       return;
+    }
+    for (const g of typedGrades) {
+      const days = change.gradeTerms?.[g];
+      if (days && !DAYS.test(days)) {
+        settingsError = `Type the terms for grade ${g} as a whole number of days, 0 or more, or leave them blank for the sheet's terms.`;
+        return;
+      }
     }
     if (change.latePct && !PCT.test(change.latePct)) {
       settingsError = 'Type the late percent as a percent of 0.00 or more, with up to two decimals, or leave it blank for 0.00.';
@@ -145,9 +161,16 @@
     </label>
     <p>Terms in force (days): <span data-testid="setting-terms-current">{settings.terms}</span></p>
     <label>
-      Terms: days after its date a claim is due by (blank: 14)
+      Terms: days after its date a claim is due by, for a grade without its own; fixed on a claim when it is added (blank: 14)
       <input data-testid="setting-terms" inputmode="numeric" bind:value={termsValue} onfocus={() => (termsTyped = true)} oninput={() => (termsTyped = true)} />
     </label>
+    {#each GRADES as g (g)}
+      <p>Terms for grade {g} in force (days; blank: the sheet's terms): <span data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</span></p>
+      <label>
+        Terms for grade {g}: days after its date a claim of a person of grade {g} is due by (blank: the sheet's terms)
+        <input data-testid="setting-terms-{g}" inputmode="numeric" bind:value={gradeTermsValue[g]} onfocus={() => (gradeTermsTyped[g] = true)} oninput={() => (gradeTermsTyped[g] = true)} />
+      </label>
+    {/each}
     <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span></p>
     <label>
       Late percent: added to an overdue claim's due for every full 30 days overdue (blank: 0.00)

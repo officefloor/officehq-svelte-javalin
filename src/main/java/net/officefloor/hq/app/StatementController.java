@@ -197,17 +197,17 @@ public final class StatementController {
     }
 
     /**
-     * What a claim's live figures are worked out from: the sheet's today, its terms in days, its late
+     * What a claim's live figures are worked out from: the sheet's today, its late
      * percent and its policy date (the sheet's today when it has none).
      */
-    record Late(LocalDate today, int terms, BigDecimal pct, LocalDate policy) {
+    record Late(LocalDate today, BigDecimal pct, LocalDate policy) {
     }
 
     /** The sheet's late charge terms and policy date as the connection sees them. */
     static Late late(Connection c, String sheet) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         LocalDate policy = SettingsController.policyDate(c, sheet);
-        return new Late(today, SettingsController.terms(c, sheet), SettingsController.latePct(c, sheet),
+        return new Late(today, SettingsController.latePct(c, sheet),
                 policy == null ? today : policy);
     }
 
@@ -221,10 +221,10 @@ public final class StatementController {
                 : java.math.RoundingMode.HALF_EVEN;
     }
 
-    /** Whether a claim is overdue: it is OPEN or PENDING and its due-by (its date plus the terms) is before today. */
+    /** Whether a claim is overdue: it is OPEN or PENDING and its due-by (fixed when it was created) is before today. */
     static boolean overdue(ClaimController.Claim claim, Late late) {
         return (claim.status().equals("OPEN") || claim.status().equals("PENDING"))
-                && LocalDate.parse(claim.date()).plusDays(late.terms()).isBefore(late.today());
+                && LocalDate.parse(claim.dueBy()).isBefore(late.today());
     }
 
     /**
@@ -237,7 +237,7 @@ public final class StatementController {
             return BigDecimal.ZERO.setScale(2);
         }
         long days = java.time.temporal.ChronoUnit.DAYS.between(
-                LocalDate.parse(claim.date()).plusDays(late.terms()), late.today());
+                LocalDate.parse(claim.dueBy()), late.today());
         long periods = days / 30;
         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods))
                 .divide(BigDecimal.valueOf(100), 2, rounding(claim, late));

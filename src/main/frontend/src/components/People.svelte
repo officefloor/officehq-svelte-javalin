@@ -12,7 +12,6 @@
   import { listPeriods, periodDueCents, type Period } from '../api/periods';
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
-  import { terms } from '../state/terms.svelte';
   import { late } from '../state/late.svelte';
 
   const sheet = session.sheet;
@@ -22,7 +21,7 @@
   let rates = $state<GradeRates>([]);
   let periods = $state<Period[]>([]);
   // What a claim's late charge is worked out from.
-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
+  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p)), 0));
 
   /** The grade a person has in force on the sheet's today: the one their row shows. */
@@ -250,7 +249,6 @@
       let settings: Settings;
       [people, rates, periods, settings] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet)]);
       floor.cents = cents(settings.floor);
-      terms.days = settings.terms;
       late.pct = settings.latePct;
       late.policyDate = settings.policyDate ?? '';
       loadError = '';
