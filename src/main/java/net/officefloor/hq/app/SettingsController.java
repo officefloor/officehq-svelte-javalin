@@ -38,10 +38,13 @@ import java.util.regex.Pattern;
  * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
  * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated)
  * and the grace days (a whole number of days; when the sheet's today is changed, every open period
- * whose to-date plus them is before the new today is closed; off when blank; not dated).
+ * whose to-date plus them is before the new today is closed; off when blank; not dated) and the
+ * grace per grade (a grade's grace days: a claim whose person has that grade in force on the claim's
+ * date, while a grace is in force on that date, is overdue only once its due-by plus them is before
+ * the sheet's today, and its late charge's 30-day boundaries count from there; none when blank).
  *
  * The settings that carry a figure (the clerk limit, the floor, the terms, the late percent, the terms
- * per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
+ * per grade, the grace per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
  * by default) in sheet_setting, keeping the values already recorded. A claim's floor, late percent
  * and the terms that fix its due-by are those in force on its date; the clerk limit and the cap
  * those in force on the sheet's today. The policy date and the period numbering from are not dated.
@@ -82,7 +85,8 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
-            Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate) {
+            Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
+            Map<String, Integer> gradeGrace) {
     }
 
     /** The request body of a role set. */
@@ -100,7 +104,8 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, String clerkLimitFrom,
             String floorFrom, String termsFrom, String latePctFrom, Map<String, String> gradeTermsFrom,
             String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions,
-            String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate) {
+            String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate,
+            Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -154,7 +159,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -201,6 +206,23 @@ public final class SettingsController {
             BigDecimal threshold = amount(body.noteThreshold(), null, "note threshold");
             datedAfter.add(new String[] {"note-threshold", threshold == null ? "" : threshold.toPlainString(),
                     body.noteThresholdFrom()});
+        }
+        if (body.gradeGrace() != null) {
+            for (Map.Entry<String, String> e : new TreeMap<>(body.gradeGrace()).entrySet()) {
+                if (!GRADES.contains(e.getKey())) {
+                    throw new BadRequestResponse("the grade must be A, B or C");
+                }
+                if (e.getValue() != null) {
+                    String raw = e.getValue().trim();
+                    if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
+                        throw new BadRequestResponse("the grace for grade " + e.getKey()
+                                + " must be a whole number of days, 0 or more, or blank");
+                    }
+                    String days = raw.isEmpty() ? "" : String.valueOf(Integer.parseInt(raw));
+                    String from = body.gradeGraceFrom() == null ? null : body.gradeGraceFrom().get(e.getKey());
+                    datedAfter.add(new String[] {"grace-" + e.getKey(), days, from});
+                }
+            }
         }
         // The permissions to save, by action in the matrix's order: the roles as stored ('' for the standing rule).
         Map<String, String> perms = new java.util.LinkedHashMap<>();
@@ -541,6 +563,39 @@ public final class SettingsController {
         return own != null ? Integer.parseInt(own) : terms(c, sheet, date);
     }
 
+    /** The grace days recorded per grade, by grade then from-date (blank for none). */
+    static Map<String, NavigableMap<LocalDate, String>> graces(Connection c, String sheet) throws SQLException {
+        Map<String, NavigableMap<LocalDate, String>> out = new TreeMap<>();
+        for (String g : new TreeSet<>(GRADES)) {
+            out.put(g, recorded(c, sheet, "grace-" + g));
+        }
+        return out;
+    }
+
+    /**
+     * A claim's grace days: those in force on its date for the grade its person has in force on its
+     * date; 0 when the person has no grade then or the grade has no grace in force then.
+     */
+    static int graceFor(Map<String, NavigableMap<LocalDate, String>> graces, List<PersonController.GradeFrom> grades,
+            LocalDate date) {
+        String grade = PersonController.gradeOn(grades, date);
+        NavigableMap<LocalDate, String> values = grade == null ? null : graces.get(grade);
+        Map.Entry<LocalDate, String> e = values == null ? null : values.floorEntry(date);
+        return e == null || e.getValue().isEmpty() ? 0 : Integer.parseInt(e.getValue());
+    }
+
+    /** The grades' grace days in force on a date, by grade; a grade with none is left out. */
+    static Map<String, Integer> gradeGrace(Connection c, String sheet, LocalDate date) throws SQLException {
+        Map<String, Integer> out = new TreeMap<>();
+        for (String g : new TreeSet<>(GRADES)) {
+            String v = valueOn(c, sheet, "grace-" + g, date);
+            if (v != null) {
+                out.put(g, Integer.parseInt(v));
+            }
+        }
+        return out;
+    }
+
     /**
      * A typed permission: a comma separated list of roles, each clerk or steward, answered trimmed,
      * without repeats, in the order typed and joined by commas; blank answers '' (the standing rule).
@@ -687,6 +742,6 @@ public final class SettingsController {
                 cap == null ? null : cap.toPlainString(), floor.list(), latePct.list(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet),
                 graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString(),
-                entryDate == null ? null : entryDate.toString());
+                entryDate == null ? null : entryDate.toString(), gradeGrace(c, sheet, today));
     }
 }

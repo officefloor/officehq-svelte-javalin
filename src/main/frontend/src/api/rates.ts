@@ -1,5 +1,5 @@
 import { getJson, postJson } from './http';
-import { cents, correction, counts, dueBy, isOpen, money, overdue, type Claim } from './claims';
+import { cents, correction, counts, isOpen, lateFrom, money, overdue, type Claim } from './claims';
 import { gradeOn, type Grade, type GradeFrom } from './people';
 
 /** A grade's rate: a percent with two decimals, e.g. "12.50", from a date on (null: from the
@@ -114,11 +114,11 @@ export function rounding(c: Claim, late: Late): Rounding {
 }
 
 /** A claim's late charge in cents on its figure: for each full 30 days it is overdue, the late
- *  percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each
+ *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure, each
  *  rounded by the policy date (see rounding), added up; 0 when it is not overdue or is a correction. */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
   if (correction(c) || !overdue(c, late.today)) return 0;
-  const due = Date.parse(`${dueBy(c)}T00:00:00Z`);
+  const due = Date.parse(`${lateFrom(c)}T00:00:00Z`);
   const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - due) / 86_400_000);
   const periods = Math.floor(days / 30);
   const mode = rounding(c, late);

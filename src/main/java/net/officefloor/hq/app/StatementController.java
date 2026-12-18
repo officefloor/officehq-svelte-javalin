@@ -371,10 +371,13 @@ public final class StatementController {
                 : java.math.RoundingMode.HALF_EVEN;
     }
 
-    /** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) is before today. */
+    /**
+     * Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was
+     * created) plus its grace days (see {@link ClaimController.Claim#grace}) is before today.
+     */
     static boolean overdue(ClaimController.Claim claim, Late late) {
         return (claim.status().equals("OPEN") || claim.status().equals("PENDING")) && !claim.deferred()
-                && LocalDate.parse(claim.dueBy()).isBefore(late.today());
+                && claim.lateFrom().isBefore(late.today());
     }
 
     /**
@@ -388,7 +391,7 @@ public final class StatementController {
         if (figure == null || claim.correction() || !overdue(claim, late)) {
             return total;
         }
-        LocalDate dueBy = LocalDate.parse(claim.dueBy());
+        LocalDate dueBy = claim.lateFrom(); // the 30-day boundaries count from the due-by plus the grace
         long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, late.today()) / 30;
         java.math.RoundingMode mode = rounding(claim, late);
         for (long k = 1; k <= periods; k++) {

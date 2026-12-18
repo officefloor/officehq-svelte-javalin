@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.regex.Pattern;
 
 /**
@@ -50,7 +51,22 @@ public final class ClaimController {
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
-            String lockedBy, boolean lateEntry, String remindedOn) {
+            String lockedBy, boolean lateEntry, String remindedOn, int grace) {
+
+        /**
+         * The claim with the grace days given: those in force on its date for the grade its person
+         * has in force on its date (0 for none). It is overdue only once its due-by plus them is past.
+         */
+        Claim withGrace(int days) {
+            return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                    statedDue, corrects, correctsDate, dueBy, log, deferredUntil, deferred, proofs, splitFrom,
+                    lockedBy, lateEntry, remindedOn, days);
+        }
+
+        /** The day the claim's lateness counts from: its due-by plus its grace days. */
+        LocalDate lateFrom() {
+            return LocalDate.parse(dueBy).plusDays(grace);
+        }
 
         /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
         LocalDate roundingDate() {
@@ -865,7 +881,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace());
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1357,7 +1373,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1391,7 +1407,9 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such claim");
                 }
-                return claim(rs, logs(c, sheet, claimId).getOrDefault(claimId, List.of()));
+                Claim claim = claim(rs, logs(c, sheet, claimId).getOrDefault(claimId, List.of()));
+                return claim.withGrace(SettingsController.graceFor(SettingsController.graces(c, sheet),
+                        PersonController.grades(c, sheet, claim.personId()), LocalDate.parse(claim.date())));
             }
         }
     }
@@ -1449,7 +1467,7 @@ public final class ClaimController {
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16),
                 rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
-                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString());
+                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0);
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -1463,9 +1481,13 @@ public final class ClaimController {
                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);
+            Map<String, NavigableMap<LocalDate, String>> graces = SettingsController.graces(c, sheet);
+            Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Claim claim = claim(rs, logs.getOrDefault(rs.getLong(1), List.of()));
+                    claim = claim.withGrace(SettingsController.graceFor(graces,
+                            grades.getOrDefault(claim.personId(), List.of()), LocalDate.parse(claim.date())));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }

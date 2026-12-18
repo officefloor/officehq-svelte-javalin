@@ -48,6 +48,9 @@ export interface Claim {
   lateEntry: boolean;
   /** YYYY-MM-DD: the last sheet-today a reminder was written for the claim; null when never reminded. */
   remindedOn: string | null;
+  /** The grace days in force on its date for the grade its person has in force on its date (0 for
+   *  none): it is overdue only once its due-by plus them is before the sheet's today. */
+  grace: number;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -187,9 +190,16 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Whether a claim is overdue: it is open (OPEN or PENDING), not deferred, and its due-by is before the sheet's today. */
+/** The day a claim's lateness counts from (YYYY-MM-DD): its due-by plus its grace days. */
+export function lateFrom(c: Claim): string {
+  if (!c.grace) return dueBy(c);
+  return new Date(Date.parse(`${dueBy(c)}T00:00:00Z`) + c.grace * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Whether a claim is overdue: it is open (OPEN or PENDING), not deferred, and its due-by plus its
+ *  grace days is before the sheet's today. */
 export function overdue(c: Claim, today: string): boolean {
-  return isOpen(c) && !deferred(c, today) && dueBy(c) < today;
+  return isOpen(c) && !deferred(c, today) && lateFrom(c) < today;
 }
 
 /** The sum of the amounts of the claims that count (OPEN, PENDING and SETTLED), in cents. */

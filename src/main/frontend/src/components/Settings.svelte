@@ -10,11 +10,11 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
-  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
+  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
 
@@ -28,6 +28,8 @@
   let termsTyped = $state(false);
   let gradeTermsValue = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
   let gradeTermsTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
+  let gradeGraceValue = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeGraceTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let latePctValue = $state('');
   let latePctTyped = $state(false);
   let policyDateValue = $state('');
@@ -68,6 +70,8 @@
     for (const g of GRADES) {
       gradeTermsValue[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
       gradeTermsTyped[g] = false;
+      gradeGraceValue[g] = s.gradeGrace[g] === undefined ? '' : String(s.gradeGrace[g]);
+      gradeGraceTyped[g] = false;
     }
     late.pct = s.latePctDated;
     latePctValue = s.latePct;
@@ -132,6 +136,14 @@
         return from === undefined ? [] : [[g, from]];
       }));
     }
+    const typedGraces = GRADES.filter((g) => gradeGraceTyped[g]);
+    if (typedGraces.length > 0) {
+      change.gradeGrace = Object.fromEntries(typedGraces.map((g) => [g, gradeGraceValue[g].trim()]));
+      change.gradeGraceFrom = Object.fromEntries(typedGraces.flatMap((g) => {
+        const from = fromOf(`grace-${g}`);
+        return from === undefined ? [] : [[g, from]];
+      }));
+    }
     if (latePctTyped) {
       change.latePct = latePctValue.trim();
       change.latePctFrom = fromOf('late-pct');
@@ -164,7 +176,7 @@
       }
     }
     const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom, change.noteThresholdFrom,
-      ...Object.values(change.gradeTermsFrom ?? {})];
+      ...Object.values(change.gradeTermsFrom ?? {}), ...Object.values(change.gradeGraceFrom ?? {})];
     if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
       settingsError = "Type each from-date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
       return;
@@ -197,6 +209,13 @@
       const days = change.gradeTerms?.[g];
       if (days && !DAYS.test(days)) {
         settingsError = `Type the terms for grade ${g} as a whole number of days, 0 or more, or leave them blank for the sheet's terms.`;
+        return;
+      }
+    }
+    for (const g of typedGraces) {
+      const days = change.gradeGrace?.[g];
+      if (days && !DAYS.test(days)) {
+        settingsError = `Type the grace for grade ${g} as a whole number of days, 0 or more, or leave it blank for none.`;
         return;
       }
     }
@@ -296,6 +315,17 @@
       <label>
         Terms for grade {g} from (blank: the sheet's today)
         <input data-testid="setting-terms-{g}-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue[`terms-${g}`]} oninput={() => (gradeTermsTyped[g] = true)} />
+      </label>
+    {/each}
+    {#each GRADES as g (g)}
+      <p>Grace for grade {g} in force (days; blank: none): <span data-testid="setting-grace-{g}-current">{settings.gradeGrace[g] ?? ''}</span></p>
+      <label>
+        Grace for grade {g}: days past its due-by before a claim of a person of grade {g} on its date is overdue, and its late charge counts from (blank: none)
+        <input data-testid="setting-grace-{g}" inputmode="numeric" bind:value={gradeGraceValue[g]} onfocus={() => (gradeGraceTyped[g] = true)} oninput={() => (gradeGraceTyped[g] = true)} />
+      </label>
+      <label>
+        Grace for grade {g} from (blank: the sheet's today)
+        <input data-testid="setting-grace-{g}-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue[`grace-${g}`]} oninput={() => (gradeGraceTyped[g] = true)} />
       </label>
     {/each}
     <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span></p>
