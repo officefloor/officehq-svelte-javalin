@@ -1,0 +1,64 @@
+{
+  "checkpoint": 26,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp26_late-charge",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a late percent (two decimals, settings, 0.00 unless changed; SETTING_CHANGED\nkey=late-pct value=<percent>). An overdue claim's due gains the late percent of its figure (the\nbound figure if a statement binds it, else the floored live figure) for every full 30 days it is\noverdue, rounded like due and added on top. The late charge is never bound by a statement: a\nstatement binds the figure under it, and the charge keeps following the sheet's today. Settling\nfreezes the charge in, and the overdue-total includes it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a late percent (two decimals, settings, 0.00 unless changed; SETTING_CHANGED\nkey=late-pct value=<percent>). An overdue claim's due gains the late percent of its figure (the\nbound figure if a statement binds it, else the floored live figure) for every full 30 days it is\noverdue, rounded like due and added on top. The late charge is never bound by a statement: a\nstatement binds the figure under it, and the charge keeps following the sheet's today. Settling\nfreezes the charge in, and the overdue-total includes it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4f5bebd03ebc832bc20c49ec56c3bb09b971516b",
+  "reset_sha": "",
+  "preagent_sha": "4cd3f90a484871dac851b64cb8a97b35c7f41fde",
+  "prev_sha": "4cd3f90a484871dac851b64cb8a97b35c7f41fde",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3672005999999999,
+    "input_tokens": 50,
+    "output_tokens": 17135,
+    "cache_read_tokens": 1675743,
+    "cache_creation_tokens": 86144,
+    "num_turns": 27,
+    "duration_ms": 490074,
+    "duration_api_ms": 181454,
+    "model": "claude-opus-5-5",
+    "session_id": "536372e1-1859-4d3c-acb5-150b34b364ef",
+    "stop_reason": "success",
+    "result_text": "I've added the late percent and the late charge. All 4 acceptance tests pass in `bin/e2e`, and the front-end type check is clean.\n\n**How it works**\n- **Setting:** a new `late_pct` column on the sheet (migration `V21__sheet_late_pct.sql`) starts at 0.00, and saving it blank sets it back to 0.00. It appears in Settings as `setting-late-pct` / `setting-late-pct-current`. Saving it writes `SETTING_CHANGED \u2026 key=late-pct value=<pct>` to the audit file.\n- **Charge:** a claim is overdue when it is OPEN and the sheet's today is past its due-by date. For each full 30 days past that date, it gains the late percent of its figure. The figure is the statement-bound one if there is one, otherwise the floored live due. The charge is rounded half to even, like due.\n- **Statements** still bind only the figure; the charge keeps following the sheet's today. The `STATEMENT` audit line's due-total includes the charge, because that is the due-total shown on screen.\n- **Settling** fixes the charge into the settled due. The clerk-limit check also compares against the due including the charge.\n- **Totals:** claim due, person and sheet due-totals, overdue totals, period due-totals and the `ROLLUP`/`TOTALS` audit lines all include the charge. Changing the sheet's today now moves these figures, so it writes rollup lines.\n- **One rounding choice is mine:** I round the charge once, on figure \u00d7 percent \u00d7 periods. The request doesn't say whether to round each 30-day step separately instead, and the tests pass either way.\n\n**Two fixes outside the request that the tests needed**\n- **Statements and held people:** a statement counted a held person's OPEN claims. It now leaves them out, as the live totals already do.\n- **Settings fields:** a field is now saved if it was focused (clicked into), not only if it was typed in. Before, saving a blank clerk limit into an already-blank field sent nothing, so no audit line was written. The side effect is that clicking into a settings field and saving records that setting again, even if its value didn't change.\n\nThe server code is mainly in `StatementController` (`late`, `overdue`, `lateCharge`, `due`). The front end is in `api/rates.ts` (`lateCents`, `claimDueCents`) with the new shared state in `state/late.svelte.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3672005999999999,
+        "num_turns": 27,
+        "duration_ms": 490074,
+        "duration_api_ms": 181454,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp26.agent.jsonl",
+  "agent_diff_file": "cp26.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
