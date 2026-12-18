@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index bf7896a1..5c0dae13 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -43,7 +43,7 @@
+     origin: string | null; // the sheet they were transferred from; null for anyone else
+     retirements: Retirement[]; // past retirements, oldest first: from the retired-from date to the day unretired
+     snapshots: Snapshot[]; // a line per SNAPSHOT written for them, oldest first
+-    statements: StatementLine[]; // a line per statement still standing, oldest first (by date)
++    statements: StatementLine[]; // a line per statement still standing, in the order taken
+     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
+     // statement, count in no live total; their other claims still do
+     flag: string | null; // a steward's flag reason while in force on the sheet's today; null otherwise
+@@ -462,6 +462,13 @@
+     return by;
+   });
+   const overdueCount = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.count, 0));
++  // The sheet's age buckets: the people's buckets added up, not trimmed.
++  const agedTotals = $derived(
++    people.reduce<[number, number, number]>((acc, p) => {
++      const b = agedByPerson.get(p.id);
++      return b ? [acc[0] + b[0], acc[1] + b[1], acc[2] + b[2]] : acc;
++    }, [0, 0, 0]),
++  );
+   // A sheet total over the people's figures: their sum, leaving out the single highest and the single
+   // lowest when three or more people have a figure.
+   function trimmedSum(figures: number[]): number {
+@@ -1684,6 +1691,9 @@
+   <p>Settled in total: <strong data-testid="rollup-settled-total">{showCents(settledTotal)}</strong></p>
+   <p>Open in total: <strong data-testid="rollup-open-total">{showCents(openTotal)}</strong></p>
+   <p>Cuts in total: <strong data-testid="rollup-cut-total">{showCents(cutTotal)}</strong></p>
++  <p>Due by age: <strong data-testid="rollup-aged-0-30">{showCents(agedTotals[0])}</strong> (0 to 30 days),
++    <strong data-testid="rollup-aged-31-60">{showCents(agedTotals[1])}</strong> (31 to 60 days),
++    <strong data-testid="rollup-aged-61">{showCents(agedTotals[2])}</strong> (61 or more days)</p>
+ 
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 33c5cc9b..a4c33fb8 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -216,14 +216,15 @@ public final class PersonController {
+     }
+ 
+     /**
+-     * Every standing statement of the sheet's people, by person, each list oldest first: by statement
+-     * date, then in the order kept (so those a merge or transfer brought over fall in among them by date).
++     * Every standing statement of the sheet's people, by person, each list in the order taken: by the day
++     * it was taken, then in the order kept (so those a merge or transfer brought over fall in among them
++     * by that day, and one taken as of an earlier date stays where it was taken).
+      */
+     static Map<Long, List<StatementLine>> statements(Connection c, String sheet) throws SQLException {
+         Map<Long, List<StatementLine>> by = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT person_id, statement_date, due_total FROM statement WHERE sheet_id = ? "
+-                        + "ORDER BY person_id, statement_date, seq")) {
++                        + "ORDER BY person_id, taken_on, seq")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 4950b802..09c5e3f3 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -183,12 +183,13 @@ public final class StatementController {
+                 ps.executeUpdate();
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
+-                            + "SELECT sheet_id, id, statement_count, ?, ? FROM person WHERE id = ? AND sheet_id = ?")) {
++                    "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date, taken_on) "
++                            + "SELECT sheet_id, id, statement_count, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?")) {
+                 ps.setString(1, dueTotal);
+                 ps.setDate(2, Date.valueOf(stmtDate));
+-                ps.setLong(3, personId);
+-                ps.setString(4, sheet);
++                ps.setDate(3, Date.valueOf(today));
++                ps.setLong(4, personId);
++                ps.setString(5, sheet);
+                 ps.executeUpdate();
+             }
+             Map<String, Object> view = view(c, sheet, personId);
+@@ -330,8 +331,8 @@ public final class StatementController {
+             ps.executeUpdate();
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
+-                        + "SELECT ?, ?, seq, due_total, statement_date FROM statement "
++                "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date, taken_on) "
++                        + "SELECT ?, ?, seq, due_total, statement_date, taken_on FROM statement "
+                         + "WHERE sheet_id = ? AND person_id = ? AND seq <= ? ORDER BY seq")) {
+             ps.setString(1, toSheet);
+             ps.setLong(2, intoId);
+diff --git a/src/main/resources/db/migration/V107__statement_taken_on.sql b/src/main/resources/db/migration/V107__statement_taken_on.sql
+new file mode 100644
+index 00000000..d20f8d29
+--- /dev/null
++++ b/src/main/resources/db/migration/V107__statement_taken_on.sql
+@@ -0,0 +1,10 @@
++-- The sheet's today when each statement was taken (statement_date is the date it is as of, which a
++-- statement taken as of an earlier date sets back). A person's statements are listed in the order
++-- taken: by this day, then seq. Statements kept before this: taken on their statement date.
++-- The undo trigger is re-created around the change: altering a table would leave its trigger bound to
++-- the table's intermediate copy.
++DROP TRIGGER statement_undo;
++ALTER TABLE statement ADD COLUMN taken_on DATE;
++UPDATE statement SET taken_on = statement_date;
++ALTER TABLE statement ALTER COLUMN taken_on SET NOT NULL;
++CREATE TRIGGER statement_undo AFTER INSERT, UPDATE, DELETE ON statement FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
