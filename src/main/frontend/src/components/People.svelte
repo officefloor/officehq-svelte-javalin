@@ -948,6 +948,7 @@
           <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
           <span>clashing <span data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</span></span>
           <span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>
+          <span>from <span data-testid="person-origin">{p.origin ?? ''}</span></span>
           <label>
             Alias
             <input data-testid="person-alias-input" bind:value={aliasInputs[p.id]}

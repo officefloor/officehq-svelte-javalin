@@ -1,7 +1,12 @@
 package net.officefloor.hq.app;
 
 import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -23,22 +28,68 @@ public final class AuditController {
     /**
      * GET /api/sheets/{id}/audit?name= — the sheet's audit lines, newest first. With a name, only
      * the lines carrying name=&lt;name&gt; or person=&lt;name&gt;, compared as names are compared
-     * (case and surrounding spaces ignored).
+     * (case and surrounding spaces ignored). When a person of that name on this sheet was brought here
+     * by a transfer, this sheet's lines are followed by the lines about them from the sheet they came
+     * from (up to the line of that transfer), newest first, as that sheet's lines are held.
      */
-    public static void list(Context ctx) {
+    public static void list(Context ctx) throws SQLException {
         SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         String raw = ctx.queryParam("name");
         String name = raw == null ? "" : key(raw);
-        String mark = " sheet=" + sheet + " ";
-        List<String> out = new ArrayList<>();
-        for (String line : Audit.lines()) {
-            if ((line + " ").contains(mark) && (name.isEmpty() || about(line, name))) {
-                out.add(line);
+        List<String> all = Audit.lines();
+        List<String> out = linesOf(all, sheet, name, null);
+        if (!name.isEmpty()) {
+            for (String[] origin : origins(sheet, name)) {
+                String transferred = "PERSON_TRANSFERRED sheet=" + origin[1] + " ";
+                String toHere = " to=" + sheet;
+                out.addAll(linesOf(all, origin[1], key(origin[0]),
+                        line -> line.startsWith(transferred) && (line + " ").contains(toHere + " ")));
             }
         }
-        java.util.Collections.reverse(out);
         ctx.json(out);
+    }
+
+    /**
+     * The sheet's lines (about the name, when one is given), newest first. With a last-line test, only
+     * the lines up to and including the latest line passing it (none when no line passes).
+     */
+    private static List<String> linesOf(List<String> all, String sheet, String name,
+            java.util.function.Predicate<String> last) {
+        String mark = " sheet=" + sheet + " ";
+        List<String> out = new ArrayList<>();
+        int end = -1;
+        for (String line : all) {
+            if ((line + " ").contains(mark) && (name.isEmpty() || about(line, name))) {
+                out.add(line);
+                if (last != null && last.test(line)) {
+                    end = out.size();
+                }
+            }
+        }
+        if (last != null) {
+            out = end < 0 ? new ArrayList<>() : new ArrayList<>(out.subList(0, end));
+        }
+        Collections.reverse(out);
+        return out;
+    }
+
+    /** The name and origin sheet of each person of the name on the sheet who was brought there by a transfer. */
+    private static List<String[]> origins(String sheet, String name) throws SQLException {
+        List<String[]> out = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, origin_sheet FROM person WHERE sheet_id = ? AND name_key = ? "
+                                + "AND origin_sheet IS NOT NULL ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new String[] {rs.getString(1), rs.getString(2)});
+                }
+            }
+        }
+        return out;
     }
 
     private static boolean about(String line, String name) {

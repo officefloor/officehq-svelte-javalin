@@ -71,6 +71,8 @@ export interface Person {
   contact: string | null;
   /** The person's aliases, sorted as names are compared (ignoring case). */
   aliases: string[];
+  /** The sheet a transferred person came from; null for anyone not brought here by a transfer. */
+  origin: string | null;
   /** Whether the person's name or an alias is already a name or alias on another sheet of the tree. */
   clashing: boolean;
 }

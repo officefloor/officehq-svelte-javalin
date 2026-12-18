@@ -36,7 +36,7 @@ public final class PersonController {
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers, Integer terms,
-            String contact, List<String> aliases, boolean clashing) {
+            String contact, List<String> aliases, boolean clashing, String origin) {
 
         /**
          * The person with their grade history; their grade is the one in force on {@code today}. Clashing:
@@ -45,9 +45,9 @@ public final class PersonController {
         Person(long id, String name, List<GradeFrom> grades, LocalDate today, long version,
                 List<ClaimController.Claim> claims, StatementController.Summary s, String retiredFrom, List<Hold> holds,
                 List<Long> patrons, List<String> watchers, Integer terms, String contact, List<String> aliases,
-                boolean clashing) {
+                boolean clashing, String origin) {
             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
-                    !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing);
+                    !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing, origin);
         }
     }
 
@@ -105,7 +105,7 @@ public final class PersonController {
             Audit.record(addedLine(sheet, user, body));
             ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
                     1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(),
-                    termsOf(body), contact, List.of(), false));
+                    termsOf(body), contact, List.of(), false, null));
         }
     }
 
@@ -921,7 +921,7 @@ public final class PersonController {
     /** The person as stored now, or null when there is no such person on the sheet. */
     static Person person(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, grade, version, retired_from, terms, contact FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, grade, version, retired_from, terms, contact, origin_sheet FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -937,7 +937,7 @@ public final class PersonController {
                         dateText(rs.getDate(4)), holdsByPerson(c, sheet).getOrDefault(personId, List.of()),
                         patronsByPerson(c, sheet).getOrDefault(personId, List.of()),
                         watchers(c, sheet, personId), rs.getObject(5, Integer.class), rs.getString(6),
-                        aliases, clashes(treeKeys(c, sheet, null), rs.getString(1), aliases));
+                        aliases, clashes(treeKeys(c, sheet, null), rs.getString(1), aliases), rs.getString(7));
             }
         }
     }
@@ -1310,12 +1310,13 @@ public final class PersonController {
     private static void copyPerson(Connection c, String sheet, String to, Person p) throws SQLException {
         long newId;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO person (sheet_id, name, grade, terms, contact) "
-                        + "SELECT ?, name, grade, terms, contact FROM person WHERE id = ? AND sheet_id = ?",
+                "INSERT INTO person (sheet_id, name, grade, terms, contact, origin_sheet) "
+                        + "SELECT ?, name, grade, terms, contact, ? FROM person WHERE id = ? AND sheet_id = ?",
                 Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, to);
-            ps.setLong(2, p.id());
-            ps.setString(3, sheet);
+            ps.setString(2, sheet);
+            ps.setLong(3, p.id());
+            ps.setString(4, sheet);
             executeUnique(ps);
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
@@ -1741,7 +1742,7 @@ public final class PersonController {
         LocalDate today = SheetController.today(c, sheet);
         java.util.Set<String> tree = treeKeys(c, sheet, null);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from, terms, contact FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
+                "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1752,7 +1753,7 @@ public final class PersonController {
                             dateText(rs.getDate(5)), holds.getOrDefault(id, List.of()), patrons.getOrDefault(id, List.of()),
                             watchers.getOrDefault(id, List.of()), rs.getObject(6, Integer.class), rs.getString(7),
                             aliases.getOrDefault(id, List.of()),
-                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of()))));
+                            clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())), rs.getString(8)));
                 }
             }
         }
