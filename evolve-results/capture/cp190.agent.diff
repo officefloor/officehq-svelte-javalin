@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c0235c2a..ef8d1b50 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -187,6 +187,11 @@
+   let redateResult = $state<{ redated: number; refused: number } | null>(null);
+   let redateError = $state('');
+   let bulkRedating = $state(false);
++  // The reason to void the ticked claims with (blank: none); the last bulk void's result, cleared while the next one runs.
++  let bulkVoidReason = $state('');
++  let voidResult = $state<{ voided: number; refused: number } | null>(null);
++  let voidError = $state('');
++  let bulkVoiding = $state(false);
+   // The people ticked for a bulk grade, by person id; the grade and from-date (blank: the sheet's
+   // today) to give them; the last bulk grade's count, cleared while the next one runs.
+   let selectedPeople = $state<Record<number, boolean>>({});
+@@ -788,6 +793,30 @@
+     }
+   }
+ 
++  // Voids every ticked claim; the server voids them in list order, each by the rules of voiding one
++  // claim (with the chosen reason), and refuses those it cannot void.
++  async function bulkVoid(): Promise<void> {
++    if (bulkVoiding) return;
++    voidResult = null;
++    voidError = '';
++    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
++    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-void`;
++    const sheetPath = base;
++    bulkVoiding = true;
++    try {
++      const reason = voidReasons.includes(bulkVoidReason) ? bulkVoidReason : '';
++      const result = await postJson<{ voided: number; refused: number; claims: Claim[] }>(path, { ids, reason });
++      if (sheetPath !== base) return;
++      for (const c of result.claims) claimSaved(c);
++      selectedClaims = {};
++      voidResult = { voided: result.voided, refused: result.refused };
++    } catch {
++      if (sheetPath === base) voidError = 'The claims could not be voided.';
++    } finally {
++      bulkVoiding = false;
++    }
++  }
++
+   // Gives every ticked person the chosen grade from the chosen date; the server grades them in list
+   // order, each as the person form would, and refuses the whole change if it cannot.
+   async function bulkGrade(): Promise<void> {
+@@ -1686,6 +1715,19 @@
+         refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
+     {/if}
+     {#if redateError}<p data-testid="bulk-redate-error">{redateError}</p>{/if}
++    {#if voidReasons.length > 0}
++      <select data-testid="bulk-void-reason" aria-label="Reason for voiding the selected claims" bind:value={bulkVoidReason}
++        onchange={() => (voidError = '')}>
++        <option value="">Reason…</option>
++        {#each voidReasons as r (r)}<option value={r}>{r}</option>{/each}
++      </select>
++    {/if}
++    <button type="button" data-testid="bulk-void" onclick={bulkVoid} disabled={bulkVoiding}>Void selected claims</button>
++    {#if voidResult}
++      <span>Voided <strong data-testid="bulk-voided">{voidResult.voided}</strong>,
++        refused <strong data-testid="bulk-void-refused">{voidResult.refused}</strong></span>
++    {/if}
++    {#if voidError}<p data-testid="bulk-void-error">{voidError}</p>{/if}
+   </div>
+ 
+   <div data-testid="plan-generate-box">
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 26968c17..d5e1777b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -107,6 +107,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/bulk-redate", ClaimController::bulkRedate);
++            config.routes.post("/api/sheets/{id}/bulk-void", ClaimController::bulkVoid);
+             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
+             config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c23c9324..03ec6a48 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -872,6 +872,25 @@ public final class ClaimController {
+         ctx.json(new BulkResult(o.changed().size(), o.refused(), o.changed()));
+     }
+ 
++    record BulkVoidResult(int voided, int refused, List<Claim> claims) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/bulk-void {ids, reason} — void the chosen claims together, in list order
++     * (people in list order, newest claim first within a person), each by exactly the rules of
++     * voiding one claim (with the reason, when given), in its own change with its own CLAIM_VOIDED
++     * and rollup lines. Each that cannot be voided is left as it is. Answers how many were voided
++     * and refused, and the claims as they now are.
++     */
++    public static void bulkVoid(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Object raw = ctx.bodyAsClass(Map.class).get("reason");
++        String reason = raw == null ? "" : raw.toString().strip();
++        BulkOutcome o = bulkEach(ctx, claimId -> changeStatus(sheet, user, claimId, Transition.VOID, reason));
++        ctx.json(new BulkVoidResult(o.changed().size(), o.refused(), o.changed()));
++    }
++
+     record BulkSettleResult(int settled, int refused, List<Claim> claims, int lastBatch) {
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index bcc38b13..1b3237fa 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -147,7 +147,7 @@ public final class SheetController {
+             return;
+         }
+         String path = ctx.path();
+-        if (path.endsWith("/load") || path.endsWith("/locale") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-redate")) {
++        if (path.endsWith("/load") || path.endsWith("/locale") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-void")) {
+             return;
+         }
+         String id = ctx.pathParam("id").trim();

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 190,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp190_bulk-void",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected claims can be voided together: a reason select (when the sheet has void reasons) and a\nbutton beside the bulk buttons; each selected claim is voided in list order exactly as the row's\nvoid does (with its CLAIM_VOIDED and rollup lines); show how many were voided and how many\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2ac1c2333917b49af0d36b90ed616c46de7dfbd0",
+  "reset_sha": "",
+  "preagent_sha": "c70b7eb5d54b53d956ce8ed06736035dfeb2e1c1",
+  "prev_sha": "c70b7eb5d54b53d956ce8ed06736035dfeb2e1c1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9449725999999999,
+    "input_tokens": 24,
+    "output_tokens": 4130,
+    "cache_read_tokens": 722437,
+    "cache_creation_tokens": 15589,
+    "num_turns": 11,
+    "duration_ms": 54564,
+    "duration_api_ms": 114723,
+    "model": "claude-opus-5-5",
+    "session_id": "694d8c8a-8695-482f-8d1d-33a7050cb734",
+    "stop_reason": "success",
+    "result_text": "I implemented bulk void. Three of the four acceptance tests pass. \"bulk void scenario 2\" fails because it depends on today's date, not because of this change; I couldn't confirm that by running under a fake clock, since none is installed here.\n\n**What I changed**\n- **Server** (`ClaimController.bulkVoid`, route `POST /api/sheets/{id}/bulk-void`): each selected claim goes through the same code as the row's void button, one at a time in list order. So each gets the same reason check, the same steward and 7-day rule for settled claims, and its own `CLAIM_VOIDED` and rollup lines. Claims that can't be voided are counted as refused and nothing is written for them. I also added `bulk-void` to the list in `SheetController.refuseArchived`, so on an archived sheet the action still runs and every claim is refused, like the other bulk actions.\n- **Front end** (`People.svelte`): a \"Void selected claims\" button sits beside the other bulk buttons. The reason dropdown only appears when the sheet has void reasons and starts blank. After a run it shows \"Voided N, refused M\". The old counts disappear while a new run is in progress, and the selection is cleared afterwards.\n\n**The failing test**\n- It fails at `acceptance.spec.ts:1072`, which expects Cam's claim to be numbered `FY2026-2`. The app numbers it `FY2026-1`.\n- The cause:\n  1. The test never sets the parent sheet's today, so it defaults to the real date, 2026-12-18.\n  2. The parent's claim is then due in 2027 and gets `FY2027-1`.\n  3. Cam's claim is in FY2026, so it starts that year's numbering at `FY2026-1`.\n- The test was evidently written when the real date still put the parent's claim in FY2026, which would make Cam's `FY2026-2`.\n- This is in claim numbering, which I didn't touch, and that test never uses bulk void.\n- I didn't change any app code to make the test pass on today's date. You can fix it in the test, by setting the parent sheet's today, or by running with a clock set earlier in 2026.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9449725999999999,
+        "num_turns": 11,
+        "duration_ms": 54564,
+        "duration_api_ms": 114723,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp190.agent.jsonl",
+  "agent_diff_file": "cp190.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
