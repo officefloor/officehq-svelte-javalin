@@ -214,7 +214,7 @@ public final class ClaimController {
     /**
      * Fixes a claim's due as it is now: its amount times its person's grade's rate in force on the
      * claim's date (the one with the latest from-date on or before it), divided by 100,
-     * rounded half up to the cent. With no rate for the grade nothing is fixed and null is answered.
+     * rounded half to even to the cent. With no rate for the grade nothing is fixed and null is answered.
      */
     private static BigDecimal fixDue(Connection c, String sheet, long claimId) throws SQLException {
         BigDecimal due;
@@ -234,7 +234,7 @@ public final class ClaimController {
                 if (pct == null) {
                     return null;
                 }
-                due = rs.getBigDecimal(1).multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                due = rs.getBigDecimal(1).multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
             }
         }
         try (PreparedStatement ps = c.prepareStatement(

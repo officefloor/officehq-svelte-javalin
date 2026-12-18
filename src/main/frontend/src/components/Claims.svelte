@@ -2,9 +2,9 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, addClaim, cents, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
+    AMOUNT, addClaim, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
-  import { dueCents, dueText, rateOn, type Rates } from '../api/rates';
+  import { claimDueCents, dueText, type Rates } from '../api/rates';
   import type { Grade } from '../api/people';
 
   let { personId, claims, rates, grade, onchange }: {
@@ -119,7 +119,7 @@
         <span data-testid="claim-amount">{c.amount}</span>
         <span data-testid="claim-date">{c.date}</span>
         <span data-testid="claim-note">{c.note}</span>
-        <span>due <span data-testid="claim-due">{c.settledDue ?? dueText(dueCents(cents(c.amount), rateOn(rates, grade, c.date)))}</span></span>
+        <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade))}</span></span>
         <span data-testid="claim-status">{c.status}</span>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>

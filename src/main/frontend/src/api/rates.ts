@@ -1,5 +1,5 @@
 import { getJson, postJson } from './http';
-import { cents, money } from './claims';
+import { cents, counts, money, type Claim } from './claims';
 import type { Grade } from './people';
 
 /** A grade's rate: a percent with two decimals, e.g. "12.50", from a date on (null: from the
@@ -46,15 +46,40 @@ export function rateOn(rates: Rates, grade: Grade, date: string): string | undef
   return best?.pct;
 }
 
-/** An amount in cents times a rate, divided by 100, in cents rounded half up; null with no rate. */
+/** An amount in cents times a rate, divided by 100, in cents rounded half to even; null with no
+ *  rate. */
 export function dueCents(amountCents: number, pct: string | undefined): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent; BigInt keeps it exact.
   const scaled = BigInt(amountCents) * BigInt(cents(pct));
-  return Number((scaled + 5000n) / 10000n);
+  const q = scaled / 10000n;
+  const r = scaled % 10000n;
+  return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
 }
 
 /** Cents shown with two decimals, or n/a for none. */
 export function dueText(c: number | null): string {
   return c === null ? 'n/a' : money(c);
+}
+
+/** A claim's due in cents: the figure fixed when it was settled, or else (live) its amount times
+ *  its person's grade's rate in force on its date; null when it has neither. */
+export function claimDueCents(c: Claim, rates: Rates, grade: Grade): number | null {
+  if (c.settledDue !== null) return cents(c.settledDue);
+  return dueCents(cents(c.amount), rateOn(rates, grade, c.date));
+}
+
+/** A person's due-total in cents: the sum of the due figures of their claims that count (0 with
+ *  none). Null (n/a) when their grade has no rate on `today`, unless a counting claim keeps a
+ *  settled figure: then it is the sum of the figures there are. */
+export function personDueCents(claims: Claim[], rates: Rates, grade: Grade, today: string): number | null {
+  let sum = 0;
+  let settled = false;
+  for (const c of claims) {
+    if (!counts(c)) continue;
+    if (c.settledDue !== null) settled = true;
+    sum += claimDueCents(c, rates, grade) ?? 0;
+  }
+  if (!settled && rateOn(rates, grade, today) === undefined) return null;
+  return sum;
 }

@@ -3,7 +3,7 @@
   import { HttpError } from '../api/http';
   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
   import { claimedCents, money, type Claim } from '../api/claims';
-  import { dueCents, dueText, listRates, rateOn, type Rates as GradeRates } from '../api/rates';
+  import { dueText, listRates, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
 
@@ -14,10 +14,10 @@
   let rates = $state<GradeRates>([]);
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(p.claims), 0));
 
-  /** A person's due-total in cents: their claimed times their grade's rate in force on the sheet's
-   *  today; null with no rate. */
+  /** A person's due-total in cents: the sum of their counting claims' due figures; null (n/a) when
+   *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDue(p: Person): number | null {
-    return dueCents(claimedCents(p.claims), rateOn(rates, p.grade, session.today));
+    return personDueCents(p.claims, rates, p.grade, session.today);
   }
 
   // The sheet's due-total skips anyone whose grade has no rate.
