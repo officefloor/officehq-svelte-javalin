@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp172_pending-bound",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    36
+  ],
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "request": {
+    "spec": "A PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3e5106f6bc1004f12b7230690eca4a361aefd9d4",
+  "reset_sha": "",
+  "preagent_sha": "84174452fadb2e972f3bf7f648368a47e7c6d6dc",
+  "prev_sha": "84174452fadb2e972f3bf7f648368a47e7c6d6dc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7920630000000002,
+    "input_tokens": 82,
+    "output_tokens": 17223,
+    "cache_read_tokens": 2950022,
+    "cache_creation_tokens": 47388,
+    "num_turns": 40,
+    "duration_ms": 1111250,
+    "duration_api_ms": 246814,
+    "model": "claude-opus-5-5",
+    "session_id": "6c391521-5f57-4672-a238-d8d0dbce2c58",
+    "stop_reason": "success",
+    "result_text": "I've made the change, but `bin/e2e` is 3 of 4 passing. The one failure (scenario 1, line 322) also fails on the untouched code, and it comes from today's real date, not from the pending-claim logic.\n\n**The change:** a PENDING claim is now treated like any other bound claim. While a statement binds it, it shows and totals the bound figure (or n/a if that's what it was bound to). A new statement keeps that bound figure, approving it freezes the bound figure, and a hold no longer leaves it out of the totals. I removed the \"PENDING is never bound\" exceptions in:\n- **Server:** `ClaimController` (bound figure, bound n/a, approve), `Rollup` (figure, live and period counting), `StatementController`, `AsOf`, and the live-count SQL in `PersonController`.\n- **Front end:** the same rules in `Claims.svelte` and `People.svelte`.\n\nOne of these edits broke closing a period at first, because the period query was left with a placeholder value it no longer used. I fixed that in `Rollup.java`.\n\n**The remaining failure:** after the as-of date is set to 2026-04-02, the test expects `rate-current-C` to show `5.00`, the rate inherited from the parent sheet. The screen shows `n/a`.\n- The test never sets the parent sheet's today, so it starts on the real date (2026-12-18). Its rates count as made on that date.\n- The as-of view deliberately shows parent sheets as they stood on the as-of date, so those rates don't exist yet on 2026-04-02.\n- The expectation only holds if the suite runs on or before 2026-04-02.\n\nTo confirm the rest of my change, I ran the suite on a scratch copy with my code plus one temporary hack: parent sheets not rolled back in the as-of view. All 4 tests passed. I didn't put that hack in the app, because it would change the existing as-of behaviour, which this request doesn't cover. The scratch copy is deleted.\n\n**Decision for you:** to get this test passing as written, either run the suite with a system date on or before 2026-04-02, or change how the as-of view treats parent sheets' rates. The second is a separate behaviour change \u2014 say if you want it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7920630000000002,
+        "num_turns": 40,
+        "duration_ms": 1111250,
+        "duration_api_ms": 246814,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp172.agent.jsonl",
+  "agent_diff_file": "cp172.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

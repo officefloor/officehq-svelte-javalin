@@ -1,0 +1,191 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index bb949b1a..f17131af 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -120,10 +120,9 @@
+     const mode = valueOn(late.rounding ?? [], rounding, '');
+     const halfUp = mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
+     let figure: number;
+-    // A PENDING claim is not bound by a statement: it shows its live figure.
+     // A claim bound to n/a (its rate had ended) has no figure, nor a late charge to add to.
+-    if (claim.stated && claim.statedDue === 'n/a' && claim.status !== 'PENDING') return null;
+-    if (claim.stated && claim.statedDue !== null && claim.status !== 'PENDING') {
++    if (claim.stated && claim.statedDue === 'n/a') return null;
++    if (claim.stated && claim.statedDue !== null) {
+       figure = cents(claim.statedDue);
+     } else {
+       const grade = gradeOn(grades, claim.date);
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a9e95caa..7d89349a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -223,7 +223,7 @@
+   // binds it; nor a deferred one.
+   function live(c: Claim): boolean {
+     if (!counts(c) || deferred(c, viewToday())) return false;
+-    if (!isOpen(c) || (c.stated && c.status === 'OPEN')) return true;
++    if (!isOpen(c) || c.stated) return true;
+     return !heldOn(c) && !retiredReached(c);
+   }
+ 
+@@ -236,7 +236,7 @@
+     if (status === 'SETTLED') return true;
+     if (status !== 'OPEN' && status !== 'PENDING') return false;
+     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
+-    return (c.stated && status === 'OPEN') || !isOpen(c) || (!heldOn(c) && !retiredReached(c));
++    return c.stated || !isOpen(c) || (!heldOn(c) && !retiredReached(c));
+   }
+ 
+   // Whether a person is active: an open (OPEN or PENDING) claim that counts in the live totals, dated
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index a4419ad9..883d1028 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -234,15 +234,14 @@ final class AsOf {
+             }
+             boolean deferred = "OPEN".equals(status) && k.deferredUntil() != null && k.deferredUntil().isAfter(date);
+             boolean counts = ("SETTLED".equals(status)
+-                    || (open && ((k.stated() && "OPEN".equals(status)) || (!held && !retiredReached)))) && !deferred;
++                    || (open && (k.stated() || (!held && !retiredReached)))) && !deferred;
+             if (!counts) {
+                 continue;
+             }
+             java.math.RoundingMode mode = rounding.mode(k.roundOn());
+             BigDecimal settled = k.settled();
+-            boolean pending = "PENDING".equals(status);
+-            BigDecimal bound = k.stated() && !pending ? k.statedDue() : null;
+-            boolean na = settled == null && k.stated() && k.statedNa() && !pending;
++            BigDecimal bound = k.stated() ? k.statedDue() : null;
++            boolean na = settled == null && k.stated() && k.statedNa();
+             List<Rollup.Rate> gradeRates = rates.getOrDefault(PersonController.gradeOn(grades, k.date()), List.of());
+             BigDecimal figure = settled != null ? settled
+                     : bound != null ? bound
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 3d9339e8..dbe1d37a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1177,7 +1177,7 @@ public final class ClaimController {
+             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
+             // A claim bound by a statement freezes the figure it was bound to, the one it shows.
+             // The late charge it has run up by today is frozen in with it.
+-            // Approving freezes a PENDING claim's live figure (a statement does not bind it while pending).
++            // Approving freezes a PENDING claim's figure: its bound one when a statement binds it.
+             RoundingMode mode = Rounding.of(c, sheet).mode(roundOn);
+             boolean freezes = t == Transition.SETTLE || t == Transition.APPROVE;
+             // Re-settling freezes the figure the claim would have today as an open claim bound by
+@@ -2047,11 +2047,10 @@ public final class ClaimController {
+     }
+ 
+     /**
+-     * The figure a claim's last statement bound it to; null when unbound, bound to none, or PENDING
+-     * (a pending claim shows its live figure).
++     * The figure a claim's last statement bound it to; null when unbound or bound to none.
+      */
+     private static BigDecimal boundFigure(Claim claim) {
+-        return claim.stated() && claim.statedDue() != null && !boundNa(claim) && !"PENDING".equals(claim.status())
++        return claim.stated() && claim.statedDue() != null && !boundNa(claim)
+                 ? new BigDecimal(claim.statedDue()) : null;
+     }
+ 
+@@ -2060,7 +2059,7 @@ public final class ClaimController {
+ 
+     /** Whether a statement bound the claim to n/a (its rate had ended), and it still shows that. */
+     private static boolean boundNa(Claim claim) {
+-        return claim.stated() && NA.equals(claim.statedDue()) && !"PENDING".equals(claim.status());
++        return claim.stated() && NA.equals(claim.statedDue());
+     }
+ 
+     /** Whether a claim of this status is open: OPEN, or PENDING a steward's approval. */
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index d51900a2..60535220 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -150,7 +150,7 @@ public final class PersonController {
+      */
+     static String countsLive(String claim) {
+         return "((" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("
+-                + claim + ".stated AND " + claim + ".status = 'OPEN') OR (NOT " + heldOn(claim) + " AND NOT "
++                + claim + ".stated) OR (NOT " + heldOn(claim) + " AND NOT "
+                 + retiredReached(claim) + "))))"
+                 + " AND NOT " + deferred(claim) + ")";
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 6aa35850..250c09b4 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -21,7 +21,7 @@ import java.util.Objects;
+  * <ul>
+  * <li>A person's claimed is the sum of the amounts of their counting (OPEN, PENDING or SETTLED) claims,
+  * leaving out corrections (claims that correct another);
+- * a PENDING claim counts as open everywhere, but is never bound by a statement.</li>
++ * a PENDING claim counts as open everywhere, and is bound by a statement like any other.</li>
+  * <li>A person's due-total is the sum of their counting claims' figures (a settled claim's frozen
+  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
+  * the grade the person had on the claim's date in force on that date; none counts as 0.00),
+@@ -250,8 +250,7 @@ public final class Rollup {
+             ps.setString(1, sheet);
+             ps.setDate(2, java.sql.Date.valueOf(to));
+             ps.setDate(3, java.sql.Date.valueOf(to));
+-            ps.setDate(4, java.sql.Date.valueOf(to));
+-            int i = 5;
++            int i = 4;
+             for (LocalDate d : params) {
+                 ps.setDate(i++, java.sql.Date.valueOf(d));
+             }
+@@ -280,14 +279,13 @@ public final class Rollup {
+     }
+ 
+     /**
+-     * SQL true when the claim {@code claim} (its alias) counted at the end of a date (three parameters, each
++     * SQL true when the claim {@code claim} (its alias) counted at the end of a date (two parameters, each
+      * that date): see {@link #dueBetweenByPerson}.
+      */
+     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
+     private static String countedAtEnd(String claim) {
+         String at = statusAtEnd(claim);
+-        return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND ((" + claim + ".stated AND "
+-                + at + " = 'OPEN') OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR (NOT " + PersonController.heldOn(claim)
++        return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND (" + claim + ".stated OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR (NOT " + PersonController.heldOn(claim)
+                 + " AND NOT " + PersonController.retiredReached(claim) + "))))"
+                 + " AND NOT " + PersonController.deferred(claim) + ")";
+     }
+@@ -382,11 +380,10 @@ public final class Rollup {
+         if (settled != null) {
+             return settled;
+         }
+-        // A PENDING claim is not bound by a statement: it shows its live figure.
+-        if (boundNa && !"PENDING".equals(status)) {
++        if (boundNa) {
+             return null; // bound to n/a (its rate had ended): no figure, nor a late charge to add to
+         }
+-        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.due(amount, rateFor(gradeRates, date, added), mode);
++        BigDecimal base = bound != null ? bound : ClaimController.due(amount, rateFor(gradeRates, date, added), mode);
+         return late.live(status, grade, date, dueBy, amount, base, floor.moneyOn(date), mode);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index c315d539..dbd77b6a 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -20,7 +20,7 @@ import java.util.Map;
+ /**
+  * A person's statement. Taking one records their due-total at that moment and binds each of their
+  * claims that counts (OPEN, PENDING or SETTLED) to the figure it has then: a settled claim's frozen due, a
+- * claim already bound its bound figure (a PENDING claim its live one: while pending it is not bound), otherwise its amount at the rate of the grade the person had
++ * claim already bound its bound figure, otherwise its amount at the rate of the grade the person had
+  * on the claim's date, in force on that date (n/a when no rate applies to it, as when the rate that would apply has ended or none was set: it is bound to n/a). From then on the claim shows and totals that figure, whatever later
+  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
+  * does not count (nor an open one dated within one of the person's holds, unless already bound) is left
+@@ -127,10 +127,9 @@ public final class StatementController {
+                         }
+                         java.math.RoundingMode mode = rounding.mode(rs.getDate(9).toLocalDate());
+                         BigDecimal settled = rs.getBigDecimal(4);
+-                        // A PENDING claim is not bound by an earlier statement: it is bound now to its live figure.
+-                        BigDecimal bound = rs.getBoolean(5) && !status.equals("PENDING") ? rs.getBigDecimal(6) : null;
++                        BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
+                         // A claim already bound to n/a keeps it; one whose rate has ended is bound to n/a now.
+-                        boolean na = settled == null && rs.getBoolean(5) && rs.getBoolean(12) && !status.equals("PENDING");
++                        boolean na = settled == null && rs.getBoolean(5) && rs.getBoolean(12);
+                         BigDecimal figure = settled != null ? settled
+                                 : bound != null ? bound
+                                 : na ? null
