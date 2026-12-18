@@ -24,8 +24,8 @@ final class History {
     static void claim(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim_history (claim_id, sheet_id, person_id, amount, claim_date, due_by, status, settled_due, "
-                        + "stated, stated_due, stated_na, deferred_until, made_on) SELECT id, sheet_id, person_id, amount, "
-                        + "claim_date, due_by, status, settled_due, stated, stated_due, stated_na, deferred_until, ? "
+                        + "stated, stated_due, stated_na, deferred_until, waived, made_on) SELECT id, sheet_id, person_id, amount, "
+                        + "claim_date, due_by, status, settled_due, stated, stated_due, stated_na, deferred_until, waived, ? "
                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setDate(1, madeOn(c, sheet));
             ps.setLong(2, claimId);
@@ -38,8 +38,8 @@ final class History {
     static void claimsOf(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim_history (claim_id, sheet_id, person_id, amount, claim_date, due_by, status, settled_due, "
-                        + "stated, stated_due, stated_na, deferred_until, made_on) SELECT id, sheet_id, person_id, amount, "
-                        + "claim_date, due_by, status, settled_due, stated, stated_due, stated_na, deferred_until, ? "
+                        + "stated, stated_due, stated_na, deferred_until, waived, made_on) SELECT id, sheet_id, person_id, amount, "
+                        + "claim_date, due_by, status, settled_due, stated, stated_due, stated_na, deferred_until, waived, ? "
                         + "FROM claim WHERE person_id = ? AND sheet_id = ? ORDER BY id")) {
             ps.setDate(1, madeOn(c, sheet));
             ps.setLong(2, personId);

@@ -29,7 +29,8 @@ final class AsOf {
     /** A claim as it stood. */
     record ClaimAt(long id, BigDecimal amount, LocalDate date, LocalDate dueBy, String status, BigDecimal settled,
             boolean stated, BigDecimal statedDue, boolean statedNa, LocalDate deferredUntil, LocalDate roundOn,
-            long added) { // added: the number it took when it was added (V86)
+            long added, // added: the number it took when it was added (V86)
+            boolean waived) { // its late charge was waived as it stood then
     }
 
     /** How a statement as of the date binds one claim. */
@@ -60,7 +61,7 @@ final class AsOf {
         List<ClaimAt> list = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT h.claim_id, h.amount, h.claim_date, h.due_by, h.status, h.settled_due, h.stated, h.stated_due, "
-                        + "h.stated_na, h.deferred_until, " + ClaimController.ROUND_ON + ", c.added_seq FROM claim_history h "
+                        + "h.stated_na, h.deferred_until, " + ClaimController.ROUND_ON + ", c.added_seq, h.waived FROM claim_history h "
                         + "JOIN claim c ON c.id = h.claim_id WHERE h.sheet_id = ? AND h.id = (SELECT MAX(h2.id) FROM "
                         + "claim_history h2 WHERE h2.claim_id = h.claim_id AND h2.made_on <= ?) AND h.person_id = ? "
                         + "ORDER BY h.claim_id")) {
@@ -73,7 +74,7 @@ final class AsOf {
                     list.add(new ClaimAt(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
                             rs.getDate(4).toLocalDate(), rs.getString(5), rs.getBigDecimal(6), rs.getBoolean(7),
                             rs.getBigDecimal(8), rs.getBoolean(9), deferred == null ? null : deferred.toLocalDate(),
-                            rs.getDate(11).toLocalDate(), rs.getLong(12)));
+                            rs.getDate(11).toLocalDate(), rs.getLong(12), rs.getBoolean(13)));
                 }
             }
         }
@@ -254,7 +255,7 @@ final class AsOf {
                 kept = true;
             }
             BigDecimal charged = settled != null ? settled
-                    : late.live(status, PersonController.gradeOn(grades, k.date()), k.date(), k.dueBy(), k.amount(), figure, floor.moneyOn(k.date()), mode);
+                    : late.live(status, k.waived(), PersonController.gradeOn(grades, k.date()), k.date(), k.dueBy(), k.amount(), figure, floor.moneyOn(k.date()), mode);
             if (charged != null) {
                 total = total.add(charged);
             }

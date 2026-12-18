@@ -27,6 +27,7 @@
     lines: string[]; // its lines, in the order they were added: "<label> <qty> x <unit>"; its amount is their total
     reviewLate?: boolean; // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
     added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
+    waived?: boolean; // its late charge was waived by a steward: it bears none, whatever its overdue state
   };
 
   /** A claim's tags, sorted; none when it has none. */
@@ -158,6 +159,7 @@
    */
   function lateCents(claim: Claim, dueBy: string, figure: number, late: Late, halfUp: boolean): number {
     if (!isOpen(claim) || figure < 0) return 0; // a correction gains no late charge
+    if (claim.waived) return 0; // a waived claim bears no late charge, whatever its overdue state
     // The 30-day boundaries are counted from the due-by plus the grace (see graceDueBy).
     const periods = Math.floor(daysBetween(dueBy, late.today) / 30);
     if (periods <= 0) return 0;
@@ -480,6 +482,33 @@
             : e instanceof HttpError && (e.status === 422 || e.status === 400)
             ? 'A claim can only be deferred to a date after today.'
             : 'The claim could not be deferred.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
+  // A steward waives an OPEN or PENDING claim's late charge; the server refuses anyone else, any
+  // other status, a claim already waived and one in a closed period.
+  async function waive(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<Claim>(`${path}/claims/${claim.id}/waive`, {});
+      if (path === base) onsaved(saved);
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? "Only a steward can waive a claim's late charge."
+            : e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 409
+            ? claim.waived
+              ? "The claim's late charge is already waived."
+              : `A ${claim.status} claim's late charge cannot be waived.`
+            : "The claim's late charge could not be waived.";
     } finally {
       changing.delete(claim.id);
     }
@@ -948,6 +977,8 @@
       <!-- Shown while the date it was deferred until is ahead, whatever became of it since (voided, say). -->
       <span data-testid="claim-deferred">{claim.deferredUntil !== null && claim.deferredUntil > today ? 'yes' : 'no'}</span>
       <span data-testid="claim-deferred-until">{claim.deferredUntil ?? ''}</span>
+      <span data-testid="claim-waived">{claim.waived ? 'yes' : 'no'}</span>
+      <button type="button" data-testid="claim-waive" onclick={() => waive(claim)}>Waive late charge</button>
       <span data-testid="claim-split-from">{claim.splitFrom ?? ''}</span>
       <span data-testid="claim-proofs">{claim.proofs ?? 0}</span>
       <button type="button" data-testid="claim-proof" onclick={() => addProof(claim)}>Add proof</button>
