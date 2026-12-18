@@ -1177,7 +1177,7 @@ public final class ClaimController {
             // Settling freezes the due at the rate the person's grade has now for the claim's date; nothing else changes it.
             // A claim bound by a statement freezes the figure it was bound to, the one it shows.
             // The late charge it has run up by today is frozen in with it.
-            // Approving freezes a PENDING claim's live figure (a statement does not bind it while pending).
+            // Approving freezes a PENDING claim's figure: its bound one when a statement binds it.
             RoundingMode mode = Rounding.of(c, sheet).mode(roundOn);
             boolean freezes = t == Transition.SETTLE || t == Transition.APPROVE;
             // Re-settling freezes the figure the claim would have today as an open claim bound by
@@ -2047,11 +2047,10 @@ public final class ClaimController {
     }
 
     /**
-     * The figure a claim's last statement bound it to; null when unbound, bound to none, or PENDING
-     * (a pending claim shows its live figure).
+     * The figure a claim's last statement bound it to; null when unbound or bound to none.
      */
     private static BigDecimal boundFigure(Claim claim) {
-        return claim.stated() && claim.statedDue() != null && !boundNa(claim) && !"PENDING".equals(claim.status())
+        return claim.stated() && claim.statedDue() != null && !boundNa(claim)
                 ? new BigDecimal(claim.statedDue()) : null;
     }
 
@@ -2060,7 +2059,7 @@ public final class ClaimController {
 
     /** Whether a statement bound the claim to n/a (its rate had ended), and it still shows that. */
     private static boolean boundNa(Claim claim) {
-        return claim.stated() && NA.equals(claim.statedDue()) && !"PENDING".equals(claim.status());
+        return claim.stated() && NA.equals(claim.statedDue());
     }
 
     /** Whether a claim of this status is open: OPEN, or PENDING a steward's approval. */

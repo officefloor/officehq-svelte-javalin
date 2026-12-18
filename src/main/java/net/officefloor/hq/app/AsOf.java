@@ -234,15 +234,14 @@ final class AsOf {
             }
             boolean deferred = "OPEN".equals(status) && k.deferredUntil() != null && k.deferredUntil().isAfter(date);
             boolean counts = ("SETTLED".equals(status)
-                    || (open && ((k.stated() && "OPEN".equals(status)) || (!held && !retiredReached)))) && !deferred;
+                    || (open && (k.stated() || (!held && !retiredReached)))) && !deferred;
             if (!counts) {
                 continue;
             }
             java.math.RoundingMode mode = rounding.mode(k.roundOn());
             BigDecimal settled = k.settled();
-            boolean pending = "PENDING".equals(status);
-            BigDecimal bound = k.stated() && !pending ? k.statedDue() : null;
-            boolean na = settled == null && k.stated() && k.statedNa() && !pending;
+            BigDecimal bound = k.stated() ? k.statedDue() : null;
+            boolean na = settled == null && k.stated() && k.statedNa();
             List<Rollup.Rate> gradeRates = rates.getOrDefault(PersonController.gradeOn(grades, k.date()), List.of());
             BigDecimal figure = settled != null ? settled
                     : bound != null ? bound

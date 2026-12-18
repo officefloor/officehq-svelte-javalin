@@ -120,10 +120,9 @@
     const mode = valueOn(late.rounding ?? [], rounding, '');
     const halfUp = mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
     let figure: number;
-    // A PENDING claim is not bound by a statement: it shows its live figure.
     // A claim bound to n/a (its rate had ended) has no figure, nor a late charge to add to.
-    if (claim.stated && claim.statedDue === 'n/a' && claim.status !== 'PENDING') return null;
-    if (claim.stated && claim.statedDue !== null && claim.status !== 'PENDING') {
+    if (claim.stated && claim.statedDue === 'n/a') return null;
+    if (claim.stated && claim.statedDue !== null) {
       figure = cents(claim.statedDue);
     } else {
       const grade = gradeOn(grades, claim.date);

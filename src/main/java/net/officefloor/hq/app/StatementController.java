@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * A person's statement. Taking one records their due-total at that moment and binds each of their
  * claims that counts (OPEN, PENDING or SETTLED) to the figure it has then: a settled claim's frozen due, a
- * claim already bound its bound figure (a PENDING claim its live one: while pending it is not bound), otherwise its amount at the rate of the grade the person had
+ * claim already bound its bound figure, otherwise its amount at the rate of the grade the person had
  * on the claim's date, in force on that date (n/a when no rate applies to it, as when the rate that would apply has ended or none was set: it is bound to n/a). From then on the claim shows and totals that figure, whatever later
  * rate or grade changes would make it, until the person's next statement rebinds it. A claim that
  * does not count (nor an open one dated within one of the person's holds, unless already bound) is left
@@ -127,10 +127,9 @@ public final class StatementController {
                         }
                         java.math.RoundingMode mode = rounding.mode(rs.getDate(9).toLocalDate());
                         BigDecimal settled = rs.getBigDecimal(4);
-                        // A PENDING claim is not bound by an earlier statement: it is bound now to its live figure.
-                        BigDecimal bound = rs.getBoolean(5) && !status.equals("PENDING") ? rs.getBigDecimal(6) : null;
+                        BigDecimal bound = rs.getBoolean(5) ? rs.getBigDecimal(6) : null;
                         // A claim already bound to n/a keeps it; one whose rate has ended is bound to n/a now.
-                        boolean na = settled == null && rs.getBoolean(5) && rs.getBoolean(12) && !status.equals("PENDING");
+                        boolean na = settled == null && rs.getBoolean(5) && rs.getBoolean(12);
                         BigDecimal figure = settled != null ? settled
                                 : bound != null ? bound
                                 : na ? null

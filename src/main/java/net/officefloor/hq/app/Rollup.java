@@ -21,7 +21,7 @@ import java.util.Objects;
  * <ul>
  * <li>A person's claimed is the sum of the amounts of their counting (OPEN, PENDING or SETTLED) claims,
  * leaving out corrections (claims that correct another);
- * a PENDING claim counts as open everywhere, but is never bound by a statement.</li>
+ * a PENDING claim counts as open everywhere, and is bound by a statement like any other.</li>
  * <li>A person's due-total is the sum of their counting claims' figures (a settled claim's frozen
  * due, otherwise the figure their last statement bound it to, otherwise its amount at the rate of
  * the grade the person had on the claim's date in force on that date; none counts as 0.00),
@@ -250,8 +250,7 @@ public final class Rollup {
             ps.setString(1, sheet);
             ps.setDate(2, java.sql.Date.valueOf(to));
             ps.setDate(3, java.sql.Date.valueOf(to));
-            ps.setDate(4, java.sql.Date.valueOf(to));
-            int i = 5;
+            int i = 4;
             for (LocalDate d : params) {
                 ps.setDate(i++, java.sql.Date.valueOf(d));
             }
@@ -280,14 +279,13 @@ public final class Rollup {
     }
 
     /**
-     * SQL true when the claim {@code claim} (its alias) counted at the end of a date (three parameters, each
+     * SQL true when the claim {@code claim} (its alias) counted at the end of a date (two parameters, each
      * that date): see {@link #dueBetweenByPerson}.
      */
     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
     private static String countedAtEnd(String claim) {
         String at = statusAtEnd(claim);
-        return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND ((" + claim + ".stated AND "
-                + at + " = 'OPEN') OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR (NOT " + PersonController.heldOn(claim)
+        return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND (" + claim + ".stated OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR (NOT " + PersonController.heldOn(claim)
                 + " AND NOT " + PersonController.retiredReached(claim) + "))))"
                 + " AND NOT " + PersonController.deferred(claim) + ")";
     }
@@ -382,11 +380,10 @@ public final class Rollup {
         if (settled != null) {
             return settled;
         }
-        // A PENDING claim is not bound by a statement: it shows its live figure.
-        if (boundNa && !"PENDING".equals(status)) {
+        if (boundNa) {
             return null; // bound to n/a (its rate had ended): no figure, nor a late charge to add to
         }
-        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.due(amount, rateFor(gradeRates, date, added), mode);
+        BigDecimal base = bound != null ? bound : ClaimController.due(amount, rateFor(gradeRates, date, added), mode);
         return late.live(status, grade, date, dueBy, amount, base, floor.moneyOn(date), mode);
     }
 

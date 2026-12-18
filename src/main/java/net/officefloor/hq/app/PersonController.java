@@ -150,7 +150,7 @@ public final class PersonController {
      */
     static String countsLive(String claim) {
         return "((" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("
-                + claim + ".stated AND " + claim + ".status = 'OPEN') OR (NOT " + heldOn(claim) + " AND NOT "
+                + claim + ".stated) OR (NOT " + heldOn(claim) + " AND NOT "
                 + retiredReached(claim) + "))))"
                 + " AND NOT " + deferred(claim) + ")";
     }

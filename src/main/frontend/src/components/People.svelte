@@ -223,7 +223,7 @@
   // binds it; nor a deferred one.
   function live(c: Claim): boolean {
     if (!counts(c) || deferred(c, viewToday())) return false;
-    if (!isOpen(c) || (c.stated && c.status === 'OPEN')) return true;
+    if (!isOpen(c) || c.stated) return true;
     return !heldOn(c) && !retiredReached(c);
   }
 
@@ -236,7 +236,7 @@
     if (status === 'SETTLED') return true;
     if (status !== 'OPEN' && status !== 'PENDING') return false;
     // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
-    return (c.stated && status === 'OPEN') || !isOpen(c) || (!heldOn(c) && !retiredReached(c));
+    return c.stated || !isOpen(c) || (!heldOn(c) && !retiredReached(c));
   }
 
   // Whether a person is active: an open (OPEN or PENDING) claim that counts in the live totals, dated
