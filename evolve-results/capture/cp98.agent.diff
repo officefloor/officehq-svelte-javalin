@@ -1,0 +1,350 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 79a0dbcc..b2e48801 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -65,6 +65,9 @@ export interface Claim {
+   /** The claim's comments, oldest first, each as "<user> on <YYYY-MM-DD>: <text>" (the sheet's
+    *  today when it was written). */
+   comments: string[];
++  /** The number of the bulk settle (batch) that settled the claim or made it PENDING; null when it
++   *  was settled one at a time, or never settled. */
++  settleBatch: number | null;
+ }
+ 
+ /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
+@@ -262,6 +265,8 @@ export function bulkOpen(sheet: string, claimIds: number[]): Promise<BulkOpened>
+ export interface BulkSettled {
+   settled: number;
+   refused: number;
++  /** The number of the sheet's last settle batch after it; 0 when there has been none. */
++  lastBatch: number;
+ }
+ 
+ /** Settle the selected claims, in list order, by the rules of settling one; the rest are left as they are. */
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index bffe01f4..6c967f39 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -6,6 +6,8 @@ export interface Sheet {
+   today: string;
+   /** Whether the sheet is archived: it stays visible and refuses every change. */
+   archived: boolean;
++  /** The number of the sheet's last settle batch (a bulk settle that settled at least one claim); 0 when none. */
++  lastSettleBatch: number;
+ }
+ 
+ /** Load a sheet by id; an id never used before starts an empty sheet. */
+diff --git a/src/main/frontend/src/components/AsOf.svelte b/src/main/frontend/src/components/AsOf.svelte
+index 18a8c854..471301e1 100644
+--- a/src/main/frontend/src/components/AsOf.svelte
++++ b/src/main/frontend/src/components/AsOf.svelte
+@@ -18,6 +18,7 @@
+         session.asOf = asOf;
+         session.today = sheet.today;
+         session.archived = sheet.archived;
++        session.lastSettleBatch = sheet.lastSettleBatch;
+       }
+     } catch {
+       error = asOf ? `Could not show the sheet as of ${asOf}.` : 'Could not clear the as-of date.';
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 138b8430..c7eec903 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -584,6 +584,7 @@
+         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
+         <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
+         <span data-testid="claim-status">{c.status}</span>
++        <span>batch <span data-testid="claim-batch">{c.settleBatch ?? ''}</span></span>
+         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
+         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
+         <span>deferred <span data-testid="claim-deferred">{deferred(c, session.today) ? 'yes' : 'no'}</span></span>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a5d74b86..04b53604 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -424,6 +424,7 @@
+     try {
+       const result = await bulkSettle(sheet, selection.ids);
+       selection.ids = [];
++      if (sheet === session.sheet) session.lastSettleBatch = result.lastBatch;
+       await load();
+       settleResult = result;
+     } catch {
+@@ -630,6 +631,7 @@
+     <button type="button" data-testid="bulk-settle" disabled={bulkRunning} onclick={settleSelected}>
+       Settle selected ({selection.ids.length})
+     </button>
++    <span>Last batch: <span data-testid="bulk-settle-batch">{session.lastSettleBatch || ''}</span></span>
+     {#if settleResult}
+       <p>Settled <span data-testid="bulk-settled">{settleResult.settled}</span>,
+         refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></p>
+diff --git a/src/main/frontend/src/components/SheetPicker.svelte b/src/main/frontend/src/components/SheetPicker.svelte
+index fc62c59d..e1159b0b 100644
+--- a/src/main/frontend/src/components/SheetPicker.svelte
++++ b/src/main/frontend/src/components/SheetPicker.svelte
+@@ -21,6 +21,7 @@
+       session.sheet = sheet.id;
+       session.today = sheet.today;
+       session.archived = sheet.archived;
++      session.lastSettleBatch = sheet.lastSettleBatch;
+     } catch {
+       error = `Could not load sheet ${wanted}.`;
+     } finally {
+diff --git a/src/main/frontend/src/components/SheetToday.svelte b/src/main/frontend/src/components/SheetToday.svelte
+index 48711e12..60dc032e 100644
+--- a/src/main/frontend/src/components/SheetToday.svelte
++++ b/src/main/frontend/src/components/SheetToday.svelte
+@@ -37,6 +37,7 @@
+       if (sheet.id === session.sheet) {
+         session.today = sheet.today;
+         session.archived = sheet.archived;
++        session.lastSettleBatch = sheet.lastSettleBatch;
+       }
+     } catch {
+       error = `Could not set today to ${wanted}.`;
+diff --git a/src/main/frontend/src/state/session.svelte.ts b/src/main/frontend/src/state/session.svelte.ts
+index 751d8a0f..805c8340 100644
+--- a/src/main/frontend/src/state/session.svelte.ts
++++ b/src/main/frontend/src/state/session.svelte.ts
+@@ -5,17 +5,19 @@
+ //   session.sheet   // '' until a sheet is loaded
+ //   session.today   // the active sheet's today (YYYY-MM-DD); use it, never the real clock
+ //   session.archived // whether the active sheet is archived: it then refuses every change
++//   session.lastSettleBatch // the number of the active sheet's last settle batch; 0 when there has been none
+ //   session.asOf    // the screen's as-of date ('' for none): the sheet is shown as it stood at the end of
+ //                   // it, with it as the sheet's today, and every change is refused; belongs to this
+ //                   // signed-in user's screen, kept across sheet loads
+ //   session.showRetired // whether retired people are listed; belongs to the screen, kept across sheet loads
+ 
+-export const session = $state({ user: '', sheet: '', today: '', archived: false, asOf: '', showRetired: false });
++export const session = $state({ user: '', sheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', showRetired: false });
+ 
+ export function signIn(name: string): void {
+   session.user = name.trim();
+   session.sheet = '';
+   session.today = '';
+   session.archived = false;
++  session.lastSettleBatch = 0;
+   session.asOf = '';
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index cca74580..ec8181b5 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -50,12 +50,14 @@ public final class ClaimController {
+      * The comments are the claim's comments, oldest first, each as {@code <user> on <date>: <text>} (see {@link #addComment}).
+      * The edited-by is the user who last edited the claim (its form or its row's amount entry); null when never
+      * edited. Like its opener, that user may not settle or approve it.
++     * The settle batch is the number of the bulk settle that settled it (or made it PENDING); null
++     * when it was settled one at a time, or never settled (see {@link #bulkSettle}).
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+             String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags, String voidReason,
+-            List<String> comments, String editedBy) {
++            List<String> comments, String editedBy, Integer settleBatch) {
+ 
+         /**
+          * The claim with the grace days given: those in force on its date for the grade its person
+@@ -64,7 +66,7 @@ public final class ClaimController {
+         Claim withGrace(int days) {
+             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
+                     statedDue, corrects, correctsDate, dueBy, log, deferredUntil, deferred, proofs, splitFrom,
+-                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments, editedBy);
++                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments, editedBy, settleBatch);
+         }
+ 
+         /** The day the claim's lateness counts from: its due-by plus its grace days. */
+@@ -666,6 +668,10 @@ public final class ClaimController {
+             throw new HttpResponseException(422, "this claim's due is above the proof threshold: add a proof before settling it");
+         }
+         String event = t.event();
++        if (settling && !approving) {
++            // Settled one at a time unless a bulk settle numbers it (see #bulk).
++            setSettleBatch(c, sheet, claimId, null);
++        }
+         if (settling && !approving && aboveClerkLimit(c, sheet, claimId, user)) {
+             // Waits for a steward's approval instead of settling.
+             setStatus(c, sheet, claimId, "PENDING");
+@@ -944,7 +950,7 @@ public final class ClaimController {
+                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
+                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
+                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
+-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments(), before.editedBy());
++                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments(), before.editedBy(), before.settleBatch());
+                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
+                         PersonController.grades(c, sheet, before.personId()),
+                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
+@@ -1213,19 +1219,27 @@ public final class ClaimController {
+         ctx.json(new BulkOpened(counts[0], counts[1]));
+     }
+ 
+-    /** How a bulk settle went: how many claims were settled (or made PENDING) and how many refused. */
+-    public record BulkSettled(int settled, int refused) {
++    /**
++     * How a bulk settle went: how many claims were settled (or made PENDING) and how many refused,
++     * and the number of the sheet's last settle batch after it (0 when there has been none).
++     */
++    public record BulkSettled(int settled, int refused, int lastBatch) {
+     }
+ 
+     /**
+      * POST /api/sheets/{id}/bulk-settle — settles each selected claim, in list order, by exactly the
+      * rules of settling one claim (see {@link #changeStatus}); a claim made PENDING counts as settled.
+      * Each that cannot be settled is refused and left as it is. Each claim is its own change, with its
+-     * own audit and rollup lines. Registered untracked, as {@link #bulkOpen}.
++     * own audit and rollup lines. One that settles at least one claim is a batch, numbered next on the
++     * sheet (1, 2, ...); each claim it settles keeps that number. Registered untracked, as {@link #bulkOpen}.
+      */
+     public static void bulkSettle(Context ctx) throws SQLException {
+         int[] counts = bulk(ctx, TRANSITIONS.get("settle"));
+-        ctx.json(new BulkSettled(counts[0], counts[1]));
++        int last;
++        try (Connection c = Database.dataSource().getConnection()) {
++            last = SheetController.lastSettleBatch(c, SheetController.sheetId(ctx));
++        }
++        ctx.json(new BulkSettled(counts[0], counts[1], last));
+     }
+ 
+     /**
+@@ -1247,15 +1261,26 @@ public final class ClaimController {
+                 }
+                 List<Long> ordered = listOrder(c, sheet, selected);
+                 refused += (int) selected.stream().distinct().filter(id -> !ordered.contains(id)).count();
++                boolean batched = t.event().equals("CLAIM_SETTLED");
++                Integer batch = null;
+                 for (long claimId : ordered) {
+                     c.setAutoCommit(false);
+                     try {
+                         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                         Changed changed = transition(c, sheet, user, claimId, t, null);
++                        Integer number = null;
++                        if (batched) {
++                            // The first claim the bulk settle settles makes it a batch, numbered next on the sheet.
++                            number = batch != null ? batch : nextSettleBatch(c, sheet);
++                            setSettleBatch(c, sheet, claimId, number);
++                        }
+                         List<String> lines = new ArrayList<>();
+                         lines.addAll(changed.lines());
+                         lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                         c.commit();
++                        if (number != null) {
++                            batch = number;
++                        }
+                         lines.forEach(Audit::record);
+                         done++;
+                     } catch (HttpResponseException e) {
+@@ -1554,6 +1579,27 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** Gives a claim the number of the bulk settle that settled it (null: settled one at a time). */
++    private static void setSettleBatch(Connection c, String sheet, long claimId, Integer batch) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?")) {
++            ps.setObject(1, batch);
++            ps.setLong(2, claimId);
++            ps.setString(3, sheet);
++            ps.executeUpdate();
++        }
++    }
++
++    /** Takes the sheet's next settle batch number; the UPDATE locks the sheet's row until the commit. */
++    private static int nextSettleBatch(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE sheet SET settle_batch = settle_batch + 1 WHERE id = ?")) {
++            ps.setString(1, sheet);
++            ps.executeUpdate();
++        }
++        return SheetController.lastSettleBatch(c, sheet);
++    }
++
+     private static void setStatus(Connection c, String sheet, long claimId, String status) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ?")) {
+             ps.setString(1, status);
+@@ -1583,7 +1629,7 @@ public final class ClaimController {
+         // Worked out as the claim is before it is settled, so its late charge counts.
+         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
+                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
+-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments(), claim.editedBy());
++                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments(), claim.editedBy(), claim.settleBatch());
+         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
+                 PersonController.grades(c, sheet, claim.personId()),
+                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
+@@ -1609,7 +1655,7 @@ public final class ClaimController {
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                         + "AND k.claim_number = claim.corrects), deferred_until, "
+-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by "
++                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch "
+                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+@@ -1678,7 +1724,8 @@ public final class ClaimController {
+                 rs.getDate(13).toLocalDate().toString(), log,
+                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16),
+                 rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
+-                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24), comments, rs.getString(25));
++                rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24), comments, rs.getString(25),
++                (Integer) rs.getObject(26));
+     }
+ 
+     /** Every claim on the sheet by person id, each person's newest first. */
+@@ -1688,7 +1735,7 @@ public final class ClaimController {
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                         + "AND k.claim_number = claim.corrects), deferred_until, "
+-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by "
++                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch "
+                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
+             ps.setString(1, sheet);
+             Map<Long, List<String>> logs = logs(c, sheet, null);
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index b735989c..99630b34 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -524,7 +524,7 @@ public final class PeriodController {
+     private static ClaimController.Claim withStatus(ClaimController.Claim c, String status) {
+         return new ClaimController.Claim(c.id(), c.personId(), c.amount(), c.date(), c.note(), status, c.number(),
+                 c.settledDue(), c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.correctsDate(), c.dueBy(),
+-                c.log(), c.deferredUntil(), c.deferred(), c.proofs(), c.splitFrom(), c.lockedBy(), c.lateEntry(), c.remindedOn(), c.grace(), c.ref(), c.tags(), c.voidReason(), c.comments(), c.editedBy());
++                c.log(), c.deferredUntil(), c.deferred(), c.proofs(), c.splitFrom(), c.lockedBy(), c.lateEntry(), c.remindedOn(), c.grace(), c.ref(), c.tags(), c.voidReason(), c.comments(), c.editedBy(), c.settleBatch());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index b5c89955..0ba189e0 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -195,6 +195,17 @@ public final class SheetController {
+     }
+ 
+     private static Map<String, Object> sheet(Connection c, String id, LocalDate today) throws SQLException {
+-        return Map.of("id", id, "today", today.toString(), "archived", archived(c, id));
++        return Map.of("id", id, "today", today.toString(), "archived", archived(c, id),
++                "lastSettleBatch", lastSettleBatch(c, id));
++    }
++
++    /** The number of the sheet's last settle batch (see ClaimController#bulkSettle); 0 when none. */
++    static int lastSettleBatch(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT settle_batch FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getInt(1) : 0;
++            }
++        }
+     }
+ }
+diff --git a/src/main/resources/db/migration/V60__settle_batch.sql b/src/main/resources/db/migration/V60__settle_batch.sql
+new file mode 100644
+index 00000000..11ef60d0
+--- /dev/null
++++ b/src/main/resources/db/migration/V60__settle_batch.sql
+@@ -0,0 +1,6 @@
++-- A bulk settle that settles (or makes PENDING) at least one claim is a batch, numbered 1, 2, ...
++-- on the sheet in the order the batches happen. The sheet keeps the number of its last batch (0 for
++-- none); each claim settled by a batch keeps that batch's number (null when settled one at a time,
++-- or never settled).
++ALTER TABLE sheet ADD COLUMN settle_batch INT DEFAULT 0 NOT NULL;
++ALTER TABLE claim ADD COLUMN settle_batch INT;
