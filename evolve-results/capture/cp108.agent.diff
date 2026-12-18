@@ -1,0 +1,171 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index c5b4fe00..d662414a 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -203,3 +203,25 @@ export function reassignClaim(sheet: string, claimId: number, personId: number):
+ export function bulkGrade(sheet: string, personIds: number[], grade: Grade, from: string): Promise<{ changed: number }> {
+   return postJson<{ changed: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-grade`, { personIds, grade, from });
+ }
++
++/** n / d rounded half to even, for whole n and positive whole d. */
++function divHalfEven(n: number, d: number): number {
++  const q = Math.floor(n / d);
++  const r = n - q * d;
++  return r * 2 > d || (r * 2 === d && q % 2 !== 0) ? q + 1 : q;
++}
++
++/** The shares of a person's patrons in hundredths, in the order they were named: 100.00 split
++ *  equally, each rounded half to even to two decimals, the remainder to the first-named patron. */
++export function patronShares(patrons: number[]): { id: number; share: number }[] {
++  if (patrons.length === 0) return [];
++  const each = divHalfEven(10000, patrons.length);
++  const shares = patrons.map((id) => ({ id, share: each }));
++  shares[0].share += 10000 - each * patrons.length;
++  return shares;
++}
++
++/** cents × share / 100 in cents, rounded half to even (the share in hundredths). */
++export function shareOf(cents: number, share: number): number {
++  return cents < 0 ? -divHalfEven(-cents * share, 10000) : divHalfEven(cents * share, 10000);
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 7eebc922..d257250d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
++  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
+@@ -116,12 +116,16 @@
+   // Every claim on the sheet, retired people's included, counted per status.
+   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
+ 
+-  /** The names of a person's patrons, sorted, comma and space separated. */
++  /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
+   function patronNames(p: Person): string {
+-    return p.patrons
+-      .map((id) => people.find((x) => x.id === id)?.name)
+-      .filter((n): n is string => n !== undefined)
+-      .sort((a, b) => a.localeCompare(b))
++    return patronShares(p.patrons)
++      .map(({ id, share }) => {
++        const name = people.find((x) => x.id === id)?.name;
++        return name === undefined ? undefined : { name, text: `${name} ${money(share)}` };
++      })
++      .filter((n): n is { name: string; text: string } => n !== undefined)
++      .sort((a, b) => a.name.localeCompare(b.name))
++      .map((n) => n.text)
+       .join(', ');
+   }
+ 
+@@ -132,16 +136,18 @@
+     return d.toISOString().slice(0, 10);
+   });
+ 
+-  /** A person's backing in cents: their patrons' frozen settled figures over their SETTLED claims
+-   *  dated within the 90 days up to and including the sheet's today; 0 with none. */
++  /** A person's backing in cents: over their patrons, the patron's frozen settled figures over
++   *  their SETTLED claims dated within the 90 days up to and including the sheet's today, times
++   *  the patron's share over 100, rounded half to even; 0 with none. */
+   function backing(p: Person): number {
+-    return p.patrons.reduce((sum, id) => {
++    return patronShares(p.patrons).reduce((sum, { id, share }) => {
+       const patron = people.find((x) => x.id === id);
+       if (!patron) return sum;
+-      return sum + patron.claims
++      const figure = patron.claims
+         .filter((c) => c.status === 'SETTLED' && c.settledDue !== null
+           && c.date >= backingFrom && c.date <= session.today)
+         .reduce((s, c) => s + cents(c.settledDue as string), 0);
++      return sum + shareOf(figure, share);
+     }, 0);
+   }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index d3309059..3d3cb25f 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -516,11 +516,11 @@ public final class PersonController {
+         }
+     }
+ 
+-    /** Each person's patrons (person ids), by person id. */
++    /** Each person's patrons (person ids) in the order they were named, by person id. */
+     static Map<Long, List<Long>> patronsByPerson(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Long>> out = new java.util.HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY patron_id")) {
++                "SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY seq, patron_id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+@@ -975,6 +975,21 @@ public final class PersonController {
+      */
+     private static void movePatrons(Connection c, String sheet, long fromId, long intoId) throws SQLException {
+         Map<Long, List<Long>> patrons = patronsByPerson(c, sheet);
++        // Anyone naming the merged person names the other instead, keeping their place in the order.
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE person_patron SET patron_id = ? WHERE sheet_id = ? AND patron_id = ? AND person_id = ?")) {
++            for (Map.Entry<Long, List<Long>> e : patrons.entrySet()) {
++                long person = e.getKey();
++                if (person != fromId && person != intoId && e.getValue().contains(fromId)
++                        && !e.getValue().contains(intoId)) {
++                    ps.setLong(1, intoId);
++                    ps.setString(2, sheet);
++                    ps.setLong(3, fromId);
++                    ps.setLong(4, person);
++                    ps.executeUpdate();
++                }
++            }
++        }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "DELETE FROM person_patron WHERE sheet_id = ? AND (person_id = ? OR patron_id = ?)")) {
+             ps.setString(1, sheet);
+@@ -982,28 +997,16 @@ public final class PersonController {
+             ps.setLong(3, fromId);
+             ps.executeUpdate();
+         }
+-        List<long[]> add = new ArrayList<>();
+-        for (long patron : patrons.getOrDefault(fromId, List.of())) {
+-            add.add(new long[] {intoId, patron});
+-        }
+-        for (Map.Entry<Long, List<Long>> e : patrons.entrySet()) {
+-            if (e.getKey() != fromId && e.getValue().contains(fromId)) {
+-                add.add(new long[] {e.getKey(), intoId});
+-            }
+-        }
+-        java.util.Set<String> seen = new java.util.HashSet<>();
++        // The merged person's patrons are named after the other's own, in their order.
++        List<Long> into = patrons.getOrDefault(intoId, List.of());
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO person_patron (sheet_id, person_id, patron_id) VALUES (?, ?, ?)")) {
+-            for (long[] pair : add) {
+-                long person = pair[0];
+-                long patron = pair[1];
+-                if (person == patron || patron == fromId
+-                        || patrons.getOrDefault(person, List.of()).contains(patron)
+-                        || !seen.add(person + ":" + patron)) {
++            for (long patron : patrons.getOrDefault(fromId, List.of())) {
++                if (patron == intoId || patron == fromId || into.contains(patron)) {
+                     continue;
+                 }
+                 ps.setString(1, sheet);
+-                ps.setLong(2, person);
++                ps.setLong(2, intoId);
+                 ps.setLong(3, patron);
+                 ps.executeUpdate();
+             }
+diff --git a/src/main/resources/db/migration/V66__patron_order.sql b/src/main/resources/db/migration/V66__patron_order.sql
+new file mode 100644
+index 00000000..d58dd224
+--- /dev/null
++++ b/src/main/resources/db/migration/V66__patron_order.sql
+@@ -0,0 +1,3 @@
++-- The order in which a person named their patrons: a patron's share depends on it.
++CREATE SEQUENCE person_patron_seq;
++ALTER TABLE person_patron ADD COLUMN seq BIGINT DEFAULT NEXT VALUE FOR person_patron_seq NOT NULL;
