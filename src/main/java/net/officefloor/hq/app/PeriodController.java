@@ -236,6 +236,77 @@ public final class PeriodController {
     }
 
     /**
+     * POST /api/sheets/{id}/periods/generate-quarters {year} — add the four calendar quarters of the
+     * year as periods named yyyy-Q1 to yyyy-Q4, each running from the first day of its first month to
+     * the last day of its third, each writing PERIOD_ADDED as the period form would. A quarter whose
+     * name is already in use, or whose days overlap a period on the sheet, is left out. A year that is
+     * not four digits is refused (400). Answers the periods made, by from-date.
+     */
+    public static void generateQuarters(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Map<?, ?> body = ctx.bodyAsClass(Map.class);
+        Object rawYear = body.get("year");
+        String yearText = rawYear == null ? "" : rawYear.toString().trim();
+        if (!yearText.matches("\\d{4}")) {
+            throw new BadRequestResponse("the year must be four digits (yyyy)");
+        }
+        int year = Integer.parseInt(yearText);
+        List<Period> made = Database.transaction(c -> {
+            Rollup.before(c, sheet); // locks the sheet
+            List<Period> added = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
+            for (int q = 1; q <= 4; q++) {
+                String name = year + "-Q" + q;
+                LocalDate first = LocalDate.of(year, 3 * q - 2, 1);
+                LocalDate last = java.time.YearMonth.of(year, 3 * q).atEndOfMonth();
+                Period p = addGenerated(c, sheet, name, first, last);
+                if (p != null) {
+                    added.add(p);
+                    lines.add(Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last));
+                }
+            }
+            Audit.recordAndCommit(c, lines);
+            return added;
+        });
+        ctx.json(made);
+    }
+
+    /**
+     * Within the caller's transaction (the sheet locked): add a period named {@code name} from
+     * {@code first} to {@code last}, unless its name is in use or its days overlap a period on the
+     * sheet. Answers the period added, or null when left out.
+     */
+    private static Period addGenerated(Connection c, String sheet, String name, LocalDate first, LocalDate last)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setDate(3, java.sql.Date.valueOf(last));
+            ps.setDate(4, java.sql.Date.valueOf(first));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return null;
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
+                java.sql.Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            ps.setDate(3, java.sql.Date.valueOf(first));
+            ps.setDate(4, java.sql.Date.valueOf(last));
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                return new Period(keys.getLong(1), name, first.toString(), last.toString(), false, null, Map.of(), Map.of(), false, null, Map.of());
+            }
+        }
+    }
+
+    /**
      * Within the caller's transaction (the sheet locked): add one period per calendar month from
      * {@code firstMonth} to {@code lastMonth}, leaving out a month whose name is in use or whose days
      * overlap a period on the sheet; records their PERIOD_ADDED lines and commits. Answers the periods made.
@@ -248,33 +319,11 @@ public final class PeriodController {
             String name = m.toString();
             LocalDate first = m.atDay(1);
             LocalDate last = m.atEndOfMonth();
-            boolean clash = false;
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT 1 FROM period WHERE sheet_id = ? AND (name_key = LOWER(?) OR (from_date <= ? AND to_date >= ?))")) {
-                ps.setString(1, sheet);
-                ps.setString(2, name);
-                ps.setDate(3, java.sql.Date.valueOf(last));
-                ps.setDate(4, java.sql.Date.valueOf(first));
-                try (ResultSet rs = ps.executeQuery()) {
-                    clash = rs.next();
-                }
-            }
-            if (clash) {
+            Period p = addGenerated(c, sheet, name, first, last);
+            if (p == null) {
                 continue;
             }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)",
-                    java.sql.Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, sheet);
-                ps.setString(2, name);
-                ps.setDate(3, java.sql.Date.valueOf(first));
-                ps.setDate(4, java.sql.Date.valueOf(last));
-                ps.executeUpdate();
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    keys.next();
-                    added.add(new Period(keys.getLong(1), name, first.toString(), last.toString(), false, null, Map.of(), Map.of(), false, null, Map.of()));
-                }
-            }
+            added.add(p);
             lines.add(Audit.change("PERIOD_ADDED", sheet, user, "period=" + name, "from=" + first, "to=" + last));
         }
         Audit.recordAndCommit(c, lines);

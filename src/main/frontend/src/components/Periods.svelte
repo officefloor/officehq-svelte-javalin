@@ -223,6 +223,34 @@
     }
   }
 
+  // The form that generates a calendar year's four quarterly periods; it shares the count and error above.
+  let quartersYear = $state('');
+
+  async function generateQuarters(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const year = quartersYear.trim();
+    if (!/^\d{4}$/.test(year)) {
+      genError = 'Type the year as yyyy.';
+      return;
+    }
+    const path = base;
+    generating = true;
+    try {
+      const made = await postJson<Period[]>(`${path}/generate-quarters`, { year });
+      if (path === base) {
+        for (const p of made) onadded(p);
+        generated = made.length;
+      }
+    } catch {
+      if (path === base) genError = 'The quarters could not be generated.';
+    } finally {
+      generating = false;
+    }
+  }
+
   // The opening balances paste box (lines of name,period,amount), and how many lines its last press added.
   let openingText = $state('');
   let openingError = $state('');
@@ -343,6 +371,13 @@
       <input data-testid="period-generate-fy-year" placeholder="yyyy" bind:value={fyYear} oninput={genChanged} />
     </label>
     <button type="submit" data-testid="period-generate-fy" disabled={generating}>Generate fiscal year</button>
+  </form>
+  <form data-testid="period-generate-quarters-form" onsubmit={generateQuarters}>
+    <label>
+      Quarters of year
+      <input data-testid="period-generate-quarters-year" placeholder="yyyy" bind:value={quartersYear} oninput={genChanged} />
+    </label>
+    <button type="submit" data-testid="period-generate-quarters" disabled={generating}>Generate quarters</button>
   </form>
   <span data-testid="period-generated">{generated ?? ''}</span>
   {#if genError}<p data-testid="period-generate-error">{genError}</p>{/if}
