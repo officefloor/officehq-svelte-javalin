@@ -107,6 +107,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
             config.routes.post("/api/sheets/{id}/bulk-redate", ClaimController::bulkRedate);
+            config.routes.post("/api/sheets/{id}/bulk-void", ClaimController::bulkVoid);
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);

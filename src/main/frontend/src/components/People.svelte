@@ -187,6 +187,11 @@
   let redateResult = $state<{ redated: number; refused: number } | null>(null);
   let redateError = $state('');
   let bulkRedating = $state(false);
+  // The reason to void the ticked claims with (blank: none); the last bulk void's result, cleared while the next one runs.
+  let bulkVoidReason = $state('');
+  let voidResult = $state<{ voided: number; refused: number } | null>(null);
+  let voidError = $state('');
+  let bulkVoiding = $state(false);
   // The people ticked for a bulk grade, by person id; the grade and from-date (blank: the sheet's
   // today) to give them; the last bulk grade's count, cleared while the next one runs.
   let selectedPeople = $state<Record<number, boolean>>({});
@@ -785,6 +790,30 @@
       if (sheetPath === base) redateError = 'The claims could not be re-dated.';
     } finally {
       bulkRedating = false;
+    }
+  }
+
+  // Voids every ticked claim; the server voids them in list order, each by the rules of voiding one
+  // claim (with the chosen reason), and refuses those it cannot void.
+  async function bulkVoid(): Promise<void> {
+    if (bulkVoiding) return;
+    voidResult = null;
+    voidError = '';
+    const ids = Object.entries(selectedClaims).filter(([, on]) => on).map(([id]) => Number(id));
+    const path = `/api/sheets/${encodeURIComponent(sheetId)}/bulk-void`;
+    const sheetPath = base;
+    bulkVoiding = true;
+    try {
+      const reason = voidReasons.includes(bulkVoidReason) ? bulkVoidReason : '';
+      const result = await postJson<{ voided: number; refused: number; claims: Claim[] }>(path, { ids, reason });
+      if (sheetPath !== base) return;
+      for (const c of result.claims) claimSaved(c);
+      selectedClaims = {};
+      voidResult = { voided: result.voided, refused: result.refused };
+    } catch {
+      if (sheetPath === base) voidError = 'The claims could not be voided.';
+    } finally {
+      bulkVoiding = false;
     }
   }
 
@@ -1686,6 +1715,19 @@
         refused <strong data-testid="bulk-redate-refused">{redateResult.refused}</strong></span>
     {/if}
     {#if redateError}<p data-testid="bulk-redate-error">{redateError}</p>{/if}
+    {#if voidReasons.length > 0}
+      <select data-testid="bulk-void-reason" aria-label="Reason for voiding the selected claims" bind:value={bulkVoidReason}
+        onchange={() => (voidError = '')}>
+        <option value="">Reason…</option>
+        {#each voidReasons as r (r)}<option value={r}>{r}</option>{/each}
+      </select>
+    {/if}
+    <button type="button" data-testid="bulk-void" onclick={bulkVoid} disabled={bulkVoiding}>Void selected claims</button>
+    {#if voidResult}
+      <span>Voided <strong data-testid="bulk-voided">{voidResult.voided}</strong>,
+        refused <strong data-testid="bulk-void-refused">{voidResult.refused}</strong></span>
+    {/if}
+    {#if voidError}<p data-testid="bulk-void-error">{voidError}</p>{/if}
   </div>
 
   <div data-testid="plan-generate-box">

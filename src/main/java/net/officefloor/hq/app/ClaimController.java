@@ -872,6 +872,25 @@ public final class ClaimController {
         ctx.json(new BulkResult(o.changed().size(), o.refused(), o.changed()));
     }
 
+    record BulkVoidResult(int voided, int refused, List<Claim> claims) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-void {ids, reason} — void the chosen claims together, in list order
+     * (people in list order, newest claim first within a person), each by exactly the rules of
+     * voiding one claim (with the reason, when given), in its own change with its own CLAIM_VOIDED
+     * and rollup lines. Each that cannot be voided is left as it is. Answers how many were voided
+     * and refused, and the claims as they now are.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Object raw = ctx.bodyAsClass(Map.class).get("reason");
+        String reason = raw == null ? "" : raw.toString().strip();
+        BulkOutcome o = bulkEach(ctx, claimId -> changeStatus(sheet, user, claimId, Transition.VOID, reason));
+        ctx.json(new BulkVoidResult(o.changed().size(), o.refused(), o.changed()));
+    }
+
     record BulkSettleResult(int settled, int refused, List<Claim> claims, int lastBatch) {
     }
 
