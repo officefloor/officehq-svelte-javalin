@@ -10,11 +10,11 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, permissions: {}, graceDays: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold';
-  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '' };
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
+  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '' };
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
 
@@ -38,6 +38,8 @@
   let capTyped = $state(false);
   let proofThresholdValue = $state('');
   let proofThresholdTyped = $state(false);
+  let noteThresholdValue = $state('');
+  let noteThresholdTyped = $state(false);
   const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
   let permValue = $state<Record<PermAction, string>>({ ...NO_PERMS });
   let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
@@ -78,6 +80,8 @@
     capTyped = false;
     proofThresholdValue = s.proofThreshold ?? '';
     proofThresholdTyped = false;
+    noteThresholdValue = s.noteThreshold ?? '';
+    noteThresholdTyped = false;
     for (const a of PERM_ACTIONS) {
       permValue[a] = s.permissions[a] ?? '';
       permTyped[a] = false;
@@ -138,6 +142,10 @@
       change.proofThreshold = proofThresholdValue.trim();
       change.proofThresholdFrom = fromOf('proof-threshold');
     }
+    if (noteThresholdTyped) {
+      change.noteThreshold = noteThresholdValue.trim();
+      change.noteThresholdFrom = fromOf('note-threshold');
+    }
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
     if (typedPerms.length > 0) {
@@ -150,7 +158,7 @@
         return;
       }
     }
-    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom,
+    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom, change.noteThresholdFrom,
       ...Object.values(change.gradeTermsFrom ?? {})];
     if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
       settingsError = "Type each from-date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
@@ -162,6 +170,10 @@
     }
     if (change.proofThreshold && !LIMIT.test(change.proofThreshold)) {
       settingsError = 'Type the proof threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    if (change.noteThreshold && !LIMIT.test(change.noteThreshold)) {
+      settingsError = 'Type the note threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
       return;
     }
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
@@ -313,6 +325,15 @@
     <label>
       Proof threshold from (blank: the sheet's today)
       <input data-testid="setting-proof-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['proof-threshold']} oninput={() => (proofThresholdTyped = true)} />
+    </label>
+    <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</span></p>
+    <label>
+      Note threshold: a claim whose due is above the one in force on its date cannot be opened with an empty note (blank: none)
+      <input data-testid="setting-note-threshold" inputmode="decimal" bind:value={noteThresholdValue} onfocus={() => (noteThresholdTyped = true)} oninput={() => (noteThresholdTyped = true)} />
+    </label>
+    <label>
+      Note threshold from (blank: the sheet's today)
+      <input data-testid="setting-note-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['note-threshold']} oninput={() => (noteThresholdTyped = true)} />
     </label>
     <p>Grace days in force (blank: off): <span data-testid="setting-grace-days-current">{settings.graceDays ?? ''}</span></p>
     <label>

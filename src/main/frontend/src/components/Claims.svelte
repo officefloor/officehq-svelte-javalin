@@ -104,6 +104,8 @@
         id: c.id,
         message: e instanceof HttpError && e.status === 423
           ? `This claim is dated in a closed period, so it cannot be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 422 && action === 'open'
+          ? `This claim's due is above the note threshold, so it needs a note before it can be opened.`
           : e instanceof HttpError && e.status === 422
           ? `This claim's due is above the proof threshold, so it needs a proof before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(c, session.today)

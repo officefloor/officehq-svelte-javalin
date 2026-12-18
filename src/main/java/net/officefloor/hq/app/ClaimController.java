@@ -583,6 +583,9 @@ public final class ClaimController {
                 throw new ConflictResponse("this claim's status does not allow that change");
             }
         }
+        if (opening && needsNote(c, sheet, claimId)) {
+            throw new HttpResponseException(422, "this claim's due is above the note threshold: add a note before opening it");
+        }
         if (settling && needsProof(c, sheet, claimId, approving ? "PENDING" : "OPEN")) {
             throw new HttpResponseException(422, "this claim's due is above the proof threshold: add a proof before settling it");
         }
@@ -1215,6 +1218,24 @@ public final class ClaimController {
             return false;
         }
         BigDecimal due = dueNow(c, sheet, claimId, asStatus);
+        return due != null && due.compareTo(threshold) > 0;
+    }
+
+    /**
+     * Whether opening the claim is refused for want of a note: its note is empty and its due, as it
+     * would be fixed now, is above the sheet's note threshold in force on its date. With no
+     * threshold, or a claim whose due is n/a, a note is not needed.
+     */
+    private static boolean needsNote(Connection c, String sheet, long claimId) throws SQLException {
+        Claim claim = requireClaim(c, sheet, claimId);
+        if (claim.note() != null && !claim.note().trim().isEmpty()) {
+            return false;
+        }
+        BigDecimal threshold = SettingsController.noteThreshold(c, sheet, LocalDate.parse(claim.date()));
+        if (threshold == null) {
+            return false;
+        }
+        BigDecimal due = dueNow(c, sheet, claimId, "OPEN");
         return due != null && due.compareTo(threshold) > 0;
     }
 

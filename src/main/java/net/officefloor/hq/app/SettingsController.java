@@ -32,7 +32,9 @@ import java.util.regex.Pattern;
  * terms per grade (a grade's own terms, in days; a grade without its own uses the sheet's terms, and
  * saving them blank removes them) and the cap (the most a person's due-total can be, two decimals;
  * none when blank) and the proof threshold (a claim whose due is above the one in force on its date
- * cannot be settled or approved while it has no proofs, two decimals; none when blank) and the
+ * cannot be settled or approved while it has no proofs, two decimals; none when blank) and the note
+ * threshold (a claim whose due is above the one in force on its date cannot be opened while its note
+ * is empty, two decimals; none when blank) and the
  * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
  * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated)
  * and the grace days (a whole number of days; when the sheet's today is changed, every open period
@@ -80,7 +82,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
-            Map<String, String> permissions, Integer graceDays) {
+            Map<String, String> permissions, Integer graceDays, String noteThreshold) {
     }
 
     /** The request body of a role set. */
@@ -98,7 +100,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, String clerkLimitFrom,
             String floorFrom, String termsFrom, String latePctFrom, Map<String, String> gradeTermsFrom,
             String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions,
-            String graceDays) {
+            String graceDays, String noteThreshold, String noteThresholdFrom) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -152,7 +154,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -194,6 +196,11 @@ public final class SettingsController {
             BigDecimal threshold = amount(body.proofThreshold(), null, "proof threshold");
             datedAfter.add(new String[] {"proof-threshold", threshold == null ? "" : threshold.toPlainString(),
                     body.proofThresholdFrom()});
+        }
+        if (body.noteThreshold() != null) {
+            BigDecimal threshold = amount(body.noteThreshold(), null, "note threshold");
+            datedAfter.add(new String[] {"note-threshold", threshold == null ? "" : threshold.toPlainString(),
+                    body.noteThresholdFrom()});
         }
         // The permissions to save, by action in the matrix's order: the roles as stored ('' for the standing rule).
         Map<String, String> perms = new java.util.LinkedHashMap<>();
@@ -598,6 +605,15 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
+    /**
+     * The sheet's note threshold in force on a date: a claim of that date whose due is above it
+     * cannot be opened with an empty note; null when there is none.
+     */
+    static BigDecimal noteThreshold(Connection c, String sheet, LocalDate date) throws SQLException {
+        String v = valueOn(c, sheet, "note-threshold", date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
     /** A due-total in cents held to the cap (none when null). */
     static long capped(long dueCents, BigDecimal cap) {
         return cap == null ? dueCents : Math.min(dueCents, cap.movePointRight(2).longValueExact());
@@ -615,6 +631,7 @@ public final class SettingsController {
         BigDecimal limit = clerkLimit(c, sheet);
         BigDecimal cap = cap(c, sheet);
         BigDecimal proofThreshold = proofThreshold(c, sheet, today);
+        BigDecimal noteThreshold = noteThreshold(c, sheet, today);
         LocalDate policyDate = policyDate(c, sheet);
         LocalDate numberingFrom = periodNumberingFrom(c, sheet);
         List<Role> roles = new ArrayList<>();
@@ -634,6 +651,6 @@ public final class SettingsController {
                 numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet, today),
                 cap == null ? null : cap.toPlainString(), floor.list(), latePct.list(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet),
-                graceDays(c, sheet));
+                graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString());
     }
 }
