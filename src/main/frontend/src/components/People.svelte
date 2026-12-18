@@ -1534,6 +1534,41 @@
     }
   }
 
+  // Undo the last merge into the person (only by the steward who made it, on the same sheet-today):
+  // the merged person is back at the end of the list, and the people, claims, patrons and aliases are re-read.
+  async function undoMerge(person: Person): Promise<void> {
+    if (merging.has(person.id)) return;
+    delete personErrors[person.id];
+    delete patronErrors[person.id];
+    merging.add(person.id);
+    const path = base;
+    const sheetPath = `/api/sheets/${encodeURIComponent(sheetId)}`;
+    try {
+      await postJson(`${path}/${person.id}/merge-undo`, {});
+      if (path !== base) return;
+      const [list, claimList, patronRows, aliasRows] = await Promise.all([
+        getJson<Person[]>(path),
+        getJson<Claim[]>(`${sheetPath}/claims`),
+        getJson<Patron[]>(`${sheetPath}/patrons`),
+        getJson<Alias[]>(`${sheetPath}/aliases`),
+      ]);
+      if (path !== base) return;
+      people = list;
+      claims = claimList;
+      patronLinks = patronRows;
+      aliasList = aliasRows;
+      plans = await getJson<Plan[]>(`${sheetPath}/plans`).catch(() => plans);
+    } catch (e) {
+      if (path !== base) return;
+      if (e instanceof HttpError && e.status === 403) personErrors[person.id] = 'Only the steward who made the merge may undo it.';
+      else if (e instanceof HttpError && e.status === 409) personErrors[person.id] = 'This merge can no longer be undone.';
+      else if (e instanceof HttpError && e.status === 422) personErrors[person.id] = 'There is no merge into this person to undo.';
+      else personErrors[person.id] = 'The merge could not be undone.';
+    } finally {
+      merging.delete(person.id);
+    }
+  }
+
   // Transfer the person to the sheet whose id is typed on their row (a steward only; not a retired
   // person, nor to this sheet). Their row goes, and the people, claims, patrons and aliases are re-read.
   async function transfer(person: Person): Promise<void> {
@@ -2253,6 +2288,7 @@
               {/each}
             </select>
             <button type="button" data-testid="person-merge" onclick={() => merge(person)}>Merge</button>
+            <button type="button" data-testid="person-merge-undo" onclick={() => undoMerge(person)}>Undo merge</button>
             <input
               data-testid="person-transfer-to"
               aria-label="Transfer to sheet"

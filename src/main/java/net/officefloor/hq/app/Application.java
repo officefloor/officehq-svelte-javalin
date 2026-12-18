@@ -60,6 +60,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/approver", PersonController::approver);
             config.routes.post("/api/sheets/{id}/people/{personId}/move", PersonController::move);
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", MergeController::merge);
+            config.routes.post("/api/sheets/{id}/people/{personId}/merge-undo", MergeController::undo);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer", TransferController::transfer);
             config.routes.post("/api/sheets/{id}/people/{personId}/transfer-undo", TransferController::undo);
             config.routes.post("/api/sheets/{id}/people/{personId}/watch", WatchController::toggle);
