@@ -73,18 +73,7 @@ public final class OpeningController {
             }
             List<String> audit = new ArrayList<>();
             for (Line l : lines) {
-                try (PreparedStatement ps = c.prepareStatement(
-                        "MERGE INTO period_person_opening t USING (VALUES (CAST(? AS BIGINT), CAST(? AS BIGINT))) s (period_id, person_id) "
-                                + "ON t.period_id = s.period_id AND t.person_id = s.person_id "
-                                + "WHEN MATCHED THEN UPDATE SET amount = t.amount + ? "
-                                + "WHEN NOT MATCHED THEN INSERT (sheet_id, period_id, person_id, amount) VALUES (?, s.period_id, s.person_id, ?)")) {
-                    ps.setLong(1, l.periodId());
-                    ps.setLong(2, l.person().id());
-                    ps.setBigDecimal(3, l.amount());
-                    ps.setString(4, sheet);
-                    ps.setBigDecimal(5, l.amount());
-                    ps.executeUpdate();
-                }
+                add(c, sheet, l.periodId(), l.person().id(), l.amount());
                 audit.add(Audit.change("OPENING_SET", sheet, user, "name=" + l.person().name(), "period=" + l.period(),
                         "amount=" + ClaimController.money(l.amount())));
             }
@@ -92,6 +81,22 @@ public final class OpeningController {
             return lines.size();
         });
         ctx.status(201).json(new Result(count));
+    }
+
+    /** Within the caller's transaction: add {@code amount} to the person's opening figure for the period. */
+    static void add(Connection c, String sheet, long periodId, long personId, BigDecimal amount) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO period_person_opening t USING (VALUES (CAST(? AS BIGINT), CAST(? AS BIGINT))) s (period_id, person_id) "
+                        + "ON t.period_id = s.period_id AND t.person_id = s.person_id "
+                        + "WHEN MATCHED THEN UPDATE SET amount = t.amount + ? "
+                        + "WHEN NOT MATCHED THEN INSERT (sheet_id, period_id, person_id, amount) VALUES (?, s.period_id, s.person_id, ?)")) {
+            ps.setLong(1, periodId);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, amount);
+            ps.setString(4, sheet);
+            ps.setBigDecimal(5, amount);
+            ps.executeUpdate();
+        }
     }
 
     /** Each person's opening figure for the period, by person id (people with none are absent). */

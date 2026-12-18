@@ -283,6 +283,43 @@
     }
   }
 
+  // The form that rolls a fiscal year over (a steward only): the next year's periods are made and each
+  // person's open figure at the old year's end is carried into the new year's first period.
+  let rolloverYear = $state('');
+  let rolloverError = $state('');
+  let rolloverMade = $state<number | null>(null);
+  let rollingOver = $state(false);
+
+  async function rollover(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (rollingOver) return;
+    rolloverError = '';
+    rolloverMade = null;
+    const year = rolloverYear.trim();
+    if (!/^\d{4}$/.test(year)) {
+      rolloverError = 'Type the fiscal year as yyyy.';
+      return;
+    }
+    const path = base;
+    rollingOver = true;
+    try {
+      const result = await postJson<{ made: number }>(`${path}/rollover`, { year });
+      if (path !== base) return;
+      onopenings(await getJson<Period[]>(path));
+      if (path === base) rolloverMade = result.made;
+    } catch (e) {
+      if (path === base)
+        rolloverError =
+          e instanceof HttpError && e.status === 403
+            ? 'Only a steward may roll the year over.'
+            : e instanceof HttpError && e.status === 404
+              ? 'That fiscal year has no periods.'
+              : 'The year could not be rolled over.';
+    } finally {
+      rollingOver = false;
+    }
+  }
+
   // The form that generates one period per calendar month, and how many its last press made.
   let genFrom = $state('');
   let genTo = $state('');
@@ -381,6 +418,16 @@
   </form>
   <span data-testid="period-generated">{generated ?? ''}</span>
   {#if genError}<p data-testid="period-generate-error">{genError}</p>{/if}
+
+  <form data-testid="rollover-form" onsubmit={rollover}>
+    <label>
+      Roll over fiscal year
+      <input data-testid="rollover-year" placeholder="yyyy" bind:value={rolloverYear} oninput={() => (rolloverError = '')} />
+    </label>
+    <button type="submit" data-testid="rollover" disabled={rollingOver}>Roll year over</button>
+  </form>
+  <span data-testid="rollover-made">{rolloverMade ?? ''}</span>
+  {#if rolloverError}<p data-testid="rollover-error">{rolloverError}</p>{/if}
 
   <form data-testid="opening-import-form" onsubmit={importOpenings}>
     <label>

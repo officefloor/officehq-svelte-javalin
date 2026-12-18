@@ -228,6 +228,18 @@ public final class Rollup {
     }
 
     /**
+     * Each person's open figure at the end of {@code end}, by person id (every person on the sheet, 0.00
+     * for none): the figures of their claims that counted at the end of {@code end}, belong to a period
+     * starting from {@code from} to {@code to} (inclusive) and were OPEN or PENDING at the end of {@code end}.
+     */
+    static Map<Long, BigDecimal> openAtEndByPerson(Connection c, String sheet, LocalDate from, LocalDate to,
+            LocalDate end) throws SQLException {
+        return figuresByPerson(c, sheet, end, " AND " + statusAtEnd("c") + " IN ('OPEN', 'PENDING')"
+                + " AND EXISTS (SELECT 1 FROM period q WHERE q.sheet_id = c.sheet_id AND q.from_date <= c.due_by"
+                + " AND q.to_date >= c.due_by AND q.from_date >= ? AND q.from_date <= ?)", end, from, to);
+    }
+
+    /**
      * Each person's figures (every person on the sheet, 0.00 for none) of their claims that counted at the
      * end of {@code to} and match {@code extra} (an SQL condition on claim {@code c}, bound to {@code params}).
      */
