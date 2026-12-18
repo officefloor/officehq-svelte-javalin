@@ -2,7 +2,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, bulkOpen, cents, claimedCents, money, statusCounts, type BulkOpened, type Claim } from '../api/claims';
+  import { AMOUNT, bulkOpen, bulkSettle, cents, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -273,6 +273,27 @@
     }
   }
 
+  /** How the last bulk settle went; cleared while the next one runs. */
+  let settleResult = $state<BulkSettled | null>(null);
+  let settleError = $state('');
+
+  async function settleSelected(): Promise<void> {
+    if (bulkRunning) return;
+    settleResult = null;
+    settleError = '';
+    bulkRunning = true;
+    try {
+      const result = await bulkSettle(sheet, selection.ids);
+      selection.ids = [];
+      await load();
+      settleResult = result;
+    } catch {
+      settleError = 'Could not settle the selected claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
   async function load(): Promise<void> {
     try {
       let settings: Settings;
@@ -376,6 +397,14 @@
         refused <span data-testid="bulk-refused">{bulkResult.refused}</span></p>
     {/if}
     {#if bulkError}<p data-testid="bulk-error" role="alert">{bulkError}</p>{/if}
+    <button type="button" data-testid="bulk-settle" disabled={bulkRunning} onclick={settleSelected}>
+      Settle selected ({selection.ids.length})
+    </button>
+    {#if settleResult}
+      <p>Settled <span data-testid="bulk-settled">{settleResult.settled}</span>,
+        refused <span data-testid="bulk-settle-refused">{settleResult.refused}</span></p>
+    {/if}
+    {#if settleError}<p data-testid="bulk-settle-error" role="alert">{settleError}</p>{/if}
   </div>
 
   <form data-testid="person-form" onsubmit={submit} oninput={() => (error = '')}>

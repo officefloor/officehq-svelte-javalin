@@ -138,3 +138,14 @@ export interface BulkOpened {
 export function bulkOpen(sheet: string, claimIds: number[]): Promise<BulkOpened> {
   return postJson<BulkOpened>(`${sheetBase(sheet)}/bulk-open`, { claimIds });
 }
+
+/** How a bulk settle went: how many of the selected claims were settled (or made PENDING) and how many refused. */
+export interface BulkSettled {
+  settled: number;
+  refused: number;
+}
+
+/** Settle the selected claims, in list order, by the rules of settling one; the rest are left as they are. */
+export function bulkSettle(sheet: string, claimIds: number[]): Promise<BulkSettled> {
+  return postJson<BulkSettled>(`${sheetBase(sheet)}/bulk-settle`, { claimIds });
+}

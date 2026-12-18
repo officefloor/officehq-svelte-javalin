@@ -472,13 +472,36 @@ public final class ClaimController {
      * claim by claim.
      */
     public static void bulkOpen(Context ctx) throws SQLException {
+        int[] counts = bulk(ctx, TRANSITIONS.get("open"));
+        ctx.json(new BulkOpened(counts[0], counts[1]));
+    }
+
+    /** How a bulk settle went: how many claims were settled (or made PENDING) and how many refused. */
+    public record BulkSettled(int settled, int refused) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-settle — settles each selected claim, in list order, by exactly the
+     * rules of settling one claim (see {@link #changeStatus}); a claim made PENDING counts as settled.
+     * Each that cannot be settled is refused and left as it is. Each claim is its own change, with its
+     * own audit and rollup lines. Registered untracked, as {@link #bulkOpen}.
+     */
+    public static void bulkSettle(Context ctx) throws SQLException {
+        int[] counts = bulk(ctx, TRANSITIONS.get("settle"));
+        ctx.json(new BulkSettled(counts[0], counts[1]));
+    }
+
+    /**
+     * Takes a status change on each selected claim in list order, each its own change under the
+     * sheet's rollup lock; answers how many went through and how many were refused.
+     */
+    private static int[] bulk(Context ctx, Transition t) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         BulkBody body = ctx.bodyAsClass(BulkBody.class);
         List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
-        Transition t = TRANSITIONS.get("open");
         synchronized (Rollup.lock(sheet)) {
-            int opened = 0;
+            int done = 0;
             int refused = 0;
             try (Connection c = Database.dataSource().getConnection()) {
                 List<Long> ordered = new ArrayList<>();
@@ -501,7 +524,7 @@ public final class ClaimController {
                         lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
                         c.commit();
                         lines.forEach(Audit::record);
-                        opened++;
+                        done++;
                     } catch (HttpResponseException e) {
                         c.rollback();
                         refused++;
@@ -513,7 +536,7 @@ public final class ClaimController {
                     }
                 }
             }
-            ctx.json(new BulkOpened(opened, refused));
+            return new int[] {done, refused};
         }
     }
 
