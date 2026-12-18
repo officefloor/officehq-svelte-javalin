@@ -97,6 +97,21 @@
     }));
   });
 
+  // Per calendar month (YYYY-MM) any claim on the sheet is dated in, sorted: the due figures of the
+  // claims that count dated in it, everyone's added up.
+  let monthDue = $derived.by(() => {
+    const all = new Set<string>();
+    for (const p of people) for (const c of p.claims) all.add(c.date.slice(0, 7));
+    return [...all].sort().map((month) => ({
+      month,
+      due: people.reduce((sum, p) => {
+        const s = settledOpenCents(liveClaims(p, session.today).filter((c) => c.date.slice(0, 7) === month),
+          rates, p.grades, floor.dated, lateTerms);
+        return sum + s.settled + s.open;
+      }, 0),
+    }));
+  });
+
   // Every claim on the sheet, retired people's included, counted per status.
   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
 
@@ -589,7 +604,7 @@
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
-<Summary {people} {periods} {statuses} {tagDue} {gradeToday} {personDue}
+<Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 

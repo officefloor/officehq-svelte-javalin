@@ -4,7 +4,7 @@
   import type { Period } from '../api/periods';
   import { voidReasons } from '../state/voidReasons.svelte';
 
-  let { people, periods, statuses, tagDue, gradeToday, personDue, personActive, periodDue }: {
+  let { people, periods, statuses, tagDue, monthDue, gradeToday, personDue, personActive, periodDue }: {
     /** Everyone on the sheet, retired or not, with their claims. */
     people: Person[];
     periods: Period[];
@@ -12,6 +12,8 @@
     statuses: { status: ClaimStatus; count: number }[];
     /** Per tag ever used on the sheet, sorted: the due-total in cents of the counting claims carrying it. */
     tagDue: { tag: string; due: number }[];
+    /** Per calendar month (YYYY-MM) any claim on the sheet is dated in, sorted: the due-total in cents of the counting claims dated in it. */
+    monthDue: { month: string; due: number }[];
     /** The grade a person's row shows. */
     gradeToday: (p: Person) => Grade;
     /** A person's due-total in cents as their row shows it; null for n/a. */
@@ -72,6 +74,19 @@
           <tr>
             <td>{t.tag}</td>
             <td data-testid="tag-{t.tag}-due-total">{money(t.due)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
+  {#if monthDue.length > 0}
+    <table>
+      <thead><tr><th>Month</th><th>Due</th></tr></thead>
+      <tbody>
+        {#each monthDue as m (m.month)}
+          <tr>
+            <td>{m.month}</td>
+            <td data-testid="month-{m.month}-due-total">{money(m.due)}</td>
           </tr>
         {/each}
       </tbody>
