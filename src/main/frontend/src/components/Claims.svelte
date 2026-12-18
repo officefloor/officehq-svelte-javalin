@@ -73,6 +73,7 @@
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
+    actionError = null;
     const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
     if (!AMOUNT.test(input.amount)) {
       error = 'Type an amount of 0.00 or more, with up to two decimals.';
@@ -93,6 +94,11 @@
       }
       reset();
     } catch (e) {
+      if (editingId !== null && e instanceof HttpError && e.status === 409) {
+        // Only a draft can be edited: the refusal is shown on the claim, and the editor stays open.
+        actionError = { id: editingId, message: 'Only a draft claim can be edited. Void it and add a new one.' };
+        return;
+      }
       error = e instanceof HttpError && e.status === 423
         ? 'A claim dated in a closed period cannot be added or changed.'
         : editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
@@ -102,7 +108,7 @@
   }
 </script>
 
-<form data-testid="claim-form" onsubmit={submit} oninput={() => (error = '')}>
+<form data-testid="claim-form" onsubmit={submit} oninput={() => { error = ''; if (editingId !== null && actionError?.id === editingId) actionError = null; }}>
   <label>
     Amount
     <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} />

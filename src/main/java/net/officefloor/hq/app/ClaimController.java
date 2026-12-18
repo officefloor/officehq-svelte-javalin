@@ -165,7 +165,10 @@ public final class ClaimController {
         }
     }
 
-    /** POST /api/sheets/{id}/claims/{claimId} — edit a claim's amount, date and note. */
+    /**
+     * POST /api/sheets/{id}/claims/{claimId} — edit a DRAFT claim's amount, date and note. A claim in
+     * any other status is refused (409) and nothing is written.
+     */
     public static void update(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
@@ -177,18 +180,22 @@ public final class ClaimController {
             LocalDate date = date(body, SheetController.today(c, sheet));
             Claim before = requireClaim(c, sheet, claimId);
             String personName = requirePerson(c, sheet, before.personId());
+            // Only a DRAFT may be edited; to change an open claim, void it and add a new one.
+            if (!before.status().equals("DRAFT")) {
+                throw new ConflictResponse("only a draft claim can be edited");
+            }
             // Neither the date it has nor the date it is moved to may be inside a closed period.
             PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.date()));
             PeriodController.requireOpenOn(c, sheet, date);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, amount);
                 ps.setDate(2, Date.valueOf(date));
                 ps.setString(3, note);
                 ps.setLong(4, claimId);
                 ps.setString(5, sheet);
                 if (ps.executeUpdate() == 0) {
-                    throw new NotFoundResponse("no such claim");
+                    throw new ConflictResponse("only a draft claim can be edited");
                 }
             }
             audit("CLAIM_EDITED", sheet, user, personName, amount, date, before.number());
@@ -258,9 +265,8 @@ public final class ClaimController {
                 if (t.to().equals("OPEN")) {
                     number = nextNumber(c, sheet);
                     setNumber(c, sheet, claimId, number);
-                } else if (t.to().equals("VOID") && number != null) {
-                    setNumber(c, sheet, claimId, null);
                 }
+                // A voided claim keeps its number; numbers are never reused.
                 String dueField = "";
                 if (t.to().equals("SETTLED")) {
                     BigDecimal due = fixDue(c, sheet, claimId);
