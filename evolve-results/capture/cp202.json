@@ -1,0 +1,64 @@
+{
+  "checkpoint": 202,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Two snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTwo snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "49ce120af30e5406b49a889a763b9661b70f1ca8",
+  "reset_sha": "",
+  "preagent_sha": "03bda4b077047bc04108abb447a4d4ac47918835",
+  "prev_sha": "03bda4b077047bc04108abb447a4d4ac47918835",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5615675999999998,
+    "input_tokens": 6,
+    "output_tokens": 656,
+    "cache_read_tokens": 91725,
+    "cache_creation_tokens": 701,
+    "num_turns": 2,
+    "duration_ms": 10074,
+    "duration_api_ms": 91267,
+    "model": "claude-opus-5-5",
+    "session_id": "4d22a6cd-18f8-48e9-8da5-f8c2425a727d",
+    "stop_reason": "success",
+    "result_text": "Snapshot comparison is in place, and all 4 tests in `bin/e2e` pass.\n\n**What I changed:** only `src/main/frontend/src/components/People.svelte`. The app already saves a snapshot of each person's due-total whenever the sheet's today changes, and sends those snapshots with each person, so the server, database and audit file needed no changes.\n\n**How it works:**\n- A from-date, a to-date and a \"Compare snapshots\" button sit at the top of the People section.\n- Pressing the button re-reads the people list from the store first. I added this after the first run failed: once Ada was held, only Ada's snapshots were updated on screen, so Ben's line came out as just \"Ben\".\n- It shows one line per person, in list order: name, then-figure, now-figure.\n  - \"Then\" is the snapshot saved when today moved off the from-date. It's empty if there isn't one.\n  - \"Now\" is the same for the to-date. If the to-date is blank, it's the person's due-total as the screen shows it now.\n- Each line is trimmed, so an empty figure at the end leaves no trailing space.\n\n**Choices the request didn't settle:**\n- If today was moved off the same date more than once, the latest snapshot for that date is used.\n- If only the \"then\" figure is empty, the line keeps two spaces in the middle (`Ada  2.00`), because I followed the stated format literally. No test covers that case.\n- If re-reading from the store fails, it falls back to the snapshots already on screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5615675999999998,
+        "num_turns": 2,
+        "duration_ms": 10074,
+        "duration_api_ms": 91267,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp202.agent.jsonl",
+  "agent_diff_file": "cp202.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
