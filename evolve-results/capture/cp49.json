@@ -1,0 +1,64 @@
+{
+  "checkpoint": 49,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp49_paste-claims",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A paste box takes lines of name,amount,date,note (the note may hold commas; the date may be\nblank for the sheet's today; the note may be absent) and adds a DRAFT claim per line, in order,\nfor the named person (the name must be on the sheet, matched as names are compared). Every line is\nchecked first with exactly the claim form's rules: if any line fails, an error shows on the box\nand nothing is added; otherwise every claim is added and written as CLAIM_ADDED. Show how many\nwere added.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA paste box takes lines of name,amount,date,note (the note may hold commas; the date may be\nblank for the sheet's today; the note may be absent) and adds a DRAFT claim per line, in order,\nfor the named person (the name must be on the sheet, matched as names are compared). Every line is\nchecked first with exactly the claim form's rules: if any line fails, an error shows on the box\nand nothing is added; otherwise every claim is added and written as CLAIM_ADDED. Show how many\nwere added.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "345e293907d1965ff9bffcbf5fdb6d2c12bfcf9d",
+  "reset_sha": "",
+  "preagent_sha": "430828018e2cdd4e9ba14c5ea06f039521705b5b",
+  "prev_sha": "430828018e2cdd4e9ba14c5ea06f039521705b5b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6136267999999999,
+    "input_tokens": 28,
+    "output_tokens": 6985,
+    "cache_read_tokens": 511514,
+    "cache_creation_tokens": 46439,
+    "num_turns": 16,
+    "duration_ms": 162205,
+    "duration_api_ms": 74876,
+    "model": "claude-opus-5-5",
+    "session_id": "927451a7-8759-4aed-93f6-9610a8e4b16c",
+    "stop_reason": "success",
+    "result_text": "The paste box is in place, and `bin/e2e` passes all 4 acceptance tests.\n\n**What it does:** you paste lines of `name,amount,date,note` and press the button. Each line becomes a DRAFT claim for the named person, in the order pasted, and each is written to the audit file as `CLAIM_ADDED`. The note can contain commas or be left off, and a blank date means the sheet's today. Names are matched the way the app already compares them (spaces trimmed, case ignored). The box then shows how many claims were added; that count disappears while the next paste runs.\n\n**Checking:** the server checks every line before writing anything. It uses the same rules as the claim form:\n- the name must be someone on the sheet\n- the amount must have at most two decimals\n- the person must not be retired by the claim's date\n- the date must not fall in a closed period\n- a negative amount is always refused, because a paste line has no way to name the settled claim it corrects\n\nIf any line fails, an error shows on the box and nothing is stored or audited. An empty paste is refused as well.\n\n**Changes:**\n- **Server:** a new `ClaimController.paste` handler, registered in `Application` as `POST /api/sheets/{id}/paste-claims`. It runs with the same rollup tracking as a single claim add.\n- **Front end:** `pasteClaims` in `api/claims.ts`, and the paste box in `People.svelte` with the test ids `paste-claims`, `paste-submit`, `paste-added` and `paste-error`.\n\n**Two behaviours of my own choosing:**\n- Blank lines in a paste are skipped rather than refused.\n- The text box is cleared after a successful paste.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6136267999999999,
+        "num_turns": 16,
+        "duration_ms": 162205,
+        "duration_api_ms": 74876,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp49.agent.jsonl",
+  "agent_diff_file": "cp49.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,205 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index d89d7337..3fbb1052 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -154,3 +154,13 @@ export interface BulkSettled {
+ export function bulkSettle(sheet: string, claimIds: number[]): Promise<BulkSettled> {
+   return postJson<BulkSettled>(`${sheetBase(sheet)}/bulk-settle`, { claimIds });
+ }
++
++/** How a paste went: how many DRAFT claims it added. */
++export interface Pasted {
++  added: number;
++}
++
++/** Add a DRAFT claim per line of name,amount,date,note; refused whole if any line fails. */
++export function pasteClaims(sheet: string, text: string): Promise<Pasted> {
++  return postJson<Pasted>(`${sheetBase(sheet)}/paste-claims`, { text });
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f2b5aa2f..36af41a0 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,7 @@
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+   import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+-  import { AMOUNT, bulkOpen, bulkSettle, cents, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
++  import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
+   import Claims from './Claims.svelte';
+@@ -251,6 +251,40 @@
+     }
+   }
+ 
++  let pasteText = $state('');
++  /** How many claims the last paste added; cleared while the next one runs. */
++  let pasteAdded = $state<number | null>(null);
++  let pasteError = $state('');
++  let pasting = $state(false);
++
++  async function submitPaste(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (pasting) return;
++    pasteAdded = null;
++    pasteError = '';
++    if (!pasteText.trim()) {
++      pasteError = 'Paste at least one line of name,amount,date,note.';
++      return;
++    }
++    pasting = true;
++    try {
++      const result = await pasteClaims(sheet, pasteText);
++      await load();
++      pasteText = '';
++      pasteAdded = result.added;
++    } catch (e) {
++      pasteError = e instanceof HttpError && e.status === 423
++        ? 'A line would be dated in a closed period; nothing was added.'
++        : e instanceof HttpError && e.status === 422
++          ? 'A line names a person retired from before its date; nothing was added.'
++          : e instanceof HttpError && e.status === 404
++            ? 'A line names someone not on the sheet; nothing was added.'
++            : 'A line is not a valid claim; nothing was added.';
++    } finally {
++      pasting = false;
++    }
++  }
++
+   /** How the last bulk open went; cleared while the next one runs. */
+   let bulkResult = $state<BulkOpened | null>(null);
+   let bulkError = $state('');
+@@ -446,6 +480,16 @@
+     {#if quickError}<p data-testid="quick-error" role="alert">{quickError}</p>{/if}
+   </form>
+ 
++  <form data-testid="paste-box" onsubmit={submitPaste} oninput={() => (pasteError = '')}>
++    <label>
++      Paste claims (name,amount,date,note per line)
++      <textarea data-testid="paste-claims" bind:value={pasteText} rows="4"></textarea>
++    </label>
++    <button type="submit" data-testid="paste-submit" disabled={pasting}>Add pasted claims</button>
++    {#if pasteAdded !== null}<p>Added <span data-testid="paste-added">{pasteAdded}</span></p>{/if}
++    {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
++  </form>
++
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+ 
+   <label>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index f61ea674..e9be51f5 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -47,6 +47,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(StatementController::take));
+             // Quick-add holds the rollup lock itself: it is two changes (a person, a claim) in one.
+             config.routes.post("/api/sheets/{id}/quick-add", ClaimController::quickAdd);
++            config.routes.post("/api/sheets/{id}/paste-claims", Rollup.tracked(ClaimController::paste));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+             // Registered before the status changes, whose {action} would match it too.
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 1e129a9c..ee095ff6 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -184,6 +184,99 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** The request body of a paste: lines of name,amount,date,note. */
++    public record PasteBody(String text) {
++    }
++
++    /** How a paste went: how many claims it added. */
++    public record Pasted(int added) {
++    }
++
++    /** One checked line of a paste, ready to write. */
++    private record PasteLine(long personId, String personName, BigDecimal amount, LocalDate date, String note) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/paste-claims — adds a DRAFT claim per line of name,amount,date,note (the
++     * note may hold commas and may be absent; a blank date is the sheet's today), in order, for the
++     * person of that name (compared as a person's name is). Every line is checked first by exactly the
++     * rules of adding one claim; if any fails, the paste is refused and nothing is written. Blank lines
++     * are skipped; a paste with no lines is refused. Registered tracked: it is one change.
++     */
++    public static void paste(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        PasteBody body = ctx.bodyAsClass(PasteBody.class);
++        String text = body == null || body.text() == null ? "" : body.text();
++        List<String[]> rows = new ArrayList<>();
++        for (String raw : text.split("\\r?\\n")) {
++            if (raw.isBlank()) {
++                continue;
++            }
++            String[] fields = raw.split(",", 4);
++            if (fields.length < 2) {
++                throw new BadRequestResponse("each line must be name,amount,date,note");
++            }
++            rows.add(fields);
++        }
++        if (rows.isEmpty()) {
++            throw new BadRequestResponse("paste at least one line");
++        }
++        List<String> lines = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            LocalDate today = SheetController.today(c, sheet);
++            List<PasteLine> checked = new ArrayList<>();
++            for (String[] fields : rows) {
++                String name = fields[0].trim();
++                if (name.isEmpty()) {
++                    throw new BadRequestResponse("each line must name a person");
++                }
++                ClaimBody claim = new ClaimBody(fields[1], fields.length > 2 ? fields[2] : null,
++                        fields.length > 3 ? fields[3] : null, null);
++                BigDecimal amount = amount(claim);
++                LocalDate date = date(claim, today);
++                Long personId = personNamed(c, sheet, name);
++                if (personId == null) {
++                    throw new NotFoundResponse("no person on the sheet is named " + name);
++                }
++                String personName = requirePerson(c, sheet, personId);
++                PersonController.requireNotRetiredOn(c, sheet, personId, date);
++                PeriodController.requireOpenOn(c, sheet, date);
++                requireCorrects(c, sheet, personId, amount, claim);
++                checked.add(new PasteLine(personId, personName, amount, date, note(claim)));
++            }
++            c.setAutoCommit(false);
++            try {
++                for (PasteLine line : checked) {
++                    try (PreparedStatement ps = c.prepareStatement(
++                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
++                            Statement.RETURN_GENERATED_KEYS)) {
++                        ps.setString(1, sheet);
++                        ps.setLong(2, line.personId());
++                        ps.setBigDecimal(3, line.amount());
++                        ps.setDate(4, Date.valueOf(line.date()));
++                        ps.setString(5, line.note());
++                        ps.setDate(6, Date.valueOf(dueByFor(c, sheet, line.personId(), line.date())));
++                        ps.executeUpdate();
++                        try (ResultSet keys = ps.getGeneratedKeys()) {
++                            keys.next();
++                            logStatus(c, sheet, user, keys.getLong(1));
++                        }
++                    }
++                    lines.add(auditLine("CLAIM_ADDED", sheet, user, line.personName(), line.amount(), line.date(), null, ""));
++                }
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++            lines.forEach(Audit::record);
++            ctx.status(201).json(new Pasted(checked.size()));
++        }
++    }
++
+     /**
+      * The due-by a new claim of the person dated so is given: its date plus the terms of the person's
+      * grade in force on that date (the grade's own terms, else the sheet's, each as in force on that date). It is fixed from then on.
