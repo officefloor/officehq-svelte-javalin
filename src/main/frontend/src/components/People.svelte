@@ -288,6 +288,23 @@
     }
     return by;
   });
+  // A person's timeline: a line per dated thing about them, by date; on one date their grade changes,
+  // then claims (by their line), then holds, then retirements, then unretirements.
+  function timeline(person: Person): string[] {
+    const items: { date: string; kind: number; order: number; text: string }[] = [];
+    for (const g of person.grades) if (g.from) items.push({ date: g.from, kind: 0, order: 0, text: `grade ${g.grade}` });
+    for (const c of claimsByPerson.get(person.id) ?? [])
+      items.push({ date: c.date, kind: 1, order: 0, text: `claim ${c.amount} ${c.status}` });
+    person.holds.forEach((h, i) =>
+      items.push({ date: h.from, kind: 2, order: i, text: h.to ? `hold to ${h.to}` : 'hold' }));
+    const retirements = [...person.retirements, ...(person.retiredFrom ? [{ from: person.retiredFrom, to: null }] : [])];
+    retirements.forEach((r, i) => {
+      items.push({ date: r.from, kind: 3, order: i, text: 'retired' });
+      if (r.to) items.push({ date: r.to, kind: 4, order: i, text: 'unretired' });
+    });
+    items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind - b.kind || a.order - b.order || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
+    return items.map((t) => `${t.date} ${t.text}`);
+  }
   // The shares each person holds in other people's claims, by holder id.
   const sharesByHolder = $derived.by(() => {
     const by = new Map<number, { claim: Claim; share: string }[]>();
@@ -2226,6 +2243,11 @@
             <ul data-testid="person-statement-lines">
               {#each person.statements ?? [] as st, i (i)}
                 <li data-testid="person-statement-line-line">{st.date} {st.dueTotal}</li>
+              {/each}
+            </ul>
+            <ul data-testid="person-timeline">
+              {#each timeline(person) as line, i (i)}
+                <li data-testid="person-timeline-line">{line}</li>
               {/each}
             </ul>
             <ul data-testid="person-holds">
