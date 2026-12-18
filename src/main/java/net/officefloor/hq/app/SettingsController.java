@@ -1165,7 +1165,8 @@ public final class SettingsController {
      * Before every change to a sheet (any POST under /api/sheets/{id}/ but the load, the user's
      * locale, the bulk actions and generating plans): refuse (403) a viewer, before anything is read
      * or written. A bulk action by a viewer goes through with every chosen claim refused instead, and
-     * a viewer's generate with every plan date refused (it makes nothing).
+     * a viewer's generate with every plan date refused (it makes nothing), and a viewer's monthly
+     * period generate likewise makes nothing.
      */
     public static void refuseViewer(Context ctx) throws SQLException {
         if (!ctx.method().name().equals("POST")) {
@@ -1173,7 +1174,7 @@ public final class SettingsController {
         }
         String path = ctx.path();
         if (path.endsWith("/load") || path.endsWith("/locale") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle") || path.endsWith("/bulk-void") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-grade")
-                || path.endsWith("/bulk-retire") || path.endsWith("/plans/generate")) {
+                || path.endsWith("/bulk-retire") || path.endsWith("/plans/generate") || path.endsWith("/periods/generate")) {
             return;
         }
         String user = ctx.header("X-User");

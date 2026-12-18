@@ -320,6 +320,35 @@
     }
   }
 
+  // Undo the last rollover (its maker, on the sheet-today it was made): its periods go and the opening
+  // balances it set are taken back.
+  let undoingRollover = $state(false);
+
+  async function undoRollover(): Promise<void> {
+    if (undoingRollover) return;
+    rolloverError = '';
+    rolloverMade = null;
+    const path = base;
+    undoingRollover = true;
+    try {
+      await postJson(`${path}/rollover/undo`, {});
+      if (path !== base) return;
+      onopenings(await getJson<Period[]>(path));
+    } catch (e) {
+      if (path === base)
+        rolloverError =
+          e instanceof HttpError && e.status === 403
+            ? 'Only the steward who rolled the year over may undo it.'
+            : e instanceof HttpError && e.status === 404
+              ? 'There is no rollover to undo.'
+              : e instanceof HttpError && e.status === 409
+                ? 'The rollover can no longer be undone.'
+                : 'The rollover could not be undone.';
+    } finally {
+      undoingRollover = false;
+    }
+  }
+
   // The form that generates one period per calendar month, and how many its last press made.
   let genFrom = $state('');
   let genTo = $state('');
@@ -425,6 +454,7 @@
       <input data-testid="rollover-year" placeholder="yyyy" bind:value={rolloverYear} oninput={() => (rolloverError = '')} />
     </label>
     <button type="submit" data-testid="rollover" disabled={rollingOver}>Roll year over</button>
+    <button type="button" data-testid="rollover-undo" disabled={undoingRollover} onclick={undoRollover}>Undo last rollover</button>
   </form>
   <span data-testid="rollover-made">{rolloverMade ?? ''}</span>
   {#if rolloverError}<p data-testid="rollover-error">{rolloverError}</p>{/if}
