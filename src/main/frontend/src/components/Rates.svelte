@@ -1,9 +1,40 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
-  import { GRADES, type Grade } from '../api/people';
-  import { DATE, PCT, rateOn, setRate, type Rates } from '../api/rates';
+  import { GRADES, type Grade, type Person } from '../api/people';
+  import { money } from '../api/claims';
+  import { DATE, PCT, rateOn, ratePreviewCents, setRate, type Late, type Rates } from '../api/rates';
+  import { floor } from '../state/floor.svelte';
 
-  let { rates, onchange }: { rates: Rates; onchange: (rates: Rates) => void } = $props();
+  let { rates, people, late, onchange }: {
+    rates: Rates;
+    /** The sheet's people as loaded, for the preview. */
+    people: Person[];
+    /** What a claim's live figures are worked out from, for the preview. */
+    late: Late;
+    onchange: (rates: Rates) => void;
+  } = $props();
+
+  // The preview: a grade and a candidate rate, worked out on what is loaded; nothing is saved.
+  let previewGrade = $state<Grade>('A');
+  let previewPct = $state('');
+  let previewError = $state('');
+  let preview = $state<{ count: number; diff: number } | null>(null);
+
+  function clearPreview(): void {
+    previewError = '';
+    preview = null;
+  }
+
+  function runPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    clearPreview();
+    const wanted = previewPct.trim();
+    if (!PCT.test(wanted)) {
+      previewError = 'Type a percent of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    preview = ratePreviewCents(people, rates, previewGrade, wanted, floor.dated, late);
+  }
 
   let grade = $state<Grade>('A');
   let pct = $state('');
@@ -88,5 +119,26 @@
     </label>
     <button type="submit" data-testid="rate-form-submit" disabled={saving}>Set rate</button>
     {#if error}<p data-testid="rate-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="rate-preview-form" onsubmit={runPreview} oninput={clearPreview}>
+    <label>
+      Preview grade
+      <select data-testid="rate-preview-grade" bind:value={previewGrade} onchange={clearPreview}>
+        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Candidate rate (%)
+      <input data-testid="rate-preview-pct" inputmode="decimal" bind:value={previewPct} />
+    </label>
+    <button type="submit" data-testid="rate-preview">Preview</button>
+    {#if preview}
+      <p>
+        <span data-testid="rate-preview-count">{preview.count}</span> claims would change, by
+        <span data-testid="rate-preview-diff">{money(preview.diff)}</span>
+      </p>
+    {/if}
+    {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}
   </form>
 </section>

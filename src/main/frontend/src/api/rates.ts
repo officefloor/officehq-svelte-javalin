@@ -221,3 +221,26 @@ export function agedCents(claims: Claim[], rates: Rates, grades: GradeFrom[], fl
   }
   return out;
 }
+
+/** A preview of a candidate rate for a grade, saving nothing: of the OPEN and PENDING claims of
+ *  the people given whose grade in force on the claim's date is that grade, how many would show a
+ *  different due if that rate applied to the grade on every date, and the sum of the differences
+ *  in cents (new due minus current due; a due of n/a counts as 0). A claim bound by a statement
+ *  keeps its figure, so it does not change; a settled claim is not counted. */
+export function ratePreviewCents(people: { grades: GradeFrom[]; claims: Claim[] }[], rates: Rates, grade: Grade,
+  pct: string, floor: DatedValue[], late: Late): { count: number; diff: number } {
+  const candidate: Rates = [...rates.filter((r) => r.grade !== grade), { grade, pct, from: null, to: null }];
+  let count = 0;
+  let diff = 0;
+  for (const p of people) {
+    for (const c of p.claims) {
+      if (!isOpen(c) || gradeOn(p.grades, c.date) !== grade) continue;
+      const now = claimDueCents(c, rates, p.grades, floor, late);
+      const then = claimDueCents(c, candidate, p.grades, floor, late);
+      if (now === then) continue;
+      count += 1;
+      diff += (then ?? 0) - (now ?? 0);
+    }
+  }
+  return { count, diff };
+}

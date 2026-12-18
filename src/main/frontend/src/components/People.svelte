@@ -587,7 +587,7 @@
 </script>
 
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
-<Rates {rates} onchange={(r) => (rates = r)} />
+<Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
 <Summary {people} {periods} {statuses} {tagDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
