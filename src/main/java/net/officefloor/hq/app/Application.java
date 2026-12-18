@@ -111,6 +111,9 @@ public class Application {
             config.routes.get("/api/sheets/{id}/void-reasons", VoidReasonController::list);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
             config.routes.post("/api/sheets/{id}/void-reasons", Rollup.tracked(VoidReasonController::add));
+            config.routes.get("/api/sheets/{id}/pools", PoolController::list);
+            config.routes.post("/api/sheets/{id}/pools", Rollup.tracked(PoolController::add));
+            config.routes.post("/api/sheets/{id}/pools/{poolId}/members", Rollup.tracked(PoolController::addMember));
             config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
             config.routes.post("/api/sheets/{id}/templates", Rollup.tracked(TemplateController::save));
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);

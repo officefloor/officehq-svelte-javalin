@@ -1,0 +1,144 @@
+<script lang="ts">
+  import { session } from '../state/session.svelte';
+  import { HttpError } from '../api/http';
+  import { SHARE, addPool, addPoolMember, getPools, totalHundredths, type Pool, type PoolMember } from '../api/pools';
+  import type { Person } from '../api/people';
+
+  let { people }: { people: Person[] } = $props();
+
+  const sheet = session.sheet;
+
+  let pools = $state<Pool[]>([]);
+  let name = $state('');
+  let formError = $state('');
+  let saving = $state(false);
+  /** Per pool id: the person chosen, the share typed. */
+  let chosen = $state<Record<number, string>>({});
+  let shares = $state<Record<number, string>>({});
+  /** The error shown on one pool's row. */
+  let rowError = $state<{ id: number; message: string } | null>(null);
+
+  $effect(() => {
+    getPools(sheet).then((p) => (pools = p)).catch(() => (formError = 'Could not load the pools.'));
+  });
+
+  function message(e: unknown, fallback: string): string {
+    if (e instanceof HttpError && e.body && typeof e.body === 'object' && 'title' in e.body) {
+      return String((e.body as { title: unknown }).title);
+    }
+    return fallback;
+  }
+
+  /** A member counts 0.00 once retired: as the people list now shows them, else as last read. */
+  function retired(m: PoolMember): boolean {
+    const p = people.find((x) => x.id === m.personId);
+    return p ? p.retiredFrom !== null : m.retired;
+  }
+
+  function memberName(m: PoolMember): string {
+    return people.find((x) => x.id === m.personId)?.name ?? m.name;
+  }
+
+  function total(p: Pool): number {
+    return totalHundredths(p.members, retired);
+  }
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (saving) return;
+    formError = '';
+    const wanted = name.trim();
+    if (!wanted) {
+      formError = 'Type a name.';
+      return;
+    }
+    if (pools.some((p) => p.name === wanted)) {
+      formError = `${wanted} is already a pool.`;
+      return;
+    }
+    saving = true;
+    try {
+      pools = await addPool(sheet, wanted);
+      name = '';
+    } catch (e) {
+      formError = message(e, `Could not add ${wanted}.`);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function addMember(pool: Pool): Promise<void> {
+    rowError = null;
+    const personId = Number(chosen[pool.id] ?? '');
+    const share = (shares[pool.id] ?? '').trim();
+    if (!personId) {
+      rowError = { id: pool.id, message: 'Choose a person.' };
+      return;
+    }
+    if (pool.members.some((m) => m.personId === personId)) {
+      rowError = { id: pool.id, message: 'That person is already in the pool.' };
+      return;
+    }
+    const hundredths = SHARE.test(share) ? Math.round(Number(share) * 100) : 0;
+    if (hundredths <= 0 || hundredths > 10000) {
+      rowError = { id: pool.id, message: 'The share must be more than 0.00 and at most 100.00, with two decimals.' };
+      return;
+    }
+    try {
+      pools = await addPoolMember(sheet, pool.id, personId, share);
+      shares[pool.id] = '';
+    } catch (e) {
+      rowError = { id: pool.id, message: message(e, 'Could not add the member.') };
+    }
+  }
+
+  function clearRowError(id: number): void {
+    if (rowError?.id === id) rowError = null;
+  }
+</script>
+
+<section data-testid="pools">
+  <h3>Pools</h3>
+  <ul data-testid="pool-list">
+    {#each pools as pool (pool.id)}
+      {@const t = total(pool)}
+      <li data-testid={`pool-row-${pool.name}`}>
+        <strong data-testid="pool-name">{pool.name}</strong>
+        <span>total share <span data-testid="pool-total-share">{(t / 100).toFixed(2)}</span></span>
+        <span>balanced <span data-testid="pool-balanced">{t === 10000 ? 'yes' : 'no'}</span></span>
+        <ul>
+          {#each pool.members as m (m.personId)}
+            <li data-testid={`pool-member-${pool.name}-${m.personId}`}>
+              <span data-testid="pool-member-name">{memberName(m)}</span>
+              <span data-testid="pool-share">{m.share}</span>
+              {#if retired(m)}<span>(retired)</span>{/if}
+            </li>
+          {/each}
+        </ul>
+        <label>
+          Member
+          <select data-testid="pool-member-select" bind:value={chosen[pool.id]} onchange={() => clearRowError(pool.id)}>
+            <option value="">—</option>
+            {#each people as p (p.id)}
+              <option value={String(p.id)}>{p.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          Share %
+          <input data-testid="pool-member-share" bind:value={shares[pool.id]} oninput={() => clearRowError(pool.id)} />
+        </label>
+        <button type="button" data-testid="pool-member-add" onclick={() => addMember(pool)}>Add member</button>
+        {#if rowError?.id === pool.id}<p data-testid="pool-error" role="alert">{rowError.message}</p>{/if}
+      </li>
+    {/each}
+  </ul>
+  <form data-testid="pool-form" onsubmit={submit} oninput={() => (formError = '')}>
+    <label>
+      Pool name
+      <input data-testid="pool-form-name" bind:value={name} />
+    </label>
+    <button type="submit" data-testid="pool-form-submit" disabled={saving}>Add pool</button>
+    {#if formError}<p data-testid="pool-form-error" role="alert">{formError}</p>{/if}
+  </form>
+</section>

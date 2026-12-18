@@ -8,6 +8,7 @@
   import Claims from './Claims.svelte';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
+  import Pools from './Pools.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import { listPeriods, periodDueCents, personPeriodDueCents, type Period } from '../api/periods';
@@ -633,6 +634,7 @@
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
+<Pools {people} />
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
