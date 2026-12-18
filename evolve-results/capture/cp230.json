@@ -1,0 +1,64 @@
+{
+  "checkpoint": 230,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp230_pending-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8dd8e660373c64a933b4e90b8b0af6fef0f6932b",
+  "reset_sha": "",
+  "preagent_sha": "a29e0f4eafe7fc16d1ab503e80ebd2b7a71f8e4b",
+  "prev_sha": "a29e0f4eafe7fc16d1ab503e80ebd2b7a71f8e4b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0124454,
+    "input_tokens": 54,
+    "output_tokens": 14082,
+    "cache_read_tokens": 1287507,
+    "cache_creation_tokens": 59136,
+    "num_turns": 28,
+    "duration_ms": 479701,
+    "duration_api_ms": 138685,
+    "model": "claude-opus-5-5",
+    "session_id": "31c4a759-bff9-40f1-a87d-6a4760f47a4c",
+    "stop_reason": "success",
+    "result_text": "I added the pending SLA, and all 4 Playwright tests in `bin/e2e` pass.\n\n**What it does**\n- **Setting:** a new \"Pending SLA (days)\" field on the settings screen takes a whole number of days, or blank for none, and isn't dated. Saving it writes `SETTING_CHANGED key=pending-sla value=<days>` to the audit file. Anything other than a whole number or blank is refused with the settings error, and nothing is saved.\n- **Pending day:** when a claim goes to PENDING, the sheet's today is recorded as its pending day. Each new move to PENDING overwrites it, so after a reject and a re-settle the latest date counts. Single settles, bulk settles and the third place that settles claims all go through the same code, so all three record it.\n- **Display:** each claim row shows `claim-pending-late` as yes when the claim is PENDING and its pending day plus the SLA is before the sheet's today, and no otherwise. The summary shows how many such claims there are in `summary-pending-late-count`.\n\n**Where the changes are**\n- **Data:** migration `V122__pending_sla.sql` adds `sheet.pending_sla` and `claim.pending_on`. I first numbered it V121, but the app failed to start because a Java migration (`V121__grade_added`) already uses that version.\n- **Server:** the setting is saved and read in `SettingsController`. `ClaimController` records the pending day and works out pending-late for each claim. Sheet clones and person transfers now copy the new columns too.\n- **Front end:** `Settings.svelte`, `Claims.svelte`, `Summary.svelte` and `People.svelte`.\n\nI followed the existing review SLA throughout, so the two features behave the same way.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0124454,
+        "num_turns": 28,
+        "duration_ms": 479701,
+        "duration_api_ms": 138685,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp230.agent.jsonl",
+  "agent_diff_file": "cp230.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
