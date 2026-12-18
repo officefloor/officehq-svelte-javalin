@@ -54,6 +54,49 @@
   const shown = $derived([...pools, ...crewPools(crews)]);
   const allCuts = $derived(poolCuts(shown, retired, pot, held, viewToday()));
 
+  // The pools as they stood at the end of each period whose to-date is on or before the screen's day
+  // (from the server, which rewinds the sheet to each to-date): the pools and crews then, the pot, the
+  // retired people and the people held on that day.
+  type Stood = {
+    period: string;
+    to: string;
+    pools: Pool[];
+    crews: { id: number; name: string; leadId: number | null; lead: string | null; members: { personId: number; name: string }[] }[];
+    pot: string;
+    retired: number[];
+    held: number[];
+  };
+  let history = $state<Stood[]>([]);
+
+  // Each ended period's cuts, worked out as the screen works out the cuts now, with the to-date as the day.
+  const pastCuts = $derived(
+    history.map((h) => ({
+      period: h.period,
+      cuts: poolCuts([...h.pools, ...crewPools(h.crews)], new Set(h.retired), h.pot, new Set(h.held), h.to),
+    })),
+  );
+
+  // Re-read whenever the sheet is loaded or what is shown here changes (a change made on a period's
+  // to-date counts toward it).
+  const historyKey = $derived(
+    JSON.stringify([loaded, viewToday(), pot, pools, crews, people.map((p) => [p.id, p.retiredFrom, p.holds])]),
+  );
+  $effect(() => {
+    const path = `${base}/history`;
+    void historyKey;
+    let current = true;
+    getJson<Stood[]>(path)
+      .then((list) => {
+        if (current) history = list;
+      })
+      .catch(() => {
+        if (current) history = [];
+      });
+    return () => {
+      current = false;
+    };
+  });
+
   // Each pool's member form, made when the pool is first shown.
   function withForms(list: Pool[]): Pool[] {
     for (const p of list) forms[p.id] ??= { member: '', share: '', from: '', to: '', error: '', saving: false };
@@ -223,6 +266,10 @@
               <span data-testid="pool-share">{fig(m.share)}</span>
               {#if m.from || m.to}<span data-testid="pool-member-dates">{m.from ?? '…'} – {m.to ?? 'open'}</span>{/if}
               <span data-testid="pool-cut">{cuts.has(key) ? showCents(cuts.get(key) ?? 0) : ''}</span>
+              {#each pastCuts as past (past.period)}
+                {@const then = past.cuts.get(pool.id)}
+                <span data-testid="pool-cut-{past.period}" title="Cut at the end of {past.period}">{then?.has(key) ? showCents(then.get(key) ?? 0) : ''}</span>
+              {/each}
               {#if m.personId !== null && retired.has(m.personId)}<span data-testid="pool-member-retired">(retired)</span>{/if}
             </li>
           {/each}

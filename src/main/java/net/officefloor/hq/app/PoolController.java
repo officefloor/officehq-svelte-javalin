@@ -62,6 +62,80 @@ public final class PoolController {
         }
     }
 
+    /**
+     * The pools as they stood at the end of a period: the sheet's pools and crews, its pot ("" for none),
+     * its retired people and the people with a hold in force on the period's to-date.
+     */
+    record Stood(String period, String to, List<Pool> pools, List<CrewController.Crew> crews, String pot,
+            List<Long> retired, List<Long> held) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/pools/history — for every period whose to-date is on or before the sheet's
+     * today (the as-of date while one is shown), by from-date: the pools as they stood at the end of
+     * that period. Each is read by rewinding the sheet to the to-date ({@link AsOfView#rewind}) in a
+     * transaction then rolled back, so the to-date stands in for the sheet's today and nothing changes.
+     */
+    public static void history(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        SheetController.user(ctx);
+        record Ended(String name, LocalDate to) {
+        }
+        List<Ended> ended = new ArrayList<>();
+        try (Connection c = Database.read(ctx, sheet)) {
+            LocalDate today = SheetController.today(c, sheet);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date, id")) {
+                ps.setString(1, sheet);
+                ps.setDate(2, java.sql.Date.valueOf(today));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ended.add(new Ended(rs.getString(1), rs.getDate(2).toLocalDate()));
+                    }
+                }
+            }
+        }
+        List<Stood> out = new ArrayList<>();
+        for (Ended e : ended) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                c.setAutoCommit(false);
+                try {
+                    AsOfView.rewind(c, sheet, e.to());
+                    BigDecimal pot = SettingsController.pot(c, sheet);
+                    out.add(new Stood(e.name(), e.to().toString(), pools(c, sheet), CrewController.crews(c, sheet),
+                            pot == null ? "" : ClaimController.money(pot), ids(c,
+                                    "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL ORDER BY id",
+                                    sheet, null),
+                            ids(c, "SELECT DISTINCT h.person_id FROM person_hold h JOIN person p ON p.id = h.person_id "
+                                    + "WHERE p.sheet_id = ? AND h.from_date <= ? AND (h.to_date IS NULL OR ? <= h.to_date) "
+                                    + "ORDER BY h.person_id", sheet, e.to())));
+                } finally {
+                    c.rollback();
+                    c.setAutoCommit(true);
+                }
+            }
+        }
+        ctx.json(out);
+    }
+
+    /** The ids a query on the sheet (and, when given, a day bound twice) returns. */
+    private static List<Long> ids(Connection c, String sql, String sheet, LocalDate day) throws SQLException {
+        List<Long> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, sheet);
+            if (day != null) {
+                ps.setDate(2, java.sql.Date.valueOf(day));
+                ps.setDate(3, java.sql.Date.valueOf(day));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
+    }
+
     /** POST /api/sheets/{id}/pools {name} — add a pool. */
     public static void add(Context ctx) throws SQLException {
         String sheet = sheetId(ctx);

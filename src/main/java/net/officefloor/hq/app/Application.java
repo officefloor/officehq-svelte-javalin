@@ -82,6 +82,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/templates", TemplateController::save);
             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
             config.routes.post("/api/sheets/{id}/pools", PoolController::add);
+            config.routes.get("/api/sheets/{id}/pools/history", PoolController::history);
             config.routes.post("/api/sheets/{id}/pools/{poolId}/members", PoolController::addMember);
             config.routes.get("/api/sheets/{id}/crews", CrewController::list);
             config.routes.post("/api/sheets/{id}/crews", CrewController::add);
