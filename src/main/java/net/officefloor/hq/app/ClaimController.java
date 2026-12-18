@@ -304,9 +304,15 @@ public final class ClaimController {
     /**
      * The due-by a new claim of the person dated so is given: its date plus the first of the person's own
      * terms, the terms of their grade in force on that date, the sheet's terms (each as in force on that
-     * date). It is fixed from then on.
+     * date), moved past the sheet's holidays then (see {@link HolidayController#pastHolidays}). It is
+     * fixed from then on.
      */
     private static LocalDate dueByFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
+        return HolidayController.pastHolidays(c, sheet, termsDueBy(c, sheet, personId, date));
+    }
+
+    /** A new claim's date plus its terms, before holidays. */
+    private static LocalDate termsDueBy(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
         Integer own = PersonController.terms(c, sheet, personId);
         if (own != null) {
             return date.plusDays(own);

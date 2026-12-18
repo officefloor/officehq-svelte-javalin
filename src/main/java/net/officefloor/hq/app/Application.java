@@ -101,6 +101,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/roles", Rollup.tracked(SettingsController::setRole));
             config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
             config.routes.post("/api/sheets/{id}/delegations", Rollup.tracked(DelegationController::add));
+            config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
+            config.routes.post("/api/sheets/{id}/holidays", Rollup.tracked(HolidayController::add));
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", Rollup.tracked(PeriodController::add));
             config.routes.post("/api/sheets/{id}/periods/generate", Rollup.tracked(PeriodController::generate));

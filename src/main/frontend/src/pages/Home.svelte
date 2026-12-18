@@ -7,6 +7,7 @@
   import People from '../components/People.svelte';
   import Settings from '../components/Settings.svelte';
   import Delegations from '../components/Delegations.svelte';
+  import Holidays from '../components/Holidays.svelte';
 </script>
 
 {#if !session.user}
@@ -20,6 +21,7 @@
       <SheetToday />
       <Settings />
       <Delegations />
+      <Holidays />
       <People />
     {/key}
   {/if}
