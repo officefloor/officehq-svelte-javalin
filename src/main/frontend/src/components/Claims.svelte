@@ -19,7 +19,7 @@
     claims: Claim[];
     /** Every rate on the sheet; a claim's due uses its person's grade's rate in force on its date. */
     rates: Rates;
-    /** The sheet's periods; a claim belongs to the one whose dates contain its date. */
+    /** The sheet's periods; a claim belongs to the one whose dates contain its due-by. */
     periods: Period[];
     /** The person's grades by from-date; a claim uses the one in force on its date. */
     grades: GradeFrom[];
@@ -54,7 +54,7 @@
           : e instanceof HttpError && e.status === 409
           ? 'A settled or voided claim, or a correction, cannot move to another person.'
           : e instanceof HttpError && e.status === 423
-          ? 'This claim is dated in a closed period, so it cannot move.'
+          ? 'This claim falls due in a closed period, so it cannot move.'
           : e instanceof HttpError && e.status === 422
           ? 'That person is retired before this claim\'s date.'
           : e instanceof HttpError && e.status === 400
@@ -103,7 +103,7 @@
       actionError = {
         id: c.id,
         message: e instanceof HttpError && e.status === 423
-          ? `This claim is dated in a closed period, so it cannot be ${DONE[action]}.`
+          ? `This claim falls due in a closed period, so it cannot be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 422 && action === 'open'
           ? `This claim's due is above the note threshold, so it needs a note before it can be opened.`
           : e instanceof HttpError && e.status === 422
@@ -151,7 +151,7 @@
         message: e instanceof HttpError && e.status === 409
           ? 'Only an open claim can be deferred.'
           : e instanceof HttpError && e.status === 423
-          ? 'This claim is dated in a closed period, so it cannot be deferred.'
+          ? 'This claim falls due in a closed period, so it cannot be deferred.'
           : e instanceof HttpError && e.status === 400
           ? 'A claim can only be deferred to a date after today.'
           : 'Could not defer this claim.',
@@ -172,7 +172,7 @@
         message: e instanceof HttpError && e.status === 409
           ? 'A settled or void claim cannot gain a proof.'
           : e instanceof HttpError && e.status === 423
-          ? 'This claim is dated in a closed period, so it cannot gain a proof.'
+          ? 'This claim falls due in a closed period, so it cannot gain a proof.'
           : 'Could not add a proof to this claim.',
       };
     }
@@ -202,7 +202,7 @@
           : e instanceof HttpError && e.status === 409
           ? 'Only an open claim that is not deferred can be split.'
           : e instanceof HttpError && e.status === 423
-          ? 'This claim is dated in a closed period, so it cannot be split.'
+          ? 'This claim falls due in a closed period, so it cannot be split.'
           : e instanceof HttpError && e.status === 400
           ? 'Type an amount above 0.00 and below the claim\'s amount to split off.'
           : 'Could not split this claim.',
@@ -228,7 +228,7 @@
           : e instanceof HttpError && e.status === 409
           ? 'Only an open or pending claim can be re-dated.'
           : e instanceof HttpError && e.status === 423
-          ? 'The claim\'s date or its new date is in a closed period.'
+          ? 'This claim falls due in a closed period, so it cannot be re-dated.'
           : e instanceof HttpError && e.status === 422
           ? 'The new date is after the person\'s retirement.'
           : e instanceof HttpError && e.status === 400
@@ -252,7 +252,7 @@
           : e instanceof HttpError && e.status === 409
           ? 'Only a settled claim can be re-settled.'
           : e instanceof HttpError && e.status === 423
-          ? 'This claim is dated in a closed period, so it cannot be re-settled.'
+          ? 'This claim falls due in a closed period, so it cannot be re-settled.'
           : 'Could not re-settle this claim.',
       };
     }
@@ -263,7 +263,7 @@
   /** Whether the open editor's edit button was refused: it holds no lock, and its edit button shows again. */
   let refused = $state(false);
 
-  // The server decides whether the editor may open: only a DRAFT not dated in a closed period, and
+  // The server decides whether the editor may open: only a DRAFT not due in a closed period, and
   // not while another user's editor holds it. Opening locks the claim for every other user. A refused
   // editor stays on the claim (its error showing) with an empty form, so a save from it is refused
   // as well, until it is cancelled.
@@ -296,7 +296,7 @@
           : e instanceof HttpError && e.status === 409
           ? 'Only a draft claim can be edited. Void it and add a new one.'
           : e instanceof HttpError && e.status === 423
-          ? 'This claim is dated in a closed period, so it cannot be edited.'
+          ? 'This claim falls due in a closed period, so it cannot be edited.'
           : e instanceof HttpError && e.status === 403
           ? 'Your role may not edit a claim on this sheet.'
           : 'Could not open this claim for editing.',
@@ -395,7 +395,7 @@
       error = e instanceof HttpError && e.status === 400 && input.amount.startsWith('-')
         ? 'A correction must name the number of a settled claim of this person.'
         : e instanceof HttpError && e.status === 423
-        ? 'A claim dated in a closed period cannot be added or changed.'
+        ? 'A claim due in a closed period cannot be added or changed.'
         : e instanceof HttpError && e.status === 422
         ? 'This person is retired; a claim cannot be dated after their retirement date.'
         : editingId === null ? 'Could not add this claim.' : 'Could not save this claim.';
@@ -437,7 +437,7 @@
         <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
         <span data-testid="claim-amount">{c.amount}</span>
         <span data-testid="claim-date">{c.date}</span>
-        <span>period <span data-testid="claim-period">{periodOf(periods, c.date)?.name ?? ''}</span></span>
+        <span>period <span data-testid="claim-period">{periodOf(periods, c.dueBy)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms))}</span></span>

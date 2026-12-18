@@ -301,7 +301,7 @@
       quickAmount = '';
     } catch (e) {
       quickError = e instanceof HttpError && e.status === 423
-        ? "That claim would be dated in a closed period."
+        ? "That claim would fall due in a closed period."
         : e instanceof HttpError && e.status === 422
           ? 'That person is retired from before this claim\'s date.'
           : 'Could not quick-add this claim.';
@@ -333,7 +333,7 @@
       pasteAdded = result.added;
     } catch (e) {
       pasteError = e instanceof HttpError && e.status === 423
-        ? 'A line would be dated in a closed period; nothing was added.'
+        ? 'A line would fall due in a closed period; nothing was added.'
         : e instanceof HttpError && e.status === 422
           ? 'A line names a person retired from before its date; nothing was added.'
           : e instanceof HttpError && e.status === 404

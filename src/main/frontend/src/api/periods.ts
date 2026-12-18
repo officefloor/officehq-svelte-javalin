@@ -11,7 +11,7 @@ export interface Period {
   from: string;
   /** YYYY-MM-DD */
   to: string;
-  /** Whether the period is closed: no claim dated in it can then change. */
+  /** Whether the period is closed: no claim due by a day in it can then change. */
   closed: boolean;
   /** The due-total fixed when the period was closed, two decimals; null while it is open. */
   closedTotal: string | null;
@@ -19,7 +19,7 @@ export interface Period {
    *  a person absent was added since and has 0.00. Null while it is open. */
   closedPeople: Record<string, string> | null;
   /** Whether the period is soft-closed: its figures are fixed (closedTotal, closedPeople) as when it
-   *  was soft-closed, but claims dated in it can still be added and changed. */
+   *  was soft-closed, but claims due by a day in it can still be added and changed. */
   softClosed: boolean;
 }
 
@@ -72,27 +72,28 @@ export function reopenPeriod(sheet: string, id: number): Promise<Period[]> {
   return postJson<Period[]>(`${base(sheet)}/${id}/reopen`, {});
 }
 
-/** The period whose dates contain a date, or undefined for none (periods never overlap). */
+/** The period whose dates contain a date, or undefined for none (periods never overlap). A claim
+ *  belongs to the period containing its due-by. */
 export function periodOf(periods: Period[], date: string): Period | undefined {
   return periods.find((p) => p.from <= date && date <= p.to);
 }
 
 /** A person's due-total for a period in cents: for a closed or soft-closed period, the figure fixed for them when
  *  it was closed (0 for someone added since); else the due figures now (live ones at least the floor)
- *  of their claims dated in it that counted by the status they had at the end of its last day (a
+ *  of their claims due by a day in it that counted by the status they had at the end of its last day (a
  *  claim with no figure adds nothing). */
 export function personPeriodDueCents(period: Period, person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
   if (period.closedPeople !== null) {
     const fixed = period.closedPeople[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
   }
-  // Each claim dated in the period, with the status it had at the end of the period's last day; a
+  // Each claim due by a day in the period, with the status it had at the end of the period's last day; a
   // claim not yet added then is left out. The live rules apply to that status, except that a hold
   // (or a retirement reached) leaves out only a claim still open now: once settled or voided, a hold no longer hides it.
   const now = new Map<number, Claim>();
   const dated: Claim[] = [];
   for (const c of person.claims) {
-    if (c.date < period.from || c.date > period.to) continue;
+    if (c.dueBy < period.from || c.dueBy > period.to) continue;
     const status = statusAt(c, period.to);
     if (status === null) continue;
     now.set(c.id, c);

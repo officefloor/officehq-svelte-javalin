@@ -21,7 +21,7 @@ import java.util.Map;
 /**
  * Periods on a sheet: a name (unique on the sheet, without regard to case) and a from and to date,
  * both inclusive; no two periods on a sheet overlap. A period can be closed, which fixes its
- * due-total and each person's due-total for it, and refuses any change to a claim dated inside it.
+ * due-total and each person's due-total for it, and refuses any change to a claim whose due-by falls inside it.
  * It can instead be soft-closed, which fixes the same figures but leaves its claims open to change;
  * a claim added while its period is soft-closed is a late entry.
  * A claim belongs to the period whose dates
@@ -38,7 +38,7 @@ public final class PeriodController {
      * fixed as it was when it was closed (two decimals); an open one has none (null). A closed period
      * also carries each person's due-total for it as fixed then (by person id; two decimals); a person
      * absent from it was added since and has 0.00. An open one has none (null). A soft-closed period
-     * is not closed (claims dated in it can still change) but carries its figures fixed as they were
+     * is not closed (claims due by a day in it can still change) but carries its figures fixed as they were
      * when it was soft-closed, as a closed one does.
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
@@ -218,7 +218,7 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{periodId}/close — close a period, fixing its due-total as it is
-     * now: the sum of the figures of the claims dated in it that counted (OPEN, PENDING or SETTLED) at
+     * now: the sum of the figures of the claims due by a day in it that counted (OPEN, PENDING or SETTLED) at
      * the end of its last day. Closing a period already closed is refused (409) and writes nothing.
      * Answers every period as it now is.
      */
@@ -307,7 +307,7 @@ public final class PeriodController {
     /**
      * POST /api/sheets/{id}/periods/{periodId}/soft-close — soft-close an open period (by a role the
      * sheet allows to close): its due-total and each person's due-total for it are fixed as a close
-     * fixes them, but claims dated in it can still be added and changed. Soft-closing a period already
+     * fixes them, but claims due by a day in it can still be added and changed. Soft-closing a period already
      * closed or soft-closed is refused (409) and writes nothing. Audits PERIOD_SOFT_CLOSED. Answers
      * every period as it now is.
      */
@@ -450,7 +450,7 @@ public final class PeriodController {
 
     /**
      * Each person's due-total for a period as the front end works it out (by person id, in the order
-     * added): the figures now of their claims dated in it that counted by the status they had at the
+     * added): the figures now of their claims due by a day in it that counted by the status they had at the
      * end of the period's last day.
      */
     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to)
@@ -470,8 +470,8 @@ public final class PeriodController {
                     BigDecimal sum = BigDecimal.ZERO.setScale(2);
                     List<PersonController.GradeFrom> personGrades = grades.getOrDefault(rs.getLong(1), List.of());
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
-                        LocalDate date = LocalDate.parse(claim.date());
-                        if (date.isBefore(from) || date.isAfter(to)) {
+                        LocalDate dueBy = LocalDate.parse(claim.dueBy());
+                        if (dueBy.isBefore(from) || dueBy.isAfter(to)) {
                             continue;
                         }
                         // counted by the status it had at the end of the period's last day
@@ -528,8 +528,9 @@ public final class PeriodController {
     }
 
     /**
-     * Refuses (423) a change to a claim dated inside a closed period of the sheet. Called by every
-     * claim change before it writes anything.
+     * Refuses (423) a change to a claim whose due-by (for a claim about to be added, the due-by it
+     * would be fixed with) falls inside a closed period of the sheet. Called by every claim change
+     * before it writes anything.
      */
     static void requireOpenOn(Connection c, String sheet, LocalDate date) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -539,7 +540,7 @@ public final class PeriodController {
             ps.setDate(3, Date.valueOf(date));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    throw new HttpResponseException(423, "the claim is dated in the closed period " + rs.getString(1));
+                    throw new HttpResponseException(423, "the claim falls due in the closed period " + rs.getString(1));
                 }
             }
         }

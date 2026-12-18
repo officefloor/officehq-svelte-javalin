@@ -43,7 +43,7 @@ export interface Claim {
   /** The user whose open editor holds the claim: no other user may open its editor until that user
    *  saves or cancels it, or the sheet's today changes; null when none does. */
   lockedBy: string | null;
-  /** Whether the claim was added while the period its date falls in was soft-closed. */
+  /** Whether the claim was added while the period its due-by falls in was soft-closed (a split-off claim keeps its original's). */
   lateEntry: boolean;
 }
 
@@ -101,7 +101,7 @@ export function updateClaim(sheet: string, id: number, input: ClaimInput): Promi
 
 /** Open a claim's editor: locks it for the signed-in user until they save or cancel it, or the
  *  sheet's today changes; refused (409) when it is not a DRAFT or another user's editor holds it
- *  (the holder in `details.lockedBy`), and (423) when it is dated in a closed period. */
+ *  (the holder in `details.lockedBy`), and (423) when its due-by is in a closed period. */
 export function lockClaim(sheet: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/lock`, {});
 }
@@ -128,7 +128,7 @@ export function deferClaim(sheet: string, id: number, until: string): Promise<Cl
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/defer`, { until });
 }
 
-/** Add a proof to a claim (not a SETTLED or VOID one, nor one dated in a closed period). */
+/** Add a proof to a claim (not a SETTLED or VOID one, nor one whose due-by is in a closed period). */
 export function addClaimProof(sheet: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
 }
