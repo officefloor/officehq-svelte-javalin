@@ -82,8 +82,9 @@
   /** The reason typed for rejecting each pending claim, by claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
-  // The server decides whether the claim's status allows the change (a SETTLED or VOID claim cannot
-  // change), so a screen showing a stale status never refuses a change another user made allowed.
+  // The server decides whether the claim's status allows the change (a VOID claim cannot
+  // change; a steward may void a SETTLED one within 7 days of its settlement), so a screen showing
+  // a stale status never refuses a change another user made allowed.
   async function act(c: Claim, action: ClaimAction): Promise<void> {
     actionError = null;
     let reason: string | undefined;
@@ -107,12 +108,16 @@
           ? `This claim's due is above the proof threshold, so it needs a proof before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(c, session.today)
           ? `This claim is deferred until ${c.deferredUntil}, so it cannot be settled yet.`
+          : e instanceof HttpError && e.status === 409 && action === 'void' && c.status === 'SETTLED'
+          ? 'A settled claim can be voided only within 7 days of its settlement.'
           : e instanceof HttpError && e.status === 409
           ? `This claim's status does not allow it to be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
           ? (c.openedBy === session.user && action === 'approve'
             ? `You opened this claim, so another steward must approve it.`
             : `Only a steward can ${action} a pending claim.`)
+          : e instanceof HttpError && e.status === 403 && action === 'void' && c.status === 'SETTLED'
+            ? 'Only a steward can void a settled claim.'
           : e instanceof HttpError && e.status === 403 && action === 'settle' && c.openedBy === session.user
             ? `You opened this claim, so someone else must settle it.`
           : e instanceof HttpError && e.status === 403
