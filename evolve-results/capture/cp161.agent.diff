@@ -1,0 +1,127 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 5ecebd40..3112e4b2 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -1,7 +1,22 @@
+ // The app's fetch surface. A non-2xx REJECTS, so useQuery/useMutation surface the failure instead
+ // of a silent `if (res.ok)` that leaves the UI showing stale data.
++import { tick } from 'svelte';
+ import { session } from '../session.svelte';
+ 
++// The requests in flight. A screen reloads in steps (the sheet's load, then each part's reads), so
++// something built from what is on screen (an export) waits for `settled()` first.
++const inFlight = new Set<Promise<unknown>>();
++
++/** Resolves once no request is in flight and the screen has caught up with the last of them. */
++export async function settled(): Promise<void> {
++  do {
++    await Promise.allSettled([...inFlight]);
++    // A macrotask: every handler chained on those requests (the state they set) has run by then.
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    await tick();
++  } while (inFlight.size > 0);
++}
++
+ /** A non-2xx response; `status` lets a caller tell a refusal (e.g. 409) from a failure. */
+ export class HttpError extends Error {
+   constructor(
+@@ -13,7 +28,17 @@ export class HttpError extends Error {
+   }
+ }
+ 
+-async function send<T>(path: string, init?: RequestInit): Promise<T> {
++function send<T>(path: string, init?: RequestInit): Promise<T> {
++  const request = fetchJson<T>(path, init);
++  inFlight.add(request);
++  void request.then(
++    () => inFlight.delete(request),
++    () => inFlight.delete(request),
++  );
++  return request;
++}
++
++async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+   const headers = new Headers(init?.headers);
+   if (session.user) headers.set('X-User', session.user);
+   // A screen showing the sheet as of a date reads it as it stood then; the server refuses its changes.
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 12462330..7328f528 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig, showCents } from '../locale.svelte';
+-  import { getJson, postJson, HttpError } from '../api/http';
++  import { getJson, postJson, HttpError, settled } from '../api/http';
+   import { AMOUNT, cents, formatCents } from '../money';
+   import Claims, { byListOrder, claimDueCents, counts, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
+   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
+@@ -593,7 +593,8 @@
+ 
+   // Downloads every person, retired included, in list order with their grade today, retired-from
+   // date and due-total as shown.
+-  function exportPeople(): void {
++  async function exportPeople(): Promise<void> {
++    await settled(); // the figures as the screen shows them once a reload (an as-of date set) is done
+     const lines = ['name,grade,retired-from,due-total'];
+     for (const p of people) {
+       const fields = [p.name, gradeNow(p) ?? '', p.retiredFrom ?? '', showDue(dueByPerson.get(p.id))];
+@@ -604,7 +605,8 @@
+ 
+   // Downloads every claim, one line each: people in list order (retired included, shown or not),
+   // each person's claims oldest first, with the figures as their row shows them.
+-  function exportClaims(): void {
++  async function exportClaims(): Promise<void> {
++    await settled();
+     const lines = ['person,number,date,amount,due,status,period'];
+     for (const p of people) {
+       const own = [...(claimsByPerson.get(p.id) ?? [])].sort(byListOrder).reverse();
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 97048c72..5adee6e2 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig, showCents } from '../locale.svelte';
+-  import { getJson, postJson, HttpError } from '../api/http';
++  import { getJson, postJson, HttpError, settled } from '../api/http';
+   import { cents, formatCents } from '../money';
+   import { viewToday } from '../session.svelte';
+   import { csvValue, downloadCsv } from '../csv';
+@@ -76,7 +76,8 @@
+ 
+   // Downloads every pool's members: pools in the order added, each pool's members in the order added,
+   // a pool member as `pool:<name>`, with the share and the cut as shown (empty when none).
+-  function exportPools(): void {
++  async function exportPools(): Promise<void> {
++    await settled(); // the cuts as the screen shows them once a reload (an as-of date set) is done
+     const lines = ['pool,member,share,cut'];
+     for (const pool of pools) {
+       const cuts = allCuts.get(pool.id) ?? new Map<string, number>();
+diff --git a/src/main/java/net/officefloor/hq/app/UndoTrigger.java b/src/main/java/net/officefloor/hq/app/UndoTrigger.java
+index 26af2336..9fb2ceb8 100644
+--- a/src/main/java/net/officefloor/hq/app/UndoTrigger.java
++++ b/src/main/java/net/officefloor/hq/app/UndoTrigger.java
+@@ -43,6 +43,9 @@ public final class UndoTrigger implements Trigger {
+     public void init(Connection conn, String schemaName, String triggerName, String tableName, boolean before, int type)
+             throws SQLException {
+         this.table = tableName;
++        // A trigger is (re-)created after its table changes shape (a migration adding a column), so its
++        // columns are read afresh: kept from an earlier shape, the columns added since would not be undone.
++        TABLES.remove(tableName);
+         table(conn, tableName);
+     }
+ 
+diff --git a/src/main/resources/db/migration/V90__reattach_undo_triggers.sql b/src/main/resources/db/migration/V90__reattach_undo_triggers.sql
+new file mode 100644
+index 00000000..d96c21c2
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__reattach_undo_triggers.sql
+@@ -0,0 +1,7 @@
++-- V81 added a column to sheet (and V74 changed person_alias) without re-creating their undo triggers,
++-- which H2 then bound to the tables' intermediate copies. Re-created here, after the last change to
++-- either table, so each reads its table's columns as they now are.
++DROP TRIGGER sheet_undo;
++CREATE TRIGGER sheet_undo AFTER INSERT, UPDATE, DELETE ON sheet FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++DROP TRIGGER person_alias_undo;
++CREATE TRIGGER person_alias_undo AFTER INSERT, UPDATE, DELETE ON person_alias FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';

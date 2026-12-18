@@ -1,0 +1,64 @@
+{
+  "checkpoint": 161,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp161_as-of-exports",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people, claims and pools exports taken while an as-of date is set use the as-of figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people, claims and pools exports taken while an as-of date is set use the as-of figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d4ec4d1f021b65c0b20ce30a21e541882506bd05",
+  "reset_sha": "",
+  "preagent_sha": "eaefac09130d4f370f2732c0d6146dddb3c88d3a",
+  "prev_sha": "eaefac09130d4f370f2732c0d6146dddb3c88d3a",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4479571999999996,
+    "input_tokens": 82,
+    "output_tokens": 16869,
+    "cache_read_tokens": 2463606,
+    "cache_creation_tokens": 77191,
+    "num_turns": 43,
+    "duration_ms": 932364,
+    "duration_api_ms": 218830,
+    "model": "claude-opus-5-5",
+    "session_id": "54982762-e4d5-4e69-92ae-10bada2f9eeb",
+    "stop_reason": "success",
+    "result_text": "The people, claims and pools exports now use the as-of figures while an as-of date is set. `bin/e2e` passes all 4 tests in the spec; two were failing before.\n\nThere were two bugs:\n\n1. **Changes to the sheet's own settings were never undone in the as-of view (server).** These are values like the pot and the last settle-batch number. `UndoTrigger.init()` caches each table's columns the first time it sees the table, which happens during the V50 migration. Columns added by later migrations were never in that cache, so rewinding left them at today's values. That's why the pools cut and the settle-batch number showed current values. The fix is in `UndoTrigger.java`: `init()` now reads the table's columns again each time a trigger is created.\n   - I also added migration `V90__reattach_undo_triggers.sql`. V81 changed the `sheet` table and V74 changed `person_alias` without re-creating their undo triggers, which an earlier migration notes leaves H2 binding the trigger to a stale copy. V90 re-creates both.\n   - With curl: after setting the pot to 10.00 and then 20.00 on a later day, it now reads 20.00 now, 10.00 as of the first day, and blank before either.\n\n2. **Exports could run before the screen had reloaded (front end).** The exports build their CSV from what's on screen. Right after an as-of date is set, the lists are still reloading, so the export came out empty or out of date. `api/http.ts` now keeps track of requests in progress and offers a `settled()` function that waits until they've all finished and the screen has updated. The three exports (`People.svelte`, `Pools.svelte`) wait for it before building the file.\n\nThe trigger fix affects the whole as-of view, not just exports: anything stored on the sheet's own record now goes back to its old value when you view an earlier date. Before, those values always showed as they are today.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4479571999999996,
+        "num_turns": 43,
+        "duration_ms": 932364,
+        "duration_api_ms": 218830,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp161.agent.jsonl",
+  "agent_diff_file": "cp161.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
