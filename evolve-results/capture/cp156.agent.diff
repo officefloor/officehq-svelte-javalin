@@ -1,0 +1,740 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index e7430738..25ec71f2 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts" module>
+   import { cents, dueCents } from '../money';
+-  import { gradeOn, rateOn, type DatedGrade, type Rate } from './Rates.svelte';
++  import { gradeOn, rateFor, type DatedGrade, type Rate } from './Rates.svelte';
+ 
+   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW'; // REVIEW: opened above the review threshold, awaiting a steward's review; counted nowhere // DELETED: a deleted draft, counted nowhere
+   export type Claim = { id: number; personId: number; amount: string; date: string; note: string; status: ClaimStatus;
+@@ -25,6 +25,7 @@
+     comments: string[]; // its comments, oldest first: "<user> on <date>: <text>"
+     batch: number | null; // the number of the bulk settle batch that settled it; null when none
+     lines: string[]; // its lines, in the order they were added: "<label> <qty> x <unit>"; its amount is their total
++    added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
+   };
+ 
+   /** A claim's tags, sorted; none when it has none. */
+@@ -105,7 +106,8 @@
+   /**
+    * A claim's due in cents: the one frozen when it was settled, otherwise the figure its person's
+    * last statement bound it to, otherwise its amount at the rate of the grade the person had on the
+-   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's); null (n/a)
++   * claim's date (`grades`, their dated grades) in force on that date (`rates`, the sheet's) for the claim
++   * (leaving out forward-only rates saved after it was added, see rateFor); null (n/a)
+    * when none is there. An overdue OPEN claim gains, for every full 30 days it is overdue, the late
+    * percent of that figure plus the earlier charges (compounding), each rounded like a due, added on top; then the floor in force on the claim's date
+    * (`floor`, its dated floors) is applied last: the due is the greater of the two. A statement binds
+@@ -124,7 +126,7 @@
+       figure = cents(claim.statedDue);
+     } else {
+       const grade = gradeOn(grades, claim.date);
+-      const rate = grade === undefined ? undefined : rateOn(rates, grade, claim.date);
++      const rate = grade === undefined ? undefined : rateFor(rates, grade, claim.date, claim.added);
+       if (rate === undefined) return null;
+       const amount = cents(claim.amount);
+       figure = dueCents(amount, rate, halfUp);
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 2e70e13c..75bb420b 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -4,7 +4,21 @@
+   // `to` is the date it applies through; null (or absent) when it has no end.
+   // `version` is the rate's version count: setting it again for the same grade and from-date adds a version.
+   // `level` is absent (0) for a rate set on this sheet, 1 for one set on its parent, 2 on the parent's parent, 3 above that.
+-  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null; version?: number; level?: number };
++  // `after` is set on a forward-only rate (saved with a from-date on or after the sheet's today): it applies
++  // only to claims added after it was saved, those whose `added` number is greater; null applies to every claim.
++  // `older` are the versions it replaced, oldest first: a claim added before a forward-only version goes by
++  // the newest version that applied to it.
++  export type RateVersion = { version: number; pct: string; to?: string | null; after?: number | null };
++  export type Rate = {
++    grade: Grade;
++    from: string | null;
++    pct: string;
++    to?: string | null;
++    version?: number;
++    level?: number;
++    after?: number | null;
++    older?: RateVersion[];
++  };
+   /** How many levels up a sheet's rates are looked for. */
+   export const LEVELS = 3;
+   export const grades: Grade[] = ['A', 'B', 'C'];
+@@ -14,13 +28,35 @@
+    * parent's, then the parent's parent, up to LEVELS levels up; undefined when none is.
+    */
+   export function rateOn(rates: Rate[], grade: Grade, date: string): string | undefined {
++    return rateFor(rates, grade, date, undefined);
++  }
++
++  /**
++   * {@link rateOn} for a claim added with the number `added`: each rate goes by its newest version that
++   * applies to the claim (a forward-only version applies only to claims added after it), and a rate with
++   * none is left out. With `added` undefined, every rate goes by its newest version (the rate in force).
++   */
++  export function rateFor(rates: Rate[], grade: Grade, date: string, added: number | undefined): string | undefined {
++    const applying = added === undefined ? rates : rates.flatMap((r) => versionFor(r, added));
+     for (let level = 0; level <= LEVELS; level++) {
+-      const pct = rateAt(rates, grade, date, level);
++      const pct = rateAt(applying, grade, date, level);
+       if (pct !== undefined) return pct;
+     }
+     return undefined;
+   }
+ 
++  /** The rate as it stands for a claim added with the number: its newest version that applies to it; none when none does. */
++  function versionFor(rate: Rate, added: number): Rate[] {
++    const applies = (after: number | null | undefined) => after == null || after < added;
++    if (applies(rate.after)) return [rate];
++    const older = rate.older ?? [];
++    for (let i = older.length - 1; i >= 0; i--) {
++      const v = older[i];
++      if (applies(v.after)) return [{ ...rate, pct: v.pct, to: v.to ?? null, version: v.version, after: v.after ?? null }];
++    }
++    return [];
++  }
++
+   /**
+    * The percent of the grade's rate at a level in force on `date`: the one whose from-date is the latest on or
+    * before it (a rate with no from-date applies from the start); undefined when none applies, or when
+diff --git a/src/main/java/net/officefloor/hq/app/AsOf.java b/src/main/java/net/officefloor/hq/app/AsOf.java
+index 28b9d6a4..a4419ad9 100644
+--- a/src/main/java/net/officefloor/hq/app/AsOf.java
++++ b/src/main/java/net/officefloor/hq/app/AsOf.java
+@@ -28,7 +28,8 @@ final class AsOf {
+ 
+     /** A claim as it stood. */
+     record ClaimAt(long id, BigDecimal amount, LocalDate date, LocalDate dueBy, String status, BigDecimal settled,
+-            boolean stated, BigDecimal statedDue, boolean statedNa, LocalDate deferredUntil, LocalDate roundOn) {
++            boolean stated, BigDecimal statedDue, boolean statedNa, LocalDate deferredUntil, LocalDate roundOn,
++            long added) { // added: the number it took when it was added (V86)
+     }
+ 
+     /** How a statement as of the date binds one claim. */
+@@ -59,7 +60,7 @@ final class AsOf {
+         List<ClaimAt> list = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT h.claim_id, h.amount, h.claim_date, h.due_by, h.status, h.settled_due, h.stated, h.stated_due, "
+-                        + "h.stated_na, h.deferred_until, " + ClaimController.ROUND_ON + " FROM claim_history h "
++                        + "h.stated_na, h.deferred_until, " + ClaimController.ROUND_ON + ", c.added_seq FROM claim_history h "
+                         + "JOIN claim c ON c.id = h.claim_id WHERE h.sheet_id = ? AND h.id = (SELECT MAX(h2.id) FROM "
+                         + "claim_history h2 WHERE h2.claim_id = h.claim_id AND h2.made_on <= ?) AND h.person_id = ? "
+                         + "ORDER BY h.claim_id")) {
+@@ -72,7 +73,7 @@ final class AsOf {
+                     list.add(new ClaimAt(rs.getLong(1), rs.getBigDecimal(2), rs.getDate(3).toLocalDate(),
+                             rs.getDate(4).toLocalDate(), rs.getString(5), rs.getBigDecimal(6), rs.getBoolean(7),
+                             rs.getBigDecimal(8), rs.getBoolean(9), deferred == null ? null : deferred.toLocalDate(),
+-                            rs.getDate(11).toLocalDate()));
++                            rs.getDate(11).toLocalDate(), rs.getLong(12)));
+                 }
+             }
+         }
+@@ -90,20 +91,25 @@ final class AsOf {
+         return rates;
+     }
+ 
++    /**
++     * One sheet's rates as they stood, at a level: every entry made by then, the newest for each grade and
++     * from-date last (a claim added before a forward-only entry goes by the newest one that applied to it, V86).
++     */
+     private static void rates(Connection c, String sheet, LocalDate date, int level, Map<String, List<Rollup.Rate>> rates) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT h.grade, h.from_date, h.pct, h.to_date FROM rate_history h WHERE h.sheet_id = ? AND h.id = ("
+-                        + "SELECT MAX(h2.id) FROM rate_history h2 WHERE h2.sheet_id = h.sheet_id AND h2.grade = h.grade "
+-                        + "AND h2.from_date IS NOT DISTINCT FROM h.from_date AND h2.made_on <= ?)")) {
++                "SELECT h.grade, h.from_date, h.pct, h.to_date, h.forward_seq, h.id FROM rate_history h "
++                        + "WHERE h.sheet_id = ? AND h.made_on <= ? ORDER BY h.id")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(date));
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     Date from = rs.getDate(2);
+                     Date to = rs.getDate(4);
++                    long after = rs.getLong(5);
++                    Long forward = rs.wasNull() ? null : after;
+                     rates.computeIfAbsent(rs.getString(1), g -> new ArrayList<>()).add(new Rollup.Rate(
+                             from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
+-                            rs.getBigDecimal(3), level));
++                            rs.getBigDecimal(3), level, forward, rs.getLong(6)));
+                 }
+             }
+         }
+@@ -241,7 +247,7 @@ final class AsOf {
+             BigDecimal figure = settled != null ? settled
+                     : bound != null ? bound
+                     : na ? null
+-                    : ClaimController.due(k.amount(), Rollup.rateOn(gradeRates, k.date()), mode);
++                    : ClaimController.due(k.amount(), Rollup.rateFor(gradeRates, k.date(), k.added()), mode);
+             if (figure == null) {
+                 na = true; // no figure (no rate applies to its date): bound to n/a, whatever later rates or grades
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index d70b1d01..292f3be3 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -141,22 +141,23 @@ public final class ClaimController {
+             String voidReason, // the reason it was voided with, from the sheet's list; null when none
+             List<String> comments, // its comments, oldest first: "<user> on <date>: <text>"
+             Integer batch, // the number of the bulk settle batch that settled it; null when none
+-            List<String> lines) { // its lines, in the order they were added: "<label> <qty> x <unit>" // the number of the bulk settle batch that settled it; null when none
++            List<String> lines, // its lines, in the order they were added: "<label> <qty> x <unit>"
++            long added) { // the number it took when it was added (V86): a forward-only rate saved with a greater one does not apply to it
+ 
+         /** A claim whose log is not loaded yet ({@link #withLog}). */
+         Claim(long id, long personId, String amount, String date, String note, String status, String number,
+                 String due, String openedBy, boolean stated, String statedDue, String corrects, long listOrder,
+                 String dueBy) {
+             this(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue, corrects,
+-                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of());
++                    listOrder, dueBy, List.of(), null, 0, null, null, false, null, null, null, null, List.of(), null, List.of(), 0);
+         }
+ 
+         Claim withLog(List<String> log, String deferredUntil, int proofs, String splitFrom, String lockedBy,
+                 boolean lateEntry, String reminded, String ref, String tags, String voidReason, List<String> comments,
+-                Integer batch, List<String> lines) {
++                Integer batch, List<String> lines, long added) {
+             return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+                     corrects, listOrder, dueBy, List.copyOf(log), deferredUntil, proofs, splitFrom, lockedBy, lateEntry,
+-                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines));
++                    reminded, ref, tags, voidReason, List.copyOf(comments), batch, List.copyOf(lines), added);
+         }
+     }
+ 
+@@ -250,6 +251,15 @@ public final class ClaimController {
+                 }
+             }
+         }
++        Map<Long, Long> added = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, added_seq FROM claim WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    added.put(rs.getLong(1), rs.getLong(2));
++                }
++            }
++        }
+         Map<Long, List<String>> lines = new java.util.HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT claim_id, label, qty, unit FROM claim_line WHERE sheet_id = ? ORDER BY id")) {
+@@ -267,7 +277,7 @@ public final class ClaimController {
+                     proofs.getOrDefault(claim.id(), 0), splitFrom.get(claim.id()), lockedBy.get(claim.id()),
+                     late.contains(claim.id()), reminded.get(claim.id()), refs.get(claim.id()), tags.get(claim.id()), voidReasons.get(claim.id()),
+                     comments.getOrDefault(claim.id(), List.of()), batches.get(claim.id()),
+-                    lines.getOrDefault(claim.id(), List.of())));
++                    lines.getOrDefault(claim.id(), List.of()), added.getOrDefault(claim.id(), claim.added())));
+         }
+         return loaded;
+     }
+@@ -2018,9 +2028,10 @@ public final class ClaimController {
+ 
+     /**
+      * SQL for the rate a claim (aliased {@code c}) goes by: its person's grade on its date in force on
+-     * that date, the sheet's own else its ancestors' ({@link Rates}); NULL when none is.
++     * that date, the sheet's own else its ancestors' ({@link Rates}), leaving out forward-only rates saved
++     * after the claim was added (V86); NULL when none is.
+      */
+-    static final String RATE = "RATE_ON(c.sheet_id, " + PersonController.gradeOn("c.person_id", "c.claim_date") + ", c.claim_date)";
++    static final String RATE = "RATE_FOR(c.sheet_id, " + PersonController.gradeOn("c.person_id", "c.claim_date") + ", c.claim_date, c.added_seq)";
+ 
+     /**
+      * SQL for the date a claim (aliased {@code c}) rounds by: the date of the claim it corrects for a
+@@ -2162,7 +2173,7 @@ public final class ClaimController {
+         Claim toClaim(long id, long personId, String status, String number, String due, String openedBy,
+                 boolean stated, String statedDue, long listOrder, String dueBy) {
+             return new Claim(id, personId, amount.toPlainString(), date.toString(), note, status, number, due, openedBy,
+-                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of());
++                    stated, statedDue, corrects, listOrder, dueBy, List.of(), null, 0, null, null, false, null, ref, tags, null, List.of(), null, List.of(), 0);
+         }
+ 
+         /** The audit record of this claim's change: who it is for, its amount and its date. */
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index f2fd2bd3..477c6cc2 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -109,12 +109,12 @@ public final class CloneController {
+                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?",
+                 "INSERT INTO sheet_parent (sheet_id, parent_id) SELECT ?, parent_id FROM sheet_parent WHERE sheet_id = ?",
+                 "INSERT INTO sheet_role (sheet_id, user_name, role) SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?",
+-                "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version) "
+-                        + "SELECT ?, grade, from_date, pct, to_date, version FROM rate WHERE sheet_id = ?",
+-                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) "
+-                        + "SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ? ORDER BY id",
+-                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on) "
+-                        + "SELECT ?, grade, from_date, pct, to_date, made_on FROM rate_history WHERE sheet_id = ? ORDER BY id",
++                "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version, forward_seq) "
++                        + "SELECT ?, grade, from_date, pct, to_date, version, forward_seq FROM rate WHERE sheet_id = ?",
++                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, forward_seq) "
++                        + "SELECT ?, grade, from_date, version, pct, to_date, forward_seq FROM rate_version WHERE sheet_id = ? ORDER BY id",
++                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on, forward_seq) "
++                        + "SELECT ?, grade, from_date, pct, to_date, made_on, forward_seq FROM rate_history WHERE sheet_id = ? ORDER BY id",
+                 "INSERT INTO sheet_holiday (sheet_id, holiday) SELECT ?, holiday FROM sheet_holiday WHERE sheet_id = ? ORDER BY id",
+                 "INSERT INTO sheet_void_reason (sheet_id, reason) "
+                         + "SELECT ?, reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY id",
+@@ -296,7 +296,7 @@ public final class CloneController {
+     }
+ 
+     private static final String CLAIM_COPIED = "claim_date, note, opened_by, settled_due, amount, status, due_by, "
+-            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by";
++            + "deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, added_seq"; // a copy keeps the rates its claim went by (V86)
+ 
+     /** Every claim, person by person in list order, each person's oldest first; numbered afresh. */
+     private static void copyClaims(Connection c, String sheet, String to, Map<Long, Long> people) throws SQLException {
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+index daf9fd4d..ae525d8f 100644
+--- a/src/main/java/net/officefloor/hq/app/History.java
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -49,10 +49,11 @@ final class History {
+     }
+ 
+     /** A rate set for a grade from a date (null: from the start). */
+-    static void rate(Connection c, String sheet, String grade, Date from, java.math.BigDecimal pct, Date to)
++    static void rate(Connection c, String sheet, String grade, Date from, java.math.BigDecimal pct, Date to, Long after)
+             throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on) VALUES (?, ?, ?, ?, ?, ?)")) {
++                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on, forward_seq) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
++            ps.setObject(7, after);
+             ps.setString(1, sheet);
+             ps.setString(2, grade);
+             ps.setDate(3, from);
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 8a74eaeb..fe7ee163 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -32,32 +32,68 @@ public final class RateController {
+     private RateController() {
+     }
+ 
+-    record Rate(String grade, String from, String pct, String to, int version) { // from: null when it applies from the start; to: null with no end
++    /**
++     * A rate as stored: {@code after} is the number a forward-only version took when it was saved (V86),
++     * null when it applies to every claim; {@code older} are the versions it replaced, oldest first (a
++     * claim added before a forward-only version goes by the version that applied to it).
++     */
++    record Rate(String grade, String from, String pct, String to, int version, Long after, List<Version> older) { // from: null when it applies from the start; to: null with no end
+     }
+ 
+-    /** GET /api/sheets/{id}/rates — every rate set on the sheet, by grade. */
+-    public static void list(Context ctx) throws SQLException {
+-        String sheet = sheetId(ctx);
+-        SheetController.user(ctx);
++    /** An older version of a rate. */
++    record Version(int version, String pct, String to, Long after) {
++    }
++
++    /** Every rate set on a sheet, by grade and from-date, each with its older versions. */
++    static List<Rate> stored(Connection c, String sheet) throws SQLException {
++        Map<String, List<Version>> older = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT v.grade, v.from_date, v.version, v.pct, v.to_date, v.forward_seq FROM rate_version v "
++                        + "JOIN rate r ON r.sheet_id = v.sheet_id AND r.grade = v.grade "
++                        + "AND r.from_date IS NOT DISTINCT FROM v.from_date AND v.version < r.version "
++                        + "WHERE v.sheet_id = ? ORDER BY v.version")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    long after = rs.getLong(6);
++                    older.computeIfAbsent(rs.getString(1).trim() + "|" + date(rs.getDate(2)), k -> new ArrayList<>())
++                            .add(new Version(rs.getInt(3), rs.getBigDecimal(4).setScale(2).toPlainString(), date(rs.getDate(5)),
++                                    rs.wasNull() ? null : after));
++                }
++            }
++        }
+         List<Rate> rates = new ArrayList<>();
+-        try (Connection c = Database.read(ctx, sheet);
+-             PreparedStatement ps = c.prepareStatement(
+-                     "SELECT grade, from_date, pct, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT grade, from_date, pct, to_date, version, forward_seq FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    java.sql.Date from = rs.getDate(2);
+-                    rates.add(new Rate(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
+-                            rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString(), rs.getInt(5)));
++                    long after = rs.getLong(6);
++                    String grade = rs.getString(1).trim();
++                    String from = date(rs.getDate(2));
++                    rates.add(new Rate(grade, from, rs.getBigDecimal(3).setScale(2).toPlainString(), date(rs.getDate(4)),
++                            rs.getInt(5), rs.wasNull() ? null : after, older.getOrDefault(grade + "|" + from, List.of())));
+                 }
+             }
+         }
+-        ctx.json(rates);
++        return rates;
++    }
++
++    private static String date(java.sql.Date d) {
++        return d == null ? null : d.toLocalDate().toString();
++    }
++
++    /** GET /api/sheets/{id}/rates — every rate set on the sheet, by grade. */
++    public static void list(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        SheetController.user(ctx);
++        try (Connection c = Database.read(ctx, sheet)) {
++            ctx.json(stored(c, sheet));
++        }
+     }
+ 
+     /** A rate set on an ancestor of the sheet: {@code level} 1 for the parent, 2 for its parent, 3 above that. */
+-    record Inherited(String grade, String from, String pct, String to, int level) {
++    record Inherited(String grade, String from, String pct, String to, int level, Long after, List<Version> older) {
+     }
+ 
+     /**
+@@ -72,17 +108,8 @@ public final class RateController {
+         try (Connection c = Database.read(ctx, sheet)) {
+             int level = 1;
+             for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+-                    ps.setString(1, ancestor);
+-                    try (ResultSet rs = ps.executeQuery()) {
+-                        while (rs.next()) {
+-                            java.sql.Date from = rs.getDate(2);
+-                            java.sql.Date to = rs.getDate(4);
+-                            rates.add(new Inherited(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
+-                                    rs.getBigDecimal(3).setScale(2).toPlainString(), to == null ? null : to.toLocalDate().toString(), level));
+-                        }
+-                    }
++                for (Rate r : stored(c, ancestor)) {
++                    rates.add(new Inherited(r.grade(), r.from(), r.pct(), r.to(), level, r.after(), r.older()));
+                 }
+                 level++;
+             }
+@@ -144,6 +171,16 @@ public final class RateController {
+         Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
+         java.sql.Date fromDate = in.from() == null ? null : java.sql.Date.valueOf(in.from());
+         java.sql.Date toDate = in.to() == null ? null : java.sql.Date.valueOf(in.to());
++        // A rate from the sheet's today or later is forward-only (V86): it takes the next number, and applies
++        // only to claims added after it (with a greater one).
++        Long after = null;
++        if (in.from() != null && !in.from().isBefore(SheetController.today(c, sheet))) {
++            try (PreparedStatement ps = c.prepareStatement("SELECT NEXT VALUE FOR change_seq");
++                 ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                after = rs.getLong(1);
++            }
++        }
+         // Add a new version of the grade's rate for this from-date; the one it replaces is kept in rate_version.
+         int version = 0;
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -159,38 +196,41 @@ public final class RateController {
+         }
+         if (version > 0) {
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "UPDATE rate SET pct = ?, to_date = ?, version = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++                    "UPDATE rate SET pct = ?, to_date = ?, version = ?, forward_seq = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+                 ps.setBigDecimal(1, in.pct());
+                 ps.setDate(2, toDate);
+                 ps.setInt(3, version + 1);
+-                ps.setString(4, sheet);
+-                ps.setString(5, in.grade());
+-                ps.setDate(6, fromDate);
++                ps.setObject(4, after);
++                ps.setString(5, sheet);
++                ps.setString(6, in.grade());
++                ps.setDate(7, fromDate);
+                 ps.executeUpdate();
+             }
+         } else {
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version) VALUES (?, ?, ?, ?, ?, 1)")) {
++                    "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version, forward_seq) VALUES (?, ?, ?, ?, ?, 1, ?)")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, in.grade());
+                 ps.setDate(3, fromDate);
+                 ps.setBigDecimal(4, in.pct());
+                 ps.setDate(5, toDate);
++                ps.setObject(6, after);
+                 ps.executeUpdate();
+             }
+         }
+         version++;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) VALUES (?, ?, ?, ?, ?, ?)")) {
++                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, forward_seq) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+             ps.setString(1, sheet);
+             ps.setString(2, in.grade());
+             ps.setDate(3, fromDate);
+             ps.setInt(4, version);
+             ps.setBigDecimal(5, in.pct());
+             ps.setDate(6, toDate);
++            ps.setObject(7, after);
+             ps.executeUpdate();
+         }
+-        History.rate(c, sheet, in.grade(), fromDate, in.pct(), toDate);
++        History.rate(c, sheet, in.grade(), fromDate, in.pct(), toDate, after);
+         String shown = in.pct().toPlainString();
+         String line = Audit.change("RATE_SET", sheet, user, "grade=" + in.grade(), "rate=" + shown);
+         if (in.from() != null) {
+@@ -200,8 +240,13 @@ public final class RateController {
+             line += " to=" + in.to();
+         }
+         lines.addAll(Rollup.withLines(line, c, sheet, user, before));
+-        return new Rate(in.grade(), in.from() == null ? null : in.from().toString(), shown,
+-                in.to() == null ? null : in.to().toString(), version);
++        String from = in.from() == null ? null : in.from().toString();
++        for (Rate r : stored(c, sheet)) {
++            if (r.grade().equals(in.grade()) && java.util.Objects.equals(r.from(), from)) {
++                return r;
++            }
++        }
++        throw new IllegalStateException("rate not stored");
+     }
+ 
+     /** POST /api/sheets/{id}/rates {grade, pct, from, to} — set a grade's rate from a date (or from the start), through a date (or with no end). */
+diff --git a/src/main/java/net/officefloor/hq/app/Rates.java b/src/main/java/net/officefloor/hq/app/Rates.java
+index 47a99052..5bb2baa1 100644
+--- a/src/main/java/net/officefloor/hq/app/Rates.java
++++ b/src/main/java/net/officefloor/hq/app/Rates.java
+@@ -60,17 +60,28 @@ public final class Rates {
+         return rates;
+     }
+ 
+-    /** The rates set on one sheet, added to {@code into} at a level. */
++    /**
++     * The rates set on one sheet, added to {@code into} at a level: each rate's version in force, and
++     * the older versions it replaced (a claim added before a forward-only version goes by the version
++     * that applied to it, V86).
++     */
+     private static void own(Connection c, String sheet, int level, Map<String, List<Rollup.Rate>> into) throws SQLException {
+-        try (PreparedStatement ps = c.prepareStatement("SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ?")) {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT grade, from_date, pct, to_date, version, forward_seq FROM rate WHERE sheet_id = ? "
++                        + "UNION ALL SELECT v.grade, v.from_date, v.pct, v.to_date, v.version, v.forward_seq FROM rate_version v "
++                        + "JOIN rate r ON r.sheet_id = v.sheet_id AND r.grade = v.grade "
++                        + "AND r.from_date IS NOT DISTINCT FROM v.from_date AND v.version < r.version WHERE v.sheet_id = ?")) {
+             ps.setString(1, sheet);
++            ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     java.sql.Date from = rs.getDate(2);
+                     java.sql.Date to = rs.getDate(4);
++                    long after = rs.getLong(6);
+                     into.computeIfAbsent(rs.getString(1).trim(), g -> new ArrayList<>())
+                             .add(new Rollup.Rate(from == null ? null : from.toLocalDate(),
+-                                    to == null ? null : to.toLocalDate(), rs.getBigDecimal(3), level));
++                                    to == null ? null : to.toLocalDate(), rs.getBigDecimal(3), level,
++                                    rs.wasNull() ? null : after, rs.getInt(5)));
+                 }
+             }
+         }
+@@ -84,6 +95,19 @@ public final class Rates {
+         return Rollup.rateOn(layered(c, sheet).getOrDefault(grade.trim(), List.of()), date);
+     }
+ 
++    /** {@link #on} for a claim added with the number {@code added} (V86): forward-only rates saved after it are left out. */
++    static BigDecimal on(Connection c, String sheet, String grade, LocalDate date, Long added) throws SQLException {
++        if (grade == null || date == null) {
++            return null;
++        }
++        return Rollup.rateFor(layered(c, sheet).getOrDefault(grade.trim(), List.of()), date, added);
++    }
++
++    /** {@link #on(Connection, String, String, LocalDate, Long)} for queries: {@code RATE_FOR(sheet, grade, date, added_seq)} (V86). */
++    public static BigDecimal rateFor(Connection c, String sheet, String grade, java.sql.Date date, Long added) throws SQLException {
++        return on(c, sheet, grade, date == null ? null : date.toLocalDate(), added);
++    }
++
+     /** {@link #on} for queries: the database function {@code RATE_ON(sheet, grade, date)} (V67). */
+     public static BigDecimal rateOn(Connection c, String sheet, String grade, java.sql.Date date) throws SQLException {
+         return on(c, sheet, grade, date == null ? null : date.toLocalDate());
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8cbd9a8a..f6fd9120 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -134,13 +134,24 @@ public final class Rollup {
+ 
+     /**
+      * A grade's rate: {@code level} is 0 for the sheet's own, 1 for its parent's, 2 for the parent's
+-     * parent and 3 for the one above that.
++     * parent and 3 for the one above that. A list may hold several versions of the rate for one from-date:
++     * {@code order} tells them apart (the higher the newer). {@code after} is a forward-only version's
++     * number (see V86): it applies only to claims added with a greater number; null applies to every claim.
+      */
+-    record Rate(LocalDate from, LocalDate to, BigDecimal pct, int level) { // from: null applies from the start; to: null has no end
++    record Rate(LocalDate from, LocalDate to, BigDecimal pct, int level, Long after, long order) { // from: null applies from the start; to: null has no end
++
++        Rate(LocalDate from, LocalDate to, BigDecimal pct, int level) {
++            this(from, to, pct, level, null, 0);
++        }
+ 
+         Rate(LocalDate from, LocalDate to, BigDecimal pct) {
+             this(from, to, pct, 0);
+         }
++
++        /** Whether this version applies to a claim added with the number (null: without regard to forward-only). */
++        boolean appliesTo(Long added) {
++            return added == null || after == null || after < added;
++        }
+     }
+ 
+     private static LocalDate key(Rate r) {
+@@ -149,11 +160,20 @@ public final class Rollup {
+ 
+     /**
+      * The rate in force on the date: the sheet's own, else (when it has none in force) its parent's,
+-     * then the parent's parent, up to {@link Rates#LEVELS} levels up; null when none is.
++     * then the parent's parent, up to {@link Rates#LEVELS} levels up; null when none is. This is the
++     * rate as the rates panel shows it, without regard to forward-only rates.
+      */
+     static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
++        return rateFor(rates, date, null);
++    }
++
++    /**
++     * {@link #rateOn} for a claim added with the number {@code added}: leaving out the forward-only
++     * versions saved after it was added (null: none left out).
++     */
++    static BigDecimal rateFor(List<Rate> rates, LocalDate date, Long added) {
+         for (int level = 0; level <= Rates.LEVELS; level++) {
+-            BigDecimal pct = rateOn(rates, date, level);
++            BigDecimal pct = rateOn(rates, date, level, added);
+             if (pct != null) {
+                 return pct;
+             }
+@@ -161,13 +181,13 @@ public final class Rollup {
+         return null;
+     }
+ 
+-    private static BigDecimal rateOn(List<Rate> rates, LocalDate date, int level) {
++    private static BigDecimal rateOn(List<Rate> rates, LocalDate date, int level, Long added) {
+         Rate best = null;
+         for (Rate r : rates) {
+-            if (r.level() != level || (r.from() != null && r.from().isAfter(date))) {
++            if (r.level() != level || (r.from() != null && r.from().isAfter(date)) || !r.appliesTo(added)) {
+                 continue;
+             }
+-            if (best == null || key(r).isAfter(key(best))) {
++            if (best == null || key(r).isAfter(key(best)) || (key(r).equals(key(best)) && r.order() > best.order())) {
+                 best = r;
+             }
+         }
+@@ -203,7 +223,7 @@ public final class Rollup {
+         ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
+-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
++                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.added_seq FROM claim c "
+                         + "WHERE c.sheet_id = ? AND " + countedAtEnd("c")
+                         + " AND c.due_by >= ? AND c.due_by <= ?")) {
+             ps.setString(1, sheet);
+@@ -220,7 +240,7 @@ public final class Rollup {
+                             rs.getBoolean(5) ? rs.getBigDecimal(6) : null, rs.getBoolean(5) && rs.getBoolean(10),
+                             grade, rates.getOrDefault(grade, List.of()), floor,
+                             rs.getString(7), rs.getDate(9).toLocalDate(), late,
+-                            rounding.mode(rs.getDate(8).toLocalDate()));
++                            rounding.mode(rs.getDate(8).toLocalDate()), rs.getLong(11));
+                     if (figure != null && byPerson.containsKey(rs.getLong(1))) {
+                         byPerson.merge(rs.getLong(1), figure, BigDecimal::add);
+                     }
+@@ -256,7 +276,7 @@ public final class Rollup {
+     static String claimDue(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
+-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
++                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.added_seq FROM claim c WHERE c.id = ? AND c.sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -271,7 +291,7 @@ public final class Rollup {
+                         grade, rates(c, sheet).getOrDefault(grade, List.of()),
+                         SettingsController.floors(c, sheet), rs.getString(7), rs.getDate(9).toLocalDate(),
+                         ClaimController.Late.of(c, sheet),
+-                        ClaimController.Rounding.of(c, sheet).mode(rs.getDate(8).toLocalDate()));
++                        ClaimController.Rounding.of(c, sheet).mode(rs.getDate(8).toLocalDate()), rs.getLong(11));
+                 return figure == null ? "n/a" : ClaimController.money(figure);
+             }
+         }
+@@ -297,7 +317,7 @@ public final class Rollup {
+         BigDecimal diff = BigDecimal.ZERO.setScale(2);
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
+-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na FROM claim c "
++                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.added_seq FROM claim c "
+                         + "WHERE c.sheet_id = ? AND c.status IN ('OPEN', 'PENDING')")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -314,9 +334,9 @@ public final class Rollup {
+                     LocalDate dueBy = rs.getDate(9).toLocalDate();
+                     java.math.RoundingMode mode = rounding.mode(rs.getDate(8).toLocalDate());
+                     BigDecimal now = figure(amount, date, settled, bound, boundNa, grade,
+-                            rates.getOrDefault(grade, List.of()), floor, status, dueBy, late, mode);
++                            rates.getOrDefault(grade, List.of()), floor, status, dueBy, late, mode, rs.getLong(11));
+                     BigDecimal then = figure(amount, date, settled, bound, boundNa, grade,
+-                            candidate, floor, status, dueBy, late, mode);
++                            candidate, floor, status, dueBy, late, mode, null);
+                     BigDecimal a = now == null ? BigDecimal.ZERO : now;
+                     BigDecimal b = then == null ? BigDecimal.ZERO : then;
+                     if (now == null ? then != null : then == null || now.compareTo(then) != 0) {
+@@ -334,7 +354,8 @@ public final class Rollup {
+      * charge of an overdue OPEN claim on top and then at least the floor; null for none (also when a statement bound it to n/a).
+      */
+     private static BigDecimal figure(BigDecimal amount, LocalDate date, BigDecimal settled, BigDecimal bound, boolean boundNa,
+-            String grade, List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode) {
++            String grade, List<Rate> gradeRates, SettingsController.Dated floor, String status, LocalDate dueBy, ClaimController.Late late, java.math.RoundingMode mode,
++            Long added) {
+         if (settled != null) {
+             return settled;
+         }
+@@ -342,7 +363,7 @@ public final class Rollup {
+         if (boundNa && !"PENDING".equals(status)) {
+             return null; // bound to n/a (its rate had ended): no figure, nor a late charge to add to
+         }
+-        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.due(amount, rateOn(gradeRates, date), mode);
++        BigDecimal base = bound != null && !"PENDING".equals(status) ? bound : ClaimController.due(amount, rateFor(gradeRates, date, added), mode);
+         return late.live(status, grade, date, dueBy, amount, base, floor.moneyOn(date), mode);
+     }
+ 
+@@ -382,7 +403,7 @@ public final class Rollup {
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT c.person_id, c.amount, c.claim_date, c.settled_due, c.stated, c.stated_due, c.status, "
+-                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects FROM claim c "
++                        + ClaimController.ROUND_ON + ", c.due_by, c.stated_na, c.corrects, c.added_seq FROM claim c "
+                         + "WHERE c.sheet_id = ? AND " + PersonController.countsLive("c"))) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -403,7 +424,7 @@ public final class Rollup {
+                     String grade = PersonController.gradeOn(a.grades, date);
+                     BigDecimal figure = figure(amount, date, settled, bound, rs.getBoolean(5) && rs.getBoolean(10),
+                             grade, rates.getOrDefault(grade, List.of()), floor, status, dueBy, late,
+-                            rounding.mode(rs.getDate(8).toLocalDate()));
++                            rounding.mode(rs.getDate(8).toLocalDate()), rs.getLong(12));
+                     if (figure != null) {
+                         a.kept = true;
+                         a.due = a.due.add(figure);
+diff --git a/src/main/resources/db/migration/V86__rate_forward_only.sql b/src/main/resources/db/migration/V86__rate_forward_only.sql
+new file mode 100644
+index 00000000..211c5197
+--- /dev/null
++++ b/src/main/resources/db/migration/V86__rate_forward_only.sql
+@@ -0,0 +1,21 @@
++-- A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to
++-- claims added after it was saved. Every claim takes a number from change_seq when it is added
++-- (added_seq, by whatever path it is inserted), and a forward-only rate (and each such version and
++-- history entry) the next number when it is saved (forward_seq; null for a rate that applies to every
++-- claim). A claim goes by a forward-only rate only when its added_seq is greater than the rate's
++-- forward_seq; otherwise it goes by the rates that applied to it, as if the rate had not been saved.
++-- The rates panel, preview and calendar show the rate in force without regard to this.
++-- The as-of triggers (V50, V84) are re-created around the change (see V84).
++CREATE SEQUENCE change_seq START WITH 1;
++DROP TRIGGER claim_undo;
++ALTER TABLE claim ADD COLUMN added_seq BIGINT DEFAULT NEXT VALUE FOR change_seq NOT NULL;
++CREATE TRIGGER claim_undo AFTER INSERT, UPDATE, DELETE ON claim FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++DROP TRIGGER rate_undo;
++ALTER TABLE rate ADD COLUMN forward_seq BIGINT;
++CREATE TRIGGER rate_undo AFTER INSERT, UPDATE, DELETE ON rate FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++DROP TRIGGER rate_version_undo;
++ALTER TABLE rate_version ADD COLUMN forward_seq BIGINT;
++CREATE TRIGGER rate_version_undo AFTER INSERT, UPDATE, DELETE ON rate_version FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++ALTER TABLE rate_history ADD COLUMN forward_seq BIGINT;
++-- RATE_FOR(sheet, grade, date, added_seq): the rate a claim added with added_seq goes by on the date.
++CREATE ALIAS RATE_FOR FOR 'net.officefloor.hq.app.Rates.rateFor';
