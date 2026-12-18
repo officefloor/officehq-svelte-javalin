@@ -13,6 +13,7 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -1064,6 +1065,16 @@ public final class ClaimController {
      */
     private static StatusChange applyStatus(Connection c, String sheet, String user, long claimId, Transition t,
             String reason, int[] batch) throws SQLException {
+        return applyStatus(c, sheet, user, claimId, t, reason, batch, false);
+    }
+
+    /**
+     * As {@link #applyStatus(Connection, String, String, long, Transition, String, int[])};
+     * {@code judgedElsewhere} skips the four-eyes rules and the proof rule, for a part-settle's new
+     * claim, whose original was judged by them instead.
+     */
+    private static StatusChange applyStatus(Connection c, String sheet, String user, long claimId, Transition t,
+            String reason, int[] batch, boolean judgedElsewhere) throws SQLException {
         {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Claim current;
@@ -1134,10 +1145,10 @@ public final class ClaimController {
                 throw new ConflictResponse("a deferred claim cannot be settled before the date it is deferred until");
             }
             // Four eyes: whoever opened a claim cannot also settle or approve it.
-            if (t == Transition.SETTLE && user.equals(current.openedBy())) {
+            if (t == Transition.SETTLE && !judgedElsewhere && user.equals(current.openedBy())) {
                 throw new ForbiddenResponse("the user who opened a claim cannot settle it");
             }
-            if (t == Transition.SETTLE && user.equals(editedBy)) {
+            if (t == Transition.SETTLE && !judgedElsewhere && user.equals(editedBy)) {
                 throw new ForbiddenResponse("the user who last edited a claim cannot settle it");
             }
             if ((t == Transition.APPROVE || t == Transition.REJECT) && !steward) {
@@ -1224,7 +1235,7 @@ public final class ClaimController {
                             SettingsController.floors(c, sheet).moneyOn(LocalDate.parse(current.date())), mode);
             // Proof threshold: a claim whose due is above the threshold in force on its date (its person's grade's, else the sheet's) cannot be
             // settled or approved without a proof; this comes before the clerk limit (never PENDING).
-            if (freezes && frozen != null) {
+            if (freezes && frozen != null && !judgedElsewhere) {
                 BigDecimal threshold = SettingsController.proofThresholdOn(c, sheet, current.personId(), LocalDate.parse(current.date()));
                 if (threshold != null && frozen.compareTo(threshold) > 0 && proofs(c, sheet, claimId) == 0) {
                     throw new HttpResponseException(422, "a claim with a due above the proof threshold needs a proof first");
@@ -1994,6 +2005,23 @@ public final class ClaimController {
         BigDecimal part = amount(raw);
         SplitResult result = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
+            SplitChange change = applySplit(c, sheet, user, claimId, part);
+            List<String> lines = new ArrayList<>(change.lines());
+            lines.addAll(Rollup.lines(c, sheet, user, before));
+            Audit.recordAndCommit(c, lines);
+            return change.result();
+        });
+        ctx.json(result);
+    }
+
+    /** A split made but not committed: the two claims and its audit lines (the rollup lines not included). */
+    private record SplitChange(SplitResult result, List<String> lines) {
+    }
+
+    /** Split {@code part} off an OPEN claim on {@code c} without committing it; a refusal throws. */
+    private static SplitChange applySplit(Connection c, String sheet, String user, long claimId, BigDecimal part)
+            throws SQLException {
+        {
             Claim current;
             String person;
             try (PreparedStatement ps = c.prepareStatement(
@@ -2077,9 +2105,41 @@ public final class ClaimController {
                     + " into=" + number);
             lines.add(withNumber(Audit.change("CLAIM_OPENED", sheet, user,
                     "person=" + person, "amount=" + part.toPlainString(), "date=" + current.date()), number));
+            return new SplitChange(new SplitResult(original, created), lines);
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/settle-part {amount} — part-settle an OPEN claim: the
+     * amount is split off exactly as {@link #split} does, and the new claim is settled at once by the
+     * user exactly as a settle does (to PENDING when the clerk limit says so). The four-eyes rules and
+     * the proof rule are judged on the original claim, as a settle of it would judge them; a refused
+     * split or settle refuses the whole and writes nothing. Writes the split's lines and its rollup
+     * lines, then the settle's. Answers the original as it now is and the new claim, settled.
+     */
+    public static void settlePart(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        Object raw = ctx.body().isBlank() ? null : ctx.bodyAsClass(Map.class).get("amount");
+        BigDecimal part = amount(raw);
+        SplitResult result = Database.transaction(c -> {
+            // The original is judged as a settle of it would be (four eyes, proof); a trial undone at once.
+            Savepoint trial = c.setSavepoint();
+            try {
+                applyStatus(c, sheet, user, claimId, Transition.SETTLE, null, null);
+            } finally {
+                c.rollback(trial);
+            }
+            Rollup.Snapshot before = Rollup.before(c, sheet);
+            SplitChange split = applySplit(c, sheet, user, claimId, part);
+            List<String> lines = new ArrayList<>(split.lines());
             lines.addAll(Rollup.lines(c, sheet, user, before));
+            StatusChange settle = applyStatus(c, sheet, user, split.result().created().id(), Transition.SETTLE, null,
+                    null, true);
+            lines.addAll(settle.lines());
             Audit.recordAndCommit(c, lines);
-            return new SplitResult(original, created);
+            return new SplitResult(split.result().original(), settle.claim());
         });
         ctx.json(result);
     }

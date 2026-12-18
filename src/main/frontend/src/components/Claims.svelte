@@ -265,6 +265,8 @@
   let lineUnits = $state<Record<number, string>>({});
   // The amount typed to split off each claim, by claim id.
   let splitAmounts = $state<Record<number, string>>({});
+  // The amount typed to part-settle each claim, by claim id.
+  let settlePartAmounts = $state<Record<number, string>>({});
   // The amount typed in each claim's row to change it to, by claim id.
   let inlineAmounts = $state<Record<number, string>>({});
   // The person chosen to move each claim to, by claim id.
@@ -753,6 +755,45 @@
     }
   }
 
+  // Part-settle an OPEN claim: split the amount off and settle the new claim at once, all or nothing.
+  async function settlePart(claim: Claim): Promise<void> {
+    if (changing.has(claim.id)) return;
+    delete actionErrors[claim.id];
+    const amount = (settlePartAmounts[claim.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
+      actionErrors[claim.id] = 'Type the amount to settle, with up to two decimals.';
+      return;
+    }
+    changing.add(claim.id);
+    const path = base;
+    try {
+      const saved = await postJson<{ original: Claim; created: Claim }>(`${path}/claims/${claim.id}/settle-part`, { amount });
+      if (path === base) {
+        delete settlePartAmounts[claim.id];
+        onsaved(saved.original);
+        onsaved(saved.created);
+      }
+    } catch (e) {
+      if (path === base)
+        actionErrors[claim.id] =
+          e instanceof HttpError && e.status === 403
+            ? 'You may not part-settle this claim.'
+            : e instanceof HttpError && e.status === 409
+            ? deferred(claim, today)
+              ? 'A deferred claim cannot be part-settled.'
+              : `A ${claim.status} claim cannot be part-settled.`
+            : e instanceof HttpError && e.status === 423
+            ? "The claim's period is closed."
+            : e instanceof HttpError && e.status === 400
+            ? 'Type the amount to settle, with up to two decimals.'
+            : e instanceof HttpError && e.status === 422
+            ? "The amount must be more than 0.00 and less than the claim's, and a claim above the proof threshold needs its proofs."
+            : 'The claim could not be part-settled.';
+    } finally {
+      changing.delete(claim.id);
+    }
+  }
+
   // A steward moves the claim to the chosen person; the server refuses anyone else, and a SETTLED or VOID claim.
   async function reassign(claim: Claim): Promise<void> {
     if (changing.has(claim.id)) return;
@@ -1055,6 +1096,9 @@
       <input data-testid="claim-split-amount" aria-label="Amount to split off" inputmode="decimal" placeholder="amount"
         bind:value={splitAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-split" onclick={() => split(claim)}>Split</button>
+      <input data-testid="claim-settle-part-amount" aria-label="Amount to settle" inputmode="decimal" placeholder="amount"
+        bind:value={settlePartAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
+      <button type="button" data-testid="claim-settle-part" onclick={() => settlePart(claim)}>Settle part</button>
       <input data-testid="claim-inline-amount" aria-label="New amount" inputmode="decimal" placeholder="amount"
         bind:value={inlineAmounts[claim.id]} oninput={() => delete actionErrors[claim.id]} />
       <button type="button" data-testid="claim-inline-save" onclick={() => saveInlineAmount(claim)}>Save amount</button>
