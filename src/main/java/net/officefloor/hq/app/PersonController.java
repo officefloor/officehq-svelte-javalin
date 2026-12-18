@@ -11,9 +11,13 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
-/** People on a sheet: each has a name (required) and a grade (A, B or C), listed in the order added. */
+/**
+ * People on a sheet: each has a name (required) and a grade (A, B or C), listed in the order added,
+ * each with their claims (newest first).
+ */
 public final class PersonController {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
@@ -22,7 +26,7 @@ public final class PersonController {
     }
 
     /** A person as the front end sees it. */
-    public record Person(long id, String name, String grade) {
+    public record Person(long id, String name, String grade, List<ClaimController.Claim> claims) {
     }
 
     /** The request body of an add or an edit. */
@@ -55,7 +59,7 @@ public final class PersonController {
                 executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade()));
+                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), List.of()));
                 }
             }
         }
@@ -78,7 +82,8 @@ public final class PersonController {
             if (executeUnique(ps) == 0) {
                 throw new NotFoundResponse("no such person");
             }
-            ctx.json(new Person(personId, body.name(), body.grade()));
+            ctx.json(new Person(personId, body.name(), body.grade(),
+                    ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of())));
         }
     }
 
@@ -123,12 +128,14 @@ public final class PersonController {
 
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
+        Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    out.add(new Person(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                    long id = rs.getLong(1);
+                    out.add(new Person(id, rs.getString(2), rs.getString(3), claims.getOrDefault(id, List.of())));
                 }
             }
         }

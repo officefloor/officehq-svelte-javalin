@@ -2,11 +2,18 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, addPerson, listPeople, updatePerson, type Grade, type Person } from '../api/people';
+  import { claimedCents, money, type Claim } from '../api/claims';
+  import Claims from './Claims.svelte';
 
   const sheet = session.sheet;
 
   let people = $state<Person[]>([]);
   let loadError = $state('');
+  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(p.claims), 0));
+
+  function setClaims(personId: number, claims: Claim[]): void {
+    people = people.map((p) => (p.id === personId ? { ...p, claims } : p));
+  }
 
   let editingId = $state<number | null>(null);
   let name = $state('');
@@ -70,6 +77,7 @@
 
 <section data-testid="people">
   <h2>People</h2>
+  <p>Claimed in total: <span data-testid="rollup-claimed-total">{money(claimedTotal)}</span></p>
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
 
   <form data-testid="person-form" onsubmit={submit} oninput={() => (error = '')}>
@@ -100,7 +108,9 @@
         <li data-testid="person-row-{p.id}">
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{p.grade}</span>
+          <span>claimed <span data-testid="person-claimed">{money(claimedCents(p.claims))}</span></span>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
+          <Claims personId={p.id} claims={p.claims} onchange={(claims) => setClaims(p.id, claims)} />
         </li>
       {/each}
     </ul>

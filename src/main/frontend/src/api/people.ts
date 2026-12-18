@@ -1,4 +1,5 @@
 import { getJson, postJson } from './http';
+import type { Claim } from './claims';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -7,6 +8,8 @@ export interface Person {
   id: number;
   name: string;
   grade: Grade;
+  /** Newest first. */
+  claims: Claim[];
 }
 
 export interface PersonInput {
