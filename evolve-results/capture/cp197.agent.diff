@@ -1,0 +1,116 @@
+diff --git a/src/main/frontend/src/components/Activity.svelte b/src/main/frontend/src/components/Activity.svelte
+new file mode 100644
+index 00000000..31086aac
+--- /dev/null
++++ b/src/main/frontend/src/components/Activity.svelte
+@@ -0,0 +1,43 @@
++<script lang="ts">
++  import { getJson } from '../api/http';
++
++  // The sheet's activity: for every user and every event in its audit file, one line
++  // "<user> <EVENT> <count>", sorted by user then event. It reads the file afresh on each press.
++  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
++
++  let lines = $state<string[]>([]);
++  let error = $state('');
++  let ticket = 0;
++
++  // A new sheet load empties the list; the button reads it afresh.
++  $effect(() => {
++    void sheetId;
++    void loaded;
++    ticket++;
++    lines = [];
++    error = '';
++  });
++
++  async function show(): Promise<void> {
++    const mine = ++ticket;
++    lines = [];
++    error = '';
++    try {
++      const list = await getJson<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/activity`);
++      if (mine === ticket) lines = list;
++    } catch {
++      if (mine === ticket) error = 'The activity could not be read.';
++    }
++  }
++</script>
++
++<section data-testid="activity">
++  <h3>Activity</h3>
++  <button type="button" data-testid="activity-show" onclick={show}>Show</button>
++  {#if error}<p data-testid="activity-error">{error}</p>{/if}
++  <ol data-testid="activity-lines">
++    {#each lines as line, i (i)}
++      <li data-testid="activity-line">{line}</li>
++    {/each}
++  </ol>
++</section>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 791ef622..f0ceba2f 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -4,6 +4,7 @@
+   import { LOCALES, locale, type Locale } from '../locale.svelte';
+   import People from '../components/People.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
++  import Activity from '../components/Activity.svelte';
+ 
+   let nameInput = $state('');
+   let signinError = $state('');
+@@ -251,6 +252,7 @@
+     <People sheetId={session.sheetId} {loaded} {showRetired} onloaded={(id) => (shownSheetId = id)} />
+ 
+     <AuditViewer sheetId={session.sheetId} {loaded} />
++    <Activity sheetId={session.sheetId} {loaded} />
+   {:else}
+     <p data-testid="home-empty">Load a sheet to begin.</p>
+   {/if}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index d5e1777b..61feba83 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -49,6 +49,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
+             config.routes.post("/api/sheets/{id}/people", PersonController::add);
+             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+             config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::setGrade);
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index a350b3d2..ce06b80c 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -70,6 +70,30 @@ public final class AuditController {
+         ctx.json(lines);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/activity — for every user and every event in the sheet's audit file, one
++     * line {@code <user> <EVENT> <count>}, sorted by user then event.
++     */
++    public static void activity(Context ctx) {
++        String sheet = ctx.pathParam("id").trim();
++        if (sheet.isEmpty()) {
++            throw new BadRequestResponse("sheet id required");
++        }
++        SheetController.user(ctx);
++        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
++        for (String line : Audit.lines(sheet)) {
++            String[] parts = line.split(" ", 4);
++            if (parts.length < 3 || !parts[2].startsWith("by=")) {
++                continue;
++            }
++            String user = parts[2].substring("by=".length());
++            counts.computeIfAbsent(user, u -> new java.util.TreeMap<>()).merge(parts[0], 1, Integer::sum);
++        }
++        List<String> lines = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> lines.add(user + " " + event + " " + n)));
++        ctx.json(lines);
++    }
++
+     /** The sheet the named person on this sheet was transferred from; null when none was. */
+     private static String origin(Context ctx, String sheet, String name) throws SQLException {
+         try (Connection c = Database.read(ctx, sheet);
