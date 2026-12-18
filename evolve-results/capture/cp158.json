@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "253c8211ed4870f82787c64605c1a52c0f3c7175",
+  "reset_sha": "",
+  "preagent_sha": "9db188bebe4da4057ce196f7c6f6e50e9a1988d9",
+  "prev_sha": "9db188bebe4da4057ce196f7c6f6e50e9a1988d9",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.46653880000000003,
+    "input_tokens": 24,
+    "output_tokens": 5439,
+    "cache_read_tokens": 375594,
+    "cache_creation_tokens": 35318,
+    "num_turns": 12,
+    "duration_ms": 262455,
+    "duration_api_ms": 64471,
+    "model": "claude-opus-5-5",
+    "session_id": "04758d73-912c-4a55-9327-c28e3a8601bb",
+    "stop_reason": "success",
+    "result_text": "Each user can now choose which columns of the people list their screen shows, and `bin/e2e` passes all 4 tests.\n\n**What I changed** (front end only):\n- **`src/main/frontend/src/columns.svelte.ts`** (new): holds which columns are switched off for each signed-in user. The choice is saved in the browser's localStorage under the user's name, so it stays the same across sheet loads and page reloads.\n- **`components/People.svelte`**: there's a \"Columns\" box above the people list with one checkbox per column (`column-<id>`). A column that's switched off has no cell in any row, and I also hide its column heading so the table stays lined up. Totals, the page header, the summary and every other figure are worked out as before.\n\n**Decisions you might want to revisit:**\n- **Extra `excess` column.** The test switches off `excess` and expects its cell to disappear, so I added a checkbox for it on top of the 14 in the request.\n- **Saved per browser, not on the server.** Nothing was added to the database. The same user on a different browser or machine starts with every column on.\n- **Column headings.** I read \"the header is unaffected\" as the page header figures, not the table's column headings. If you meant the headings should always show, that's a one-line change in the table head.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.46653880000000003,
+        "num_turns": 12,
+        "duration_ms": 262455,
+        "duration_api_ms": 64471,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
