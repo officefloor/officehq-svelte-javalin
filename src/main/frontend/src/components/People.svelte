@@ -388,16 +388,25 @@
   );
   const cutTotal = $derived([...cutByPerson.values()].reduce((sum, c) => sum + c, 0));
   const openTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.open, 0));
-  // A person's due-total as shown and added up: at most the sheet's cap (n/a is not capped).
+  // The room a person's due-total has under the cap: the cap covers their due-total plus their cut
+  // total, so it is the cap less their cut total, not below 0.00 (null when there is no cap).
+  function capRoom(personId: number): number | null {
+    return capCents === null ? null : Math.max(capCents - (cutByPerson.get(personId) ?? 0), 0);
+  }
+  // A person's due-total as shown and added up: at most the cap less their cut total (n/a is not capped).
   const dueByPerson = $derived.by(() => {
     const by = new Map<number, number | null>();
-    for (const [id, due] of uncappedByPerson) by.set(id, due === null || capCents === null ? due : Math.min(due, capCents));
+    for (const [id, due] of uncappedByPerson) {
+      const room = capRoom(id);
+      by.set(id, due === null || room === null ? due : Math.min(due, room));
+    }
     return by;
   });
-  // A person's excess: how far the sum of their figures is above the cap (0 otherwise).
+  // A person's excess: how far the sum of their figures is above the cap less their cut total (0 otherwise).
   function excess(personId: number): number {
     const due = uncappedByPerson.get(personId) ?? null;
-    return due === null || capCents === null ? 0 : Math.max(due - capCents, 0);
+    const room = capRoom(personId);
+    return due === null || room === null ? 0 : Math.max(due - room, 0);
   }
   // Each person's due-total for each period, in cents, by period id then person id: the figures (their
   // dues as shown now) of their claims whose date falls in it and that counted at its end (none as 0.00);

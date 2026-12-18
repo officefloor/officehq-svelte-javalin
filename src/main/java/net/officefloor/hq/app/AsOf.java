@@ -241,7 +241,7 @@ final class AsOf {
             binds.put(k.id(), new Bind(charged, na));
         }
         boolean hasRate = Rollup.rateOn(rates.getOrDefault(PersonController.gradeOn(grades, date), List.of()), date) != null;
-        String dueTotal = kept || hasRate ? SettingsController.capped(total, cap).toPlainString() : "n/a";
+        String dueTotal = kept || hasRate ? SettingsController.capped(total, cap, cap == null ? 0L : Cuts.totals(c, sheet, date).getOrDefault(personId, 0L)).toPlainString() : "n/a";
         return new Statement(dueTotal, counting, binds);
     }
 }

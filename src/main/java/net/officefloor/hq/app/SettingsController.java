@@ -548,13 +548,15 @@ public final class SettingsController {
         }
         String shown = value == null ? "" : ClaimController.money(value);
         Database.transaction(c -> {
-            Rollup.before(c, sheet); // the sheet must exist; locks it
+            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist; locks it
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pot = ? WHERE id = ?")) {
                 ps.setBigDecimal(1, value);
                 ps.setString(2, sheet);
                 ps.executeUpdate();
             }
-            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=pot", "value=" + shown));
+            // The cap covers a person's due-total plus their cut total, so the pot can move due-totals.
+            Audit.recordAndCommit(c, Rollup.withLines(Audit.change("SETTING_CHANGED", sheet, user, "key=pot", "value=" + shown),
+                    c, sheet, user, before));
             return null;
         });
         ctx.json(Map.of("key", "pot", "value", shown));
@@ -1063,6 +1065,18 @@ public final class SettingsController {
     /** A due-total held to the cap: the lesser of the two (unchanged when there is no cap). */
     static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap) {
         return cap == null || dueTotal.compareTo(cap) <= 0 ? dueTotal : cap.setScale(2);
+    }
+
+    /**
+     * A due-total held to the cap less the person's cut total (in cents), not below 0.00: the cap covers the
+     * due-total and the cut total together (unchanged when there is no cap).
+     */
+    static BigDecimal capped(BigDecimal dueTotal, BigDecimal cap, long cutCents) {
+        if (cap == null) {
+            return dueTotal;
+        }
+        BigDecimal room = cap.subtract(BigDecimal.valueOf(cutCents, 2)).max(BigDecimal.ZERO).setScale(2);
+        return capped(dueTotal, room);
     }
 
     /** The sheet's floors: the least a claim's live due may be is the one in force on the claim's date. */

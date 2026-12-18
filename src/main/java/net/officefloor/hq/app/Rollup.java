@@ -418,6 +418,7 @@ public final class Rollup {
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
         BigDecimal cap = SettingsController.cap(c, sheet);
+        Map<Long, Long> cuts = cap == null ? Map.of() : Cuts.totals(c, sheet, today);
         final class Acc {
             String name;
             List<PersonController.DatedGrade> grades;
@@ -514,7 +515,7 @@ public final class Rollup {
             overdueCount += a.overdueCount;
             boolean hasRate = rateOn(rates.getOrDefault(PersonController.gradeOn(a.grades, today), List.of()), today) != null;
             boolean shown = hasRate || a.kept;
-            BigDecimal due = SettingsController.capped(a.due, cap);
+            BigDecimal due = SettingsController.capped(a.due, cap, cuts.getOrDefault(e.getKey(), 0L));
             figures.put(e.getKey(), new Figures(a.name, ClaimController.money(a.claimed),
                     shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue), score(a.settled, a.overdueCount)));
             overdues.add(a.overdue);

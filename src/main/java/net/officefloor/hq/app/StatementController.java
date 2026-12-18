@@ -157,7 +157,7 @@ public final class StatementController {
             }
             grade = PersonController.find(c, sheet, personId).grade(); // the grade in force on today
             dueTotal = kept || hasRate(c, sheet, grade, today)
-                    ? SettingsController.capped(total, SettingsController.cap(c, sheet)).toPlainString() : "n/a";
+                    ? SettingsController.capped(total, SettingsController.cap(c, sheet), Cuts.totals(c, sheet, today).getOrDefault(personId, 0L)).toPlainString() : "n/a";
             }
             LocalDate stmtDate = asof != null ? asof : today;
             try (PreparedStatement ps = c.prepareStatement(
