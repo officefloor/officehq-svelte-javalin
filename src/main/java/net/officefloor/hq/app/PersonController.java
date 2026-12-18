@@ -545,6 +545,7 @@ public final class PersonController {
     /** {@link #insert(Connection, String, String, String, Integer, String)} with the person's tags (normalised; null for none). */
     static Person insert(Connection c, String sheet, String name, String grade, Integer terms, String contact,
             String tags) throws SQLException {
+        GradeController.requireChoosable(c, sheet, grade);
         requireNameFree(c, sheet, name, null);
         requireContactFree(c, sheet, contact, null);
         try (PreparedStatement ps = c.prepareStatement(
@@ -707,6 +708,7 @@ public final class PersonController {
         }
         LocalDate today = SheetController.today(c, sheet);
         if (!f.grade().equals(gradeOn(grades(c, stored.id()), today))) {
+            GradeController.requireChoosable(c, sheet, f.grade());
             recordGrade(c, stored.id(), today, f.grade());
         }
         return find(c, sheet, stored.id());
@@ -785,6 +787,7 @@ public final class PersonController {
             LocalDate today = SheetController.today(c, sheet);
             String shown = gradeOn(grades(c, personId), today);
             if (f.gradeFrom() != null || !f.grade().equals(shown)) {
+                GradeController.requireChoosable(c, sheet, f.grade());
                 recordGrade(c, personId, f.gradeFrom() != null ? f.gradeFrom() : today, f.grade());
             }
             if (f.termsFrom() != null) {
@@ -836,6 +839,7 @@ public final class PersonController {
             }
             LocalDate today = SheetController.today(c, sheet);
             if (!grade.equals(gradeOn(grades(c, personId), today))) {
+                GradeController.requireChoosable(c, sheet, grade);
                 recordGrade(c, personId, today, grade);
             }
             Person after = find(c, sheet, personId);
@@ -917,6 +921,7 @@ public final class PersonController {
             for (long personId : ordered) {
                 Person was = find(c, sheet, personId);
                 if (gradeFrom != null || !grade.equals(gradeOn(was.grades(), today))) {
+                    GradeController.requireChoosable(c, sheet, grade);
                     recordGrade(c, personId, gradeFrom != null ? gradeFrom : today, grade);
                 }
                 try (PreparedStatement ps = c.prepareStatement(

@@ -508,7 +508,8 @@ public final class SettingsController {
     /** The grade a new person takes when none is given: the sheet's default grade, A when blank. */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String v = defaultGradeSet(c, sheet);
-        return v.isEmpty() ? "A" : v;
+        // A retired default grade cannot be chosen for a new person: the default falls back to A.
+        return v.isEmpty() || GradeController.retired(c, sheet).contains(v) ? "A" : v;
     }
 
     /** Save the review SLA: a whole number of days, or blank for none. Not dated. */

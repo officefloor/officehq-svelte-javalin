@@ -8,6 +8,7 @@
   import Settings from './Settings.svelte';
   import Delegations from './Delegations.svelte';
   import Holidays from './Holidays.svelte';
+  import GradeRetire from './GradeRetire.svelte';
   import VoidReasons from './VoidReasons.svelte';
   import Notes from './Notes.svelte';
   import Templates, { type Template } from './Templates.svelte';
@@ -1064,6 +1065,7 @@
     } catch (e) {
       if (sheetPath !== base) return;
       if (e instanceof HttpError && e.status === 423) quickError = "Today is inside a closed period.";
+      else if (e instanceof HttpError && e.status === 409 && e.detail.includes('retired')) quickError = 'That grade is retired and cannot be chosen.';
       else if (e instanceof HttpError && e.status === 409) quickError = 'That name is already in use on this sheet.';
       else quickError = 'The claim could not be added.';
     } finally {
@@ -1133,7 +1135,9 @@
       importUpdated = result.updated;
     } catch (e) {
       if (sheetPath !== base) return;
-      if (e instanceof HttpError && e.status === 409)
+      if (e instanceof HttpError && e.status === 409 && e.detail.includes('retired'))
+        importError = 'Nothing was imported: a line gives a retired grade.';
+      else if (e instanceof HttpError && e.status === 409)
         importError = 'Nothing was imported: a line gives a name or contact already in use, or given twice in the paste.';
       else importError = 'Nothing was imported: every line must be a valid person (name,grade,terms,contact).';
     } finally {
@@ -1251,8 +1255,10 @@
       if (path !== base) return;
       people = people.map((p) => (p.id === saved.id ? saved : p));
       delete inlineGrades[person.id];
-    } catch {
-      if (path === base) personErrors[person.id] = 'The grade could not be saved.';
+    } catch (e) {
+      if (path === base)
+        personErrors[person.id] =
+          e instanceof HttpError && e.status === 409 ? 'That grade is retired and cannot be chosen.' : 'The grade could not be saved.';
     } finally {
       inlineGrading.delete(person.id);
     }
@@ -1764,6 +1770,8 @@
         await showCurrent(path, id!);
       } else if (e instanceof HttpError && e.status === 409 && e.detail.includes('contact'))
         formError = 'That contact is already in use on this sheet.';
+      else if (e instanceof HttpError && e.status === 409 && e.detail.includes('retired'))
+        formError = 'That grade is retired and cannot be chosen.';
       else if (e instanceof HttpError && e.status === 409) formError = 'That name is already in use on this sheet.';
       else formError = id === null ? 'The person could not be added.' : 'The person could not be saved.';
     } finally {
@@ -1782,6 +1790,7 @@
 <Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth bind:scoreMid bind:scoreHigh />
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
+<GradeRetire {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Notes {sheetId} {loaded} />
 <Templates {sheetId} {loaded} bind:templates />
