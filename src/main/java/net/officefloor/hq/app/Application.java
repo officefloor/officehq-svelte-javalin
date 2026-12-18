@@ -49,6 +49,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/clone", CloneController::cloneSheet);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.post("/api/sheets/{id}/people", PersonController::add);
             config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
             config.routes.post("/api/sheets/{id}/people/{personId}/grade", PersonController::setGrade);

@@ -70,6 +70,30 @@ public final class AuditController {
         ctx.json(lines);
     }
 
+    /**
+     * GET /api/sheets/{id}/activity — for every user and every event in the sheet's audit file, one
+     * line {@code <user> <EVENT> <count>}, sorted by user then event.
+     */
+    public static void activity(Context ctx) {
+        String sheet = ctx.pathParam("id").trim();
+        if (sheet.isEmpty()) {
+            throw new BadRequestResponse("sheet id required");
+        }
+        SheetController.user(ctx);
+        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : Audit.lines(sheet)) {
+            String[] parts = line.split(" ", 4);
+            if (parts.length < 3 || !parts[2].startsWith("by=")) {
+                continue;
+            }
+            String user = parts[2].substring("by=".length());
+            counts.computeIfAbsent(user, u -> new java.util.TreeMap<>()).merge(parts[0], 1, Integer::sum);
+        }
+        List<String> lines = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> lines.add(user + " " + event + " " + n)));
+        ctx.json(lines);
+    }
+
     /** The sheet the named person on this sheet was transferred from; null when none was. */
     private static String origin(Context ctx, String sheet, String name) throws SQLException {
         try (Connection c = Database.read(ctx, sheet);

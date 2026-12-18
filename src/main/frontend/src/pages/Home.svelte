@@ -4,6 +4,7 @@
   import { LOCALES, locale, type Locale } from '../locale.svelte';
   import People from '../components/People.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import Activity from '../components/Activity.svelte';
 
   let nameInput = $state('');
   let signinError = $state('');
@@ -251,6 +252,7 @@
     <People sheetId={session.sheetId} {loaded} {showRetired} onloaded={(id) => (shownSheetId = id)} />
 
     <AuditViewer sheetId={session.sheetId} {loaded} />
+    <Activity sheetId={session.sheetId} {loaded} />
   {:else}
     <p data-testid="home-empty">Load a sheet to begin.</p>
   {/if}
