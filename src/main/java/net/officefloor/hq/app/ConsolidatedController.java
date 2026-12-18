@@ -76,6 +76,34 @@ public final class ConsolidatedController {
                 ClaimController.money(tree.overdue())));
     }
 
+    /** Another sheet's per-grade due-totals, for comparing with this one; none when it does not exist. */
+    record Comparison(boolean exists, Map<String, String> gradeDueTotals) {
+    }
+
+    /** GET /api/sheets/{id}/compare?other=X — the other sheet's per-grade due-totals, as its summary shows them. */
+    public static void compare(Context ctx) throws SQLException {
+        String other = ctx.queryParam("other") == null ? "" : ctx.queryParam("other").trim();
+        boolean exists = false;
+        if (!other.isEmpty()) {
+            try (Connection c = Database.dataSource().getConnection();
+                    PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+                ps.setString(1, other);
+                try (ResultSet rs = ps.executeQuery()) {
+                    exists = rs.next();
+                }
+            }
+        }
+        Map<String, String> totals = new TreeMap<>();
+        if (exists) {
+            Map<String, BigDecimal> dues = new TreeMap<>();
+            try (Connection c = Database.read(ctx, other)) {
+                addGradeDues(c, other, Rollup.now(c, other), dues);
+            }
+            dues.forEach((g, v) -> totals.put(g, ClaimController.money(v)));
+        }
+        ctx.json(new Comparison(exists, totals));
+    }
+
     private record Tree(int people, BigDecimal due, BigDecimal overdue) {
     }
 
@@ -150,7 +178,7 @@ public final class ConsolidatedController {
      * Adds, per grade, the due-totals (n/a counting as 0.00) of the sheet's people not retired, each
      * by the grade they have on the sheet's today.
      */
-    private static void addGradeDues(Connection c, String sheet, Rollup.Snapshot s, Map<String, BigDecimal> into)
+    static void addGradeDues(Connection c, String sheet, Rollup.Snapshot s, Map<String, BigDecimal> into)
             throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
         Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);

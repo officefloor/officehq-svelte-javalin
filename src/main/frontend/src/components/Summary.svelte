@@ -5,12 +5,14 @@
 
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
-  import { formatCents } from '../money';
+  import { cents, formatCents } from '../money';
+  import { getJson } from '../api/http';
   import { grades, type Grade } from './Rates.svelte';
   import type { Period } from './Periods.svelte';
 
   // The summary panel: figures taken from the same values the list shows, so they always agree.
   let {
+    sheetId,
     gradeRows,
     periods,
     dueByPeriod,
@@ -22,6 +24,7 @@
     classicDueByPeriod,
     classicDueTotal,
   }: {
+    sheetId: string;
     gradeRows: { grade: Grade | undefined; due: number | null; active: boolean }[]; // each person not retired: grade today, due-total and whether active
     periods: Period[];
     dueByPeriod: Map<number, number>;
@@ -45,6 +48,34 @@
     }
     return by;
   });
+
+  // Comparison with another sheet: per grade, this sheet's due-total as shown here and the other's.
+  let compareId = $state('');
+  let compared = $state<{ sheetId: string; exists: boolean; dues: Map<string, number> } | null>(null);
+  let compareError = $state('');
+  let compareSeq = 0;
+
+  async function compare() {
+    const seq = ++compareSeq;
+    const id = sheetId;
+    compared = null;
+    compareError = '';
+    try {
+      const r = await getJson<{ exists: boolean; gradeDueTotals: Record<string, string> }>(
+        `/api/sheets/${encodeURIComponent(id)}/compare?other=${encodeURIComponent(compareId.trim())}`,
+      );
+      if (seq !== compareSeq) return;
+      compared = { sheetId: id, exists: r.exists, dues: new Map(Object.entries(r.gradeDueTotals ?? {}).map(([g, v]) => [g, cents(v)])) };
+    } catch {
+      if (seq === compareSeq) compareError = 'The other sheet could not be compared.';
+    }
+  }
+
+  const compareLines = $derived(
+    compared && compared.sheetId === sheetId && compared.exists
+      ? grades.map((g) => `${g} ${formatCents(byGrade.get(g)?.due ?? 0)} ${formatCents(compared!.dues.get(g) ?? 0)}`)
+      : [],
+  );
 
   // Per period id, its due-total minus that of the period before it by start date; the earliest has none.
   const changeByPeriod = $derived.by(() => {
@@ -131,6 +162,25 @@
       {/each}
     </tbody>
   </table>
+</section>
+
+<section data-testid="comparison">
+  <h2>Compare with another sheet</h2>
+  <form
+    onsubmit={(e) => {
+      e.preventDefault();
+      void compare();
+    }}
+  >
+    <input data-testid="compare-sheet" placeholder="Sheet id" bind:value={compareId} oninput={() => (compareError = '')} />
+    <button data-testid="compare" type="submit">Compare</button>
+  </form>
+  <ul>
+    {#each compareLines as line (line)}
+      <li data-testid="compare-line">{line}</li>
+    {/each}
+  </ul>
+  {#if compareError}<p data-testid="compare-error">{compareError}</p>{/if}
 </section>
 
 <section data-testid="classic-summary">
