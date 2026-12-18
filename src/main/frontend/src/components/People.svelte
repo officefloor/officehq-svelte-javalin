@@ -10,7 +10,7 @@
   import Periods from './Periods.svelte';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
-  import { listPeriods, periodDueCents, type Period } from '../api/periods';
+  import { listPeriods, periodDueCents, personPeriodDueCents, type Period } from '../api/periods';
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
@@ -464,6 +464,9 @@
           <span data-testid="person-grade">{gradeToday(p)}</span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
+          {#each periods as pd (pd.id)}
+            <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(pd, p, rates, floor.cents, lateTerms))}</span></span>
+          {/each}
           <span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>
           <span>overdue due <span data-testid="person-overdue-total">{money(od.total)}</span></span>
           <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>

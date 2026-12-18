@@ -22,7 +22,8 @@ import java.util.Map;
 /**
  * Periods on a sheet: a name (unique on the sheet, without regard to case) and a from and to date,
  * both inclusive; no two periods on a sheet overlap. A period can be closed, which fixes its
- * due-total and refuses any change to a claim dated inside it. A claim belongs to the period whose dates
+ * due-total and each person's due-total for it, and refuses any change to a claim dated inside it.
+ * A claim belongs to the period whose dates
  * contain its date, or to none; the front end works that, and each period's due-total, out from
  * the periods listed here.
  */
@@ -33,9 +34,12 @@ public final class PeriodController {
 
     /**
      * A period as the front end sees it; dates are YYYY-MM-DD. A closed period has its due-total
-     * fixed as it was when it was closed (two decimals); an open one has none (null).
+     * fixed as it was when it was closed (two decimals); an open one has none (null). A closed period
+     * also carries each person's due-total for it as fixed then (by person id; two decimals); a person
+     * absent from it was added since and has 0.00. An open one has none (null).
      */
-    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal) {
+    public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+            Map<Long, String> closedPeople) {
     }
 
     /** The request body of an add. */
@@ -149,7 +153,11 @@ public final class PeriodController {
                         to = rs.getDate(3).toLocalDate();
                     }
                 }
-                BigDecimal total = dueTotal(c, sheet, from, to);
+                Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
+                BigDecimal total = BigDecimal.ZERO.setScale(2);
+                for (BigDecimal t : perPerson.values()) {
+                    total = total.add(t);
+                }
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE period SET closed = TRUE, closed_total = ? WHERE id = ? AND sheet_id = ? AND closed = FALSE")) {
                     ps.setBigDecimal(1, total);
@@ -158,6 +166,16 @@ public final class PeriodController {
                     if (ps.executeUpdate() == 0) {
                         throw new ConflictResponse("the period is already closed");
                     }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
+                    for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
+                        ps.setLong(1, periodId);
+                        ps.setLong(2, e.getKey());
+                        ps.setBigDecimal(3, e.getValue());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
                 }
                 Audit.record("PERIOD_CLOSED sheet=" + sheet + " by=" + user + " period=" + name
                         + " total=" + total.toPlainString());
@@ -211,6 +229,10 @@ public final class PeriodController {
                         throw new ConflictResponse("the period is not closed");
                     }
                 }
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+                    ps.setLong(1, periodId);
+                    ps.executeUpdate();
+                }
                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -223,19 +245,24 @@ public final class PeriodController {
         }
     }
 
-    /** A period's due-total as the front end works it out: the figures of the counting claims in it. */
-    private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
-        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+    /**
+     * Each person's due-total for a period as the front end works it out (by person id, in the order
+     * added): the figures of their counting claims dated in it.
+     */
+    private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to)
+            throws SQLException {
+        Map<Long, BigDecimal> out = new java.util.LinkedHashMap<>();
         Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
-        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    BigDecimal sum = BigDecimal.ZERO.setScale(2);
                     List<PersonController.GradeFrom> personGrades = grades.getOrDefault(rs.getLong(1), List.of());
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
                         if (!PersonController.countsLive(claim, holds.getOrDefault(rs.getLong(1), List.of()))) {
@@ -250,10 +277,11 @@ public final class PeriodController {
                             sum = sum.add(figure);
                         }
                     }
+                    out.put(rs.getLong(1), sum.setScale(2));
                 }
             }
         }
-        return sum.setScale(2);
+        return out;
     }
 
     /**
@@ -276,6 +304,18 @@ public final class PeriodController {
 
     private static List<Period> periods(Connection c, String sheet) throws SQLException {
         List<Period> out = new ArrayList<>();
+        Map<Long, Map<Long, String>> fixed = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT t.period_id, t.person_id, t.total FROM period_person_total t"
+                        + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    fixed.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashMap<>())
+                            .put(rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString());
+                }
+            }
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
@@ -284,7 +324,8 @@ public final class PeriodController {
                     BigDecimal total = rs.getBigDecimal(6);
                     out.add(new Period(rs.getLong(1), rs.getString(2),
                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(),
-                            rs.getBoolean(5), total == null ? null : total.setScale(2).toPlainString()));
+                            rs.getBoolean(5), total == null ? null : total.setScale(2).toPlainString(),
+                            rs.getBoolean(5) ? fixed.getOrDefault(rs.getLong(1), Map.of()) : null));
                 }
             }
         }
