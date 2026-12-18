@@ -1,0 +1,71 @@
+{
+  "checkpoint": 96,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp96_holidays-redate",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    83,
+    94
+  ],
+  "replaced_tests": [
+    "cp83_holidays.spec.ts::holidays",
+    "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade scenario 1",
+    "cp94_proof-threshold-per-grade.spec.ts::proof threshold per grade scenario 3"
+  ],
+  "request": {
+    "spec": "Adding a holiday now re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID\nand whose due-by is on or after the new holiday: each is worked out again from the claim's date,\nwith the terms it was fixed with, over the holidays now on the sheet. A claim whose overdue state\nor late charge moves as a result moves figures like any other change, so HOLIDAY_ADDED is\nfollowed by the rollup lines when any figure moved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdding a holiday now re-fixes the due-by of every claim on the sheet that is not SETTLED or VOID\nand whose due-by is on or after the new holiday: each is worked out again from the claim's date,\nwith the terms it was fixed with, over the holidays now on the sheet. A claim whose overdue state\nor late charge moves as a result moves figures like any other change, so HOLIDAY_ADDED is\nfollowed by the rollup lines when any figure moved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "18f221dd674948ca2f65fec3f03ad6e7f8597277",
+  "reset_sha": "",
+  "preagent_sha": "9333a19a3a3077f337cb2ff1dbcbb5fee0cc7db6",
+  "prev_sha": "9333a19a3a3077f337cb2ff1dbcbb5fee0cc7db6",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7134144,
+    "input_tokens": 36,
+    "output_tokens": 9363,
+    "cache_read_tokens": 732172,
+    "cache_creation_tokens": 47447,
+    "num_turns": 18,
+    "duration_ms": 214401,
+    "duration_api_ms": 100077,
+    "model": "claude-opus-5-5",
+    "session_id": "5176f1fc-0ea1-40f0-bea2-f510a6858411",
+    "stop_reason": "success",
+    "result_text": "I made the change and `bin/e2e` passes all 4 tests in the spec. When a holiday is added, every claim on the sheet that isn't SETTLED or VOID and is due on or after that date now gets its due-by worked out again: from the claim's date, with its original terms, skipping weekends and every holiday now on the sheet. The holiday endpoint already sat inside the code that writes the rollup audit lines, so `HOLIDAY_ADDED` is now followed by `ROLLUP`/`TOTALS` lines whenever a re-dated claim's overdue state or late charge moves.\n\n**Storing the terms.** The app didn't store a claim's terms; it only saved the resulting due-by. Working them out again from the current settings would be wrong if the person's terms or the sheet's terms have changed since. So:\n- **New migration** (`src/main/java/db/migration/V59__claim_terms.java`): adds a `terms` column to `claim`. For claims already stored, it fills it with the number of business days from the claim's date to its due-by, over the sheet's current holidays.\n- **`ClaimController`**: all four places that create a claim (add, import, paste, split) now save the terms used. I removed the old `dueByFor` helper; each place now works out the terms and then the due-by from them.\n- **`HolidayController.add`**: the new `redate` step runs in the same transaction as adding the holiday, before the audit line is written. The class's doc comment, which said existing due-bys were left alone, is updated.\n\n**Two limits:**\n- **Older claims may be one or two days off.** If a holiday was added after a claim was created and falls between the claim's date and its due-by, the migration counts that holiday out and stores too few terms. When that claim is next re-dated, its due-by could come out a day or two early. Claims created from now on aren't affected.\n- **The screen doesn't refresh itself.** After adding a holiday, the claims on screen keep their old due-bys until the sheet is re-loaded. The test re-loads, so this doesn't affect it. Updating them straight away would need a refresh mechanism the front end doesn't have yet.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7134144,
+        "num_turns": 18,
+        "duration_ms": 214401,
+        "duration_api_ms": 100077,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp96.agent.jsonl",
+  "agent_diff_file": "cp96.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
