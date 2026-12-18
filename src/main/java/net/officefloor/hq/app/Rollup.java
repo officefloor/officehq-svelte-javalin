@@ -108,8 +108,9 @@ public final class Rollup {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
         Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
+        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, held FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -119,7 +120,7 @@ public final class Rollup {
                     long due = 0;
                     boolean kept = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
-                        if (!PersonController.countsLive(claim, rs.getBoolean(3))) {
+                        if (!PersonController.countsLive(claim, holds.getOrDefault(id, List.of()))) {
                             continue;
                         }
                         claimed += toCents(new BigDecimal(claim.amount()));

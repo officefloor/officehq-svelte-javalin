@@ -16,7 +16,7 @@ import java.util.Map;
 
 /**
  * Statements taken for a person. Taking one records the person's due-total at that moment and binds
- * every claim of theirs that counts (OPEN or SETTLED; a held person's OPEN claims do not) to the figure it has then; a claim that does
+ * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim dated within a hold of theirs does not, unless already bound) to the figure it has then; a claim that does
  * not count is unbound. A bound claim shows and totals its bound figure, whatever later rate or grade
  * changes would make it, until the person's next statement. A settled claim's fixed figure is
  * unaffected.
@@ -42,9 +42,8 @@ public final class StatementController {
                 LocalDate today = SheetController.today(c, sheet);
                 // Lock the person's row, so two statements of the same person follow one another.
                 String name;
-                boolean held;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, held FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, personId);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -52,10 +51,11 @@ public final class StatementController {
                             throw new NotFoundResponse("no such person");
                         }
                         name = rs.getString(1);
-                        held = rs.getBoolean(2);
                     }
                 }
                 List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
+                List<PersonController.Hold> holds = PersonController.holdsByPerson(c, sheet)
+                        .getOrDefault(personId, List.of());
                 Map<String, List<Rate>> rates = ratesByGrade(c, sheet);
                 BigDecimal floor = SettingsController.floor(c, sheet);
                 Late late = late(c, sheet);
@@ -67,7 +67,7 @@ public final class StatementController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET stated = ?, stated_due = ? WHERE id = ? AND sheet_id = ?")) {
                     for (ClaimController.Claim claim : claims) {
-                        boolean counts = PersonController.countsLive(claim, held);
+                        boolean counts = PersonController.countsLive(claim, holds);
                         BigDecimal figure = null;
                         if (counts) {
                             count++;

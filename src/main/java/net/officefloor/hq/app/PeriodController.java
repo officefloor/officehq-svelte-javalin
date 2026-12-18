@@ -230,14 +230,15 @@ public final class PeriodController {
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
         BigDecimal floor = SettingsController.floor(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
-        try (PreparedStatement ps = c.prepareStatement("SELECT id, held FROM person WHERE sheet_id = ?")) {
+        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     List<PersonController.GradeFrom> personGrades = grades.getOrDefault(rs.getLong(1), List.of());
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
-                        if (!PersonController.countsLive(claim, rs.getBoolean(2))) {
+                        if (!PersonController.countsLive(claim, holds.getOrDefault(rs.getLong(1), List.of()))) {
                             continue;
                         }
                         LocalDate date = LocalDate.parse(claim.date());

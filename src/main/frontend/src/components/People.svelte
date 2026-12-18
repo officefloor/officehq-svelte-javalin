@@ -132,14 +132,26 @@
     }
   }
 
+  /** The hold dates typed on each person's row (blank from: the sheet's today; blank to: no end). */
+  let holdFroms = $state<Record<number, string>>({});
+  let holdTos = $state<Record<number, string>>({});
+
   async function hold(p: Person): Promise<void> {
     rowError = null;
     patronError = null;
+    const from = (holdFroms[p.id] ?? '').trim();
+    const to = (holdTos[p.id] ?? '').trim();
+    if (to !== '' && to < (from === '' ? session.today : from)) {
+      rowError = { id: p.id, message: 'A hold cannot end before it starts.' };
+      return;
+    }
     try {
-      const saved = await holdPerson(sheet, p.id, !p.held);
+      const saved = await holdPerson(sheet, p.id, from, to);
       people = people.map((x) => (x.id === saved.id ? saved : x));
+      holdFroms[p.id] = '';
+      holdTos[p.id] = '';
     } catch {
-      rowError = { id: p.id, message: p.held ? 'Could not take this person off hold.' : 'Could not put this person on hold.' };
+      rowError = { id: p.id, message: 'Could not put this person on hold.' };
     }
   }
 
@@ -424,7 +436,20 @@
           </label>
           <button type="button" data-testid="person-patron-add" onclick={() => submitPatron(p)}>Add patron</button>
           {#if patronError?.id === p.id}<p data-testid="person-patron-error" role="alert">{patronError.message}</p>{/if}
-          <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
+          <ul data-testid="person-holds">
+            {#each p.holds as h, i (i)}<li data-testid="person-hold-line">held {h.from} to {h.to ?? 'no end'}</li>{/each}
+          </ul>
+          <label>
+            Hold from
+            <input type="date" data-testid="person-hold-from" bind:value={holdFroms[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
+          <label>
+            to
+            <input type="date" data-testid="person-hold-to" bind:value={holdTos[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
+          <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
           <label>
