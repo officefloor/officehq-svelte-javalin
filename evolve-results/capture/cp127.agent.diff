@@ -1,0 +1,63 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index 6f940d64..711ae08e 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -1,7 +1,8 @@
+ <script lang="ts">
+   import { money, type ClaimStatus } from '../api/claims';
++  import { dueText } from '../api/rates';
+ 
+-  let { peopleCount, statuses, dueTotal, overdueTotal }: {
++  let { peopleCount, statuses, dueTotal, overdueTotal, mine }: {
+     /** Everyone on the sheet, retired people included. */
+     peopleCount: number;
+     /** The claims per status, as the summary counts them. */
+@@ -10,6 +11,9 @@
+     dueTotal: number;
+     /** The sheet's overdue-total in cents. */
+     overdueTotal: number;
++    /** The signed-in user's own person's figures in cents (due null for n/a); null when no person
++     *  on the sheet has the user's name or alias. */
++    mine: { due: number | null; overdue: number } | null;
+   } = $props();
+ </script>
+ 
+@@ -20,6 +24,8 @@
+   {/each}
+   <span>Due <span data-testid="header-due-total">{money(dueTotal)}</span></span>
+   <span>Overdue <span data-testid="header-overdue-total">{money(overdueTotal)}</span></span>
++  <span>My due <span data-testid="my-due-total">{mine ? dueText(mine.due) : ''}</span></span>
++  <span>My overdue <span data-testid="my-overdue-total">{mine ? money(mine.overdue) : ''}</span></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index ef9cb1da..f9eebed6 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -119,6 +119,16 @@
+     }));
+   });
+ 
++  // The person on the sheet who has the signed-in user's name, or an alias equal to it, as names are
++  // compared (trimmed, ignoring case); with their due-total and overdue-total. null for no such person.
++  let mine = $derived.by(() => {
++    const key = session.user.trim().toLowerCase();
++    if (key === '') return null;
++    const p = people.find((x) => x.name.trim().toLowerCase() === key)
++      ?? people.find((x) => x.aliases.some((a) => a.trim().toLowerCase() === key));
++    return p ? { due: personDue(p), overdue: personOverdue(p).total } : null;
++  });
++
+   // Every claim on the sheet, retired people's included, counted per status.
+   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
+ 
+@@ -821,7 +831,7 @@
+   }
+ </script>
+ 
+-<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
++<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} />
+ <!-- As of a date, the consolidated figures are the sheet's own as they stand now, with its descendants'. -->
+ {#if session.asOf}
+   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
