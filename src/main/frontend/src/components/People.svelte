@@ -357,6 +357,21 @@
     for (const [id, row] of dueByPersonPeriod) by.set(id, [...row.values()].reduce((sum, d) => sum + d, 0));
     return by;
   });
+  // The classic summary's period due-totals, in cents, by period id: the figures (their dues as shown
+  // now) of the claims whose date falls in it, each counted by its status now (as in the live totals);
+  // a closed period's is the figure fixed when it was closed.
+  const classicDueByPeriod = $derived.by(() => {
+    const by = new Map<number, number>();
+    for (const p of periods) by.set(p.id, p.closed ? cents(p.closedTotal ?? '0.00') : 0);
+    const onSheet = new Set(people.map((p) => p.id));
+    for (const c of claims) {
+      const period = periodOf(periods, c.dueBy);
+      if (!period || period.closed || !onSheet.has(c.personId) || !live(c)) continue;
+      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
+      by.set(period.id, (by.get(period.id) ?? 0) + due);
+    }
+    return by;
+  });
   // Each person's overdue claims that count in the live totals: how many, and the sum of their dues.
   const overdueByPerson = $derived.by(() => {
     const by = new Map<number, { count: number; total: number }>();
@@ -464,6 +479,8 @@
 
   // The sheet's due-total: the people's due-totals, n/a being no figure, trimmed.
   const dueTotal = $derived(trimmedSum([...dueByPerson.values()].filter((d): d is number => d !== null)));
+  // The classic summary's sheet due-total: everyone's due-total added up, with no trimming.
+  const classicDueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
 
   // The signed-in user's own person: the one whose name or an alias is the user's name, compared
   // without regard to case; null when there is none.
@@ -1418,7 +1435,7 @@
 
 <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
-<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} {monthDues} {voidCounts} />
+<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} {monthDues} {voidCounts} {classicDueByPeriod} {classicDueTotal} />
 
 <section data-testid="people">
   <h2>People</h2>

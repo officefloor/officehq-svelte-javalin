@@ -17,6 +17,8 @@
     tagDues,
     monthDues,
     voidCounts,
+    classicDueByPeriod,
+    classicDueTotal,
   }: {
     gradeRows: { grade: Grade | undefined; due: number | null; active: boolean }[]; // each person not retired: grade today, due-total and whether active
     periods: Period[];
@@ -25,6 +27,8 @@
     tagDues: [string, number][]; // every tag ever used on the sheet, sorted, with its due-total in cents
     monthDues: [string, number][]; // every month (yyyy-mm) a claim on the sheet is dated in, sorted, with its due-total in cents
     voidCounts: Map<string, number>; // per reason on the sheet's list, in its order, the count of VOID claims voided with it
+    classicDueByPeriod: Map<number, number>; // cents, by period id: each claim counted by its status now; a closed period's fixed figure
+    classicDueTotal: number; // cents: everyone's due-total added up, not trimmed
   } = $props();
 
   const byGrade = $derived.by(() => {
@@ -120,5 +124,23 @@
         </tr>
       {/each}
     </tbody>
+  </table>
+</section>
+
+<section data-testid="classic-summary">
+  <h2>Classic summary</h2>
+  <table>
+    <thead><tr><th>Period</th><th>Due</th></tr></thead>
+    <tbody>
+      {#each periods as p (p.id)}
+        <tr>
+          <td>{p.name}</td>
+          <td data-testid="classic-period-{p.name}-due-total">{formatCents(classicDueByPeriod.get(p.id) ?? 0)}</td>
+        </tr>
+      {/each}
+    </tbody>
+    <tfoot>
+      <tr><th>Sheet</th><td data-testid="classic-due-total">{formatCents(classicDueTotal)}</td></tr>
+    </tfoot>
   </table>
 </section>
