@@ -1,0 +1,64 @@
+{
+  "checkpoint": 169,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp169_person-terms-dated",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "320a384ff1e77b8de9a2bc6960b30a6533788249",
+  "reset_sha": "",
+  "preagent_sha": "374fee8d585a059e50fb7fdd5b981a16b62124ac",
+  "prev_sha": "374fee8d585a059e50fb7fdd5b981a16b62124ac",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2011964,
+    "input_tokens": 54,
+    "output_tokens": 14435,
+    "cache_read_tokens": 1572842,
+    "cache_creation_tokens": 74714,
+    "num_turns": 29,
+    "duration_ms": 685758,
+    "duration_api_ms": 169499,
+    "model": "claude-opus-5-5",
+    "session_id": "3c35db09-0068-4806-aa2a-2c95bcbb58f3",
+    "stop_reason": "success",
+    "result_text": "A person's terms can now be dated. All 4 tests in `bin/e2e` pass, and the server log shows no errors.\n\n**What it does**\n- The person form has a new \"Terms from\" field (`person-form-terms-from`).\n- **Save with a from-date:** the terms count from that date. Terms already recorded for other dates are kept; a save for a date already recorded replaces it. Blank terms with a from-date mean \"no own terms from that date\", so the grade's or the sheet's terms apply.\n- **Save without a from-date:** works as before. It sets the terms, or clears them if blank, from the beginning of time. Dated terms are left alone.\n- **Due-by:** a claim uses the person's terms in force on the claim's date, meaning the latest from-date on or before it. If none, it uses the terms from the beginning of time. If those are blank too, it falls back to the grade's or the sheet's terms.\n- **The row** shows the terms in force on the sheet's today.\n- **Audit:** `PERSON_EDITED` adds `terms=` whenever the saved terms change. It now records the terms in force on today, not the value typed. The test expects this: saving Ada's 5 for the beginning of time logs `terms=3` while her dated 3 is in force.\n\n**Where the changes are**\n- **Database:** new migration `V93__person_terms_dated.sql` adds a `person_terms` table (person, from-date, terms). It also gets the undo trigger the as-of view uses to rewind. Without that trigger, viewing a sheet as of an earlier date failed for anyone with dated terms; that was the one failure on the first run.\n- **Server, `PersonController`:**\n  - The person list and edit handle the new field.\n  - The terms shown are computed for the sheet's today.\n  - Adding a person accepts a terms from-date too.\n  - The people import keeps the beginning-of-time terms when a line leaves terms out.\n- **Server, `SettingsController.termsOn`:** this is what due-by and the holiday recalculation use, and it now looks up the dated terms.\n- **Server, other controllers:** clone and transfer now copy a person's dated terms. Merge and transfer delete them when they remove a person; without that, the removal would fail.\n- **Front end, `People.svelte`:** the new input, which is reset when the form opens or clears and is checked to be yyyy-mm-dd before saving.\n\nAs before, a claim's due-by is fixed when the claim is created. Changing a person's terms later doesn't move the due-by of claims they already have.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2011964,
+        "num_turns": 29,
+        "duration_ms": 685758,
+        "duration_api_ms": 169499,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp169.agent.jsonl",
+  "agent_diff_file": "cp169.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
