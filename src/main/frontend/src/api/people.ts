@@ -121,6 +121,12 @@ export function takeStatement(sheet: string, id: number): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/statement`, {});
 }
 
+/** Cancel the person's last statement (a steward only): the claims it bound are live again;
+ *  answers the person as it now is. */
+export function cancelStatement(sheet: string, id: number): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/statement/cancel`, {});
+}
+
 /** Save an edit of the person as loaded at `version`. Rejects with an HttpError of status 412,
  *  whose body is the person as stored now, when someone else has saved the person since. */
 export function updatePerson(sheet: string, id: number, version: number, input: PersonEdit): Promise<Person> {

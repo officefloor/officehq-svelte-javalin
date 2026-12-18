@@ -1,6 +1,8 @@
 package net.officefloor.hq.app;
 
+import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -103,6 +105,72 @@ public final class StatementController {
                 }
                 Audit.record("STATEMENT sheet=" + sheet + " by=" + user + " name=" + name
                         + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.toPlainString()) + " claims=" + count);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            ctx.json(PersonController.person(c, sheet, personId));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/statement/cancel — cancel the person's last statement;
+     * answers the person. Only a steward may (403); a person with no statement is refused (409). The
+     * claims it bound are live again: a figure a statement before it bound is not restored.
+     */
+    public static void cancel(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new ForbiddenResponse("only a steward may cancel a statement");
+            }
+            c.setAutoCommit(false);
+            try {
+                String name;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, personId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such person");
+                        }
+                        name = rs.getString(1);
+                    }
+                }
+                long statementId;
+                BigDecimal dueTotal;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? "
+                                + "ORDER BY id DESC LIMIT 1")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new ConflictResponse("the person has no statement");
+                        }
+                        statementId = rs.getLong(1);
+                        dueTotal = rs.getBigDecimal(2);
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement("DELETE FROM statement WHERE id = ?")) {
+                    ps.setLong(1, statementId);
+                    ps.executeUpdate();
+                }
+                // The last statement bound (or unbound) every claim of the person: all are live again.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND person_id = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, personId);
+                    ps.executeUpdate();
+                }
+                Audit.record("STATEMENT_CANCELLED sheet=" + sheet + " by=" + user + " name=" + name
+                        + " due-total=" + (dueTotal == null ? "n/a" : dueTotal.setScale(2).toPlainString()));
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, gradeOn, isActive, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkSettle, cents, pasteClaims, claimedCents, money, statusCounts, type BulkOpened, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
@@ -219,6 +219,17 @@
       people = people.map((x) => (x.id === saved.id ? saved : x));
     } catch {
       rowError = { id: p.id, message: 'Could not take a statement for this person.' };
+    }
+  }
+
+  async function unstate(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    try {
+      const saved = await cancelStatement(sheet, p.id);
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+    } catch {
+      rowError = { id: p.id, message: 'Could not cancel the last statement for this person.' };
     }
   }
 
@@ -618,6 +629,7 @@
           <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+          <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
           <label>
             Retire from
             <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
