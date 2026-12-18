@@ -30,6 +30,9 @@ export interface Claim {
   /** YYYY-MM-DD: the date the claim is due by, fixed when it was created from the terms of its
    *  person's grade in force on its date; it does not change later. */
   dueBy: string;
+  /** The claim's status log, oldest first: one line per status it has had, as
+   *  "<STATUS> by <user> on <YYYY-MM-DD> due=<due>" (the due as computed when the change was made). */
+  log: string[];
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle

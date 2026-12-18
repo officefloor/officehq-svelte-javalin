@@ -40,11 +40,12 @@ public final class ClaimController {
      * Stated is whether the person's last statement bound the claim; the stated due is the figure it
      * was bound to (null when it had none, or when it is not bound). A correction's corrects date is
      * the date of the claim it corrects (null for any other claim): it rounds by that date. The due-by
-     * was fixed when the claim was created (see {@link #dueByFor}).
+     * was fixed when the claim was created (see {@link #dueByFor}). The log is the claim's status log,
+     * oldest first (see {@link #logStatus}).
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String correctsDate, String dueBy) {
+            String correctsDate, String dueBy, List<String> log) {
 
         /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
         LocalDate roundingDate() {
@@ -88,6 +89,7 @@ public final class ClaimController {
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
+                    logStatus(c, sheet, user, keys.getLong(1));
                     audit("CLAIM_ADDED", sheet, user, personName, amount, date, null);
                     ctx.status(201).json(requireClaim(c, sheet, keys.getLong(1)));
                 }
@@ -152,7 +154,8 @@ public final class ClaimController {
                     String personName = requirePerson(c, sheet, personId);
                     PersonController.requireNotRetiredOn(c, sheet, personId, date);
                     try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)")) {
+                            "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by) VALUES (?, ?, ?, ?, ?, ?)",
+                            Statement.RETURN_GENERATED_KEYS)) {
                         ps.setString(1, sheet);
                         ps.setLong(2, personId);
                         ps.setBigDecimal(3, amount);
@@ -160,6 +163,10 @@ public final class ClaimController {
                         ps.setString(5, "");
                         ps.setDate(6, Date.valueOf(dueByFor(c, sheet, personId, date)));
                         ps.executeUpdate();
+                        try (ResultSet keys = ps.getGeneratedKeys()) {
+                            keys.next();
+                            logStatus(c, sheet, user, keys.getLong(1));
+                        }
                     }
                     lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
                     lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
@@ -371,6 +378,7 @@ public final class ClaimController {
         if (rejecting) {
             extra = " reason=" + reason;
         }
+        logStatus(c, sheet, user, claimId);
         Claim claim = requireClaim(c, sheet, claimId);
         String personName = requirePerson(c, sheet, claim.personId());
         return new Changed(claim, auditLine(event, sheet, user, personName,
@@ -654,7 +662,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy());
+                claim.correctsDate(), claim.dueBy(), claim.log());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -695,12 +703,53 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such claim");
                 }
-                return claim(rs);
+                return claim(rs, logs(c, sheet, claimId).getOrDefault(claimId, List.of()));
             }
         }
     }
 
-    private static Claim claim(ResultSet rs) throws SQLException {
+    /**
+     * Writes a line to the claim's status log for the status it now has: the user, the sheet's today
+     * and the claim's due as it is computed now (see StatementController#due; n/a with none).
+     */
+    private static void logStatus(Connection c, String sheet, String user, long claimId) throws SQLException {
+        Claim claim = requireClaim(c, sheet, claimId);
+        StatementController.Late late = StatementController.late(c, sheet);
+        BigDecimal due = StatementController.due(claim, StatementController.ratesByGrade(c, sheet),
+                PersonController.grades(c, sheet, claim.personId()), SettingsController.floor(c, sheet), late);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, claimId);
+            ps.setString(3, claim.status());
+            ps.setString(4, user);
+            ps.setDate(5, Date.valueOf(late.today()));
+            ps.setString(6, due == null ? "n/a" : due.setScale(2, RoundingMode.HALF_EVEN).toPlainString());
+            ps.executeUpdate();
+        }
+    }
+
+    /** The status log lines of the sheet's claims (or of the one claim given), by claim id, oldest first. */
+    private static Map<Long, List<String>> logs(Connection c, String sheet, Long claimId) throws SQLException {
+        Map<Long, List<String>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT claim_id, status, by_user, log_date, due FROM claim_log WHERE sheet_id = ?"
+                        + (claimId == null ? "" : " AND claim_id = ?") + " ORDER BY id")) {
+            ps.setString(1, sheet);
+            if (claimId != null) {
+                ps.setLong(2, claimId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2) + " by "
+                            + rs.getString(3) + " on " + rs.getDate(4).toLocalDate() + " due=" + rs.getString(5));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Claim claim(ResultSet rs, List<String> log) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7),
@@ -709,7 +758,7 @@ public final class ClaimController {
                 rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
                 rs.getString(12),
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(),
-                rs.getDate(13).toLocalDate().toString());
+                rs.getDate(13).toLocalDate().toString(), log);
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -720,9 +769,10 @@ public final class ClaimController {
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
+            Map<Long, List<String>> logs = logs(c, sheet, null);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Claim claim = claim(rs);
+                    Claim claim = claim(rs, logs.getOrDefault(rs.getLong(1), List.of()));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);
                 }
             }

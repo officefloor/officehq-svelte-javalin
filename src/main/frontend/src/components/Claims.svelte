@@ -248,6 +248,11 @@
         {:else}
           <button type="button" data-testid="claim-edit" onclick={() => startEdit(c)}>Edit</button>
         {/if}
+        {#if c.log.length > 0}
+          <ol data-testid="claim-log" aria-label="Status log">
+            {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
+          </ol>
+        {/if}
         {#if actionError?.id === c.id}<p data-testid="claim-error" role="alert">{actionError.message}</p>{/if}
       </li>
     {/each}
