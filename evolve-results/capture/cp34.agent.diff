@@ -1,0 +1,341 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 87d56f3c..9da746ba 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -107,3 +107,14 @@ export function claimedCents(claims: Claim[]): number {
+   return claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
+ }
+ 
++
++/** How a bulk open went: how many of the selected claims were opened and how many refused. */
++export interface BulkOpened {
++  opened: number;
++  refused: number;
++}
++
++/** Open the selected claims that can be opened, numbered in list order; the rest are left as they are. */
++export function bulkOpen(sheet: string, claimIds: number[]): Promise<BulkOpened> {
++  return postJson<BulkOpened>(`${sheetBase(sheet)}/bulk-open`, { claimIds });
++}
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 7c98552e..9463fb07 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -3,6 +3,7 @@
+   import { terms } from '../state/terms.svelte';
+   import { late } from '../state/late.svelte';
+   import { session } from '../state/session.svelte';
++  import { selection, select } from '../state/selection.svelte';
+   import { HttpError } from '../api/http';
+   import {
+     CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
+@@ -159,6 +160,8 @@
+   <ul data-testid="claims-list">
+     {#each claims as c (c.id)}
+       <li data-testid="claim-row-{c.id}">
++        <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
++          checked={selection.ids.includes(c.id)} onchange={(e) => select(c.id, e.currentTarget.checked)} />
+         <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
+         <span data-testid="claim-amount">{c.amount}</span>
+         <span data-testid="claim-date">{c.date}</span>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 97fd36c9..4f3421a3 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -2,7 +2,8 @@
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+   import { GRADES, gradeOn, addPatron, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+-  import { AMOUNT, cents, claimedCents, money, type Claim } from '../api/claims';
++  import { AMOUNT, bulkOpen, cents, claimedCents, money, type BulkOpened, type Claim } from '../api/claims';
++  import { selection } from '../state/selection.svelte';
+   import { DATE, dueText, listRates, overdueCents, personDueCents, type Rates as GradeRates } from '../api/rates';
+   import Claims from './Claims.svelte';
+   import Rates from './Rates.svelte';
+@@ -217,6 +218,28 @@
+     }
+   }
+ 
++  /** How the last bulk open went; cleared while the next one runs. */
++  let bulkResult = $state<BulkOpened | null>(null);
++  let bulkError = $state('');
++  let bulkRunning = $state(false);
++
++  async function openSelected(): Promise<void> {
++    if (bulkRunning) return;
++    bulkResult = null;
++    bulkError = '';
++    bulkRunning = true;
++    try {
++      const result = await bulkOpen(sheet, selection.ids);
++      selection.ids = [];
++      await load();
++      bulkResult = result;
++    } catch {
++      bulkError = 'Could not open the selected claims.';
++    } finally {
++      bulkRunning = false;
++    }
++  }
++
+   async function load(): Promise<void> {
+     try {
+       let settings: Settings;
+@@ -232,6 +255,7 @@
+   }
+ 
+   $effect(() => {
++    selection.ids = []; // a selection never carries from one loaded sheet to the next
+     load();
+   });
+ 
+@@ -309,6 +333,17 @@
+     claims, due <span data-testid="rollup-overdue-total">{money(overdueAll.total)}</span></p>
+   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
+ 
++  <div data-testid="bulk-actions">
++    <button type="button" data-testid="bulk-open" disabled={bulkRunning} onclick={openSelected}>
++      Open selected ({selection.ids.length})
++    </button>
++    {#if bulkResult}
++      <p>Opened <span data-testid="bulk-opened">{bulkResult.opened}</span>,
++        refused <span data-testid="bulk-refused">{bulkResult.refused}</span></p>
++    {/if}
++    {#if bulkError}<p data-testid="bulk-error" role="alert">{bulkError}</p>{/if}
++  </div>
++
+   <form data-testid="person-form" onsubmit={submit} oninput={() => (error = '')}>
+     <label>
+       Name
+diff --git a/src/main/frontend/src/state/selection.svelte.ts b/src/main/frontend/src/state/selection.svelte.ts
+new file mode 100644
+index 00000000..43d91151
+--- /dev/null
++++ b/src/main/frontend/src/state/selection.svelte.ts
+@@ -0,0 +1,12 @@
++// The claims selected (by their checkboxes) for a bulk action, shared across the app.
++//
++//   import { selection } from './state/selection.svelte';
++//   selection.ids   // the selected claims' ids; cleared once a bulk action is done
++
++export const selection = $state({ ids: [] as number[] });
++
++/** Selects or deselects a claim. */
++export function select(id: number, on: boolean): void {
++  const without = selection.ids.filter((x) => x !== id);
++  selection.ids = on ? [...without, id] : without;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 4f76d4ba..c55e0618 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -49,6 +49,8 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/quick-add", ClaimController::quickAdd);
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
++            // Bulk open holds the rollup lock itself: each claim it opens is a change of its own.
++            config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 2d68170a..35f716f9 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -253,60 +253,11 @@ public final class ClaimController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
+-                PeriodController.requireOpenOn(c, sheet, LocalDate.parse(requireClaim(c, sheet, claimId).date()));
+-                // The guard on the current status is in the UPDATE itself, so two users at once cannot
+-                // both change it; the row stays locked until the commit.
+-                // The four-eyes guard (the opener may not settle) is in the UPDATE too.
+-                boolean opening = t.to().equals("OPEN");
+-                boolean settling = t.to().equals("SETTLED");
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE claim SET status = ?" + (opening ? ", opened_by = ?" : "")
+-                                + " WHERE id = ? AND sheet_id = ? AND status IN ("
+-                                + String.join(", ", t.from().stream().map(s -> "?").toList()) + ")"
+-                                + (settling ? " AND (opened_by IS NULL OR opened_by <> ?)" : ""))) {
+-                    int i = 1;
+-                    ps.setString(i++, t.to());
+-                    if (opening) {
+-                        ps.setString(i++, user);
+-                    }
+-                    ps.setLong(i++, claimId);
+-                    ps.setString(i++, sheet);
+-                    for (String from : t.from()) {
+-                        ps.setString(i++, from);
+-                    }
+-                    if (settling) {
+-                        ps.setString(i++, user);
+-                    }
+-                    if (ps.executeUpdate() == 0) {
+-                        Claim current = requireClaim(c, sheet, claimId);
+-                        if (settling && t.from().contains(current.status()) && user.equals(current.openedBy())) {
+-                            throw new ForbiddenResponse("the user who opened this claim cannot settle it");
+-                        }
+-                        throw new ConflictResponse("this claim's status does not allow that change");
+-                    }
+-                }
+-                if (settling) {
+-                    requireWithinClerkLimit(c, sheet, claimId, user);
+-                }
+-                Claim before = requireClaim(c, sheet, claimId);
+-                Long number = before.number();
+-                if (t.to().equals("OPEN")) {
+-                    number = nextNumber(c, sheet);
+-                    setNumber(c, sheet, claimId, number);
+-                }
+-                // A voided claim keeps its number; numbers are never reused.
+-                String dueField = "";
+-                if (t.to().equals("SETTLED")) {
+-                    BigDecimal due = fixDue(c, sheet, claimId);
+-                    dueField = " due=" + (due == null ? "n/a" : due.toPlainString());
+-                }
+-                Claim claim = requireClaim(c, sheet, claimId);
+-                String personName = requirePerson(c, sheet, claim.personId());
++                Changed changed = transition(c, sheet, user, claimId, t);
+                 // Recorded while the rows are still locked, so audit lines follow the order of the changes.
+-                audit(t.event(), sheet, user, personName, new BigDecimal(claim.amount()),
+-                        LocalDate.parse(claim.date()), number, dueField);
++                Audit.record(changed.line());
+                 c.commit();
+-                ctx.json(claim);
++                ctx.json(changed.claim());
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+                 throw e;
+@@ -316,6 +267,132 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** A claim as a status change left it, and the audit line of the change. */
++    private record Changed(Claim claim, String line) {
++    }
++
++    /**
++     * Makes a status change in the connection's transaction, refusing it (throwing, the caller rolls
++     * back) as {@link #changeStatus} describes; the audit line is answered, not written.
++     */
++    private static Changed transition(Connection c, String sheet, String user, long claimId, Transition t)
++            throws SQLException {
++        PeriodController.requireOpenOn(c, sheet, LocalDate.parse(requireClaim(c, sheet, claimId).date()));
++        // The guard on the current status is in the UPDATE itself, so two users at once cannot
++        // both change it; the row stays locked until the commit.
++        // The four-eyes guard (the opener may not settle) is in the UPDATE too.
++        boolean opening = t.to().equals("OPEN");
++        boolean settling = t.to().equals("SETTLED");
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE claim SET status = ?" + (opening ? ", opened_by = ?" : "")
++                        + " WHERE id = ? AND sheet_id = ? AND status IN ("
++                        + String.join(", ", t.from().stream().map(s -> "?").toList()) + ")"
++                        + (settling ? " AND (opened_by IS NULL OR opened_by <> ?)" : ""))) {
++            int i = 1;
++            ps.setString(i++, t.to());
++            if (opening) {
++                ps.setString(i++, user);
++            }
++            ps.setLong(i++, claimId);
++            ps.setString(i++, sheet);
++            for (String from : t.from()) {
++                ps.setString(i++, from);
++            }
++            if (settling) {
++                ps.setString(i++, user);
++            }
++            if (ps.executeUpdate() == 0) {
++                Claim current = requireClaim(c, sheet, claimId);
++                if (settling && t.from().contains(current.status()) && user.equals(current.openedBy())) {
++                    throw new ForbiddenResponse("the user who opened this claim cannot settle it");
++                }
++                throw new ConflictResponse("this claim's status does not allow that change");
++            }
++        }
++        if (settling) {
++            requireWithinClerkLimit(c, sheet, claimId, user);
++        }
++        Claim before = requireClaim(c, sheet, claimId);
++        Long number = before.number();
++        if (t.to().equals("OPEN")) {
++            number = nextNumber(c, sheet);
++            setNumber(c, sheet, claimId, number);
++        }
++        // A voided claim keeps its number; numbers are never reused.
++        String dueField = "";
++        if (t.to().equals("SETTLED")) {
++            BigDecimal due = fixDue(c, sheet, claimId);
++            dueField = " due=" + (due == null ? "n/a" : due.toPlainString());
++        }
++        Claim claim = requireClaim(c, sheet, claimId);
++        String personName = requirePerson(c, sheet, claim.personId());
++        return new Changed(claim, auditLine(t.event(), sheet, user, personName,
++                new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, dueField));
++    }
++
++    /** The ids of the claims to take in a bulk action. */
++    public record BulkBody(List<Long> claimIds) {
++    }
++
++    /** How a bulk open went: how many claims were opened and how many refused. */
++    public record BulkOpened(int opened, int refused) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/bulk-open — opens each selected claim that can be opened, in list
++     * order (people in the order added, each person's newest claim first), numbering them in that
++     * order; each that cannot is refused and left as it is. Each claim is its own change, with its
++     * own audit and rollup lines.
++     *
++     * Registered untracked: it holds the sheet's rollup lock itself, working out the rollup lines
++     * claim by claim.
++     */
++    public static void bulkOpen(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        BulkBody body = ctx.bodyAsClass(BulkBody.class);
++        List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
++        Transition t = TRANSITIONS.get("open");
++        synchronized (Rollup.lock(sheet)) {
++            int opened = 0;
++            int refused = 0;
++            try (Connection c = Database.dataSource().getConnection()) {
++                List<Long> ordered = new ArrayList<>();
++                Map<Long, List<Claim>> byPerson = claimsByPerson(c, sheet);
++                byPerson.keySet().stream().sorted().forEach(personId -> {
++                    for (Claim claim : byPerson.get(personId)) {
++                        if (selected.contains(claim.id())) {
++                            ordered.add(claim.id());
++                        }
++                    }
++                });
++                refused += (int) selected.stream().distinct().filter(id -> !ordered.contains(id)).count();
++                for (long claimId : ordered) {
++                    c.setAutoCommit(false);
++                    try {
++                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++                        Changed changed = transition(c, sheet, user, claimId, t);
++                        List<String> lines = new ArrayList<>();
++                        lines.add(changed.line());
++                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
++                        c.commit();
++                        lines.forEach(Audit::record);
++                        opened++;
++                    } catch (HttpResponseException e) {
++                        c.rollback();
++                        refused++;
++                    } catch (RuntimeException | SQLException e) {
++                        c.rollback();
++                        throw e;
++                    } finally {
++                        c.setAutoCommit(true);
++                    }
++                }
++            }
++            ctx.json(new BulkOpened(opened, refused));
++        }
++    }
++
+     /**
+      * Takes the sheet's next claim number. The UPDATE locks the sheet's row until the commit, so two
+      * claims opened at once get different numbers, with no gaps.
