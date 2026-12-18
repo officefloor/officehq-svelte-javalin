@@ -43,7 +43,7 @@
     origin: string | null; // the sheet they were transferred from; null for anyone else
     retirements: Retirement[]; // past retirements, oldest first: from the retired-from date to the day unretired
     snapshots: Snapshot[]; // a line per SNAPSHOT written for them, oldest first
-    statements: StatementLine[]; // a line per statement still standing, oldest first (by date)
+    statements: StatementLine[]; // a line per statement still standing, in the order taken
     holds: Hold[]; // by from-date: their open (OPEN, PENDING) claims dated within one, unless bound by a
     // statement, count in no live total; their other claims still do
     flag: string | null; // a steward's flag reason while in force on the sheet's today; null otherwise
@@ -462,6 +462,13 @@
     return by;
   });
   const overdueCount = $derived([...overdueByPerson.values()].reduce((sum, o) => sum + o.count, 0));
+  // The sheet's age buckets: the people's buckets added up, not trimmed.
+  const agedTotals = $derived(
+    people.reduce<[number, number, number]>((acc, p) => {
+      const b = agedByPerson.get(p.id);
+      return b ? [acc[0] + b[0], acc[1] + b[1], acc[2] + b[2]] : acc;
+    }, [0, 0, 0]),
+  );
   // A sheet total over the people's figures: their sum, leaving out the single highest and the single
   // lowest when three or more people have a figure.
   function trimmedSum(figures: number[]): number {
@@ -1684,6 +1691,9 @@
   <p>Settled in total: <strong data-testid="rollup-settled-total">{showCents(settledTotal)}</strong></p>
   <p>Open in total: <strong data-testid="rollup-open-total">{showCents(openTotal)}</strong></p>
   <p>Cuts in total: <strong data-testid="rollup-cut-total">{showCents(cutTotal)}</strong></p>
+  <p>Due by age: <strong data-testid="rollup-aged-0-30">{showCents(agedTotals[0])}</strong> (0 to 30 days),
+    <strong data-testid="rollup-aged-31-60">{showCents(agedTotals[1])}</strong> (31 to 60 days),
+    <strong data-testid="rollup-aged-61">{showCents(agedTotals[2])}</strong> (61 or more days)</p>
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>

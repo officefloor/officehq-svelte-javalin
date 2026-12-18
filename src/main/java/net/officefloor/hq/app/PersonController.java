@@ -216,14 +216,15 @@ public final class PersonController {
     }
 
     /**
-     * Every standing statement of the sheet's people, by person, each list oldest first: by statement
-     * date, then in the order kept (so those a merge or transfer brought over fall in among them by date).
+     * Every standing statement of the sheet's people, by person, each list in the order taken: by the day
+     * it was taken, then in the order kept (so those a merge or transfer brought over fall in among them
+     * by that day, and one taken as of an earlier date stays where it was taken).
      */
     static Map<Long, List<StatementLine>> statements(Connection c, String sheet) throws SQLException {
         Map<Long, List<StatementLine>> by = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT person_id, statement_date, due_total FROM statement WHERE sheet_id = ? "
-                        + "ORDER BY person_id, statement_date, seq")) {
+                        + "ORDER BY person_id, taken_on, seq")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

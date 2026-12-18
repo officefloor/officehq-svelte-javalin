@@ -183,12 +183,13 @@ public final class StatementController {
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
-                            + "SELECT sheet_id, id, statement_count, ?, ? FROM person WHERE id = ? AND sheet_id = ?")) {
+                    "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date, taken_on) "
+                            + "SELECT sheet_id, id, statement_count, ?, ?, ? FROM person WHERE id = ? AND sheet_id = ?")) {
                 ps.setString(1, dueTotal);
                 ps.setDate(2, Date.valueOf(stmtDate));
-                ps.setLong(3, personId);
-                ps.setString(4, sheet);
+                ps.setDate(3, Date.valueOf(today));
+                ps.setLong(4, personId);
+                ps.setString(5, sheet);
                 ps.executeUpdate();
             }
             Map<String, Object> view = view(c, sheet, personId);
@@ -330,8 +331,8 @@ public final class StatementController {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date) "
-                        + "SELECT ?, ?, seq, due_total, statement_date FROM statement "
+                "INSERT INTO statement (sheet_id, person_id, seq, due_total, statement_date, taken_on) "
+                        + "SELECT ?, ?, seq, due_total, statement_date, taken_on FROM statement "
                         + "WHERE sheet_id = ? AND person_id = ? AND seq <= ? ORDER BY seq")) {
             ps.setString(1, toSheet);
             ps.setLong(2, intoId);
