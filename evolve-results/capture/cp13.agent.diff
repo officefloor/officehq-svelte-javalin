@@ -1,0 +1,180 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 05a335db..e0887fbc 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -13,6 +13,8 @@ export interface Claim {
+   number: number | null;
+   /** The due fixed when the claim was settled, two decimals; null when it has none (its due is live). */
+   settledDue: string | null;
++  /** The signed-in user who opened the claim; null until it is opened. That user may not settle it. */
++  openedBy: string | null;
+ }
+ 
+ /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index bd5f0c38..18c9777e 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -40,7 +40,9 @@
+         id: c.id,
+         message: e instanceof HttpError && e.status === 409
+           ? `This claim's status does not allow it to be ${DONE[action]}.`
+-          : `Could not change this claim's status.`,
++          : e instanceof HttpError && e.status === 403
++            ? `You opened this claim, so someone else must settle it.`
++            : `Could not change this claim's status.`,
+       };
+     }
+   }
+@@ -121,6 +123,7 @@
+         <span data-testid="claim-note">{c.note}</span>
+         <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grade))}</span></span>
+         <span data-testid="claim-status">{c.status}</span>
++        <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
+         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
+         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
+         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index e9c28b27..42c1a126 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+ import java.math.RoundingMode;
+@@ -36,7 +37,7 @@ public final class ClaimController {
+      * when the claim was settled, with two decimals; null when it has none (its due is then live).
+      */
+     public record Claim(long id, long personId, String amount, String date, String note, String status,
+-            Long number, String settledDue) {
++            Long number, String settledDue, String openedBy) {
+     }
+ 
+     /** The request body of an add or an edit. */
+@@ -67,7 +68,7 @@ public final class ClaimController {
+                     keys.next();
+                     audit("CLAIM_ADDED", sheet, user, personName, amount, date, null);
+                     ctx.status(201).json(new Claim(keys.getLong(1), personId, amount.toPlainString(),
+-                            date.toString(), note, "DRAFT", null, null));
++                            date.toString(), note, "DRAFT", null, null, null));
+                 }
+             }
+         }
+@@ -88,8 +89,9 @@ public final class ClaimController {
+             String status;
+             Long number;
+             BigDecimal settledDue;
++            String openedBy;
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT c.person_id, p.name, c.status, c.claim_number, c.settled_due FROM claim c JOIN person p ON p.id = c.person_id "
++                    "SELECT c.person_id, p.name, c.status, c.claim_number, c.settled_due, c.opened_by FROM claim c JOIN person p ON p.id = c.person_id "
+                             + "WHERE c.id = ? AND c.sheet_id = ?")) {
+                 ps.setLong(1, claimId);
+                 ps.setString(2, sheet);
+@@ -102,6 +104,7 @@ public final class ClaimController {
+                     status = rs.getString(3);
+                     number = rs.getObject(4, Long.class);
+                     settledDue = rs.getBigDecimal(5);
++                    openedBy = rs.getString(6);
+                 }
+             }
+             try (PreparedStatement ps = c.prepareStatement(
+@@ -117,7 +120,7 @@ public final class ClaimController {
+             }
+             audit("CLAIM_EDITED", sheet, user, personName, amount, date, number);
+             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note, status, number,
+-                    settledDue == null ? null : settledDue.setScale(2).toPlainString()));
++                    settledDue == null ? null : settledDue.setScale(2).toPlainString(), openedBy));
+         }
+     }
+ 
+@@ -132,7 +135,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle or void a claim. A change its
+-     * current status does not allow is refused (409) and writes nothing.
++     * current status does not allow is refused (409) and writes nothing. Opening records the user who
++     * opened the claim; that user may not settle it (refused with 403, writing nothing).
+      */
+     public static void changeStatus(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+@@ -147,17 +151,32 @@ public final class ClaimController {
+             try {
+                 // The guard on the current status is in the UPDATE itself, so two users at once cannot
+                 // both change it; the row stays locked until the commit.
++                // The four-eyes guard (the opener may not settle) is in the UPDATE too.
++                boolean opening = t.to().equals("OPEN");
++                boolean settling = t.to().equals("SETTLED");
+                 try (PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status IN ("
+-                                + String.join(", ", t.from().stream().map(s -> "?").toList()) + ")")) {
+-                    ps.setString(1, t.to());
+-                    ps.setLong(2, claimId);
+-                    ps.setString(3, sheet);
+-                    for (int i = 0; i < t.from().size(); i++) {
+-                        ps.setString(4 + i, t.from().get(i));
++                        "UPDATE claim SET status = ?" + (opening ? ", opened_by = ?" : "")
++                                + " WHERE id = ? AND sheet_id = ? AND status IN ("
++                                + String.join(", ", t.from().stream().map(s -> "?").toList()) + ")"
++                                + (settling ? " AND (opened_by IS NULL OR opened_by <> ?)" : ""))) {
++                    int i = 1;
++                    ps.setString(i++, t.to());
++                    if (opening) {
++                        ps.setString(i++, user);
++                    }
++                    ps.setLong(i++, claimId);
++                    ps.setString(i++, sheet);
++                    for (String from : t.from()) {
++                        ps.setString(i++, from);
++                    }
++                    if (settling) {
++                        ps.setString(i++, user);
+                     }
+                     if (ps.executeUpdate() == 0) {
+-                        requireClaim(c, sheet, claimId);
++                        Claim current = requireClaim(c, sheet, claimId);
++                        if (settling && t.from().contains(current.status()) && user.equals(current.openedBy())) {
++                            throw new ForbiddenResponse("the user who opened this claim cannot settle it");
++                        }
+                         throw new ConflictResponse("this claim's status does not allow that change");
+                     }
+                 }
+@@ -259,7 +278,7 @@ public final class ClaimController {
+ 
+     private static Claim requireClaim(Connection c, String sheet, long claimId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE id = ? AND sheet_id = ?")) {
++                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+@@ -275,14 +294,15 @@ public final class ClaimController {
+         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
+                 rs.getObject(7, Long.class),
+-                rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString());
++                rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString(),
++                rs.getString(9));
+     }
+ 
+     /** Every claim on the sheet by person id, each person's newest first. */
+     static Map<Long, List<Claim>> claimsByPerson(Connection c, String sheet) throws SQLException {
+         Map<Long, List<Claim>> out = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
++                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+diff --git a/src/main/resources/db/migration/V11__claim_opened_by.sql b/src/main/resources/db/migration/V11__claim_opened_by.sql
+new file mode 100644
+index 00000000..2610f36f
+--- /dev/null
++++ b/src/main/resources/db/migration/V11__claim_opened_by.sql
+@@ -0,0 +1,2 @@
++-- The signed-in user who opened a claim; null until it is opened. That user may not settle it.
++ALTER TABLE claim ADD COLUMN opened_by VARCHAR(100);
