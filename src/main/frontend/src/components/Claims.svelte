@@ -133,11 +133,15 @@
           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
           ? (c.openedBy === session.user && action === 'approve'
             ? `You opened this claim, so another steward must approve it.`
+            : c.editedBy === session.user && action === 'approve'
+            ? `You last edited this claim, so another steward must approve it.`
             : `Only a steward can ${action} a pending claim.`)
           : e instanceof HttpError && e.status === 403 && action === 'void' && c.status === 'SETTLED'
             ? 'Only a steward can void a settled claim.'
           : e instanceof HttpError && e.status === 403 && action === 'settle' && c.openedBy === session.user
             ? `You opened this claim, so someone else must settle it.`
+          : e instanceof HttpError && e.status === 403 && action === 'settle' && c.editedBy === session.user
+            ? `You last edited this claim, so someone else must settle it.`
           : e instanceof HttpError && e.status === 403
             ? `Your role may not ${action} a claim on this sheet.`
             : `Could not change this claim's status.`,
