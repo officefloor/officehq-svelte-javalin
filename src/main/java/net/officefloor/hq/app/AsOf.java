@@ -97,7 +97,7 @@ final class AsOf {
      */
     private static void rates(Connection c, String sheet, LocalDate date, int level, Map<String, List<Rollup.Rate>> rates) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT h.grade, h.from_date, h.pct, h.to_date, h.forward_seq, h.id FROM rate_history h "
+                "SELECT h.grade, h.from_date, h.pct, h.to_date, h.forward_seq, h.id, h.withdrawn FROM rate_history h "
                         + "WHERE h.sheet_id = ? AND h.made_on <= ? ORDER BY h.id")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(date));
@@ -107,6 +107,18 @@ final class AsOf {
                     Date to = rs.getDate(4);
                     long after = rs.getLong(5);
                     Long forward = rs.wasNull() ? null : after;
+                    if (rs.getBoolean(7)) {
+                        // A withdrawal takes away the newest entry for the grade and from-date at this level.
+                        List<Rollup.Rate> list = rates.getOrDefault(rs.getString(1), new ArrayList<>());
+                        LocalDate key = from == null ? null : from.toLocalDate();
+                        for (int i = list.size() - 1; i >= 0; i--) {
+                            if (list.get(i).level() == level && java.util.Objects.equals(list.get(i).from(), key)) {
+                                list.remove(i);
+                                break;
+                            }
+                        }
+                        continue;
+                    }
                     rates.computeIfAbsent(rs.getString(1), g -> new ArrayList<>()).add(new Rollup.Rate(
                             from == null ? null : from.toLocalDate(), to == null ? null : to.toLocalDate(),
                             rs.getBigDecimal(3), level, forward, rs.getLong(6)));

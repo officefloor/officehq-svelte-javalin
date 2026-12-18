@@ -122,8 +122,8 @@ public final class CloneController {
                         + "SELECT ?, grade, from_date, pct, to_date, version, forward_seq FROM rate WHERE sheet_id = ?",
                 "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, forward_seq) "
                         + "SELECT ?, grade, from_date, version, pct, to_date, forward_seq FROM rate_version WHERE sheet_id = ? ORDER BY id",
-                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on, forward_seq) "
-                        + "SELECT ?, grade, from_date, pct, to_date, made_on, forward_seq FROM rate_history WHERE sheet_id = ? ORDER BY id",
+                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on, forward_seq, withdrawn) "
+                        + "SELECT ?, grade, from_date, pct, to_date, made_on, forward_seq, withdrawn FROM rate_history WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO sheet_holiday (sheet_id, holiday) SELECT ?, holiday FROM sheet_holiday WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO sheet_void_reason (sheet_id, reason) "
                         + "SELECT ?, reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY id",

@@ -64,6 +64,19 @@ final class History {
         }
     }
 
+    /** The newest version of a grade's rate from a date (null: from the start) withdrawn ({@code pct} the one withdrawn). */
+    static void rateWithdrawn(Connection c, String sheet, String grade, Date from, java.math.BigDecimal pct) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO rate_history (sheet_id, grade, from_date, pct, made_on, withdrawn) VALUES (?, ?, ?, ?, ?, TRUE)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, grade);
+            ps.setDate(3, from);
+            ps.setBigDecimal(4, pct);
+            ps.setDate(5, madeOn(c, sheet));
+            ps.executeUpdate();
+        }
+    }
+
     /** A dated setting's value from a date (value null for blank); the policy date under key policy-date. */
     static void setting(Connection c, String sheet, String key, LocalDate from, String value) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(

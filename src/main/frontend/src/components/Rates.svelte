@@ -101,13 +101,21 @@
 
   // The sheet's rates, the one in force on the sheet's today for each grade, and the form that sets
   // one. `rates` holds the sheet's own and those inherited from its ancestors (each with its level);
-  // only its own are listed. `onset` hands a rate the server stored back to the owner of the rates.
+  // only its own are listed. `onset` hands a rate the server stored back to the owner of the rates;
+  // `onwithdrawn` hands back a withdrawn rate's grade and from-date with the version in force again (null: gone).
   let {
     sheetId,
     rates,
     today,
     onset,
-  }: { sheetId: string; rates: Rate[]; today: string; onset: (rate: Rate) => void } = $props();
+    onwithdrawn,
+  }: {
+    sheetId: string;
+    rates: Rate[];
+    today: string;
+    onset: (rate: Rate) => void;
+    onwithdrawn: (grade: Grade, from: string | null, rate: Rate | null) => void;
+  } = $props();
 
   let formGrade = $state<Grade>('A');
   let formPct = $state('');
@@ -200,6 +208,24 @@
       if (path === `${base}/import`) importError = 'The rates could not be imported: every line must be grade,rate,from,to as the rate form takes it.';
     } finally {
       importing = false;
+    }
+  }
+
+  // Withdraw a rate's newest version (a steward only); a refusal shows on the rate form's error.
+  let withdrawing = $state(false);
+
+  async function withdraw(rate: Rate): Promise<void> {
+    if (withdrawing) return;
+    formError = '';
+    const path = `${base}/withdraw`;
+    withdrawing = true;
+    try {
+      const result = await postJson<{ rate: Rate | null }>(path, { grade: rate.grade, from: rate.from ?? '' });
+      if (path === `${base}/withdraw`) onwithdrawn(rate.grade, rate.from, result.rate);
+    } catch {
+      if (path === `${base}/withdraw`) formError = 'The rate could not be withdrawn: only a steward may withdraw a rate.';
+    } finally {
+      withdrawing = false;
     }
   }
 
@@ -345,6 +371,7 @@
         <span>{r.grade}</span> {r.from === null ? 'from the start' : `from ${r.from}`}:
         <span data-testid="rate-pct">{fig(r.pct)}</span>%{#if r.to}, through <span data-testid="rate-to">{r.to}</span>{/if}
         (version <span data-testid="rate-version">{r.version ?? 1}</span>)
+        <button type="button" data-testid="rate-withdraw" disabled={withdrawing} onclick={() => withdraw(r)}>Withdraw</button>
       </li>
     {/each}
   </ul>

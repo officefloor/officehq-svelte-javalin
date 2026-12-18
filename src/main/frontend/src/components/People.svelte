@@ -881,6 +881,10 @@
     ownRates = [...ownRates.filter((r) => !sameKey(r, saved)), saved];
   }
 
+  function rateWithdrawn(grade: Grade, from: string | null, restored: Rate | null): void {
+    ownRates = [...ownRates.filter((r) => !(r.grade === grade && r.from === from)), ...(restored ? [restored] : [])];
+  }
+
   function planAdded(added: Plan): void {
     plans = [...plans.filter((p) => p.id !== added.id), added];
   }
@@ -1951,7 +1955,7 @@
 <Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
 <TreeSearch {sheetId} {loaded} />
 
-<Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} />
+<Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} onwithdrawn={rateWithdrawn} />
 
 <Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth bind:scoreMid bind:scoreHigh />
 <Delegations {sheetId} {loaded} />
