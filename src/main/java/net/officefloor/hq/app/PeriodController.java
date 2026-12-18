@@ -124,8 +124,9 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{periodId}/close — close a period, fixing its due-total as it is
-     * now: the sum of the figures of the counting (OPEN or SETTLED) claims dated in it. Closing a
-     * period already closed is refused (409) and writes nothing. Answers every period as it now is.
+     * now: the sum of the figures of the claims dated in it that counted (OPEN, PENDING or SETTLED) at
+     * the end of its last day. Closing a period already closed is refused (409) and writes nothing.
+     * Answers every period as it now is.
      */
     public static void close(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -247,7 +248,8 @@ public final class PeriodController {
 
     /**
      * Each person's due-total for a period as the front end works it out (by person id, in the order
-     * added): the figures of their counting claims dated in it.
+     * added): the figures now of their claims dated in it that counted by the status they had at the
+     * end of the period's last day.
      */
     private static Map<Long, BigDecimal> dueTotals(Connection c, String sheet, LocalDate from, LocalDate to)
             throws SQLException {
@@ -265,11 +267,14 @@ public final class PeriodController {
                     BigDecimal sum = BigDecimal.ZERO.setScale(2);
                     List<PersonController.GradeFrom> personGrades = grades.getOrDefault(rs.getLong(1), List.of());
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
-                        if (!PersonController.countsLive(claim, holds.getOrDefault(rs.getLong(1), List.of()))) {
-                            continue;
-                        }
                         LocalDate date = LocalDate.parse(claim.date());
                         if (date.isBefore(from) || date.isAfter(to)) {
+                            continue;
+                        }
+                        // counted by the status it had at the end of the period's last day
+                        String status = statusAt(claim, to);
+                        if (status == null || !PersonController.countsLive(withStatus(claim, status),
+                                holds.getOrDefault(rs.getLong(1), List.of()))) {
                             continue;
                         }
                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
@@ -282,6 +287,34 @@ public final class PeriodController {
             }
         }
         return out;
+    }
+
+    private static final java.util.regex.Pattern LOG_LINE =
+            java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
+
+    /**
+     * The status a claim had at the end of a day, as its status log records it (each line dated the
+     * sheet's today when the change was made): the last line dated on or before the day; null when the
+     * claim had not been added by then. A claim with no log (made before logs were kept) has its status now.
+     */
+    static String statusAt(ClaimController.Claim claim, LocalDate day) {
+        if (claim.log().isEmpty()) {
+            return claim.status();
+        }
+        String status = null;
+        for (String line : claim.log()) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(line);
+            if (m.matches() && !LocalDate.parse(m.group(2)).isAfter(day)) {
+                status = m.group(1);
+            }
+        }
+        return status;
+    }
+
+    private static ClaimController.Claim withStatus(ClaimController.Claim c, String status) {
+        return new ClaimController.Claim(c.id(), c.personId(), c.amount(), c.date(), c.note(), status, c.number(),
+                c.settledDue(), c.openedBy(), c.stated(), c.statedDue(), c.corrects(), c.correctsDate(), c.dueBy(),
+                c.log(), c.deferredUntil(), c.deferred(), c.proofs());
     }
 
     /**

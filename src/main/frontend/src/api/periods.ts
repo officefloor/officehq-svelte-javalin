@@ -1,5 +1,5 @@
 import { getJson, postJson } from './http';
-import { cents, counts } from './claims';
+import { cents, counts, type Claim, type ClaimStatus } from './claims';
 import { claimDueCents, type DatedValue, type Late, type Rates } from './rates';
 import { liveClaims, type Person } from './people';
 
@@ -59,19 +59,45 @@ export function periodOf(periods: Period[], date: string): Period | undefined {
 }
 
 /** A person's due-total for a period in cents: for a closed period, the figure fixed for them when
- *  it was closed (0 for someone added since); else the due figures (live ones at least the floor)
- *  of their counting claims dated in it (a claim with no figure adds nothing). */
+ *  it was closed (0 for someone added since); else the due figures now (live ones at least the floor)
+ *  of their claims dated in it that counted by the status they had at the end of its last day (a
+ *  claim with no figure adds nothing). */
 export function personPeriodDueCents(period: Period, person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
   if (period.closedPeople !== null) {
     const fixed = period.closedPeople[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
   }
+  // Each claim dated in the period, with the status it had at the end of the period's last day; a
+  // claim not yet added then is left out. The live rules (deferred, held) apply to that status.
+  const now = new Map<number, Claim>();
+  const dated: Claim[] = [];
+  for (const c of person.claims) {
+    if (c.date < period.from || c.date > period.to) continue;
+    const status = statusAt(c, period.to);
+    if (status === null) continue;
+    now.set(c.id, c);
+    dated.push({ ...c, status });
+  }
   let sum = 0;
-  for (const c of liveClaims(person, late.today)) {
-    if (!counts(c) || c.date < period.from || c.date > period.to) continue;
-    sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
+  for (const then of liveClaims({ ...person, claims: dated }, late.today)) {
+    if (!counts(then)) continue;
+    // the figure counted is the claim's due as shown now
+    sum += claimDueCents(now.get(then.id)!, rates, person.grades, floor, late) ?? 0;
   }
   return sum;
+}
+
+/** The status a claim had at the end of a day, as its status log records it (each line dated the
+ *  sheet's today when the change was made): the last line dated on or before the day; null when the
+ *  claim had not been added by then. A claim with no log (made before logs were kept) has its status now. */
+export function statusAt(c: Claim, day: string): ClaimStatus | null {
+  if (c.log.length === 0) return c.status;
+  let status: ClaimStatus | null = null;
+  for (const line of c.log) {
+    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+    if (m && m[2] <= day) status = m[1] as ClaimStatus;
+  }
+  return status;
 }
 
 /** A period's due-total in cents: the sum of everyone's due-total for it. */
