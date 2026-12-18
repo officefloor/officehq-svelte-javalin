@@ -32,7 +32,8 @@ import java.util.Set;
  * itself included: people whose names or aliases match (as names are compared, case and surrounding
  * spaces ignored), on any sheets of the tree, are one person; and the trim rule applies once, over
  * every person's figure of the tree (each person row's figure on its sheet; n/a is no figure),
- * leaving out the single highest and the single lowest when three or more have one.
+ * leaving out the single highest and the single lowest when three or more have one. The tree's
+ * settled-, open- and cut totals are trimmed the same way, once over every person row's figure.
  */
 public final class ConsolidatedController {
 
@@ -42,7 +43,8 @@ public final class ConsolidatedController {
     /** The descendants' figures, summed: people count, due-total and overdue-total; and their overdue claims that count. */
     record Figures(List<String> sheets, int peopleCount, String dueTotal, String overdueTotal,
             Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
-            int treePeopleCount, String treeDueTotal, String treeOverdueTotal, int overdueCount) {
+            int treePeopleCount, String treeDueTotal, String treeOverdueTotal, int overdueCount,
+            String treeSettledTotal, String treeOpenTotal, String treeCutTotal) {
     }
 
     /** GET /api/sheets/{id}/consolidated — the figures of the sheet's descendants (itself excluded). */
@@ -75,7 +77,9 @@ public final class ConsolidatedController {
         Tree tree = tree(ctx, sheet, descendants);
         ctx.json(new Figures(descendants, people, ClaimController.money(due), ClaimController.money(overdue),
                 gradeDueTotals, statuses, tree.people(), ClaimController.money(tree.due()),
-                ClaimController.money(tree.overdue()), overdueCount));
+                ClaimController.money(tree.overdue()), overdueCount,
+                ClaimController.money(tree.settled()), ClaimController.money(tree.open()),
+                ClaimController.money(tree.cut())));
     }
 
     /** Another sheet's per-grade due-totals, for comparing with this one; none when it does not exist. */
@@ -106,7 +110,7 @@ public final class ConsolidatedController {
         ctx.json(new Comparison(exists, totals));
     }
 
-    private record Tree(int people, BigDecimal due, BigDecimal overdue) {
+    private record Tree(int people, BigDecimal due, BigDecimal overdue, BigDecimal settled, BigDecimal open, BigDecimal cut) {
     }
 
     /**
@@ -120,12 +124,16 @@ public final class ConsolidatedController {
         sheets.addAll(descendants);
         List<BigDecimal> dues = new ArrayList<>();
         List<BigDecimal> overdues = new ArrayList<>();
+        List<BigDecimal> settleds = new ArrayList<>();
+        List<BigDecimal> opens = new ArrayList<>();
+        List<BigDecimal> cuts = new ArrayList<>();
         // Union-find over the tree's person rows, joined through the name keys they carry.
         List<Integer> parent = new ArrayList<>();
         Map<String, Integer> byKey = new HashMap<>();
         for (String d : sheets) {
             try (Connection c = Database.read(ctx, d)) {
                 Rollup.Snapshot s = Rollup.now(c, d);
+                Map<Long, Long> cutCents = Cuts.totals(c, d, SheetController.today(c, d));
                 Map<Long, List<String>> keys = new HashMap<>();
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
@@ -142,6 +150,9 @@ public final class ConsolidatedController {
                         dues.add(new BigDecimal(f.dueTotal()));
                     }
                     overdues.add(new BigDecimal(f.overdueTotal()));
+                    settleds.add(new BigDecimal(f.settledTotal()));
+                    opens.add(new BigDecimal(f.openTotal()));
+                    cuts.add(BigDecimal.valueOf(cutCents.getOrDefault(e.getKey(), 0L), 2));
                     int me = parent.size();
                     parent.add(me);
                     List<String> mine = new ArrayList<>(keys.getOrDefault(e.getKey(), List.of()));
@@ -161,7 +172,8 @@ public final class ConsolidatedController {
                 people++;
             }
         }
-        return new Tree(people, Rollup.trimmedSum(dues), Rollup.trimmedSum(overdues));
+        return new Tree(people, Rollup.trimmedSum(dues), Rollup.trimmedSum(overdues),
+                Rollup.trimmedSum(settleds), Rollup.trimmedSum(opens), Rollup.trimmedSum(cuts));
     }
 
     private static int find(List<Integer> parent, int i) {

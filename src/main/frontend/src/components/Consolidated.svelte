@@ -8,7 +8,8 @@
 
   // Consolidated figures over the sheet and all its descendants (the sheets naming it as their
   // parent, and theirs in turn). The people count, due- and overdue-totals are the whole tree's, read
-  // from the server (each person once across the tree; the trim applied once over the tree). Per
+  // from the server (each person once across the tree; the trim applied once over the tree), and so
+  // are the settled-, open- and cut totals (trimmed once over every person row's figure of the tree). Per
   // grade and per status: the sheet's own figures as this screen shows them, plus each descendant's. While the screen shows an as-of date, both are as of that
   // date: every sheet of the tree as it stood at the end of that day.
   let {
@@ -17,6 +18,9 @@
     peopleCount,
     dueTotal,
     overdueTotal,
+    settledTotal,
+    openTotal,
+    cutTotal,
     gradeRows,
     statusCounts,
   }: {
@@ -25,6 +29,9 @@
     peopleCount: number; // the sheet's own people, retired included
     dueTotal: number; // the sheet's own due-total, in cents
     overdueTotal: number; // the sheet's own overdue-total, in cents
+    settledTotal: number; // the sheet's own settled-total, in cents
+    openTotal: number; // the sheet's own open-total, in cents
+    cutTotal: number; // the sheet's own cut total, in cents
     gradeRows: { grade: Grade | undefined; due: number | null }[]; // the sheet's own people not retired: grade today and due-total
     statusCounts: Map<string, number>; // the sheet's own claims by status
   } = $props();
@@ -38,6 +45,9 @@
     treePeopleCount: number; // the whole tree, the sheet included: each person once
     treeDueTotal: string; // the whole tree, trimmed once over every person's figure
     treeOverdueTotal: string;
+    treeSettledTotal: string; // the whole tree, trimmed once over every person's figure
+    treeOpenTotal: string;
+    treeCutTotal: string;
   };
   let below = $state<{
     sheetId: string;
@@ -50,6 +60,9 @@
     treePeople: number;
     treeDue: number;
     treeOverdue: number;
+    treeSettled: number;
+    treeOpen: number;
+    treeCut: number;
   } | null>(null);
   let error = $state('');
 
@@ -60,6 +73,9 @@
     void peopleCount;
     void dueTotal;
     void overdueTotal;
+    void settledTotal;
+    void openTotal;
+    void cutTotal;
     const id = sheetId;
     const asof = session.asof;
     below = null;
@@ -78,6 +94,9 @@
             treePeople: f.treePeopleCount,
             treeDue: cents(f.treeDueTotal),
             treeOverdue: cents(f.treeOverdueTotal),
+            treeSettled: cents(f.treeSettledTotal),
+            treeOpen: cents(f.treeOpenTotal),
+            treeCut: cents(f.treeCutTotal),
           };
       })
       .catch(() => {
@@ -101,6 +120,9 @@
     <span>People: <strong data-testid="consolidated-people-count">{current.treePeople}</strong></span>
     <span>Due: <strong data-testid="consolidated-due-total">{showCents(current.treeDue)}</strong></span>
     <span>Overdue: <strong data-testid="consolidated-overdue-total">{showCents(current.treeOverdue)}</strong></span>
+    <span>Settled: <strong data-testid="consolidated-settled-total">{showCents(current.treeSettled)}</strong></span>
+    <span>Open: <strong data-testid="consolidated-open-total">{showCents(current.treeOpen)}</strong></span>
+    <span>Cuts: <strong data-testid="consolidated-cut-total">{showCents(current.treeCut)}</strong></span>
     {#each grades as g (g)}
       <span>Due {g}: <strong data-testid="consolidated-grade-{g}-due-total">{showCents((ownGradeDues.get(g) ?? 0) + (current.gradeDues.get(g) ?? 0))}</strong></span>
     {/each}

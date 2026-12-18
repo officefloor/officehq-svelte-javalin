@@ -50,7 +50,7 @@ public final class Rollup {
     private Rollup() {
     }
 
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score) { // score: as the screen shows it
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score, String settledTotal, String openTotal) { // score: as the screen shows it
     }
 
     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
@@ -428,6 +428,8 @@ public final class Rollup {
             boolean kept; // a counting claim has a figure
             BigDecimal settled = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims that correct nothing
             int overdueCount; // how many of its claims are overdue
+            BigDecimal settledAll = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims, corrections included
+            BigDecimal open = BigDecimal.ZERO.setScale(2); // figures of its OPEN and PENDING claims
         }
         Map<Long, Acc> people = new LinkedHashMap<>();
         Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
@@ -498,11 +500,21 @@ public final class Rollup {
                             own = own.subtract(part);
                             h.kept = true;
                             h.due = h.due.add(part);
+                            if ("SETTLED".equals(status)) {
+                                h.settledAll = h.settledAll.add(part);
+                            } else {
+                                h.open = h.open.add(part);
+                            }
                             if ("SETTLED".equals(status) && rs.getString(11) == null) {
                                 h.settled = h.settled.add(part);
                             }
                         }
                         a.due = a.due.add(own);
+                        if ("SETTLED".equals(status)) {
+                            a.settledAll = a.settledAll.add(own);
+                        } else {
+                            a.open = a.open.add(own);
+                        }
                         if ("SETTLED".equals(status) && rs.getString(11) == null) { // a correction is left out of the score
                             a.settled = a.settled.add(own);
                         }
@@ -530,7 +542,8 @@ public final class Rollup {
             boolean shown = hasRate || a.kept;
             BigDecimal due = SettingsController.capped(a.due, cap, cuts.getOrDefault(e.getKey(), 0L));
             figures.put(e.getKey(), new Figures(a.name, ClaimController.money(a.claimed),
-                    shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue), score(a.settled, a.overdueCount)));
+                    shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue), score(a.settled, a.overdueCount),
+                    ClaimController.money(a.settledAll), ClaimController.money(a.open)));
             overdues.add(a.overdue);
             claimedTotal = claimedTotal.add(a.claimed);
             if (shown) {

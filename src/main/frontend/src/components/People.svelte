@@ -403,8 +403,8 @@
     }
     return by;
   });
-  // The sheet's settled- and open-totals: everyone's figures added up (not trimmed).
-  const settledTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.settled, 0));
+  // The sheet's settled- and open-totals: everyone has a figure (0.00 with nothing), trimmed.
+  const settledTotal = $derived(trimmedSum(people.map((p) => splitByPerson.get(p.id)?.settled ?? 0)));
   // Each person's cuts across every pool they are a member of, added up, and everyone's added up. A
   // person with a hold in force on the screen's day cuts nothing; the others share out their cut.
   // The sheet's pools and its crews, each crew a pool too.
@@ -415,8 +415,9 @@
       poolCuts(allPools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot, heldPeople(people, viewToday()), viewToday()),
     ),
   );
-  const cutTotal = $derived([...cutByPerson.values()].reduce((sum, c) => sum + c, 0));
-  const openTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.open, 0));
+  // The sheet's cut total: everyone has a figure (0.00 when they cut nothing), trimmed.
+  const cutTotal = $derived(trimmedSum(people.map((p) => cutByPerson.get(p.id) ?? 0)));
+  const openTotal = $derived(trimmedSum(people.map((p) => splitByPerson.get(p.id)?.open ?? 0)));
   // The room a person's due-total has under the cap: the cap covers their due-total plus their cut
   // total, so it is the cap less their cut total, not below 0.00 (null when there is no cap).
   function capRoom(personId: number): number | null {
@@ -1946,7 +1947,7 @@
 </script>
 
 <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} {myReviews} {watchedDue} />
-<Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} gradeRows={summaryGrades} {statusCounts} />
+<Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} {settledTotal} {openTotal} {cutTotal} gradeRows={summaryGrades} {statusCounts} />
 <Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
 <TreeSearch {sheetId} {loaded} />
 
