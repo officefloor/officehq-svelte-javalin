@@ -21,6 +21,14 @@ export interface Person {
   /** The date the person is retired from (YYYY-MM-DD); null when not retired. Any date set counts
    *  as retired at once. */
   retiredFrom: string | null;
+  /** Whether the person is on hold: while held, their OPEN claims count in no live total. */
+  held: boolean;
+}
+
+/** The person's claims that count in the live totals: OPEN and SETTLED ones, but only the SETTLED
+ *  ones while the person is on hold. */
+export function liveClaims(p: Person): Claim[] {
+  return p.held ? p.claims.filter((c) => c.status === 'SETTLED') : p.claims;
 }
 
 export interface PersonInput {
@@ -56,6 +64,11 @@ export function updatePerson(sheet: string, id: number, version: number, input: 
 /** Retire the person from a date (blank for the sheet's today); answers the person as it now is. */
 export function retirePerson(sheet: string, id: number, from: string): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/retire`, { from });
+}
+
+/** Put the person on hold (true) or take them off it (false); answers the person as it now is. */
+export function holdPerson(sheet: string, id: number, held: boolean): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/hold`, { held });
 }
 
 export interface QuickAddInput {

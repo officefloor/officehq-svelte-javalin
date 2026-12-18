@@ -34,11 +34,11 @@ public final class PersonController {
      * (two decimals, or n/a) and date; both null before their first statement.
      */
     public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
-            long statementCount, String statedTotal, String statementDate, String retiredFrom) {
+            long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held) {
 
         Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims,
-                StatementController.Summary s, String retiredFrom) {
-            this(id, name, grade, version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom);
+                StatementController.Summary s, String retiredFrom, boolean held) {
+            this(id, name, grade, version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom, held);
         }
     }
 
@@ -78,7 +78,7 @@ public final class PersonController {
                     keys.next();
                     audit("PERSON_ADDED", sheet, user, body);
                     ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 1, List.of(),
-                            StatementController.Summary.NONE, null));
+                            StatementController.Summary.NONE, null, false));
                 }
             }
         }
@@ -166,6 +166,49 @@ public final class PersonController {
         }
     }
 
+    /** The request body of a hold: true to put the person on hold, false to take them off it. */
+    public record HoldBody(Boolean held) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/hold — put a person on hold or take them off it. While
+     * held, their OPEN claims count in no live total; their SETTLED claims still do. Setting the state
+     * the person is already in changes nothing.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        HoldBody body = ctx.bodyAsClass(HoldBody.class);
+        if (body == null || body.held() == null) {
+            throw new BadRequestResponse("whether the person is held is required");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            Person current = person(c, sheet, personId);
+            if (current == null) {
+                throw new NotFoundResponse("no such person");
+            }
+            if (current.held() != body.held()) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?")) {
+                    ps.setBoolean(1, body.held());
+                    ps.setLong(2, personId);
+                    ps.setString(3, sheet);
+                    ps.executeUpdate();
+                }
+                Audit.record((body.held() ? "PERSON_HELD" : "PERSON_RELEASED") + " sheet=" + sheet + " by=" + user
+                        + " name=" + current.name());
+            }
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    /** Whether a claim of a person counts in the live totals: OPEN and SETTLED claims do, but a held
+     *  person's OPEN claims do not. */
+    static boolean countsLive(ClaimController.Claim claim, boolean held) {
+        return claim.status().equals("SETTLED") || (!held && claim.status().equals("OPEN"));
+    }
+
     /** The date a person is retired from, or null when they are not retired. */
     static LocalDate retiredFrom(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
@@ -193,7 +236,7 @@ public final class PersonController {
     /** The person as stored now, or null when there is no such person on the sheet. */
     static Person person(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, grade, version, retired_from FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, grade, version, retired_from, held FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -203,7 +246,7 @@ public final class PersonController {
                 return new Person(personId, rs.getString(1), rs.getString(2), rs.getLong(3),
                         ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of()),
                         StatementController.summaries(c, sheet).getOrDefault(personId, StatementController.Summary.NONE),
-                        dateText(rs.getDate(4)));
+                        dateText(rs.getDate(4)), rs.getBoolean(5));
             }
         }
     }
@@ -261,7 +304,7 @@ public final class PersonController {
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
         Map<Long, StatementController.Summary> statements = StatementController.summaries(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id")) {
+                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -269,7 +312,7 @@ public final class PersonController {
                     out.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4),
                             claims.getOrDefault(id, List.of()),
                             statements.getOrDefault(id, StatementController.Summary.NONE),
-                            dateText(rs.getDate(5))));
+                            dateText(rs.getDate(5)), rs.getBoolean(6)));
                 }
             }
         }

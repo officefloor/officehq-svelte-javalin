@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addPerson, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addPerson, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, claimedCents, money, type Claim } from '../api/claims';
   import { dueText, listRates, personDueCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -15,12 +15,12 @@
   let loadError = $state('');
   let rates = $state<GradeRates>([]);
   let periods = $state<Period[]>([]);
-  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(p.claims), 0));
+  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p)), 0));
 
   /** A person's due-total in cents: the sum of their counting claims' due figures; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDue(p: Person): number | null {
-    return personDueCents(p.claims, rates, p.grade, session.today);
+    return personDueCents(liveClaims(p), rates, p.grade, session.today);
   }
 
   // The sheet's due-total skips anyone whose grade has no rate.
@@ -49,6 +49,16 @@
       retireDates[p.id] = '';
     } catch {
       rowError = { id: p.id, message: 'Could not retire this person.' };
+    }
+  }
+
+  async function hold(p: Person): Promise<void> {
+    rowError = null;
+    try {
+      const saved = await holdPerson(sheet, p.id, !p.held);
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+    } catch {
+      rowError = { id: p.id, message: p.held ? 'Could not take this person off hold.' : 'Could not put this person on hold.' };
     }
   }
 
@@ -231,13 +241,15 @@
         <li data-testid="person-row-{p.id}">
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{p.grade}</span>
-          <span>claimed <span data-testid="person-claimed">{money(claimedCents(p.claims))}</span></span>
+          <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
           <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
           <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
           <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
           <span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>
           <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+          <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
+          <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>{p.held ? 'Release' : 'Hold'}</button>
           <button type="button" data-testid="person-edit-{p.id}" onclick={() => startEdit(p)}>Edit</button>
           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
           <label>

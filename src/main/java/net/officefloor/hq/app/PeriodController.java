@@ -175,14 +175,14 @@ public final class PeriodController {
     private static BigDecimal dueTotal(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         Map<String, List<StatementController.Rate>> rates = new HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement("SELECT id, grade FROM person WHERE sheet_id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, grade, held FROM person WHERE sheet_id = ?")) {
             ps.setString(1, sheet);
             Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     String grade = rs.getString(2);
                     for (ClaimController.Claim claim : claims.getOrDefault(rs.getLong(1), List.of())) {
-                        if (!claim.status().equals("OPEN") && !claim.status().equals("SETTLED")) {
+                        if (!PersonController.countsLive(claim, rs.getBoolean(3))) {
                             continue;
                         }
                         LocalDate date = LocalDate.parse(claim.date());

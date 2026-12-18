@@ -1,7 +1,7 @@
 import { getJson, postJson } from './http';
 import { cents, counts } from './claims';
 import { claimDueCents, type Rates } from './rates';
-import type { Person } from './people';
+import { liveClaims, type Person } from './people';
 
 /** A period on a sheet: a name unique on the sheet, and a from and to date, both inclusive. */
 export interface Period {
@@ -55,7 +55,7 @@ export function periodDueCents(period: Period, people: Person[], rates: Rates): 
   if (period.closedTotal !== null) return cents(period.closedTotal);
   let sum = 0;
   for (const p of people) {
-    for (const c of p.claims) {
+    for (const c of liveClaims(p)) {
       if (!counts(c) || c.date < period.from || c.date > period.to) continue;
       sum += claimDueCents(c, rates, p.grade) ?? 0;
     }
