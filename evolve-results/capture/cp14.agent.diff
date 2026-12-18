@@ -1,0 +1,279 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 80b705e9..cb1381bf 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -8,6 +8,8 @@ export class HttpError extends Error {
+   constructor(
+     message: string,
+     readonly status: number,
++    /** The parsed JSON body of the answer, when it had one. */
++    readonly body: unknown = undefined,
+   ) {
+     super(message);
+   }
+@@ -18,7 +20,8 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   if (session.user) headers.set('X-User', session.user);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+-    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status);
++    const body: unknown = await res.json().catch(() => undefined);
++    throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, body);
+   }
+   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+ }
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 8f52d7f6..5f8544a7 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -8,6 +8,8 @@ export interface Person {
+   id: number;
+   name: string;
+   grade: Grade;
++  /** One more on every saved edit; an edit names the version it was loaded from. */
++  version: number;
+   /** Newest first. */
+   claims: Claim[];
+ }
+@@ -30,6 +32,8 @@ export function addPerson(sheet: string, input: PersonInput): Promise<Person> {
+   return postJson<Person>(base(sheet), input);
+ }
+ 
+-export function updatePerson(sheet: string, id: number, input: PersonInput): Promise<Person> {
+-  return postJson<Person>(`${base(sheet)}/${id}`, input);
++/** Save an edit of the person as loaded at `version`. Rejects with an HttpError of status 412,
++ *  whose body is the person as stored now, when someone else has saved the person since. */
++export function updatePerson(sheet: string, id: number, version: number, input: PersonInput): Promise<Person> {
++  return postJson<Person>(`${base(sheet)}/${id}`, { ...input, version });
+ }
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 18c9777e..92192fa0 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -66,6 +66,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (saving) return; // a second submit before the first has answered stores nothing more
+     error = '';
+     const input = { amount: amount.trim(), date: date.trim(), note: note.trim() };
+     if (!AMOUNT.test(input.amount)) {
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8c0ea6f1..14feeece 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -28,6 +28,8 @@
+   }
+ 
+   let editingId = $state<number | null>(null);
++  /** The version of the person the editor loaded. */
++  let editingVersion = 0;
+   let name = $state('');
+   let grade = $state<Grade>('A');
+   let error = $state('');
+@@ -48,6 +50,7 @@
+ 
+   function startEdit(p: Person): void {
+     editingId = p.id;
++    editingVersion = p.version;
+     name = p.name;
+     grade = p.grade;
+     error = '';
+@@ -62,6 +65,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (saving) return; // a second submit before the first has answered stores nothing more
+     error = '';
+     if (!name.trim()) {
+       error = 'Type a name.';
+@@ -73,11 +77,21 @@
+         const added = await addPerson(sheet, { name: name.trim(), grade });
+         people = [...people, added];
+       } else {
+-        const saved = await updatePerson(sheet, editingId, { name: name.trim(), grade });
++        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade });
+         people = people.map((p) => (p.id === saved.id ? saved : p));
+       }
+       reset();
+     } catch (e) {
++      if (e instanceof HttpError && e.status === 412 && e.body) {
++        // someone else saved this person since the editor loaded it: show what is stored now
++        const current = e.body as Person;
++        people = people.map((p) => (p.id === current.id ? current : p));
++        name = current.name;
++        grade = current.grade;
++        editingVersion = current.version;
++        error = 'Someone else has saved this person since you opened it; these are the values now.';
++        return;
++      }
+       error = e instanceof HttpError && e.status === 409
+         ? 'That name is already in use on this sheet.'
+         : editingId === null ? 'Could not add this person.' : 'Could not save this person.';
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index c8812fa3..a16341cf 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -13,6 +13,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (saving) return; // a second submit before the first has answered stores nothing more
+     error = '';
+     const wanted = pct.trim();
+     if (!PCT.test(wanted)) {
+diff --git a/src/main/frontend/src/components/SheetPicker.svelte b/src/main/frontend/src/components/SheetPicker.svelte
+index 5f40c350..c6948414 100644
+--- a/src/main/frontend/src/components/SheetPicker.svelte
++++ b/src/main/frontend/src/components/SheetPicker.svelte
+@@ -8,6 +8,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (loading) return; // a second submit before the first has answered does nothing more
+     error = '';
+     const wanted = id.trim();
+     if (!wanted) {
+diff --git a/src/main/frontend/src/components/SheetToday.svelte b/src/main/frontend/src/components/SheetToday.svelte
+index cd87241c..254c0bda 100644
+--- a/src/main/frontend/src/components/SheetToday.svelte
++++ b/src/main/frontend/src/components/SheetToday.svelte
+@@ -8,6 +8,7 @@
+ 
+   async function submit(event: SubmitEvent): Promise<void> {
+     event.preventDefault();
++    if (saving) return; // a second submit before the first has answered stores nothing more
+     error = '';
+     const wanted = date.trim();
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(wanted)) {
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 21f1eca0..96ffe6aa 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -26,11 +26,11 @@ public final class PersonController {
+     }
+ 
+     /** A person as the front end sees it. */
+-    public record Person(long id, String name, String grade, List<ClaimController.Claim> claims) {
++    public record Person(long id, String name, String grade, long version, List<ClaimController.Claim> claims) {
+     }
+ 
+-    /** The request body of an add or an edit. */
+-    public record PersonBody(String name, String grade) {
++    /** The request body of an add or an edit; an edit carries the version of the person it loaded. */
++    public record PersonBody(String name, String grade, Long version) {
+     }
+ 
+     /** GET /api/sheets/{id}/people — everyone on the sheet, in the order they were added. */
+@@ -60,35 +60,72 @@ public final class PersonController {
+                 try (ResultSet keys = ps.getGeneratedKeys()) {
+                     keys.next();
+                     audit("PERSON_ADDED", sheet, user, body);
+-                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), List.of()));
++                    ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), 1, List.of()));
+                 }
+             }
+         }
+     }
+ 
+-    /** POST /api/sheets/{id}/people/{personId} — edit a person. */
++    /**
++     * POST /api/sheets/{id}/people/{personId} — edit a person. The edit is refused (412, with the person
++     * as stored now) when the version it names is not the stored one: someone else saved it since.
++     */
+     public static void update(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+         String sheet = SheetController.sheetId(ctx);
+         long personId = ctx.pathParamAsClass("personId", Long.class).get();
+         PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
++        if (body.version() == null) {
++            throw new BadRequestResponse("the version of the person being edited is required");
++        }
+         try (Connection c = Database.dataSource().getConnection();
+                 PreparedStatement ps = c.prepareStatement(
+-                        "UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?")) {
++                        "UPDATE person SET name = ?, grade = ?, version = version + 1"
++                                + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
+             ps.setString(1, body.name());
+             ps.setString(2, body.grade());
+             ps.setLong(3, personId);
+             ps.setString(4, sheet);
+-            requireUniqueName(c, sheet, body.name(), personId);
+-            if (executeUnique(ps) == 0) {
++            ps.setLong(5, body.version());
++            Person current = person(c, sheet, personId);
++            if (current == null) {
+                 throw new NotFoundResponse("no such person");
+             }
++            if (current.version() != body.version()) {
++                ctx.status(412).json(current);
++                return;
++            }
++            requireUniqueName(c, sheet, body.name(), personId);
++            if (executeUnique(ps) == 0) { // saved by someone else between the read and the write
++                Person now = person(c, sheet, personId);
++                if (now == null) {
++                    throw new NotFoundResponse("no such person");
++                }
++                ctx.status(412).json(now);
++                return;
++            }
+             audit("PERSON_EDITED", sheet, user, body);
+-            ctx.json(new Person(personId, body.name(), body.grade(),
++            ctx.json(new Person(personId, body.name(), body.grade(), body.version() + 1,
+                     ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of())));
+         }
+     }
+ 
++    /** The person as stored now, or null when there is no such person on the sheet. */
++    private static Person person(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT name, grade, version FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                return new Person(personId, rs.getString(1), rs.getString(2), rs.getLong(3),
++                        ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of()));
++            }
++        }
++    }
++
+     /** Records a person change, once it is written: the event, sheet, user, then name, grade. */
+     private static void audit(String event, String sheet, String user, PersonBody body) {
+         Audit.record(event + " sheet=" + sheet + " by=" + user + " name=" + body.name() + " grade=" + body.grade());
+@@ -102,7 +139,7 @@ public final class PersonController {
+         if (!GRADES.contains(grade)) {
+             throw new BadRequestResponse("the grade must be A, B or C");
+         }
+-        return new PersonBody(body.name().trim(), grade);
++        return new PersonBody(body.name().trim(), grade, body.version());
+     }
+ 
+     /** Refuses a name already used on the sheet by someone else (case-insensitive, trimmed). */
+@@ -137,12 +174,13 @@ public final class PersonController {
+         List<Person> out = new ArrayList<>();
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     long id = rs.getLong(1);
+-                    out.add(new Person(id, rs.getString(2), rs.getString(3), claims.getOrDefault(id, List.of())));
++                    out.add(new Person(id, rs.getString(2), rs.getString(3), rs.getLong(4),
++                            claims.getOrDefault(id, List.of())));
+                 }
+             }
+         }
+diff --git a/src/main/resources/db/migration/V12__person_version.sql b/src/main/resources/db/migration/V12__person_version.sql
+new file mode 100644
+index 00000000..e7397eb6
+--- /dev/null
++++ b/src/main/resources/db/migration/V12__person_version.sql
+@@ -0,0 +1,3 @@
++-- The version of a person: 1 when added, one more on every saved edit. An edit names the version it
++-- was loaded from, and is refused when someone else has saved the person since.
++ALTER TABLE person ADD COLUMN version BIGINT NOT NULL DEFAULT 1;
