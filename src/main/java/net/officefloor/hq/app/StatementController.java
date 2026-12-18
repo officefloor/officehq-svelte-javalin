@@ -111,6 +111,7 @@ public final class StatementController {
                 counting = stated.counting();
                 dueTotal = stated.dueTotal();
             } else {
+            LocalDate latest = null; // the date of the latest claim that counts: the cap is the one in force on it
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT c.id, c.status, c.amount, c.settled_due, c.stated, c.stated_due, " + ClaimController.RATE + ", c.claim_date, " + ClaimController.ROUND_ON + ", c.due_by, "
                             + PersonController.countsLive("c") + ", c.stated_na, EXISTS (SELECT 1 FROM rate r3 WHERE r3.sheet_id = c.sheet_id AND r3.grade = "
@@ -125,6 +126,10 @@ public final class StatementController {
                         if (!rs.getBoolean(11)) {
                             binds.add(new Bind(rs.getLong(1), false, null, false));
                             continue;
+                        }
+                        LocalDate claimDate = rs.getDate(8).toLocalDate();
+                        if (latest == null || claimDate.isAfter(latest)) {
+                            latest = claimDate;
                         }
                         java.math.RoundingMode mode = rounding.mode(rs.getDate(9).toLocalDate());
                         BigDecimal settled = rs.getBigDecimal(4);
@@ -157,7 +162,7 @@ public final class StatementController {
             }
             grade = PersonController.find(c, sheet, personId).grade(); // the grade in force on today
             dueTotal = kept || hasRate(c, sheet, grade, today)
-                    ? SettingsController.capped(total, SettingsController.cap(c, sheet), Cuts.totals(c, sheet, today).getOrDefault(personId, 0L)).toPlainString() : "n/a";
+                    ? SettingsController.capped(total, SettingsController.caps(c, sheet).moneyOn(latest == null ? today : latest), Cuts.totals(c, sheet, today).getOrDefault(personId, 0L)).toPlainString() : "n/a";
             // A person holding a part of a shared claim, or sharing one of theirs, states the due-total as
             // shown: each holder's part counts for the holder, the rest for the claim's own person.
             if (sharesInvolve(c, sheet, personId) && before.people().containsKey(personId)) {

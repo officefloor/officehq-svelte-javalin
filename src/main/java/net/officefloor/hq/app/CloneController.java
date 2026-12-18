@@ -112,6 +112,8 @@ public final class CloneController {
         for (String sql : List.of(
                 "INSERT INTO setting_value (sheet_id, setting_key, from_date, setting) "
                         + "SELECT ?, setting_key, from_date, setting FROM setting_value WHERE sheet_id = ?",
+                "INSERT INTO policy_version (sheet_id, version, setting_key, from_date, setting) "
+                        + "SELECT ?, version, setting_key, from_date, setting FROM policy_version WHERE sheet_id = ? ORDER BY version",
                 "INSERT INTO setting_history (sheet_id, setting_key, from_date, setting, made_on) "
                         + "SELECT ?, setting_key, from_date, setting, made_on FROM setting_history WHERE sheet_id = ? ORDER BY id",
                 "INSERT INTO sheet_permission (sheet_id, action, roles) "

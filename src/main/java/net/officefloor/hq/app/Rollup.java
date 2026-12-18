@@ -417,8 +417,9 @@ public final class Rollup {
         SettingsController.Dated floor = SettingsController.floors(c, sheet);
         ClaimController.Late late = ClaimController.Late.of(c, sheet);
         ClaimController.Rounding rounding = ClaimController.Rounding.of(c, sheet);
-        BigDecimal cap = SettingsController.cap(c, sheet);
-        Map<Long, Long> cuts = cap == null ? Map.of() : Cuts.totals(c, sheet, today);
+        // A person's cap is the one in force on the date of their latest claim that counts (today with none).
+        SettingsController.Dated caps = SettingsController.caps(c, sheet);
+        Map<Long, Long> cuts = caps.values().isEmpty() && caps.start() == null ? Map.of() : Cuts.totals(c, sheet, today);
         final class Acc {
             String name;
             List<PersonController.DatedGrade> grades;
@@ -430,6 +431,13 @@ public final class Rollup {
             int overdueCount; // how many of its claims are overdue
             BigDecimal settledAll = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims, corrections included
             BigDecimal open = BigDecimal.ZERO.setScale(2); // figures of its OPEN and PENDING claims
+            LocalDate latest; // the date of its latest claim that counts (null with none)
+
+            void counted(LocalDate date) {
+                if (latest == null || date.isAfter(latest)) {
+                    latest = date;
+                }
+            }
         }
         Map<Long, Acc> people = new LinkedHashMap<>();
         Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
@@ -468,6 +476,13 @@ public final class Rollup {
                         continue;
                     }
                     LocalDate date = rs.getDate(3).toLocalDate();
+                    a.counted(date);
+                    for (ClaimController.Share sh : shares.getOrDefault(rs.getLong(15), List.of())) {
+                        Acc h = people.get(sh.personId());
+                        if (h != null) {
+                            h.counted(date);
+                        }
+                    }
                     String status = rs.getString(7);
                     LocalDate dueBy = rs.getDate(9).toLocalDate();
                     String grade = PersonController.gradeOn(a.grades, date);
@@ -540,6 +555,7 @@ public final class Rollup {
             overdueCount += a.overdueCount;
             boolean hasRate = rateOn(rates.getOrDefault(PersonController.gradeOn(a.grades, today), List.of()), today) != null;
             boolean shown = hasRate || a.kept;
+            BigDecimal cap = caps.moneyOn(a.latest == null ? today : a.latest);
             BigDecimal due = SettingsController.capped(a.due, cap, cuts.getOrDefault(e.getKey(), 0L));
             figures.put(e.getKey(), new Figures(a.name, ClaimController.money(a.claimed),
                     shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue), score(a.settled, a.overdueCount),

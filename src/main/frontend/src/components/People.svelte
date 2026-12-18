@@ -2,7 +2,7 @@
   import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson, HttpError, settled } from '../api/http';
   import { AMOUNT, cents, formatCents } from '../money';
-  import Claims, { byListOrder, claimDueCents, counts, holderPart, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
+  import Claims, { valueOn, byListOrder, claimDueCents, counts, holderPart, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
   import Periods, { periodOf, type Period } from './Periods.svelte';
   import Settings from './Settings.svelte';
@@ -71,7 +71,8 @@
   const rateList = $derived([...ownRates, ...inheritedRates]);
   let periods = $state<Period[]>([]); // by from-date
   let cap = $state(''); // the sheet's cap ('' for none), read and saved by the settings
-  const capCents = $derived(cap === '' ? null : cents(cap));
+  let caps = $state<Dated>([]); // the sheet's dated caps: a person's is the one in force on the date of their latest claim that counts
+  let policyFroms = $state<string[]>([]); // each policy version's from-date, in order ('' for none: counts always)
   let floors = $state<Dated>([]); // the sheet's dated floors, read and saved by the settings
   let latePcts = $state<Dated>([]); // the sheet's dated late percents, read and saved by the settings
   let policyDate = $state(''); // the sheet's policy date as set ('' for none), read and saved by the settings
@@ -420,7 +421,19 @@
   const openTotal = $derived(trimmedSum(people.map((p) => splitByPerson.get(p.id)?.open ?? 0)));
   // The room a person's due-total has under the cap: the cap covers their due-total plus their cut
   // total, so it is the cap less their cut total, not below 0.00 (null when there is no cap).
+  // A person's cap is the one in force on the date of their latest claim that counts (the screen's day with none).
+  const capByPerson = $derived.by(() => {
+    const by = new Map<number, number | null>();
+    for (const p of people) {
+      let latest = '';
+      for (const { claim: c } of figuresOf(p)) if (c.date > latest) latest = c.date;
+      const v = valueOn(caps, latest === '' ? viewToday() : latest, '');
+      by.set(p.id, v === '' ? null : cents(v));
+    }
+    return by;
+  });
   function capRoom(personId: number): number | null {
+    const capCents = capByPerson.get(personId) ?? null;
     return capCents === null ? null : Math.max(capCents - (cutByPerson.get(personId) ?? 0), 0);
   }
   // A person's due-total as shown and added up: at most the cap less their cut total (n/a is not capped).
@@ -1971,7 +1984,7 @@
 
 <Rates {sheetId} rates={rateList} today={viewToday()} onset={rateSet} onwithdrawn={rateWithdrawn} />
 
-<Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth bind:scoreMid bind:scoreHigh />
+<Settings {sheetId} {loaded} bind:parent bind:cap bind:caps bind:policyFroms bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth bind:scoreMid bind:scoreHigh />
 <Delegations {sheetId} {loaded} />
 <Holidays {sheetId} {loaded} />
 <GradeRetire {sheetId} {loaded} onmerged={gradeMerged} />
@@ -2381,7 +2394,7 @@
             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
           </td>
           <td>
-            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} roundingModes={roundings} {periods} {people} {voidReasons} {templates} bind:selected={selectedClaims} onsaved={claimSaved} />
+            <Claims {sheetId} personId={person.id} claims={claimsByPerson.get(person.id) ?? []} rates={rateList} grades={person.grades} floor={floors} today={viewToday()} latePct={latePcts} grace={graces} policyDate={late.policyDate} roundingModes={roundings} {policyFroms} {periods} {people} {voidReasons} {templates} bind:selected={selectedClaims} onsaved={claimSaved} />
           </td>
         </tr>
       {/each}

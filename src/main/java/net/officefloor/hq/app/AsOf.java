@@ -209,7 +209,8 @@ final class AsOf {
         ClaimController.Late late = new ClaimController.Late(dated(c, sheet, "late-pct", date), date, graces(c, sheet, date));
         LocalDate policy = policyDate(c, sheet, date);
         ClaimController.Rounding rounding = new ClaimController.Rounding(policy != null ? policy : date, dated(c, sheet, "rounding", date));
-        BigDecimal cap = dated(c, sheet, "cap", date).moneyOn(date);
+        SettingsController.Dated caps = dated(c, sheet, "cap", date);
+        LocalDate latest = null; // the date of the latest claim that counts: the cap is the one in force on it
         LocalDate retired = retiredFrom(c, personId, date);
         boolean retiredReached = retired != null && !retired.isAfter(date);
 
@@ -225,6 +226,9 @@ final class AsOf {
                     || (open && (k.stated() || !retiredReached))) && !deferred;
             if (!counts) {
                 continue;
+            }
+            if (latest == null || k.date().isAfter(latest)) {
+                latest = k.date();
             }
             java.math.RoundingMode mode = rounding.mode(k.roundOn());
             BigDecimal settled = k.settled();
@@ -252,6 +256,7 @@ final class AsOf {
             counting++;
             binds.put(k.id(), new Bind(charged, na));
         }
+        BigDecimal cap = caps.moneyOn(latest == null ? date : latest);
         boolean hasRate = Rollup.rateOn(rates.getOrDefault(PersonController.gradeOn(grades, date), List.of()), date) != null;
         String dueTotal = kept || hasRate ? SettingsController.capped(total, cap, cap == null ? 0L : Cuts.totals(c, sheet, date).getOrDefault(personId, 0L)).toPlainString() : "n/a";
         return new Statement(dueTotal, counting, binds);

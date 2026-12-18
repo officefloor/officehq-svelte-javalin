@@ -18,6 +18,8 @@
     sheetId,
     loaded,
     cap = $bindable(''),
+    caps = $bindable([]),
+    policyFroms = $bindable([]),
     floors = $bindable([]),
     latePcts = $bindable([]),
     graces = $bindable({}),
@@ -28,7 +30,11 @@
     fiscalStartMonth = $bindable(1),
     scoreMid = $bindable(''),
     scoreHigh = $bindable(''),
-  }: { scoreMid?: string; scoreHigh?: string; sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; roundings?: Dated; pot?: string } = $props();
+  }: { scoreMid?: string; scoreHigh?: string; sheetId: string; loaded: number; parent?: string; fiscalStartMonth?: number; cap?: string; caps?: Dated; policyFroms?: string[]; floors?: Dated; latePcts?: Dated; graces?: Record<string, Dated>; policyDate?: string; roundings?: Dated; pot?: string } = $props();
+
+  // The current policy version: how many changes have been made to the policy settings (the rounding
+  // mode, the floor, the cap, the terms, the late percent and the clerk limit), 0 with none.
+  let policyVersion = $state(0);
 
   // The values in force on the sheet's today.
   let floor = $state(START_FLOOR);
@@ -39,7 +45,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; maxOpen?: string; reviewSla?: string; pendingSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; gradeClerkLimit?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; maxOpen?: string; reviewSla?: string; pendingSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string>; policyVersion?: number; policyFroms?: string[] };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing; a
@@ -187,6 +193,9 @@
     floorInput = '';
     limitTouched = false;
     cap = '';
+    caps = [];
+    policyFroms = [];
+    policyVersion = 0;
     capInput = '';
     capTouched = false;
     proofThreshold = '';
@@ -292,6 +301,9 @@
   function apply(s: Settings): void {
           clerkLimit = s.clerkLimit;
           cap = s.cap;
+          caps = s.dated['cap'] ?? [];
+          policyFroms = s.policyFroms ?? [];
+          policyVersion = s.policyVersion ?? 0;
           floor = s.floor;
           floors = s.dated['floor'] ?? [];
           latePcts = s.dated['late-pct'] ?? [];
@@ -776,6 +788,7 @@
 
 <section data-testid="settings">
   <h2>Settings</h2>
+  <p>Policy version: <strong data-testid="policy-version">{policyVersion}</strong></p>
   <p>Parent sheet: <strong data-testid="sheet-parent">{parent}</strong>{parent === '' ? ' none' : ''}</p>
 
   <form data-testid="settings-form" onsubmit={saveSettings}>

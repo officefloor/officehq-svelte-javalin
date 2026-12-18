@@ -239,6 +239,7 @@
     grace,
     policyDate,
     roundingModes = [],
+    policyFroms = [],
     periods,
     people,
     voidReasons,
@@ -257,6 +258,7 @@
     grace: Record<string, Dated>; // each grade's dated grace days: a claim is overdue only past its due-by plus these
     policyDate: string; // the sheet's policy date in force (its today when none is set)
     roundingModes?: Dated; // the sheet's dated rounding modes (half-up, half-even; blank for none): the one in force on a claim's date decides its rounding
+    policyFroms?: string[]; // each policy version's from-date, in version order ('' for none: it counts always)
     periods: Period[]; // the sheet's periods; a claim belongs to the one containing its due-by
     people: { id: number; name: string }[]; // the people on the sheet a claim can be moved to
     voidReasons: string[]; // the sheet's void reasons: while there are any, a void needs one of them
@@ -314,6 +316,10 @@
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
+  // The policy version in force on a claim's date: the number of versions whose from-date is on or before it.
+  function policyOn(date: string): number {
+    return policyFroms.filter((from) => from === '' || from <= date).length;
+  }
   const lateOf: Late = $derived({ pct: latePct, today, policyDate, grace, rounding: roundingModes });
 
   function dueOf(claim: Claim): string {
@@ -1194,6 +1200,7 @@
       <span data-testid="claim-period">{periodOf(periods, claim.dueBy)?.name ?? ''}</span>
       <span data-testid="claim-late-entry">{claim.lateEntry ? 'yes' : 'no'}</span>
       <span data-testid="claim-due">{fig(dueOf(claim))}</span>
+      <span>policy <span data-testid="claim-policy">{policyOn(claim.date)}</span></span>
       <span data-testid="claim-due-by">{claim.dueBy}</span>
       <input data-testid="claim-due-by-new" aria-label="New due-by" placeholder="yyyy-mm-dd"
         bind:value={dueByDates[claim.id]} oninput={() => delete actionErrors[claim.id]} />
