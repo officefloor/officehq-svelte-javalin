@@ -1,0 +1,259 @@
+diff --git a/src/main/frontend/src/api/pools.ts b/src/main/frontend/src/api/pools.ts
+index c695695c..62184463 100644
+--- a/src/main/frontend/src/api/pools.ts
++++ b/src/main/frontend/src/api/pools.ts
+@@ -18,6 +18,17 @@ export interface PoolMember {
+   retired: boolean;
+   /** Their cut of the pot, two decimals, as read; null when the pool has no cuts. */
+   cut: string | null;
++  /** Whether a hold of the person was in force on the sheet's today when the pool was read: they
++   *  then get no cut, their share spread over the others with a cut (never for a pool). */
++  held: boolean;
++}
++
++/** Whether a member gets a cut, and whether their share counts in the pool's total. */
++export interface MemberState {
++  /** Retired: their share counts 0.00 and they get no cut. */
++  retired: (m: PoolMember) => boolean;
++  /** On hold on the sheet's today: their share still counts, but they get no cut. */
++  held: (m: PoolMember) => boolean;
+ }
+ 
+ export interface Pool {
+@@ -83,24 +94,28 @@ function money(h: bigint): string {
+   return `${sign}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+ }
+ 
+-/** pot × share / 100 in hundredths, rounded half to even (both are in hundredths). */
+-function cutOf(pot: bigint, share: bigint): bigint {
++/** pot × share / shares in hundredths, rounded half to even (all three are in hundredths; shares > 0). */
++function cutOf(pot: bigint, share: bigint, shares: bigint): bigint {
+   const n = pot * share;
+-  const q = n / 10000n;
+-  const r = n % 10000n;
+-  return r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n) ? q + 1n : q;
++  const q = n / shares;
++  const r = n % shares;
++  return r * 2n > shares || (r * 2n === shares && q % 2n === 1n) ? q + 1n : q;
+ }
+ 
+-/** The members' cuts of the pot, by member key (see memberKey), two decimals: each the pot times their share over
+- *  100 rounded half to even (0.00 when retired), the remainder to the largest share (the earliest
+- *  added on a tie), so they total the pot. Null when there is no pot or the pool is unbalanced. */
+-export function cuts(pot: string | null, members: PoolMember[], retired: (m: PoolMember) => boolean): Map<string, string> | null {
+-  if (pot === null || totalHundredths(members, retired) !== 10000) return null;
++/** The members' cuts of the pot, by member key (see memberKey), two decimals. A member with a cut is
++ *  neither retired nor on hold; each such member's cut is the pot times their share over the shares
++ *  of the members with a cut, added up, rounded half to even (0.00 for the others), the remainder to
++ *  the largest share (the earliest added on a tie), so they total the pot; every cut is 0.00 when no
++ *  member has one. Null when there is no pot or the pool is unbalanced. */
++export function cuts(pot: string | null, members: PoolMember[], state: MemberState): Map<string, string> | null {
++  if (pot === null || totalHundredths(members, state.retired) !== 10000) return null;
+   const p = hundredths(pot);
+-  const each = members.map((m) => (retired(m) ? 0n : cutOf(p, hundredths(m.share))));
++  const hasCut = (m: PoolMember) => !state.retired(m) && !state.held(m);
++  const shares = members.reduce((sum, m) => sum + (hasCut(m) ? hundredths(m.share) : 0n), 0n);
++  const each = members.map((m) => (hasCut(m) && shares > 0n ? cutOf(p, hundredths(m.share), shares) : 0n));
+   let largest = -1;
+   members.forEach((m, i) => {
+-    if (!retired(m) && (largest < 0 || hundredths(m.share) > hundredths(members[largest].share))) largest = i;
++    if (hasCut(m) && (largest < 0 || hundredths(m.share) > hundredths(members[largest].share))) largest = i;
+   });
+   if (largest >= 0) each[largest] += p - each.reduce((a, b) => a + b, 0n);
+   return new Map(members.map((m, i) => [memberKey(m), money(each[i])]));
+@@ -108,7 +123,7 @@ export function cuts(pot: string | null, members: PoolMember[], retired: (m: Poo
+ 
+ /** Each pool's cuts, by pool id: a pool that is a member of none shares the sheet's pot; one that
+  *  is a member of another shares its cut there (none when that pool has no cuts). */
+-export function allCuts(pools: Pool[], retired: (m: PoolMember) => boolean): Map<number, Map<string, string> | null> {
++export function allCuts(pools: Pool[], state: MemberState): Map<number, Map<string, string> | null> {
+   const byId = new Map(pools.map((p) => [p.id, p]));
+   const out = new Map<number, Map<string, string> | null>();
+   const of = (p: Pool, seen: Set<number>): Map<string, string> | null => {
+@@ -118,7 +133,7 @@ export function allCuts(pools: Pool[], retired: (m: PoolMember) => boolean): Map
+     if (parent) {
+       pot = seen.has(parent.id) ? null : (of(parent, new Set([...seen, p.id]))?.get(`pool-${p.name}`) ?? null);
+     }
+-    const c = cuts(pot, p.members, retired);
++    const c = cuts(pot, p.members, state);
+     out.set(p.id, c);
+     return c;
+   };
+@@ -128,9 +143,9 @@ export function allCuts(pools: Pool[], retired: (m: PoolMember) => boolean): Map
+ 
+ /** Each person's cut total in cents, by person id: their cuts across every pool they are a member
+  *  of, added up (a pool with no cuts adds nothing). */
+-export function personCutTotals(pools: Pool[], retired: (m: PoolMember) => boolean): Map<number, number> {
++export function personCutTotals(pools: Pool[], state: MemberState): Map<number, number> {
+   const out = new Map<number, number>();
+-  const all = allCuts(pools, retired);
++  const all = allCuts(pools, state);
+   for (const p of pools) {
+     const c = all.get(p.id);
+     if (!c) continue;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c282c2eb..6dc06f22 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, movePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
++  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
+@@ -123,14 +123,19 @@
+   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
+ 
+   // The sheet's pools, as the pools list last read them; with them each person's cut total and
+-  // the sheet's (a member counts retired as the people list now shows them).
++  // the sheet's (a member counts retired, and on hold today, as the people list now shows them).
+   let pools = $state<Pool[]>([]);
+   function poolMemberRetired(m: PoolMember): boolean {
+     if (m.personId === null) return false;
+     const p = people.find((x) => x.id === m.personId);
+     return p ? p.retiredFrom !== null : m.retired;
+   }
+-  let cutTotals = $derived(personCutTotals(pools, poolMemberRetired));
++  function poolMemberHeld(m: PoolMember): boolean {
++    if (m.personId === null) return false;
++    const p = people.find((x) => x.id === m.personId);
++    return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
++  }
++  let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld }));
+   let cutTotal = $derived(people.reduce((sum, p) => sum + (cutTotals.get(p.id) ?? 0), 0));
+ 
+   /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index fe0c18e7..b1dc406f 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -2,7 +2,7 @@
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+   import { SHARE, addPool, addPoolMember, allCuts, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
+-  import type { Person } from '../api/people';
++  import { holdCovers, type Person } from '../api/people';
+ 
+   let { people, pools = $bindable([]) }: { people: Person[]; pools?: Pool[] } = $props();
+ 
+@@ -37,11 +37,18 @@
+     return p ? p.retiredFrom !== null : m.retired;
+   }
+ 
++  /** A member gets no cut while on hold on the sheet's today: as the people list now shows them, else as last read. */
++  function held(m: PoolMember): boolean {
++    if (m.personId === null) return false;
++    const p = people.find((x) => x.id === m.personId);
++    return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
++  }
++
+   function memberName(m: PoolMember): string {
+     return people.find((x) => x.id === m.personId)?.name ?? m.name;
+   }
+ 
+-  const poolCuts = $derived(allCuts(pools, retired));
++  const poolCuts = $derived(allCuts(pools, { retired, held }));
+ 
+   function total(p: Pool): number {
+     return totalHundredths(p.members, retired);
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index cd2c8df2..58fc5f1f 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -24,6 +24,12 @@ import java.util.regex.Pattern;
+  * the pot less the cuts summed, goes to the member with the largest share (the earliest added on
+  * a tie), so the cuts total the pot. An unbalanced pool, or no pot, has no cuts.
+  *
++ * <p>A person with a hold in force on the sheet's today (a hold whose dates include today) gets no
++ * cut (0.00): their share is spread over the other members with a cut in proportion to their
++ * shares, so each member's cut is the pot times their share over the shares of the members with a
++ * cut, added up (rounded half to even, the remainder to the largest share as above; every cut is
++ * 0.00 when no member is left with a cut). A hold changes neither the total share nor the balance.
++ *
+  * <p>A member may instead be another pool, with a share like a person's. A pool is a member of at
+  * most one pool, never contains itself through any chain, and a chain of pools is at most three
+  * deep. A pool that is a member of another has no pot of its own: its pot is its cut in the pool
+@@ -51,9 +57,16 @@ public final class PoolController {
+     /**
+      * A pool's member: the person (or, with poolId set and personId null, the member pool), the
+      * name, the share (two decimals), whether they are retired (never for a pool) and their cut of
+-     * the pool's pot (two decimals; null when the pool has no cuts).
++     * the pool's pot (two decimals; null when the pool has no cuts), and whether a hold of theirs is
++     * in force on the sheet's today (never for a pool).
+      */
+-    public record Member(Long personId, Long poolId, String name, String share, boolean retired, String cut) {
++    public record Member(Long personId, Long poolId, String name, String share, boolean retired, String cut,
++            boolean held) {
++
++        /** Whether the member has a cut of the pot: neither retired nor on hold today. */
++        boolean hasCut() {
++            return !retired && !held;
++        }
+     }
+ 
+     /**
+@@ -262,15 +275,22 @@ public final class PoolController {
+                     String share = rs.getBigDecimal(4).setScale(2).toPlainString();
+                     long memberPool = rs.getLong(6);
+                     if (rs.wasNull()) {
+-                        list.add(new Member(rs.getLong(2), null, rs.getString(3), share, rs.getDate(5) != null, null));
++                        list.add(new Member(rs.getLong(2), null, rs.getString(3), share, rs.getDate(5) != null, null, false));
+                     } else {
+-                        list.add(new Member(null, memberPool, rs.getString(7), share, false, null));
++                        list.add(new Member(null, memberPool, rs.getString(7), share, false, null, false));
+                         parents.put(memberPool, poolId);
+                     }
+                 }
+             }
+         }
+         BigDecimal pot = SettingsController.pot(c, sheet);
++        String today = SheetController.today(c, sheet).toString();
++        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
++        for (List<Member> list : members.values()) {
++            list.replaceAll(m -> m.personId() == null ? m
++                    : new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), m.cut(),
++                            holds.getOrDefault(m.personId(), List.of()).stream().anyMatch(h -> h.covers(today))));
++        }
+         Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+         for (Map.Entry<Long, List<Member>> e : members.entrySet()) {
+             BigDecimal total = BigDecimal.ZERO.setScale(2);
+@@ -329,17 +349,23 @@ public final class PoolController {
+ 
+     /** The members with their cuts of the pot (see the class comment); the pool is balanced. */
+     private static List<Member> cuts(List<Member> members, BigDecimal pot) {
++        BigDecimal shares = BigDecimal.ZERO.setScale(2);
++        for (Member m : members) {
++            if (m.hasCut()) {
++                shares = shares.add(new BigDecimal(m.share()));
++            }
++        }
+         List<BigDecimal> cuts = new ArrayList<>();
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+         int largest = -1;
+         for (int i = 0; i < members.size(); i++) {
+             Member m = members.get(i);
+             BigDecimal share = new BigDecimal(m.share());
+-            BigDecimal cut = m.retired() ? BigDecimal.ZERO.setScale(2)
+-                    : pot.multiply(share).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
++            BigDecimal cut = !m.hasCut() || shares.signum() == 0 ? BigDecimal.ZERO.setScale(2)
++                    : pot.multiply(share).divide(shares, 2, RoundingMode.HALF_EVEN);
+             cuts.add(cut);
+             sum = sum.add(cut);
+-            if (!m.retired() && (largest < 0 || share.compareTo(new BigDecimal(members.get(largest).share())) > 0)) {
++            if (m.hasCut() && (largest < 0 || share.compareTo(new BigDecimal(members.get(largest).share())) > 0)) {
+                 largest = i;
+             }
+         }
+@@ -349,7 +375,8 @@ public final class PoolController {
+         List<Member> out = new ArrayList<>();
+         for (int i = 0; i < members.size(); i++) {
+             Member m = members.get(i);
+-            out.add(new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), cuts.get(i).toPlainString()));
++            out.add(new Member(m.personId(), m.poolId(), m.name(), m.share(), m.retired(), cuts.get(i).toPlainString(),
++                    m.held()));
+         }
+         return out;
+     }
