@@ -1,0 +1,88 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2d6c643b..5d138540 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -357,6 +357,21 @@
+     for (const [id, row] of dueByPersonPeriod) by.set(id, [...row.values()].reduce((sum, d) => sum + d, 0));
+     return by;
+   });
++  // The classic summary's period due-totals, in cents, by period id: the figures (their dues as shown
++  // now) of the claims whose date falls in it, each counted by its status now (as in the live totals);
++  // a closed period's is the figure fixed when it was closed.
++  const classicDueByPeriod = $derived.by(() => {
++    const by = new Map<number, number>();
++    for (const p of periods) by.set(p.id, p.closed ? cents(p.closedTotal ?? '0.00') : 0);
++    const onSheet = new Set(people.map((p) => p.id));
++    for (const c of claims) {
++      const period = periodOf(periods, c.dueBy);
++      if (!period || period.closed || !onSheet.has(c.personId) || !live(c)) continue;
++      const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c)) ?? 0;
++      by.set(period.id, (by.get(period.id) ?? 0) + due);
++    }
++    return by;
++  });
+   // Each person's overdue claims that count in the live totals: how many, and the sum of their dues.
+   const overdueByPerson = $derived.by(() => {
+     const by = new Map<number, { count: number; total: number }>();
+@@ -464,6 +479,8 @@
+ 
+   // The sheet's due-total: the people's due-totals, n/a being no figure, trimmed.
+   const dueTotal = $derived(trimmedSum([...dueByPerson.values()].filter((d): d is number => d !== null)));
++  // The classic summary's sheet due-total: everyone's due-total added up, with no trimming.
++  const classicDueTotal = $derived([...dueByPerson.values()].reduce<number>((sum, d) => sum + (d ?? 0), 0));
+ 
+   // The signed-in user's own person: the one whose name or an alias is the user's name, compared
+   // without regard to case; null when there is none.
+@@ -1418,7 +1435,7 @@
+ 
+ <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
+ 
+-<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} {monthDues} {voidCounts} />
++<Summary gradeRows={summaryGrades} {periods} {dueByPeriod} {statusCounts} {tagDues} {monthDues} {voidCounts} {classicDueByPeriod} {classicDueTotal} />
+ 
+ <section data-testid="people">
+   <h2>People</h2>
+diff --git a/src/main/frontend/src/components/Summary.svelte b/src/main/frontend/src/components/Summary.svelte
+index 3210d10b..7d7aebf2 100644
+--- a/src/main/frontend/src/components/Summary.svelte
++++ b/src/main/frontend/src/components/Summary.svelte
+@@ -17,6 +17,8 @@
+     tagDues,
+     monthDues,
+     voidCounts,
++    classicDueByPeriod,
++    classicDueTotal,
+   }: {
+     gradeRows: { grade: Grade | undefined; due: number | null; active: boolean }[]; // each person not retired: grade today, due-total and whether active
+     periods: Period[];
+@@ -25,6 +27,8 @@
+     tagDues: [string, number][]; // every tag ever used on the sheet, sorted, with its due-total in cents
+     monthDues: [string, number][]; // every month (yyyy-mm) a claim on the sheet is dated in, sorted, with its due-total in cents
+     voidCounts: Map<string, number>; // per reason on the sheet's list, in its order, the count of VOID claims voided with it
++    classicDueByPeriod: Map<number, number>; // cents, by period id: each claim counted by its status now; a closed period's fixed figure
++    classicDueTotal: number; // cents: everyone's due-total added up, not trimmed
+   } = $props();
+ 
+   const byGrade = $derived.by(() => {
+@@ -122,3 +126,21 @@
+     </tbody>
+   </table>
+ </section>
++
++<section data-testid="classic-summary">
++  <h2>Classic summary</h2>
++  <table>
++    <thead><tr><th>Period</th><th>Due</th></tr></thead>
++    <tbody>
++      {#each periods as p (p.id)}
++        <tr>
++          <td>{p.name}</td>
++          <td data-testid="classic-period-{p.name}-due-total">{formatCents(classicDueByPeriod.get(p.id) ?? 0)}</td>
++        </tr>
++      {/each}
++    </tbody>
++    <tfoot>
++      <tr><th>Sheet</th><td data-testid="classic-due-total">{formatCents(classicDueTotal)}</td></tr>
++    </tfoot>
++  </table>
++</section>

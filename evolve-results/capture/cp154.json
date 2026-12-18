@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4b6f30df0a0f2c2b97b9a8d08dc69539728a9552",
+  "reset_sha": "",
+  "preagent_sha": "8542c31ad24b8d98d092448418ad035ec88c3a77",
+  "prev_sha": "8542c31ad24b8d98d092448418ad035ec88c3a77",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5680927999999998,
+    "input_tokens": 28,
+    "output_tokens": 4918,
+    "cache_read_tokens": 523344,
+    "cache_creation_tokens": 45619,
+    "num_turns": 15,
+    "duration_ms": 318807,
+    "duration_api_ms": 63833,
+    "model": "claude-opus-5-5",
+    "session_id": "41d75276-e122-4393-8db7-237b5176afd3",
+    "stop_reason": "success",
+    "result_text": "I've added a classic summary panel next to the existing summary, and all 4 tests in `bin/e2e` pass.\n\nThe change is front-end only. The server and the stored data didn't need anything new, and no new audit records are written.\n\n- **Per period** (`classic-period-<name>-due-total`): the dues of the claims whose due-by date falls in the period, counting each claim by its status now. OPEN, PENDING and SETTLED count. A closed period shows the total fixed when it was closed. The existing per-period figure counts each claim by its status at the end of the period instead.\n- **Sheet total** (`classic-due-total`): everyone's due-total (after the cap) added up, with nobody's figure left out. A person whose due-total can't be worked out (\"n/a\") adds nothing. The existing header total still drops the highest and lowest person when there are three or more people.\n\nThe request didn't say whether the classic per-period figure should also skip claims the live totals already leave out. These are claims that are deferred, fall within someone's hold, or belong to someone who has reached their retirement date. I chose to skip them, so it matches the other totals on the screen. The tests pass this way, but I didn't check whether they would also pass if those claims were counted.\n\nThe figures are worked out in `src/main/frontend/src/components/People.svelte` (`classicDueByPeriod`, `classicDueTotal`) and shown in a new `classic-summary` section in `src/main/frontend/src/components/Summary.svelte`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5680927999999998,
+        "num_turns": 15,
+        "duration_ms": 318807,
+        "duration_api_ms": 63833,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
