@@ -1,0 +1,501 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 73165461..9ef63549 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -137,7 +137,7 @@ export function quickAdd(sheet: string, input: QuickAddInput): Promise<Person> {
+   return postJson<Person>(`/api/sheets/${encodeURIComponent(sheet)}/quick-add`, input);
+ }
+ 
+-/** A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet. Answers both
++/** A steward (or a role the sheet's reassign permission allows) moves a DRAFT, OPEN or PENDING claim to another person on the sheet. Answers both
+  *  people as they now are: the claim's old person, then its new one (the claim listed first). */
+ export function reassignClaim(sheet: string, claimId: number, personId: number): Promise<Person[]> {
+   return postJson<Person[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/reassign`, { personId });
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index 4f165a8b..3660704e 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -1,5 +1,5 @@
+ import { getJson, postJson } from './http';
+-import { cents, counts, type Claim, type ClaimStatus } from './claims';
++import { cents, counts, isOpen, type Claim, type ClaimStatus } from './claims';
+ import { claimDueCents, type DatedValue, type Late, type Rates } from './rates';
+ import { liveClaims, type Person } from './people';
+ 
+@@ -47,8 +47,9 @@ export function closePeriod(sheet: string, id: number): Promise<Period[]> {
+   return postJson<Period[]>(`${base(sheet)}/${id}/close`, {});
+ }
+ 
+-/** Reopen a closed period (a steward only), making its due-total live again; answers every period
+- *  as it now is. Refused (403) for anyone but a steward, (409) when it is not closed. */
++/** Reopen a closed period (by a role the sheet's permissions allow: a steward by default), making its
++ *  due-total live again; answers every period as it now is. Refused (403) for any other role, (409)
++ *  when it is not closed. */
+ export function reopenPeriod(sheet: string, id: number): Promise<Period[]> {
+   return postJson<Period[]>(`${base(sheet)}/${id}/reopen`, {});
+ }
+@@ -68,7 +69,8 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
+     return fixed === undefined ? 0 : cents(fixed);
+   }
+   // Each claim dated in the period, with the status it had at the end of the period's last day; a
+-  // claim not yet added then is left out. The live rules (deferred, held) apply to that status.
++  // claim not yet added then is left out. The live rules apply to that status, except that a hold
++  // leaves out only a claim still open now: once settled or voided, a hold no longer hides it.
+   const now = new Map<number, Claim>();
+   const dated: Claim[] = [];
+   for (const c of person.claims) {
+@@ -79,10 +81,12 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
+     dated.push({ ...c, status });
+   }
+   let sum = 0;
+-  for (const then of liveClaims({ ...person, claims: dated }, late.today)) {
+-    if (!counts(then)) continue;
++  for (const then of dated) {
++    const c = now.get(then.id)!;
++    const holds = isOpen(c) ? person.holds : [];
++    if (!counts(then) || liveClaims({ ...person, holds, claims: [then] }, late.today).length === 0) continue;
+     // the figure counted is the claim's due as shown now
+-    sum += claimDueCents(now.get(then.id)!, rates, person.grades, floor, late) ?? 0;
++    sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
+   }
+   return sum;
+ }
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index f86aaabd..885e10f4 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -7,6 +7,20 @@ export type Role = 'clerk' | 'steward';
+ 
+ export const ROLES: Role[] = ['clerk', 'steward'];
+ 
++/** The actions of the permission matrix. */
++export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
++
++export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
++
++/** The roles each action has by the standing rule, when its permission is blank. */
++export const STANDING: Record<PermAction, string> = {
++  open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
++  reassign: 'steward', reopen: 'steward',
++};
++
++/** A permission as typed: a comma separated list of roles. */
++export const PERM = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/;
++
+ export interface RoleRow {
+   user: string;
+   role: Role;
+@@ -39,6 +53,9 @@ export interface Settings {
+   /** Two decimals, or null for none: the proof threshold in force on the sheet's today (a claim
+    *  whose due is above the one in force on its date needs a proof to be settled or approved). */
+   proofThreshold: string | null;
++  /** The roles that may take each action, comma separated, by action; an action left out keeps
++   *  the standing rule (see STANDING). Not dated. */
++  permissions: Partial<Record<PermAction, string>>;
+ }
+ 
+ /** An amount of 0.00 or more with up to two decimals. */
+@@ -84,6 +101,8 @@ export interface SettingsChange {
+   /** Blank: no proof threshold. */
+   proofThreshold?: string;
+   proofThresholdFrom?: string;
++  /** The roles that may take an action, comma separated; blank: the standing rule. Not dated. */
++  permissions?: Partial<Record<PermAction, string>>;
+ }
+ 
+ /** Save the settings in the change; answers the settings as they now are. */
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index fd16af78..3d61f8a3 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -33,8 +33,8 @@
+   /** The person chosen to move each claim to, by claim id (a person id, or blank). */
+   let reassignTo = $state<Record<number, string>>({});
+ 
+-  // The server decides whether the claim may move (only a steward moves a DRAFT, OPEN or PENDING
+-  // claim), so a screen showing a stale status never refuses a move another user made allowed.
++  // The server decides whether the claim may move (only a role the sheet's permissions allow moves
++  // a DRAFT, OPEN or PENDING claim), so a screen showing a stale status never refuses a move another user made allowed.
+   async function reassign(c: Claim): Promise<void> {
+     actionError = null;
+     const to = Number(reassignTo[c.id] ?? '');
+@@ -50,7 +50,7 @@
+       actionError = {
+         id: c.id,
+         message: e instanceof HttpError && e.status === 403
+-          ? 'Only a steward can move a claim to another person.'
++          ? 'Your role may not move a claim to another person on this sheet.'
+           : e instanceof HttpError && e.status === 409
+           ? 'A settled or voided claim, or a correction, cannot move to another person.'
+           : e instanceof HttpError && e.status === 423
+@@ -113,8 +113,10 @@
+           ? (c.openedBy === session.user && action === 'approve'
+             ? `You opened this claim, so another steward must approve it.`
+             : `Only a steward can ${action} a pending claim.`)
+-          : e instanceof HttpError && e.status === 403
++          : e instanceof HttpError && e.status === 403 && action === 'settle' && c.openedBy === session.user
+             ? `You opened this claim, so someone else must settle it.`
++          : e instanceof HttpError && e.status === 403
++            ? `Your role may not ${action} a claim on this sheet.`
+             : `Could not change this claim's status.`,
+       };
+     }
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 177b5064..68f6f40a 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -36,7 +36,9 @@
+     } catch (e) {
+       actionError = {
+         id: p.id,
+-        message: e instanceof HttpError && e.status === 409
++        message: e instanceof HttpError && e.status === 403
++          ? 'Your role may not close a period on this sheet.'
++          : e instanceof HttpError && e.status === 409
+           ? 'This period is already closed.'
+           : 'Could not close this period.',
+       };
+@@ -51,7 +53,7 @@
+       actionError = {
+         id: p.id,
+         message: e instanceof HttpError && e.status === 403
+-          ? 'Only a steward can reopen a period.'
++          ? 'Your role may not reopen a period on this sheet.'
+           : e instanceof HttpError && e.status === 409
+             ? 'This period is not closed.'
+             : 'Could not reopen this period.',
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 6efd895e..471e81bf 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -6,11 +6,11 @@
+   import { cents } from '../api/claims';
+   import { DATE, PCT } from '../api/rates';
+   import { GRADES, type Grade } from '../api/people';
+-  import { DAYS, LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
++  import { DAYS, LIMIT, PERM, PERM_ACTIONS, ROLES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
+ 
+   const sheet = session.sheet;
+ 
+-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null });
++  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, permissions: {} });
+ 
+   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
+   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold';
+@@ -38,6 +38,9 @@
+   let capTyped = $state(false);
+   let proofThresholdValue = $state('');
+   let proofThresholdTyped = $state(false);
++  const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
++  let permValue = $state<Record<PermAction, string>>({ ...NO_PERMS });
++  let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+   let settingsError = $state('');
+   let savingSettings = $state(false);
+ 
+@@ -73,6 +76,10 @@
+     capTyped = false;
+     proofThresholdValue = s.proofThreshold ?? '';
+     proofThresholdTyped = false;
++    for (const a of PERM_ACTIONS) {
++      permValue[a] = s.permissions[a] ?? '';
++      permTyped[a] = false;
++    }
+     fromValue = { ...NO_FROM };
+   }
+ 
+@@ -127,6 +134,17 @@
+       change.proofThreshold = proofThresholdValue.trim();
+       change.proofThresholdFrom = fromOf('proof-threshold');
+     }
++    const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
++    if (typedPerms.length > 0) {
++      change.permissions = Object.fromEntries(typedPerms.map((a) => [a, permValue[a].trim()]));
++    }
++    for (const a of typedPerms) {
++      const roles = change.permissions?.[a];
++      if (roles && !PERM.test(roles)) {
++        settingsError = `Type who may ${a} as a comma separated list of roles (clerk, steward), or leave it blank for the standing rule.`;
++        return;
++      }
++    }
+     const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom,
+       ...Object.values(change.gradeTermsFrom ?? {})];
+     if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
+@@ -287,6 +305,16 @@
+       Proof threshold from (blank: the sheet's today)
+       <input data-testid="setting-proof-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['proof-threshold']} oninput={() => (proofThresholdTyped = true)} />
+     </label>
++    <fieldset>
++      <legend>Permissions: the roles that may take each action, comma separated (blank: the standing rule)</legend>
++      {#each PERM_ACTIONS as a (a)}
++        <p>May {a} in force (blank: the standing rule, {STANDING[a]}): <span data-testid="setting-perm-{a}-current">{settings.permissions[a] ?? ''}</span></p>
++        <label>
++          Roles that may {a}
++          <input data-testid="setting-perm-{a}" placeholder={STANDING[a]} bind:value={permValue[a]} onfocus={() => (permTyped[a] = true)} oninput={() => (permTyped[a] = true)} />
++        </label>
++      {/each}
++    </fieldset>
+     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
+     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}
+   </form>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index fa1a5072..4e27dca8 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -420,6 +420,13 @@ public final class ClaimController {
+                 && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+             throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
+         }
++        switch (t.event()) {
++            case "CLAIM_OPENED" -> SettingsController.requireAllowed(c, sheet, user, "open");
++            case "CLAIM_SETTLED" -> SettingsController.requireAllowed(c, sheet, user, "settle");
++            case "CLAIM_VOIDED" -> SettingsController.requireAllowed(c, sheet, user, "void");
++            default -> {
++            }
++        }
+         // The guard on the current status is in the UPDATE itself, so two users at once cannot
+         // both change it; the row stays locked until the commit.
+         // The four-eyes guard (the opener may not settle) is in the UPDATE too.
+@@ -625,9 +632,7 @@ public final class ClaimController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
+-                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+-                    throw new ForbiddenResponse("only a steward can move a claim to another person");
+-                }
++                SettingsController.requireAllowed(c, sheet, user, "reassign");
+                 Claim claim = requireClaim(c, sheet, claimId);
+                 long fromId = claim.personId();
+                 if (fromId == toId) {
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index b76c9025..5a153d00 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -3,7 +3,6 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
+-import io.javalin.http.ForbiddenResponse;
+ import io.javalin.http.HttpResponseException;
+ import io.javalin.http.NotFoundResponse;
+ import java.math.BigDecimal;
+@@ -135,6 +134,7 @@ public final class PeriodController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
++                SettingsController.requireAllowed(c, sheet, user, "close");
+                 String name;
+                 LocalDate from;
+                 LocalDate to;
+@@ -204,9 +204,7 @@ public final class PeriodController {
+         try (Connection c = Database.dataSource().getConnection()) {
+             c.setAutoCommit(false);
+             try {
+-                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+-                    throw new ForbiddenResponse("only a steward may reopen a period");
+-                }
++                SettingsController.requireAllowed(c, sheet, user, "reopen");
+                 String name;
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "SELECT name, closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+@@ -272,9 +270,15 @@ public final class PeriodController {
+                             continue;
+                         }
+                         // counted by the status it had at the end of the period's last day
++                        // by the live rules, except that a hold leaves out only a claim still open now
+                         String status = statusAt(claim, to);
+-                        if (status == null || !PersonController.countsLive(withStatus(claim, status),
+-                                holds.getOrDefault(rs.getLong(1), List.of()))) {
++                        if (status == null) {
++                            continue;
++                        }
++                        boolean openNow = claim.status().equals("OPEN") || claim.status().equals("PENDING");
++                        List<PersonController.Hold> personHolds = openNow
++                                ? holds.getOrDefault(rs.getLong(1), List.of()) : List.of();
++                        if (!PersonController.countsLive(withStatus(claim, status), personHolds)) {
+                             continue;
+                         }
+                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 49831c63..2bdf4917 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -32,7 +32,9 @@ import java.util.regex.Pattern;
+  * terms per grade (a grade's own terms, in days; a grade without its own uses the sheet's terms, and
+  * saving them blank removes them) and the cap (the most a person's due-total can be, two decimals;
+  * none when blank) and the proof threshold (a claim whose due is above the one in force on its date
+- * cannot be settled or approved while it has no proofs, two decimals; none when blank).
++ * cannot be settled or approved while it has no proofs, two decimals; none when blank) and the
++ * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
++ * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated).
+  *
+  * The settings that carry a figure (the clerk limit, the floor, the terms, the late percent, the terms
+  * per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
+@@ -45,6 +47,11 @@ public final class SettingsController {
+     static final String CLERK = "clerk";
+     static final String STEWARD = "steward";
+     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
++    /** The actions of the permission matrix, in the order they are audited. */
++    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    /** The standing rule: the roles that may take an action whose permission is blank. */
++    private static final Map<String, String> STANDING = Map.of("open", "clerk,steward", "settle", "clerk,steward",
++            "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward");
+     private static final Set<String> GRADES = Set.of("A", "B", "C");
+     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+     private static final int DEFAULT_TERMS = 14;
+@@ -66,7 +73,8 @@ public final class SettingsController {
+      */
+     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
+             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
+-            List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold) {
++            List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
++            Map<String, String> permissions) {
+     }
+ 
+     /** The request body of a role set. */
+@@ -83,7 +91,7 @@ public final class SettingsController {
+     public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, String clerkLimitFrom,
+             String floorFrom, String termsFrom, String latePctFrom, Map<String, String> gradeTermsFrom,
+-            String capFrom, String proofThreshold, String proofThresholdFrom) {
++            String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions) {
+     }
+ 
+     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
+@@ -137,7 +145,7 @@ public final class SettingsController {
+         String sheet = SheetController.sheetId(ctx);
+         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
+         if (body == null) {
+-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
++            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+         }
+         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
+         List<String[]> dated = new ArrayList<>();
+@@ -180,6 +188,21 @@ public final class SettingsController {
+             datedAfter.add(new String[] {"proof-threshold", threshold == null ? "" : threshold.toPlainString(),
+                     body.proofThresholdFrom()});
+         }
++        // The permissions to save, by action in the matrix's order: the roles as stored ('' for the standing rule).
++        Map<String, String> perms = new java.util.LinkedHashMap<>();
++        if (body.permissions() != null) {
++            for (String action : body.permissions().keySet()) {
++                if (!ACTIONS.contains(action)) {
++                    throw new BadRequestResponse("the action must be one of " + String.join(", ", ACTIONS));
++                }
++            }
++            for (String action : ACTIONS) {
++                String typed = body.permissions().get(action);
++                if (typed != null) {
++                    perms.put(action, roles(typed));
++                }
++            }
++        }
+         for (String[] d : dated) {
+             date(d[2] == null ? "" : d[2], d[0] + " from-date");
+         }
+@@ -218,6 +241,26 @@ public final class SettingsController {
+                 for (String[] d : datedAfter) {
+                     record(c, sheet, user, today, d);
+                 }
++                for (Map.Entry<String, String> p : perms.entrySet()) {
++                    if (p.getValue().isEmpty()) {
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?")) {
++                            ps.setString(1, sheet);
++                            ps.setString(2, p.getKey());
++                            ps.executeUpdate();
++                        }
++                    } else {
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "MERGE INTO sheet_permission (sheet_id, action, roles) KEY (sheet_id, action) VALUES (?, ?, ?)")) {
++                            ps.setString(1, sheet);
++                            ps.setString(2, p.getKey());
++                            ps.setString(3, p.getValue());
++                            ps.executeUpdate();
++                        }
++                    }
++                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=perm-" + p.getKey()
++                            + " value=" + p.getValue());
++                }
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -413,6 +456,54 @@ public final class SettingsController {
+         return own != null ? Integer.parseInt(own) : terms(c, sheet, date);
+     }
+ 
++    /**
++     * A typed permission: a comma separated list of roles, each clerk or steward, answered trimmed,
++     * without repeats, in the order typed and joined by commas; blank answers '' (the standing rule).
++     */
++    private static String roles(String typed) {
++        String raw = typed.trim();
++        if (raw.isEmpty()) {
++            return "";
++        }
++        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
++        for (String part : raw.split(",", -1)) {
++            String role = part.trim();
++            if (!ROLES.contains(role)) {
++                throw new BadRequestResponse("a permission must be a comma separated list of roles (clerk, steward), or blank");
++            }
++            out.add(role);
++        }
++        return String.join(",", out);
++    }
++
++    /** The permissions saved on the sheet, by action; an action left out keeps the standing rule. */
++    static Map<String, String> permissions(Connection c, String sheet) throws SQLException {
++        Map<String, String> out = new TreeMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT action, roles FROM sheet_permission WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.put(rs.getString(1), rs.getString(2));
++                }
++            }
++        }
++        return out;
++    }
++
++    /** Whether a user name's role on the sheet may take an action of the permission matrix. */
++    static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
++        String roles = permissions(c, sheet).getOrDefault(action, STANDING.get(action));
++        return List.of(roles.split(",")).contains(roleOf(c, sheet, user));
++    }
++
++    /** Refuses (403) a user name whose role on the sheet may not take an action of the permission matrix. */
++    static void requireAllowed(Connection c, String sheet, String user, String action) throws SQLException {
++        if (!allowed(c, sheet, user, action)) {
++            throw new io.javalin.http.ForbiddenResponse("your role may not " + action + " on this sheet");
++        }
++    }
++
+     /** A user name's role on the sheet: clerk unless it was made a steward. */
+     static String roleOf(Connection c, String sheet, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+@@ -481,6 +572,6 @@ public final class SettingsController {
+                 policyDate == null ? null : policyDate.toString(),
+                 numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet, today),
+                 cap == null ? null : cap.toPlainString(), floor.list(), latePct.list(),
+-                proofThreshold == null ? null : proofThreshold.toPlainString());
++                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V38__sheet_permission.sql b/src/main/resources/db/migration/V38__sheet_permission.sql
+new file mode 100644
+index 00000000..6c5a1d07
+--- /dev/null
++++ b/src/main/resources/db/migration/V38__sheet_permission.sql
+@@ -0,0 +1,10 @@
++-- A sheet's permission matrix: for an action (open, settle, void, reassign, close, reopen) the roles
++-- that may take it, as a comma separated list (e.g. 'clerk,steward'). Not dated. An action with no
++-- row keeps the standing rule: open, settle, void and close by clerk and steward; reassign and
++-- reopen by steward.
++CREATE TABLE sheet_permission (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    action VARCHAR(20) NOT NULL,
++    roles VARCHAR(40) NOT NULL,
++    PRIMARY KEY (sheet_id, action)
++);
