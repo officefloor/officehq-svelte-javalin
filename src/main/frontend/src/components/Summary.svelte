@@ -31,6 +31,15 @@
     return { grade: g, count: on.length, active: on.filter(personActive).length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
   }));
 
+  // Per period id: its due-total minus that of the period before it by start date; null for the
+  // earliest.
+  let periodChange = $derived.by(() => {
+    const byStart = [...periods].sort((a, b) => a.from.localeCompare(b.from) || a.id - b.id);
+    const change = new Map<number, number | null>();
+    byStart.forEach((p, i) => change.set(p.id, i === 0 ? null : periodDue(p) - periodDue(byStart[i - 1])));
+    return change;
+  });
+
   // Per reason on the sheet's list: how many VOID claims were voided with it.
   let voidCounts = $derived(voidReasons.list.map((r) => ({
     reason: r,
@@ -55,12 +64,13 @@
   </table>
   {#if periods.length > 0}
     <table>
-      <thead><tr><th>Period</th><th>Due</th></tr></thead>
+      <thead><tr><th>Period</th><th>Due</th><th>Change</th></tr></thead>
       <tbody>
         {#each periods as p (p.id)}
           <tr>
             <td>{p.name}</td>
             <td data-testid="summary-period-{p.name}-due-total">{money(periodDue(p))}</td>
+            <td data-testid="summary-period-{p.name}-change">{periodChange.get(p.id) == null ? '' : money(periodChange.get(p.id)!)}</td>
           </tr>
         {/each}
       </tbody>
