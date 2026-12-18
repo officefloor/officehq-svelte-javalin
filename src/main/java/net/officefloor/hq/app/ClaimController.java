@@ -364,16 +364,19 @@ public final class ClaimController {
         return SettingsController.termsFor(c, sheet, grade, date);
     }
 
-    /** The id of the person on the sheet with that name (trimmed, ignoring case), or null. */
+    /** The id of the person on the sheet with that name or alias (trimmed, ignoring case), or null. */
     private static Long personNamed(Connection c, String sheet, String name) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
             ps.setString(1, sheet);
             ps.setString(2, name.trim());
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getLong(1) : null;
+                if (rs.next()) {
+                    return rs.getLong(1);
+                }
             }
         }
+        return PersonController.personAliased(c, sheet, name); // or the person with that alias
     }
 
     /**

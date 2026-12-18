@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -226,6 +226,27 @@
       people = people.map((x) => (x.id === saved.id ? saved : x));
     } catch {
       rowError = { id: p.id, message: 'Could not change watching this person.' };
+    }
+  }
+
+  /** The alias typed on each person's row. */
+  let aliasInputs = $state<Record<number, string>>({});
+
+  async function submitAlias(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    const alias = (aliasInputs[p.id] ?? '').trim();
+    if (alias === '') {
+      rowError = { id: p.id, message: 'Type an alias.' };
+      return;
+    }
+    try {
+      const saved = await addAlias(sheet, p.id, alias);
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+      aliasInputs[p.id] = '';
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 409
+        ? 'That alias is already in use on this sheet.' : 'Could not add this alias.' };
     }
   }
 
@@ -755,6 +776,13 @@
             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
+          <span>aliases <span data-testid="person-aliases">{p.aliases.join(', ')}</span></span>
+          <label>
+            Alias
+            <input data-testid="person-alias-input" bind:value={aliasInputs[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
+          <button type="button" data-testid="person-alias-add" onclick={() => submitAlias(p)}>Add alias</button>
           <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
           <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p, session.today)))}</span></span>

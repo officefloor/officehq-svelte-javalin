@@ -69,6 +69,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact (trimmed and lower-cased); null for none. */
   contact: string | null;
+  /** The person's aliases, sorted as names are compared (ignoring case). */
+  aliases: string[];
 }
 
 /** Whether the sheet's today has reached the person's retirement date (today on or after it). */
@@ -159,6 +161,12 @@ export function holdPerson(sheet: string, id: number, from: string, to: string):
  *  Refused (422) for the person themselves, (409) for someone already their patron. */
 export function addPatron(sheet: string, id: number, patronId: number): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/patrons`, { patronId });
+}
+
+/** Give the person an alias; answers the person as it now is. Refused (400) for a blank alias,
+ *  (409) for one equal, as names are compared, to any name or alias on the sheet. */
+export function addAlias(sheet: string, id: number, alias: string): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/aliases`, { alias });
 }
 
 /** Start (true) or stop (false) watching a person as the signed-in user. */
