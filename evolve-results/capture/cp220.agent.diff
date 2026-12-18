@@ -1,0 +1,206 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index bd0d48db..aff2157d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -798,6 +798,18 @@
+     plans = plans.map((p) => (p.id === changed.id ? changed : p));
+   }
+ 
++  // A plan's amount changed, and with it its DRAFT claims: re-read the claims.
++  async function planAmountChanged(changed: Plan): Promise<void> {
++    planChanged(changed);
++    const path = base;
++    try {
++      const claimList = await getJson<Claim[]>(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
++      if (path === base) claims = claimList;
++    } catch {
++      // The plan's change went through; the claims show as re-read on the next load.
++    }
++  }
++
+   // Make the plans' due claims, then re-read the claims and the plans.
+   async function generatePlans(): Promise<void> {
+     if (planGenerating) return;
+@@ -2150,7 +2162,7 @@
+             />
+             <button type="button" data-testid="person-transfer" onclick={() => transfer(person)}>Transfer</button>
+             <button type="button" data-testid="person-transfer-undo" onclick={() => undoTransfer(person)}>Undo transfer</button>
+-            <Plans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []} onadded={planAdded} onchanged={planChanged} />
++            <Plans {sheetId} personId={person.id} plans={plansByPerson.get(person.id) ?? []} onadded={planAdded} onchanged={planChanged} onamountchanged={planAmountChanged} />
+             {#if patronErrors[person.id]}<p data-testid="person-patron-error">{patronErrors[person.id]}</p>{/if}
+             {#if personErrors[person.id]}<p data-testid="person-error">{personErrors[person.id]}</p>{/if}
+           </td>
+diff --git a/src/main/frontend/src/components/Plans.svelte b/src/main/frontend/src/components/Plans.svelte
+index 7f52e92d..9204a9c3 100644
+--- a/src/main/frontend/src/components/Plans.svelte
++++ b/src/main/frontend/src/components/Plans.svelte
+@@ -13,8 +13,9 @@
+   import { AMOUNT } from '../money';
+ 
+   // One person's plans and the form that adds one; `onadded` hands a new plan to the sheet's list,
+-  // `onchanged` a paused or resumed one.
+-  let { sheetId, personId, plans, onadded, onchanged }: { sheetId: string; personId: number; plans: Plan[]; onadded: (p: Plan) => void; onchanged: (p: Plan) => void } = $props();
++  // `onchanged` a paused or resumed one, `onamountchanged` one whose amount changed (its DRAFT claims
++  // changed with it).
++  let { sheetId, personId, plans, onadded, onchanged, onamountchanged }: { sheetId: string; personId: number; plans: Plan[]; onadded: (p: Plan) => void; onchanged: (p: Plan) => void; onamountchanged: (p: Plan) => void } = $props();
+ 
+   // Each plan row's own error (a refused pause or resume), keyed by plan id.
+   let rowErrors = $state<Record<number, string>>({});
+@@ -50,7 +51,7 @@
+     busy.add(p.id);
+     try {
+       const changed = await postJson<Plan>(`/api/sheets/${encodeURIComponent(sheetId)}/plans/${p.id}/amount`, { amount: value });
+-      onchanged(changed);
++      onamountchanged(changed);
+       newAmounts[p.id] = '';
+     } catch (e) {
+       if (e instanceof HttpError && e.status === 400) rowErrors[p.id] = 'The amount must be a number of 0.00 or more with up to two decimals.';
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index db8fcf31..a6598a8f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -510,26 +510,32 @@ public final class ClaimController {
+      */
+     public static void updateAmount(Context ctx) throws SQLException {
+         Map<?, ?> body = ctx.bodyAsClass(Map.class);
+-        ctx.json(edit(ctx, (c, sheet, claimId) -> {
+-            Map<String, Object> stored = new java.util.HashMap<>();
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "SELECT claim_date, note, corrects, ref, tags FROM claim WHERE id = ? AND sheet_id = ?")) {
+-                ps.setLong(1, claimId);
+-                ps.setString(2, sheet);
+-                try (ResultSet rs = ps.executeQuery()) {
+-                    if (!rs.next()) {
+-                        throw new NotFoundResponse("no such claim on this sheet");
+-                    }
+-                    stored.put("date", rs.getDate(1).toLocalDate().toString());
+-                    stored.put("note", rs.getString(2));
+-                    stored.put("corrects", rs.getString(3));
+-                    stored.put("ref", rs.getString(4));
+-                    stored.put("tags", rs.getString(5));
++        ctx.json(edit(ctx, (c, sheet, claimId) -> withAmount(c, sheet, claimId, body.get("amount")), false));
++    }
++
++    /**
++     * The fields of the claim's editor with its date, note, corrects, reference and tags kept as they
++     * are stored and {@code amount} as its amount, checked by the claim form's rules.
++     */
++    static Fields withAmount(Connection c, String sheet, long claimId, Object amount) throws SQLException {
++        Map<String, Object> stored = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT claim_date, note, corrects, ref, tags FROM claim WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("no such claim on this sheet");
+                 }
++                stored.put("date", rs.getDate(1).toLocalDate().toString());
++                stored.put("note", rs.getString(2));
++                stored.put("corrects", rs.getString(3));
++                stored.put("ref", rs.getString(4));
++                stored.put("tags", rs.getString(5));
+             }
+-            stored.put("amount", body.get("amount"));
+-            return fields(stored, SheetController.today(c, sheet));
+-        }, false));
++        }
++        stored.put("amount", amount);
++        return fields(stored, SheetController.today(c, sheet));
+     }
+ 
+     /** The fields an edit saves, read in the edit's transaction. */
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 54c693d7..c35a82d5 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -40,7 +40,9 @@ import java.util.Set;
+  * (a plan still paused has none).
+  *
+  * <p>A plan's amount can be changed (PLAN_CHANGED; an amount the claim form would refuse is refused,
+- * 400): the claims generated from then on are of the new amount, those already made keep theirs. Each
++ * 400): the claims generated from then on are of the new amount; of those already made, each still a
++ * DRAFT is edited to it as the claim form would (CLAIM_EDITED; one the form refuses is skipped), and
++ * claims in any other status keep theirs. Each
+  * listed plan carries its changes, oldest first, as "&lt;date&gt; amount=&lt;amount&gt;".
+  *
+  * <p>A plan may name one of the sheet's descendants ({@code sheet}; any other sheet is refused, 409;
+@@ -77,8 +79,8 @@ public final class PlanController {
+ 
+     /**
+      * POST /api/sheets/{id}/plans/{planId}/amount {amount} — change a plan's amount (as a claim's;
+-     * 400 otherwise). Claims generated from then on are of the new amount; those already made keep
+-     * theirs (PLAN_CHANGED).
++     * 400 otherwise). Claims generated from then on are of the new amount; those already made that
++     * are still DRAFT are edited to it (PLAN_CHANGED, then CLAIM_EDITED for each), others keep theirs.
+      */
+     public static void changeAmount(Context ctx) throws SQLException {
+         String sheet = sheetId(ctx);
+@@ -116,13 +118,66 @@ public final class PlanController {
+                 ps.executeUpdate();
+             }
+             String person = PersonController.find(c, sheet, personId).name();
+-            Audit.recordAndCommit(c, Audit.change("PLAN_CHANGED", sheet, user,
++            List<String> lines = new ArrayList<>();
++            lines.add(Audit.change("PLAN_CHANGED", sheet, user,
+                     "name=" + person, "start=" + start, "amount=" + ClaimController.money(amount)));
++            lines.addAll(editDrafts(c, sheet, user, planId, amount));
++            Audit.recordAndCommit(c, lines);
+             return plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst().orElseThrow();
+         });
+         ctx.json(plan);
+     }
+ 
++    /**
++     * Edit each DRAFT the plan generated (on whichever sheet it was made) to {@code amount}, oldest
++     * plan date first, as the claim form's amount edit would (CLAIM_EDITED, then that sheet's rollup
++     * lines). A DRAFT already of that amount is left as it is, and one the form refuses to edit is
++     * skipped; claims in any other status keep theirs. Answers the audit lines, not yet written.
++     */
++    private static List<String> editDrafts(Connection c, String sheet, String user, long planId, BigDecimal amount)
++            throws SQLException {
++        List<Map.Entry<String, Long>> drafts = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT c.sheet_id, k.claim_id FROM plan_claim k JOIN plan p ON p.id = k.plan_id "
++                        + "JOIN claim c ON c.id = k.claim_id "
++                        + "WHERE k.plan_id = ? AND p.sheet_id = ? AND c.status = 'DRAFT' AND c.amount <> ? "
++                        + "ORDER BY k.plan_date, k.claim_id")) {
++            ps.setLong(1, planId);
++            ps.setString(2, sheet);
++            ps.setBigDecimal(3, amount);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    drafts.add(Map.entry(rs.getString(1), rs.getLong(2)));
++                }
++            }
++        }
++        Map<String, Rollup.Snapshot> before = new java.util.LinkedHashMap<>();
++        Map<String, List<String>> edited = new java.util.LinkedHashMap<>();
++        for (Map.Entry<String, Long> d : drafts) {
++            String on = d.getKey();
++            if (!before.containsKey(on)) {
++                before.put(on, Rollup.before(c, on));
++                edited.put(on, new ArrayList<>());
++            }
++            Savepoint sp = c.setSavepoint();
++            try {
++                ClaimController.Fields f = ClaimController.withAmount(c, on, d.getValue(), amount.toPlainString());
++                ClaimController.Edited e = ClaimController.editOn(c, on, user, d.getValue(), f, false);
++                edited.get(on).add(e.line());
++                c.releaseSavepoint(sp);
++            } catch (HttpResponseException refused) {
++                c.rollback(sp);
++            }
++        }
++        List<String> out = new ArrayList<>();
++        for (Map.Entry<String, List<String>> e : edited.entrySet()) {
++            if (!e.getValue().isEmpty()) {
++                out.addAll(Rollup.withLines(e.getValue(), c, e.getKey(), user, before.get(e.getKey())));
++            }
++        }
++        return out;
++    }
++
+     /** A pause: from {@code from} (inclusive) to {@code to} (exclusive; null while still paused). */
+     record Pause(LocalDate from, LocalDate to) {
+ 
