@@ -1,0 +1,176 @@
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index f42bf8bd..c7e8e007 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts" module>
+-  import { cents, dueCents } from '../money';
++  import { cents, dueCents, holderPartCents, sharePart } from '../money';
+   import { gradeOn, rateFor, type DatedGrade, type Rate } from './Rates.svelte';
+ 
+   export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW'; // REVIEW: opened above the review threshold, awaiting a steward's review; counted nowhere // DELETED: a deleted draft, counted nowhere
+@@ -125,10 +125,30 @@
+    * the due as shown, charge and floor included: a bound claim shows that figure as it is. A correction has neither. Both roundings are half up when the
+    * claim rounds by (`rounding`, see {@link roundOn}) a date before the policy date, otherwise half to even.
+    */
++  /** Whether the claim rounds half up (see {@link claimDueCents}). */
++  function roundsHalfUp(late: Late, rounding: string): boolean {
++    const mode = valueOn(late.rounding ?? [], rounding, '');
++    return mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
++  }
++
++  /**
++   * A holder's part (cents) of a shared claim whose figure is `figure` (cents, see {@link claimDueCents}):
++   * a settled claim keeps its parts as frozen, its frozen due times the share divided by 100, rounded half
++   * to even; otherwise the claim's amount times the share divided by 100, times the rate of the holder's own
++   * grade (`holderGrades`) in force on the claim's date divided by 100, rounded like the claim. Null when
++   * the holder's grade has no rate then (the part is 0.00).
++   */
++  export function holderPart(claim: Claim, figure: number, share: string, rates: Rate[], holderGrades: DatedGrade[], late: Late, rounding: string): number | null {
++    if (claim.due !== null) return sharePart(figure, share);
++    const grade = gradeOn(holderGrades, claim.date);
++    const rate = grade === undefined ? undefined : rateFor(rates, grade, claim.date, claim.added);
++    if (rate === undefined) return null;
++    return holderPartCents(cents(claim.amount), share, rate, roundsHalfUp(late, rounding));
++  }
++
+   export function claimDueCents(claim: Claim, rates: Rate[], grades: DatedGrade[], floor: Dated, late: Late, rounding: string): number | null {
+     if (claim.due !== null) return cents(claim.due);
+-    const mode = valueOn(late.rounding ?? [], rounding, '');
+-    const halfUp = mode === 'half-up' ? true : mode === 'half-even' ? false : rounding < late.policyDate;
++    const halfUp = roundsHalfUp(late, rounding);
+     // A claim bound to n/a (its rate had ended) has no figure, nor a late charge to add to.
+     if (claim.stated && claim.statedDue === 'n/a') return null;
+     // A statement binds the due as shown, late charge and floor included: it shows as it was bound.
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c73968cc..d303851a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,8 +1,8 @@
+ <script lang="ts">
+   import { fig, showCents } from '../locale.svelte';
+   import { getJson, postJson, HttpError, settled } from '../api/http';
+-  import { AMOUNT, cents, formatCents, sharePart } from '../money';
+-  import Claims, { byListOrder, claimDueCents, counts, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
++  import { AMOUNT, cents, formatCents } from '../money';
++  import Claims, { byListOrder, claimDueCents, counts, holderPart, tagsOf, daysBetween, deferred, isOpen, overdue, roundOn, statusAt, type Claim, type Dated } from './Claims.svelte';
+   import Rates, { grades, gradeOn, rateOn, sameKey, type DatedGrade, type Grade, type Rate } from './Rates.svelte';
+   import Periods, { periodOf, type Period } from './Periods.svelte';
+   import Settings from './Settings.svelte';
+@@ -300,9 +300,14 @@
+     }
+     return by;
+   });
++  // A holder's part (in cents) of a shared claim whose figure is `due`: see holderPart; null when the
++  // holder's grade has no rate on the claim's date (the part is then 0.00).
++  function partOf(c: Claim, due: number, holderId: number, share: string): number | null {
++    return holderPart(c, due, share, rateList, gradesOf.get(holderId) ?? [], late, roundingOf(c));
++  }
+   // What the claim's own person counts of its figure (in cents): all of it less its holders' parts.
+   function ownPart(c: Claim, due: number): number {
+-    return (c.shares ?? []).reduce((rest, s) => rest - sharePart(due, s.share), due);
++    return (c.shares ?? []).reduce((rest, s) => rest - (partOf(c, due, s.personId, s.share) ?? 0), due);
+   }
+   // Each person's figures (in cents) of the claims that count for them: their own claims at their own
+   // part, and the claims they hold a share of at that part; null for a claim with no figure.
+@@ -316,7 +321,7 @@
+     for (const { claim: c, share } of sharesByHolder.get(p.id) ?? []) {
+       if (!live(c)) continue;
+       const due = claimDueCents(c, rateList, gradesOf.get(c.personId) ?? [], floors, late, roundingOf(c));
+-      out.push({ claim: c, due: due === null ? null : sharePart(due, share) });
++      out.push({ claim: c, due: due === null ? null : partOf(c, due, p.id, share) });
+     }
+     return out;
+   }
+diff --git a/src/main/frontend/src/money.ts b/src/main/frontend/src/money.ts
+index 316ae5a3..457ef165 100644
+--- a/src/main/frontend/src/money.ts
++++ b/src/main/frontend/src/money.ts
+@@ -52,3 +52,17 @@ export function dueCents(amountCents: number, pct: string, halfUp = false): numb
+ export function sharePart(figureCents: number, share: string): number {
+   return dueCents(figureCents, share);
+ }
++
++/**
++ * A holder's part (whole cents) of an unsettled shared claim: the claim's amount `amountCents` times
++ * `share` divided by 100, times `pct` (the rate of the holder's own grade) divided by 100, rounded once
++ * like the claim: half up (away from zero) when `halfUp`, otherwise half to even.
++ */
++export function holderPartCents(amountCents: number, share: string, pct: string, halfUp = false): number {
++  if (amountCents < 0) return -holderPartCents(-amountCents, share, pct, halfUp);
++  const product = BigInt(amountCents) * BigInt(cents(share)) * BigInt(cents(pct)); // in 1/10^8 of a cent
++  const whole = product / 100000000n;
++  const rest = product % 100000000n;
++  const up = rest > 50000000n || (rest === 50000000n && (halfUp || whole % 2n === 1n));
++  return Number(up ? whole + 1n : whole);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index c0803e90..29d4d197 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -383,6 +383,15 @@ public final class ClaimController {
+         return figure.multiply(share).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+     }
+ 
++    /**
++     * A holder's part of an unsettled shared claim: the claim's amount times their share divided by 100,
++     * times the rate of the holder's own grade in force on the claim's date divided by 100, rounded like
++     * the claim ({@code mode}); null when their grade has no rate (the part is then 0.00).
++     */
++    static BigDecimal holderPart(BigDecimal amount, BigDecimal share, BigDecimal pct, RoundingMode mode) {
++        return pct == null ? null : amount.multiply(share).multiply(pct).movePointLeft(4).setScale(2, mode);
++    }
++
+     /** The claim with its status log loaded. */
+     static Claim withLog(Connection c, String sheet, Claim claim) throws SQLException {
+         return withLogs(c, sheet, List.of(claim)).get(0);
+@@ -1886,9 +1895,12 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/share {personId, share} — share a claim with another person
+-     * on the sheet at a percent (up to two decimals, more than 0.00). Each holder's due-total counts the
+-     * claim's due times their share divided by 100, rounded half to even, and the claim's own person's the
+-     * rest ({@link Rollup}). Refused when the share is not a percent above 0.00 (400), the claim is
++     * on the sheet at a percent (up to two decimals, more than 0.00). Each holder's due-total counts their
++     * part: the claim's amount times their share divided by 100, times the rate of the holder's own grade
++     * in force on the claim's date divided by 100, rounded like the claim (0.00 when their grade has no
++     * rate) ({@link #holderPart}); a SETTLED claim keeps its parts as frozen, its frozen due times the
++     * share divided by 100, rounded half to even ({@link #part}). The claim's own person's counts the
++     * claim's due less those parts ({@link Rollup}). Refused when the share is not a percent above 0.00 (400), the claim is
+      * SETTLED, VOID or DELETED (409), or the person is the claim's own, already holds a share of it, or
+      * the shares would total more than 100.00 (422). Writes CLAIM_SHARED naming the claim and ending
+      * {@code with=<person> share=<share>}, and the rollup lines.
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index d632f7b2..8ae42c9c 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -474,14 +474,27 @@ public final class Rollup {
+                             rounding.mode(rs.getDate(8).toLocalDate()), rs.getLong(12), rs.getBoolean(13));
+                     if (figure != null) {
+                         a.kept = true;
+-                        // A shared claim's holders each count their part; its own person counts the rest.
++                        // A shared claim's holders each count their part (at their own grade's rate on the claim's
++                        // date; a settled claim's frozen due split by share); its own person counts the rest.
+                         BigDecimal own = figure;
+                         for (ClaimController.Share sh : shares.getOrDefault(rs.getLong(15), List.of())) {
+                             Acc h = people.get(sh.personId());
+                             if (h == null) {
+                                 continue;
+                             }
+-                            BigDecimal part = ClaimController.part(figure, new BigDecimal(sh.share()));
++                            BigDecimal part;
++                            if (settled != null) { // a settled claim keeps its parts as frozen
++                                part = ClaimController.part(figure, new BigDecimal(sh.share()));
++                            } else {
++                                String holderGrade = PersonController.gradeOn(h.grades, date);
++                                part = ClaimController.holderPart(amount, new BigDecimal(sh.share()),
++                                        holderGrade == null ? null
++                                                : rateFor(rates.getOrDefault(holderGrade, List.of()), date, rs.getLong(12)),
++                                        rounding.mode(rs.getDate(8).toLocalDate()));
++                            }
++                            if (part == null) { // the holder's grade has no rate: their part is 0.00
++                                continue;
++                            }
+                             own = own.subtract(part);
+                             h.kept = true;
+                             h.due = h.due.add(part);
