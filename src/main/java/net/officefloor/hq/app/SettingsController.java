@@ -94,7 +94,7 @@ public final class SettingsController {
     }
 
     record Settings(String clerkLimit, String cap, String proofThreshold, String floor, int terms, Map<String, Integer> gradeTerms, Map<String, String> gradeGrace, Map<String, String> gradeProofThreshold, String latePct, String policyDate, String periodNumberingFrom, String graceDays, List<Role> roles,
-            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds) { // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
+            Map<String, List<Entry>> dated, Map<String, String> permissions, String noteThreshold, String entryDate, String pot, String parent, int fiscalStartMonth, String alertThreshold, String roundingMode, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) { // defaultGrade: "" when blank (A); // proofKinds: "" when none; // reviewSla: "" when none; // escalateAfter: "" when off; // reviewThreshold: "" when none is in force; // roundingMode: "" when none is in force; // alertThreshold: "" when off; // fiscalStartMonth: 1 to 12, 1 unless set; // parent: "" when none; // pot: "" when there is none; // entryDate: "" when off; // noteThreshold: "" when there is none; clerkLimit: null when there is no limit; cap, proofThreshold: "" when there is none; policyDate, periodNumberingFrom: "" when blank; dated: each dated key's recorded values, by from-date
     }
 
     /** The dated settings: those that carry a figure. */
@@ -213,7 +213,7 @@ public final class SettingsController {
             for (String action : ACTIONS) {
                 permissions.put(action, permissionSet(c, sheet, action));
             }
-            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet))));
+            ctx.json(new Settings(limit, cap, threshold, floor, terms, gradeTerms, gradeGrace, gradeProofThreshold, latePct, policyDate, numberingFrom, grace == null ? "" : grace.toString(), roles, recorded, permissions, noteThreshold, entry == null ? "" : entry.toString(), potValue == null ? "" : ClaimController.money(potValue), parentOf(c, sheet), fiscalStartMonth(c, sheet), alert == null ? "" : ClaimController.money(alert), rounding == null ? "" : rounding, reviewThreshold, escalate == null ? "" : escalate.toString(), sla == null ? "" : sla.toString(), String.join(",", proofKinds(c, sheet)), defaultGradeSet(c, sheet)));
         }
     }
 
@@ -236,6 +236,10 @@ public final class SettingsController {
         }
         if (key.equals("escalate-after")) {
             setEscalateAfter(ctx, sheet, user, text);
+            return;
+        }
+        if (key.equals("default-grade")) {
+            setDefaultGrade(ctx, sheet, user, text);
             return;
         }
         if (key.equals("review-sla")) {
@@ -444,6 +448,44 @@ public final class SettingsController {
             return null;
         });
         ctx.json(Map.of("key", "escalate-after", "value", shown));
+    }
+
+    /** Save the default grade: one of the grades, or blank for A. Not dated; changes no one. */
+    private static void setDefaultGrade(Context ctx, String sheet, String user, String text) throws SQLException {
+        if (!text.isEmpty() && !List.of("A", "B", "C").contains(text)) {
+            throw new BadRequestResponse("the default grade must be A, B or C, or blank for A");
+        }
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
+                ps.setString(1, text.isEmpty() ? null : text);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("SETTING_CHANGED", sheet, user, "key=default-grade", "value=" + text));
+            return null;
+        });
+        ctx.json(Map.of("key", "default-grade", "value", text));
+    }
+
+    /** The sheet's default grade as set: "" when blank. */
+    static String defaultGradeSet(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("load the sheet first");
+                }
+                String v = rs.getString(1);
+                return v == null ? "" : v;
+            }
+        }
+    }
+
+    /** The grade a new person takes when none is given: the sheet's default grade, A when blank. */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        String v = defaultGradeSet(c, sheet);
+        return v.isEmpty() ? "A" : v;
     }
 
     /** Save the review SLA: a whole number of days, or blank for none. Not dated. */

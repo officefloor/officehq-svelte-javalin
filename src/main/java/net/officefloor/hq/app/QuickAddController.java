@@ -20,8 +20,6 @@ import java.util.Map;
  */
 public final class QuickAddController {
 
-    private static final String DEFAULT_GRADE = "A";
-
     private QuickAddController() {
     }
 
@@ -46,7 +44,7 @@ public final class QuickAddController {
             PersonController.Person person = PersonController.findByName(c, sheet, name);
             boolean personAdded = person == null;
             if (personAdded) {
-                person = PersonController.insert(c, sheet, name, DEFAULT_GRADE);
+                person = PersonController.insert(c, sheet, name, SettingsController.defaultGrade(c, sheet));
                 lines.addAll(Rollup.withLines(PersonController.addedLine(sheet, user, person), c, sheet, user, before));
                 before = Rollup.now(c, sheet);
             }

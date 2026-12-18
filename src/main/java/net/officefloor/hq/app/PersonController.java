@@ -628,6 +628,7 @@ public final class PersonController {
         String user = SheetController.user(ctx);
         Object rawText = ctx.bodyAsClass(Map.class).get("text");
         List<Fields> lines = new ArrayList<>();
+        Set<Integer> blankGrade = new HashSet<>(); // the lines whose grade is blank: they take the sheet's default grade
         Set<String> names = new HashSet<>();
         Set<String> contacts = new HashSet<>();
         for (String line : (rawText == null ? "" : rawText.toString()).split("\\r?\\n|\\r")) {
@@ -640,7 +641,12 @@ public final class PersonController {
             }
             Map<String, Object> body = new java.util.HashMap<>();
             body.put("name", parts[0]);
-            body.put("grade", parts[1]);
+            if (parts[1].isBlank()) {
+                blankGrade.add(lines.size());
+                body.put("grade", "A"); // checked as a grade; replaced by the sheet's default grade below
+            } else {
+                body.put("grade", parts[1]);
+            }
             body.put("terms", parts.length > 2 ? parts[2] : "");
             body.put("contact", parts.length > 3 ? parts[3] : "");
             Fields f = fields(body);
@@ -661,7 +667,12 @@ public final class PersonController {
             List<Person> touched = new ArrayList<>();
             int added = 0;
             int updated = 0;
-            for (Fields f : lines) {
+            String defaultGrade = SettingsController.defaultGrade(c, sheet);
+            for (int i = 0; i < lines.size(); i++) {
+                Fields f = lines.get(i);
+                if (blankGrade.contains(i)) {
+                    f = new Fields(f.name(), defaultGrade, f.gradeFrom(), f.terms(), f.termsFrom(), f.contact(), f.tags(), f.tagsGiven());
+                }
                 Person existing = findByName(c, sheet, f.name());
                 String line;
                 if (existing == null) {

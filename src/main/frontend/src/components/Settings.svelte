@@ -36,7 +36,7 @@
   let numberingFrom = $state('');
 
   type Role = { user: string; role: string };
-  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
+  type Settings = { clerkLimit: string | null; cap: string; proofThreshold: string; noteThreshold: string; reviewThreshold?: string; floor: string; terms: number; gradeTerms: Record<string, number>; gradeGrace: Record<string, string>; gradeProofThreshold?: Record<string, string>; latePct: string; policyDate: string; roundingMode?: string; periodNumberingFrom: string; graceDays: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; entryDate: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: number; roles: Role[]; dated: Record<string, Dated>; permissions: Record<string, string> };
 
   const ROLES = ['clerk', 'steward'];
   // The roles a user name can be assigned: a viewer sees everything and can change nothing.
@@ -121,6 +121,10 @@
   let reviewSla = $state('');
   let reviewSlaInput = $state('');
   let reviewSlaTouched = false;
+  // The default grade ('' when blank: A): the grade the quick-add bar and an import line with a blank grade give a new person. Not dated.
+  let defaultGrade = $state('');
+  let defaultGradeInput = $state('');
+  let defaultGradeTouched = false;
   // The entry date ('' when off): while set, the default date of a new claim in place of the sheet's today.
   let entryDate = $state('');
   let entryInput = $state('');
@@ -205,6 +209,9 @@
     reviewSla = '';
     reviewSlaInput = '';
     reviewSlaTouched = false;
+    defaultGrade = '';
+    defaultGradeInput = '';
+    defaultGradeTouched = false;
     fiscalStartMonth = 1;
     fiscalInput = '1';
     fiscalTouched = false;
@@ -281,6 +288,8 @@
           if (!proofKindsTouched) proofKindsInput = proofKinds;
           reviewSla = s.reviewSla ?? '';
           if (!reviewSlaTouched) reviewSlaInput = reviewSla;
+          defaultGrade = s.defaultGrade ?? '';
+          if (!defaultGradeTouched) defaultGradeInput = defaultGrade;
           fiscalStartMonth = s.fiscalStartMonth ?? 1;
           if (!fiscalTouched) fiscalInput = String(fiscalStartMonth);
           entryDate = s.entryDate ?? '';
@@ -398,6 +407,11 @@
       settingsError = 'Type the review SLA as a whole number of days, or leave it blank for none.';
       return;
     }
+    const defaultGradeValue = defaultGradeInput.trim();
+    if (defaultGradeValue !== '' && !['A', 'B', 'C'].includes(defaultGradeValue)) {
+      settingsError = 'Type the default grade as A, B or C, or leave it blank for A.';
+      return;
+    }
     const fiscalValue = fiscalInput.trim();
     if ((fiscalTouched || fiscalValue !== '') && !(MONTH.test(fiscalValue) && Number(fiscalValue) >= 1 && Number(fiscalValue) <= 12)) {
       settingsError = 'Type the fiscal year start month as a whole number from 1 to 12.';
@@ -461,6 +475,7 @@
     if (escalateTouched || escalateValue !== escalateAfter) changes.push({ key: 'escalate-after', value: escalateValue });
     if (proofKindsTouched || proofKindsValue !== proofKinds) changes.push({ key: 'proof-kinds', value: proofKindsInput.trim() === '' ? '' : proofKindsValue });
     if (reviewSlaTouched || reviewSlaValue !== reviewSla) changes.push({ key: 'review-sla', value: reviewSlaValue });
+    if (defaultGradeTouched || defaultGradeValue !== defaultGrade) changes.push({ key: 'default-grade', value: defaultGradeValue });
     if (fiscalValue !== '' && (fiscalTouched || Number(fiscalValue) !== fiscalStartMonth)) changes.push({ key: 'fiscal-start-month', value: fiscalValue });
     if (entryTouched || entryValue !== entryDate) changes.push({ key: 'entry-date', value: entryValue });
     if (potTouched || potValue !== pot) changes.push({ key: 'pot', value: potValue });
@@ -547,6 +562,10 @@
           reviewSla = saved.value;
           reviewSlaInput = saved.value;
           reviewSlaTouched = false;
+        } else if (saved.key === 'default-grade') {
+          defaultGrade = saved.value;
+          defaultGradeInput = saved.value;
+          defaultGradeTouched = false;
         } else if (saved.key === 'fiscal-start-month') {
           fiscalStartMonth = Number(saved.value);
           fiscalInput = saved.value;
@@ -995,6 +1014,24 @@
       />
     </label>
     <span>Now: <strong data-testid="setting-review-sla-current">{reviewSla}</strong>{reviewSla === '' ? 'none' : ''}</span>
+    <label>
+      Default grade
+      <input
+        data-testid="setting-default-grade"
+        placeholder="blank: A"
+        bind:value={defaultGradeInput}
+        onbeforeinput={() => {
+          // also when clearing a field that is already blank, which changes no value
+          settingsError = '';
+          defaultGradeTouched = true;
+        }}
+        oninput={() => {
+          settingsError = '';
+          defaultGradeTouched = true;
+        }}
+      />
+    </label>
+    <span>Now: <strong data-testid="setting-default-grade-current">{defaultGrade}</strong>{defaultGrade === '' ? 'A' : ''}</span>
     <label>
       Fiscal year start month
       <input
