@@ -16,7 +16,7 @@ import java.util.Map;
 /**
  * The sheet's crews. A crew is added from a form by its name, stored without surrounding spaces, and
  * its lead, a person of the sheet (CREW_ADDED name=<name> lead=<person>); a blank name or no lead is
- * refused (400), a name already used on the sheet (409). A member, a person of the sheet, is added
+ * refused (400), a name already used on the sheet by a crew or a pool (409). A member, a person of the sheet, is added
  * from the crew's row (CREW_MEMBER_ADDED crew=<crew> name=<person>); the crew's lead or a person
  * already in the crew is refused (409). A person can be in several crews. The crew's due-total (the
  * lead's and the members' due-totals added up, n/a skipped) is worked out by the screen.
@@ -57,6 +57,9 @@ public final class CrewController {
         Crew added = Database.transaction(c -> {
             Rollup.before(c, sheet); // the sheet must exist; locks it
             String lead = PersonController.find(c, sheet, leadId).name();
+            if (PoolController.named(c, "pool", sheet, name)) {
+                throw new ConflictResponse("there is already a pool of that name");
+            }
             long id;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)", new String[] {"ID"})) {

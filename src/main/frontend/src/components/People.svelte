@@ -13,7 +13,7 @@
   import Pools from './Pools.svelte';
   import Crews, { crewDueTotal, type Crew } from './Crews.svelte';
   import Plans, { type Plan } from './Plans.svelte';
-  import { heldPeople, personCutTotals, poolCuts, type Pool } from '../pools';
+  import { crewPools, heldPeople, personCutTotals, poolCuts, splitShares, type Pool } from '../pools';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
@@ -319,10 +319,12 @@
   const settledTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.settled, 0));
   // Each person's cuts across every pool they are a member of, added up, and everyone's added up. A
   // person with a hold in force on the screen's day cuts nothing; the others share out their cut.
+  // The sheet's pools and its crews, each crew a pool too.
+  const allPools = $derived([...pools, ...crewPools(crews)]);
   const cutByPerson = $derived(
     personCutTotals(
-      pools,
-      poolCuts(pools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot, heldPeople(people, viewToday()), viewToday()),
+      allPools,
+      poolCuts(allPools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot, heldPeople(people, viewToday()), viewToday()),
     ),
   );
   const cutTotal = $derived([...cutByPerson.values()].reduce((sum, c) => sum + c, 0));
@@ -460,15 +462,6 @@
   // and including the sheet's today, each at its frozen figure) times their share divided by 100,
   // added up and rounded half to even to whole cents (0.00 with none).
   type ShareOf = { patron: Person; share: number };
-  function splitShares(n: number): number[] {
-    if (n === 0) return [];
-    const q = Math.floor(10000 / n);
-    const r = 10000 % n;
-    const each = 2 * r > n || (2 * r === n && q % 2 === 1) ? q + 1 : q;
-    const shares = Array.from({ length: n }, () => each);
-    shares[0] += 10000 - each * n;
-    return shares;
-  }
   const patronsByPerson = $derived.by(() => {
     const byId = new Map(people.map((p) => [p.id, p]));
     const named = new Map<number, Person[]>();
@@ -1472,8 +1465,8 @@
 <Holidays {sheetId} {loaded} />
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Templates {sheetId} {loaded} bind:templates />
-<Pools {sheetId} {loaded} {people} {pot} bind:pools />
-<Crews {sheetId} {loaded} {people} {dueByPerson} bind:crews />
+<Pools {sheetId} {loaded} {people} {pot} {crews} bind:pools />
+<Crews {sheetId} {loaded} {people} {dueByPerson} {pools} bind:crews />
 
 <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 

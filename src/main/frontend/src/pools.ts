@@ -11,7 +11,44 @@ export type PoolMember = {
   from?: string | null;
   to?: string | null;
 };
-export type Pool = { id: number; name: string; members: PoolMember[] };
+// `crew` marks a crew shown as a pool: its members are the crew's lead and members, worked out from
+// the crew (see crewPools), and none are added from the pool's row.
+export type Pool = { id: number; name: string; members: PoolMember[]; crew?: boolean };
+
+// 100.00 (in hundredths) split equally among `n`, as patrons' shares are: each rounded half to even,
+// the remainder to the first.
+export function splitShares(n: number): number[] {
+  if (n === 0) return [];
+  const q = Math.floor(10000 / n);
+  const r = 10000 % n;
+  const each = 2 * r > n || (2 * r === n && q % 2 === 1) ? q + 1 : q;
+  const shares = Array.from({ length: n }, () => each);
+  shares[0] += 10000 - each * n;
+  return shares;
+}
+
+// Every crew as a pool under its name, after the sheet's own pools: the lead then the members in the
+// order added, at equal shares (the remainder on the lead). Its id is the crew's id negated, so it
+// never meets a pool's id.
+export function crewPools(
+  crews: { id: number; name: string; leadId: number; lead: string; members: { personId: number; name: string }[] }[],
+): Pool[] {
+  return crews.map((k) => {
+    const people = [{ personId: k.leadId, name: k.lead }, ...k.members];
+    const shares = splitShares(people.length);
+    return {
+      id: -k.id,
+      name: k.name,
+      crew: true,
+      members: people.map((p, i) => ({
+        personId: p.personId,
+        poolId: null,
+        name: p.name,
+        share: (shares[i] / 100).toFixed(2),
+      })),
+    };
+  });
+}
 
 // A member's key among its pool's members: the person's id, or `pool-<pool name>`.
 export function keyOf(m: PoolMember): string {

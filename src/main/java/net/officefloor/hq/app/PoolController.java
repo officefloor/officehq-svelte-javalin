@@ -32,7 +32,9 @@ import java.util.regex.Pattern;
  * out the sheet's pot ({@link SettingsController#pot}); a pool that is a member of another shares out its
  * cut in the pool above. A membership may carry a from-date and a to-date (inclusive; either optional, a
  * to-date before the from-date refused with 422; audited at the end as from=<date> and to=<date> when
- * given): a member whose dates do not include the screen's day is left out of the pool entirely.
+ * given): a member whose dates do not include the screen's day is left out of the pool entirely. A crew
+ * is a pool too, shown by the screen after the pools under its name (its lead and members at equal shares);
+ * a pool cannot take a crew's name, nor a crew a pool's (409).
  */
 public final class PoolController {
 
@@ -74,6 +76,9 @@ public final class PoolController {
         }
         Pool added = Database.transaction(c -> {
             Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (PoolController.named(c, "crew", sheet, name)) {
+                throw new ConflictResponse("there is already a crew of that name");
+            }
             long id;
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO pool (sheet_id, name) VALUES (?, ?)", new String[] {"ID"})) {
@@ -266,6 +271,17 @@ public final class PoolController {
             out.add(new Pool(e.getKey(), e.getValue(), members.get(e.getKey())));
         }
         return out;
+    }
+
+    /** True when the sheet has a {@code table} (pool or crew) of that name. */
+    static boolean named(Connection c, String table, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM " + table + " WHERE sheet_id = ? AND name = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     /** A date from a request body; null when blank. Refused (400) when not a date. */

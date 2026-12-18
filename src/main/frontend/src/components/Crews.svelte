@@ -20,18 +20,21 @@
   // every person on the sheet: the ones a lead or a member is chosen from, and whose names are shown.
   // `dueByPerson` is each person's due-total as the people list shows it (null for n/a); a crew's
   // due-total is its lead's and members' due-totals added up, n/a skipped. `crews` is bindable so
-  // the header can add up the crews the signed-in user leads.
+  // the header can add up the crews the signed-in user leads. `pools` is the sheet's pools: a crew cannot
+  // take a pool's name.
   let {
     sheetId,
     loaded,
     people,
     dueByPerson,
+    pools = [],
     crews = $bindable([]),
   }: {
     sheetId: string;
     loaded: number;
     people: { id: number; name: string }[];
     dueByPerson: Map<number, number | null>;
+    pools?: { name: string }[];
     crews?: Crew[];
   } = $props();
 
@@ -85,6 +88,10 @@
       error = 'There is already a crew of that name.';
       return;
     }
+    if (pools.some((p) => p.name === name)) {
+      error = 'There is already a pool of that name.';
+      return;
+    }
     const leadId = Number(leadInput);
     if (!leadInput || !Number.isInteger(leadId)) {
       error = 'Choose the crew lead.';
@@ -103,7 +110,7 @@
       if (path === base) {
         error =
           e instanceof HttpError && e.status === 409
-            ? 'There is already a crew of that name.'
+            ? 'There is already a crew or a pool of that name.'
             : e instanceof HttpError && e.status === 400
               ? 'Type the crew name and choose its lead.'
               : 'The crew could not be added.';

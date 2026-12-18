@@ -4,25 +4,28 @@
   import { cents, formatCents } from '../money';
   import { viewToday } from '../session.svelte';
   import { csvValue, downloadCsv } from '../csv';
-  import { heldPeople, keyOf, poolCuts, totalOf as totalWith, type Pool, type PoolMember } from '../pools';
+  import { crewPools, heldPeople, keyOf, poolCuts, totalOf as totalWith, type Pool, type PoolMember } from '../pools';
 
   // The sheet's pools, bindable so the people list can add up each person's cuts. `loaded` changes on
   // every sheet load, so the list is re-read then. `people` is every person on the sheet (retired included): the ones a member may be chosen from, and
   // whether a member is retired (left out of the cuts, though their share counts toward the total) or held
   // (a hold in force on the screen's day: no cut, though the share still counts toward the total). `pot` is
   // the sheet's pot ('' for none), shared out as cuts among the members of each balanced pool that is
-  // a member of none; a pool that is a member of another shares out its cut in the pool above.
+  // a member of none; a pool that is a member of another shares out its cut in the pool above. `crews` is
+  // the sheet's crews: each is shown as a pool too, after the pools, its lead and members at equal shares.
   let {
     sheetId,
     loaded,
     people,
     pot = '',
+    crews = [],
     pools = $bindable([]),
   }: {
     sheetId: string;
     loaded: number;
     people: { id: number; name: string; retiredFrom: string | null; holds: { from: string; to: string | null }[] }[];
     pot?: string;
+    crews?: { id: number; name: string; leadId: number; lead: string; members: { personId: number; name: string }[] }[];
     pools?: Pool[];
   } = $props();
 
@@ -47,7 +50,9 @@
 
   // A person with a hold in force on the screen's day cuts nothing; the others share out their cut.
   const held = $derived(heldPeople(people, viewToday()));
-  const allCuts = $derived(poolCuts(pools, retired, pot, held, viewToday()));
+  // The pools as shown: the sheet's own, then each crew as a pool.
+  const shown = $derived([...pools, ...crewPools(crews)]);
+  const allCuts = $derived(poolCuts(shown, retired, pot, held, viewToday()));
 
   // Each pool's member form, made when the pool is first shown.
   function withForms(list: Pool[]): Pool[] {
@@ -79,7 +84,7 @@
   async function exportPools(): Promise<void> {
     await settled(); // the cuts as the screen shows them once a reload (an as-of date set) is done
     const lines = ['pool,member,share,cut'];
-    for (const pool of pools) {
+    for (const pool of shown) {
       const cuts = allCuts.get(pool.id) ?? new Map<string, number>();
       for (const m of pool.members) {
         const key = keyOf(m);
@@ -104,6 +109,10 @@
       error = 'There is already a pool of that name.';
       return;
     }
+    if (crews.some((k) => k.name === name)) {
+      error = 'There is already a crew of that name.';
+      return;
+    }
     const path = base;
     saving = true;
     try {
@@ -116,7 +125,7 @@
       if (path === base) {
         error =
           e instanceof HttpError && e.status === 409
-            ? 'There is already a pool of that name.'
+            ? 'There is already a pool or a crew of that name.'
             : e instanceof HttpError && e.status === 400
               ? 'Type the pool name.'
               : 'The pool could not be added.';
@@ -198,7 +207,7 @@
     {#if error}<p data-testid="pool-form-error">{error}</p>{/if}
   </form>
   <ul data-testid="pool-list">
-    {#each pools as pool (pool.id)}
+    {#each shown as pool (pool.id)}
       {@const form = forms[pool.id]}
       {@const total = totalOf(pool)}
       {@const cuts = allCuts.get(pool.id) ?? new Map<string, number>()}
@@ -218,6 +227,7 @@
             </li>
           {/each}
         </ul>
+        {#if !pool.crew && form}
         <form
           onsubmit={(e) => {
             e.preventDefault();
@@ -254,6 +264,7 @@
           <button type="submit" data-testid="pool-member-add" disabled={form.saving}>Add member</button>
           {#if form.error}<p data-testid="pool-error">{form.error}</p>{/if}
         </form>
+        {/if}
       </li>
     {/each}
   </ul>
