@@ -1,0 +1,64 @@
+{
+  "checkpoint": 41,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp41_header-counters",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen gains a header with counters, shown at all times: the number of people on the sheet\n(retired people included), the number of claims in each status (DRAFT, OPEN, PENDING, SETTLED,\nVOID), the sheet's due-total and the sheet's overdue-total. Each counter always equals the figure\nit repeats: the status counts those of the summary, the two totals the sheet's totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "db131db3c56ef031a4744de40808d1216aa340dc",
+  "reset_sha": "",
+  "preagent_sha": "2e417a627c43c737d7026bd0c497aaf15316639b",
+  "prev_sha": "2e417a627c43c737d7026bd0c497aaf15316639b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3823646,
+    "input_tokens": 20,
+    "output_tokens": 3916,
+    "cache_read_tokens": 277663,
+    "cache_creation_tokens": 31054,
+    "num_turns": 11,
+    "duration_ms": 117686,
+    "duration_api_ms": 43437,
+    "model": "claude-opus-5-5",
+    "session_id": "b0eeb626-17d9-4c80-8525-af3aa056d991",
+    "stop_reason": "success",
+    "result_text": "The screen now has a header with the counters, and all four acceptance tests pass under `bin/e2e`.\n\nThe header sits at the top of a loaded sheet, above the rates, and is always visible. It shows:\n- **People:** everyone on the sheet, retired people included.\n- **Claims per status:** one count each for DRAFT, OPEN, PENDING, SETTLED and VOID.\n- **Due and overdue:** the sheet's due-total and overdue-total.\n\nThe counters can't drift from the figures they repeat because they read the same values, not their own copies:\n- **Status counts:** the counting now happens in one place, `statusCounts` in `api/claims.ts`. `People.svelte` works the counts out once and passes the same list to both the summary and the header.\n- **Totals:** the header gets the due-total and overdue-total that `People.svelte` already works out for its \"Due in total\" and \"Overdue\" lines.\n\nThe change is front-end only; the server and stored data didn't need anything. It adds `components/Header.svelte` and edits `People.svelte`, `Summary.svelte` and `api/claims.ts`. The summary's existing `data-testid`s are unchanged.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3823646,
+        "num_turns": 11,
+        "duration_ms": 117686,
+        "duration_api_ms": 43437,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp41.agent.jsonl",
+  "agent_diff_file": "cp41.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
