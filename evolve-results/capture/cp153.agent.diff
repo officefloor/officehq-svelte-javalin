@@ -1,0 +1,181 @@
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index 47294f37..2e70e13c 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -2,8 +2,9 @@
+   export type Grade = 'A' | 'B' | 'C';
+   // `from` is the date the rate applies from (yyyy-mm-dd); null when it applies from the start.
+   // `to` is the date it applies through; null (or absent) when it has no end.
++  // `version` is the rate's version count: setting it again for the same grade and from-date adds a version.
+   // `level` is absent (0) for a rate set on this sheet, 1 for one set on its parent, 2 on the parent's parent, 3 above that.
+-  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null; level?: number };
++  export type Rate = { grade: Grade; from: string | null; pct: string; to?: string | null; version?: number; level?: number };
+   /** How many levels up a sheet's rates are looked for. */
+   export const LEVELS = 3;
+   export const grades: Grade[] = ['A', 'B', 'C'];
+@@ -278,6 +279,7 @@
+       <li data-testid="rate-row-{r.grade}-{r.from ?? 'start'}">
+         <span>{r.grade}</span> {r.from === null ? 'from the start' : `from ${r.from}`}:
+         <span data-testid="rate-pct">{r.pct}</span>%{#if r.to}, through <span data-testid="rate-to">{r.to}</span>{/if}
++        (version <span data-testid="rate-version">{r.version ?? 1}</span>)
+       </li>
+     {/each}
+   </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/CloneController.java b/src/main/java/net/officefloor/hq/app/CloneController.java
+index 75b1745e..f2fd2bd3 100644
+--- a/src/main/java/net/officefloor/hq/app/CloneController.java
++++ b/src/main/java/net/officefloor/hq/app/CloneController.java
+@@ -109,8 +109,10 @@ public final class CloneController {
+                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?",
+                 "INSERT INTO sheet_parent (sheet_id, parent_id) SELECT ?, parent_id FROM sheet_parent WHERE sheet_id = ?",
+                 "INSERT INTO sheet_role (sheet_id, user_name, role) SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?",
+-                "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date) "
+-                        + "SELECT ?, grade, from_date, pct, to_date FROM rate WHERE sheet_id = ?",
++                "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version) "
++                        + "SELECT ?, grade, from_date, pct, to_date, version FROM rate WHERE sheet_id = ?",
++                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) "
++                        + "SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ? ORDER BY id",
+                 "INSERT INTO rate_history (sheet_id, grade, from_date, pct, to_date, made_on) "
+                         + "SELECT ?, grade, from_date, pct, to_date, made_on FROM rate_history WHERE sheet_id = ? ORDER BY id",
+                 "INSERT INTO sheet_holiday (sheet_id, holiday) SELECT ?, holiday FROM sheet_holiday WHERE sheet_id = ? ORDER BY id",
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 10a033d9..8a74eaeb 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
+  * The rate for each grade on a sheet: a percent from 0.00 to 100.00 with up to two decimals,
+  * travelling as a string with two decimals. A rate may carry a from-date (yyyy-mm-dd); one without
+  * applies from the beginning of time. A grade may have several rates with different from-dates;
+- * setting a rate for a grade and from-date that already exist replaces that rate. A rate may also carry
++ * setting a rate for a grade and from-date that already exist keeps the value it replaces as an older
++ * version and adds a new one, which is in force; {@code version} is the rate's version count. A rate may also carry
+  * a to-date: it applies through that date (a to-date before the from-date is refused).
+  */
+ public final class RateController {
+@@ -31,7 +32,7 @@ public final class RateController {
+     private RateController() {
+     }
+ 
+-    record Rate(String grade, String from, String pct, String to) { // from: null when it applies from the start; to: null with no end
++    record Rate(String grade, String from, String pct, String to, int version) { // from: null when it applies from the start; to: null with no end
+     }
+ 
+     /** GET /api/sheets/{id}/rates — every rate set on the sheet, by grade. */
+@@ -41,14 +42,14 @@ public final class RateController {
+         List<Rate> rates = new ArrayList<>();
+         try (Connection c = Database.read(ctx, sheet);
+              PreparedStatement ps = c.prepareStatement(
+-                     "SELECT grade, from_date, pct, to_date FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
++                     "SELECT grade, from_date, pct, to_date, version FROM rate WHERE sheet_id = ? ORDER BY grade, from_key")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     java.sql.Date from = rs.getDate(2);
+                     rates.add(new Rate(rs.getString(1), from == null ? null : from.toLocalDate().toString(),
+                             rs.getBigDecimal(3).setScale(2).toPlainString(),
+-                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString()));
++                            rs.getDate(4) == null ? null : rs.getDate(4).toLocalDate().toString(), rs.getInt(5)));
+                 }
+             }
+         }
+@@ -143,20 +144,33 @@ public final class RateController {
+         Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
+         java.sql.Date fromDate = in.from() == null ? null : java.sql.Date.valueOf(in.from());
+         java.sql.Date toDate = in.to() == null ? null : java.sql.Date.valueOf(in.to());
+-        // Replace the grade's rate for this from-date, or add one when there is none.
+-        int replaced;
++        // Add a new version of the grade's rate for this from-date; the one it replaces is kept in rate_version.
++        int version = 0;
+         try (PreparedStatement ps = c.prepareStatement(
+-                "UPDATE rate SET pct = ?, to_date = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
+-            ps.setBigDecimal(1, in.pct());
+-            ps.setDate(2, toDate);
+-            ps.setString(3, sheet);
+-            ps.setString(4, in.grade());
+-            ps.setDate(5, fromDate);
+-            replaced = ps.executeUpdate();
++                "SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ? FOR UPDATE")) {
++            ps.setString(1, sheet);
++            ps.setString(2, in.grade());
++            ps.setDate(3, fromDate);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (rs.next()) {
++                    version = rs.getInt(1);
++                }
++            }
+         }
+-        if (replaced == 0) {
++        if (version > 0) {
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date) VALUES (?, ?, ?, ?, ?)")) {
++                    "UPDATE rate SET pct = ?, to_date = ?, version = ? WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?")) {
++                ps.setBigDecimal(1, in.pct());
++                ps.setDate(2, toDate);
++                ps.setInt(3, version + 1);
++                ps.setString(4, sheet);
++                ps.setString(5, in.grade());
++                ps.setDate(6, fromDate);
++                ps.executeUpdate();
++            }
++        } else {
++            try (PreparedStatement ps = c.prepareStatement(
++                    "INSERT INTO rate (sheet_id, grade, from_date, pct, to_date, version) VALUES (?, ?, ?, ?, ?, 1)")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, in.grade());
+                 ps.setDate(3, fromDate);
+@@ -165,6 +179,17 @@ public final class RateController {
+                 ps.executeUpdate();
+             }
+         }
++        version++;
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) VALUES (?, ?, ?, ?, ?, ?)")) {
++            ps.setString(1, sheet);
++            ps.setString(2, in.grade());
++            ps.setDate(3, fromDate);
++            ps.setInt(4, version);
++            ps.setBigDecimal(5, in.pct());
++            ps.setDate(6, toDate);
++            ps.executeUpdate();
++        }
+         History.rate(c, sheet, in.grade(), fromDate, in.pct(), toDate);
+         String shown = in.pct().toPlainString();
+         String line = Audit.change("RATE_SET", sheet, user, "grade=" + in.grade(), "rate=" + shown);
+@@ -176,7 +201,7 @@ public final class RateController {
+         }
+         lines.addAll(Rollup.withLines(line, c, sheet, user, before));
+         return new Rate(in.grade(), in.from() == null ? null : in.from().toString(), shown,
+-                in.to() == null ? null : in.to().toString());
++                in.to() == null ? null : in.to().toString(), version);
+     }
+ 
+     /** POST /api/sheets/{id}/rates {grade, pct, from, to} — set a grade's rate from a date (or from the start), through a date (or with no end). */
+diff --git a/src/main/resources/db/migration/V84__rate_versions.sql b/src/main/resources/db/migration/V84__rate_versions.sql
+new file mode 100644
+index 00000000..733cf586
+--- /dev/null
++++ b/src/main/resources/db/migration/V84__rate_versions.sql
+@@ -0,0 +1,23 @@
++-- A rate is kept as versions: setting a rate for a grade and from-date that already exist keeps the
++-- value it replaces as an older version and adds a new one. The rate row holds the newest version (the
++-- one in force) and its number, the count of versions it has had (1 for the first).
++-- The as-of trigger (V50) is re-created around the change: altering the table would leave it bound
++-- to the table's intermediate copy.
++DROP TRIGGER rate_undo;
++ALTER TABLE rate ADD COLUMN version INT DEFAULT 1 NOT NULL;
++CREATE TRIGGER rate_undo AFTER INSERT, UPDATE, DELETE ON rate FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
++
++-- Every version of each rate, its number counting from 1 per sheet, grade and from-date.
++CREATE TABLE rate_version (
++    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id  VARCHAR(200)  NOT NULL,
++    grade     CHAR(1)       NOT NULL,
++    from_date DATE,
++    version   INT           NOT NULL,
++    pct       DECIMAL(5, 2) NOT NULL,
++    to_date   DATE
++);
++CREATE INDEX rate_version_sheet ON rate_version (sheet_id, grade, from_date, version);
++INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)
++    SELECT sheet_id, grade, from_date, 1, pct, to_date FROM rate;
++CREATE TRIGGER rate_version_undo AFTER INSERT, UPDATE, DELETE ON rate_version FOR EACH ROW CALL 'net.officefloor.hq.app.UndoTrigger';
