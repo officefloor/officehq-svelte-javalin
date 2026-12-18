@@ -1,0 +1,255 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index af225fe5..7b25284c 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -129,6 +129,16 @@ export function addPerson(sheet: string, input: PersonInput): Promise<Person> {
+   return postJson<Person>(base(sheet), input);
+ }
+ 
++/** How an import went: how many people it added. */
++export interface Imported {
++  added: number;
++}
++
++/** Add a person per line of name,grade,terms,contact, as the person form would; refused whole if any line fails. */
++export function importPeople(sheet: string, text: string): Promise<Imported> {
++  return postJson<Imported>(`/api/sheets/${encodeURIComponent(sheet)}/import-people`, { text });
++}
++
+ /** Take a statement for the person: records their due-total now and binds their counting claims to
+  *  their figures; with a date (on or before the sheet's today), as the sheet stood at the end of that
+  *  date. Answers the person as it now is. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index a277a7e0..a9d26c19 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
++  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
+@@ -481,6 +481,38 @@
+     }
+   }
+ 
++  let importText = $state('');
++  /** How many people the last import added; cleared while the next one runs. */
++  let importAdded = $state<number | null>(null);
++  let importError = $state('');
++  let importing = $state(false);
++
++  async function submitImport(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (importing) return;
++    importAdded = null;
++    importError = '';
++    if (!importText.trim()) {
++      importError = 'Paste at least one line of name,grade,terms,contact.';
++      return;
++    }
++    importing = true;
++    try {
++      const result = await importPeople(sheet, importText);
++      await load();
++      importText = '';
++      importAdded = result.added;
++    } catch (e) {
++      importError = e instanceof HttpError && e.status === 403
++        ? 'You may not change this sheet; nobody was added.'
++        : e instanceof HttpError && e.status === 409
++          ? 'A name or contact is already in use, or repeated in the paste; nobody was added.'
++          : 'A line is not a valid person; nobody was added.';
++    } finally {
++      importing = false;
++    }
++  }
++
+   /** How the last bulk open went; cleared while the next one runs. */
+   let bulkResult = $state<BulkOpened | null>(null);
+   let bulkError = $state('');
+@@ -846,6 +878,16 @@
+     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
+   </form>
+ 
++  <form data-testid="import-box" onsubmit={submitImport} oninput={() => (importError = '')}>
++    <label>
++      Import people (name,grade,terms,contact per line; terms and contact may be left out)
++      <textarea data-testid="import-people" bind:value={importText} rows="4"></textarea>
++    </label>
++    <button type="submit" data-testid="import-submit" disabled={importing}>Import people</button>
++    {#if importAdded !== null}<p>Added <span data-testid="import-added">{importAdded}</span></p>{/if}
++    {#if importError}<p data-testid="import-error" role="alert">{importError}</p>{/if}
++  </form>
++
+   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
+ 
+   <label>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index c3669257..d7dd44d4 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -103,6 +103,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
+             // Bulk grade holds the rollup lock itself: each person it grades is a change of its own.
+             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
++            config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 39b55e7c..d0bb9397 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -101,35 +101,125 @@ public final class PersonController {
+             requireFreeInTree(c, sheet, List.of(body.name()), null);
+             String contact = contactOf(body);
+             requireUniqueContact(c, sheet, contact, null);
+-            try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
+-                    Statement.RETURN_GENERATED_KEYS)) {
+-                ps.setString(1, sheet);
+-                ps.setString(2, body.name());
+-                ps.setString(3, body.grade());
+-                Integer terms = termsOf(body);
+-                if (terms == null) {
+-                    ps.setNull(4, java.sql.Types.INTEGER);
+-                } else {
+-                    ps.setInt(4, terms);
++            long id = insert(c, sheet, body);
++            Audit.record(addedLine(sheet, user, body));
++            ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
++                    1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(),
++                    termsOf(body), contact, List.of(), false));
++        }
++    }
++
++    /** The request body of an import: lines of name,grade,terms,contact (the last two may be absent or blank). */
++    public record ImportBody(String text) {
++    }
++
++    /** How an import went: how many people it added. */
++    public record Imported(int added) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/import-people — adds a person per line of name,grade,terms,contact, in order.
++     * Every line is checked first by exactly the rules of the person form (and a name, compared as names
++     * are, or a contact repeated within the paste is refused); if any line fails, nothing is written.
++     * Blank lines are skipped; a paste with no lines is refused. Each person is added as the form adds
++     * them, with their PERSON_ADDED line followed by their rollup lines. Holds the sheet's rollup lock
++     * itself (registered untracked).
++     */
++    public static void importPeople(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        ImportBody raw = ctx.bodyAsClass(ImportBody.class);
++        String text = raw == null || raw.text() == null ? "" : raw.text();
++        List<PersonBody> bodies = new ArrayList<>();
++        for (String line : text.split("\\r?\\n")) {
++            if (line.isBlank()) {
++                continue;
++            }
++            String[] f = line.split(",", -1);
++            if (f.length < 2 || f.length > 4) {
++                throw new BadRequestResponse("each line must be name,grade,terms,contact");
++            }
++            bodies.add(valid(new PersonBody(f[0], f[1], null, null, f.length > 2 ? f[2] : "",
++                    f.length > 3 ? f[3] : "")));
++        }
++        if (bodies.isEmpty()) {
++            throw new BadRequestResponse("paste at least one line");
++        }
++        java.util.Set<String> names = new java.util.HashSet<>();
++        java.util.Set<String> contacts = new java.util.HashSet<>();
++        for (PersonBody b : bodies) {
++            if (!names.add(key(b.name()))) {
++                throw new ConflictResponse("the name " + b.name() + " is repeated in the paste");
++            }
++            String contact = contactOf(b);
++            if (contact != null && !contacts.add(contact)) {
++                throw new ConflictResponse("the contact " + contact + " is repeated in the paste");
++            }
++        }
++        synchronized (Rollup.lock(sheet)) {
++            try (Connection c = Database.dataSource().getConnection()) {
++                SheetController.today(c, sheet); // refuses a sheet that was never loaded
++                for (PersonBody b : bodies) {
++                    requireUniqueName(c, sheet, b.name(), null);
++                    requireFreeInTree(c, sheet, List.of(b.name()), null);
++                    requireUniqueContact(c, sheet, contactOf(b), null);
+                 }
+-                ps.setString(5, contact);
+-                executeUnique(ps);
+-                try (ResultSet keys = ps.getGeneratedKeys()) {
+-                    keys.next();
+-                    long id = keys.getLong(1);
+-                    recordGrade(c, sheet, id, body.grade(), null);
+-                    Audit.record(auditLine("PERSON_ADDED", sheet, user, body)
+-                            + (terms == null ? "" : " terms=" + terms)
+-                            + (contact == null ? "" : " contact=" + contact));
+-                    ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
+-                            1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(), terms,
+-                            contact, List.of(), false));
++                List<String> lines = new ArrayList<>();
++                c.setAutoCommit(false);
++                try {
++                    for (PersonBody b : bodies) {
++                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++                        insert(c, sheet, b);
++                        lines.add(addedLine(sheet, user, b));
++                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
++                    }
++                    c.commit();
++                } catch (RuntimeException | SQLException e) {
++                    c.rollback();
++                    throw e;
++                } finally {
++                    c.setAutoCommit(true);
+                 }
++                lines.forEach(Audit::record);
++            }
++        }
++        ctx.json(new Imported(bodies.size()));
++    }
++
++    /** Inserts a valid person body with their first grade; answers the new person's id. */
++    private static long insert(Connection c, String sheet, PersonBody body) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)",
++                Statement.RETURN_GENERATED_KEYS)) {
++            ps.setString(1, sheet);
++            ps.setString(2, body.name());
++            ps.setString(3, body.grade());
++            Integer terms = termsOf(body);
++            if (terms == null) {
++                ps.setNull(4, java.sql.Types.INTEGER);
++            } else {
++                ps.setInt(4, terms);
++            }
++            ps.setString(5, contactOf(body));
++            executeUnique(ps);
++            try (ResultSet keys = ps.getGeneratedKeys()) {
++                keys.next();
++                long id = keys.getLong(1);
++                recordGrade(c, sheet, id, body.grade(), null);
++                return id;
+             }
+         }
+     }
+ 
++    /** The PERSON_ADDED line of a valid person body. */
++    private static String addedLine(String sheet, String user, PersonBody body) {
++        Integer terms = termsOf(body);
++        String contact = contactOf(body);
++        return auditLine("PERSON_ADDED", sheet, user, body)
++                + (terms == null ? "" : " terms=" + terms)
++                + (contact == null ? "" : " contact=" + contact);
++    }
++
+     /**
+      * POST /api/sheets/{id}/people/{personId} — edit a person. The edit is refused (412, with the person
+      * as stored now) when the version it names is not the stored one: someone else saved it since.
