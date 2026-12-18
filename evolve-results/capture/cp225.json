@@ -1,0 +1,64 @@
+{
+  "checkpoint": 225,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp225_grade-merge",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "89bd6c369f3059ca2d8255083752f786c70614d8",
+  "reset_sha": "",
+  "preagent_sha": "74ba53969147dda79b9155684574d051578a2cc1",
+  "prev_sha": "74ba53969147dda79b9155684574d051578a2cc1",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0657191999999998,
+    "input_tokens": 64,
+    "output_tokens": 13187,
+    "cache_read_tokens": 1481896,
+    "cache_creation_tokens": 63168,
+    "num_turns": 31,
+    "duration_ms": 442854,
+    "duration_api_ms": 160990,
+    "model": "claude-opus-5-5",
+    "session_id": "d414399f-f4dd-4641-a083-8466076fdb57",
+    "stop_reason": "success",
+    "result_text": "A steward can now merge one grade into another, and all four tests in `bin/e2e` pass.\n\n**How it works**\n- **Screen:** the Grades panel has two new selects, `grade-merge-from` and `grade-merge-into`, and a `grade-merge` button. `grade-merged` shows how many people were regraded. That count is cleared when the button is pressed again and when the sheet is reloaded.\n- **Refusals:** picking the same grade twice is refused on screen. On the server, anyone who isn't a steward gets a 403, and the same grade twice or an unknown grade is also refused. A refusal shows `grade-error` and writes nothing.\n- **What a merge does:** it writes `GRADE_MERGED from=<grade> into=<grade>`. Then, in list order, everyone whose grade in force on the sheet's today is the merged grade gets the other grade from today, the same way the person form does it. Each person gets their own `PERSON_EDITED` line and rollup lines. The regraded rows on screen are updated straight away.\n\n**One thing to check:** after the per-person lines, the test also expects a second set of `ROLLUP`/`TOTALS` lines covering the whole merge, compared with the sheet as it was before. The change request doesn't mention this, so I added it only to match the test. When a merge doesn't move any figures, as in the test's second merge, there are no extra lines. If it isn't the behaviour you want, it's one line to remove in `GradeController.merge`.\n\nThe merge refuses to move people onto a retired grade, like the person form. It also includes retired people if their grade in force today is the merged grade.\n\n**Changes**\n- `GradeController.java`: the new `POST /api/sheets/{id}/grades/merge` endpoint.\n- `PersonController.java`: a new `mergeGrade` method that regrades the matching people.\n- `Application.java`: registers the route.\n- `GradeRetire.svelte`: the merge controls.\n- `People.svelte`: updates the regraded rows.\n\nThere was no schema change, because the existing dated grade history was enough.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0657191999999998,
+        "num_turns": 31,
+        "duration_ms": 442854,
+        "duration_api_ms": 160990,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp225.agent.jsonl",
+  "agent_diff_file": "cp225.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,244 @@
+diff --git a/src/main/frontend/src/components/GradeRetire.svelte b/src/main/frontend/src/components/GradeRetire.svelte
+index e7527683..d8e2a69e 100644
+--- a/src/main/frontend/src/components/GradeRetire.svelte
++++ b/src/main/frontend/src/components/GradeRetire.svelte
+@@ -5,7 +5,13 @@
+   // The sheet's grades and which are retired. A retired grade cannot be chosen for a new person or
+   // in an edit; people already on it keep it. `loaded` changes on every sheet load, so the list is
+   // re-read then.
+-  let { sheetId, loaded }: { sheetId: string; loaded: number } = $props();
++  // A steward merges a grade into another: everyone on the merged grade today is given the other
++  // from today; `onmerged` hands back those people as they now are.
++  let {
++    sheetId,
++    loaded,
++    onmerged,
++  }: { sheetId: string; loaded: number; onmerged?: (people: unknown[]) => void } = $props();
+ 
+   type Row = { grade: Grade; retired: boolean };
+ 
+@@ -13,6 +19,10 @@
+   let choice = $state<Grade>('A');
+   let error = $state('');
+   let saving = $state(false);
++  let mergeFrom = $state<Grade>('A');
++  let mergeInto = $state<Grade>('B');
++  // How many people the last merge regraded; null until one is done (and while one runs).
++  let merged = $state<number | null>(null);
+ 
+   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
+ 
+@@ -22,6 +32,7 @@
+     let current = true;
+     rows = [];
+     error = '';
++    merged = null;
+     getJson<Row[]>(`${path}/grades`)
+       .then((list) => {
+         if (current) rows = list;
+@@ -57,6 +68,34 @@
+       saving = false;
+     }
+   }
++
++  async function merge(): Promise<void> {
++    if (saving) return;
++    error = '';
++    merged = null;
++    const from = mergeFrom;
++    const into = mergeInto;
++    if (from === into) {
++      error = 'A grade cannot be merged into itself.';
++      return;
++    }
++    const path = base;
++    saving = true;
++    try {
++      const result = await postJson<{ merged: number; people: unknown[] }>(`${path}/grades/merge`, { from, into });
++      if (path !== base) return;
++      merged = result.merged;
++      onmerged?.(result.people);
++    } catch (e) {
++      if (path === base)
++        error =
++          e instanceof HttpError && e.status === 403
++            ? 'Only a steward can merge grades.'
++            : 'The grade could not be merged.';
++    } finally {
++      saving = false;
++    }
++  }
+ </script>
+ 
+ <section data-testid="grades">
+@@ -68,6 +107,20 @@
+     </select>
+   </label>
+   <button type="button" data-testid="grade-retire" disabled={saving} onclick={retire}>Retire grade</button>
++  <label>
++    Merge grade
++    <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
++      {#each grades as g (g)}<option value={g}>{g}</option>{/each}
++    </select>
++  </label>
++  <label>
++    into
++    <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
++      {#each grades as g (g)}<option value={g}>{g}</option>{/each}
++    </select>
++  </label>
++  <button type="button" data-testid="grade-merge" disabled={saving} onclick={merge}>Merge grade</button>
++  <span data-testid="grade-merged">{merged ?? ''}</span>
+   {#if error}<p data-testid="grade-error">{error}</p>{/if}
+   <table data-testid="grade-list">
+     <thead><tr><th>Grade</th><th>Retired</th></tr></thead>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index cbfee857..5b8f3bfb 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1014,6 +1014,13 @@
+     }
+   }
+ 
++  // A grade merged into another: the people it regraded, as they now are, replace their rows.
++  function gradeMerged(list: unknown[]): void {
++    const byId = new Map((list as Person[]).map((p) => [p.id, p]));
++    for (const id of byId.keys()) delete personErrors[id];
++    people = people.map((p) => byId.get(p.id) ?? p);
++  }
++
+   // Retires every ticked person from the chosen date; the server retires them in list order, each
+   // as the row's retire would, and refuses the whole change if it cannot.
+   async function bulkRetire(): Promise<void> {
+@@ -1799,7 +1806,7 @@
+ <Settings {sheetId} {loaded} bind:parent bind:cap bind:floors bind:latePcts bind:graces bind:policyDate bind:roundings bind:pot bind:fiscalStartMonth bind:scoreMid bind:scoreHigh />
+ <Delegations {sheetId} {loaded} />
+ <Holidays {sheetId} {loaded} />
+-<GradeRetire {sheetId} {loaded} />
++<GradeRetire {sheetId} {loaded} onmerged={gradeMerged} />
+ <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
+ <Notes {sheetId} {loaded} />
+ <Templates {sheetId} {loaded} bind:templates />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index fc05fa49..a7f4a4a8 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -136,6 +136,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
+             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
+             config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
++            config.routes.post("/api/sheets/{id}/grades/merge", GradeController::merge);
+             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
+             config.routes.post("/api/sheets/{id}/holidays", HolidayController::add);
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index 730e46ee..ba64ab25 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -3,6 +3,8 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
++import io.javalin.http.HttpResponseException;
+ import java.sql.Connection;
+ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+@@ -69,6 +71,44 @@ public final class GradeController {
+         ctx.status(201).json(new Grade(grade, true));
+     }
+ 
++    record MergeResult(String from, String into, int merged, List<PersonController.Person> people) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/grades/merge {from, into} — a steward merges a grade into another:
++     * GRADE_MERGED from=<grade> into=<grade>, then every person whose grade in force on the sheet's
++     * today is the merged grade is given the other from the sheet's today, in list order, each as the
++     * person form would (PERSON_EDITED and its rollup lines), then the rollup lines of the whole merge. The same grade twice, an unknown grade,
++     * or anyone but a steward is refused and writes nothing.
++     */
++    public static void merge(Context ctx) throws SQLException {
++        String sheet = sheetId(ctx);
++        String user = SheetController.user(ctx);
++        Map<?, ?> body = ctx.bodyAsClass(Map.class);
++        String from = body.get("from") == null ? "" : body.get("from").toString().trim();
++        String into = body.get("into") == null ? "" : body.get("into").toString().trim();
++        if (!GRADES.contains(from) || !GRADES.contains(into)) {
++            throw new BadRequestResponse("grades must be A, B or C");
++        }
++        if (from.equals(into)) {
++            throw new HttpResponseException(422, "a grade cannot be merged into itself");
++        }
++        MergeResult result = Database.transaction(c -> {
++            Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist; locks it
++            if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
++                throw new ForbiddenResponse("only a steward may merge grades");
++            }
++            List<String> lines = new ArrayList<>();
++            lines.add(Audit.change("GRADE_MERGED", sheet, user, "from=" + from, "into=" + into));
++            List<PersonController.Person> people = PersonController.mergeGrade(c, sheet, user, from, into, before, lines);
++            // Then the merge's own rollup lines: what moved over the whole merge.
++            lines.addAll(Rollup.lines(c, sheet, user, before));
++            Audit.recordAndCommit(c, lines);
++            return new MergeResult(from, into, people.size(), people);
++        });
++        ctx.json(result);
++    }
++
+     /** The grades retired on the sheet. */
+     static Set<String> retired(Connection c, String sheet) throws SQLException {
+         Set<String> out = new TreeSet<>();
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 30166820..8d4abde1 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -942,6 +942,48 @@ public final class PersonController {
+         ctx.json(new BulkGradeResult(graded.size(), graded));
+     }
+ 
++    /**
++     * Give every person on the sheet whose grade in force on the sheet's today is {@code from} the
++     * grade {@code into} from the sheet's today, in list order, each exactly as saving the person
++     * form with that grade (from-date blank) would: its PERSON_EDITED line and its rollup lines are
++     * added to {@code lines}. Answers the people as they now are.
++     */
++    static List<Person> mergeGrade(Connection c, String sheet, String user, String from, String into,
++            Rollup.Snapshot before, List<String> lines) throws SQLException {
++        List<Long> ordered = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_position, id FOR UPDATE")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    ordered.add(rs.getLong(1));
++                }
++            }
++        }
++        LocalDate today = SheetController.today(c, sheet);
++        List<Person> result = new ArrayList<>();
++        for (long personId : ordered) {
++            Person was = find(c, sheet, personId);
++            if (!from.equals(gradeOn(was.grades(), today))) {
++                continue;
++            }
++            GradeController.requireChoosable(c, sheet, into);
++            recordGrade(c, personId, today, into);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++                ps.setLong(1, personId);
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
++            Person after = find(c, sheet, personId);
++            lines.add(Audit.change("PERSON_EDITED", sheet, user, "name=" + after.name(), "grade=" + after.grade()));
++            lines.addAll(Rollup.lines(c, sheet, user, before));
++            before = Rollup.now(c, sheet);
++            result.add(after);
++        }
++        return result;
++    }
++
+     record BulkRetireResult(int retired, List<Person> people) {
+     }
+ 
