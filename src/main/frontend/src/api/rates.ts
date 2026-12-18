@@ -114,8 +114,8 @@ export function rounding(c: Claim, late: Late): Rounding {
 }
 
 /** A claim's late charge in cents on its figure: for each full 30 days it is overdue, the late
- *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure, each
- *  rounded by the policy date (see rounding), added up; 0 when it is not overdue or is a correction. */
+ *  percent in force on that boundary date (its due-by plus its grace plus 30, 60, 90 ... days) of the figure plus
+ *  the charges of the boundaries before it (it compounds), each rounded by the policy date (see rounding), added up; 0 when it is not overdue or is a correction. */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
   if (correction(c) || !overdue(c, late.today)) return 0;
   const due = Date.parse(`${lateFrom(c)}T00:00:00Z`);
@@ -125,7 +125,7 @@ export function lateCents(c: Claim, figureCents: number, late: Late): number {
   let total = 0;
   for (let k = 1; k <= periods; k++) {
     const boundary = new Date(due + k * 30 * 86_400_000).toISOString().slice(0, 10);
-    total += dueCents(figureCents, valueOn(late.pct, boundary, START_LATE_PCT), mode) ?? 0;
+    total += dueCents(figureCents + total, valueOn(late.pct, boundary, START_LATE_PCT), mode) ?? 0;
   }
   return total;
 }
