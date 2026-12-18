@@ -1,0 +1,181 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 1a9dbf9e..a7da133d 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -116,6 +116,11 @@ export function splitClaim(sheet: string, id: number, amount: string): Promise<[
+   return postJson<[Claim, Claim]>(`${sheetBase(sheet)}/claims/${id}/split`, { amount });
+ }
+ 
++/** Re-date an OPEN or PENDING claim (a steward only); its due-by stays as it was fixed. */
++export function redateClaim(sheet: string, id: number, date: string): Promise<Claim> {
++  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/redate`, { date });
++}
++
+ /** Re-settle a SETTLED claim (a steward only): its due is frozen again at today's figure. */
+ export function resettleClaim(sheet: string, id: number): Promise<Claim> {
+   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/resettle`, {});
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 456137ca..e30aacce 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -5,7 +5,7 @@
+   import { selection, select } from '../state/selection.svelte';
+   import { HttpError } from '../api/http';
+   import {
+-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, resettleClaim, splitClaim, addClaimProof, updateClaim, type Claim, type ClaimAction,
++    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, type Claim, type ClaimAction,
+   } from '../api/claims';
+   import { claimDueCents, dueText, type Rates } from '../api/rates';
+   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
+@@ -208,6 +208,34 @@
+     }
+   }
+ 
++  /** The new date typed for each claim, by claim id. */
++  let redateDates = $state<Record<number, string>>({});
++
++  // The server decides who may re-date (a steward) and whether the claim and dates allow it.
++  async function redate(c: Claim): Promise<void> {
++    actionError = null;
++    try {
++      const saved = await redateClaim(session.sheet, c.id, (redateDates[c.id] ?? '').trim());
++      delete redateDates[c.id];
++      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
++    } catch (e) {
++      actionError = {
++        id: c.id,
++        message: e instanceof HttpError && e.status === 403
++          ? 'Only a steward can re-date a claim.'
++          : e instanceof HttpError && e.status === 409
++          ? 'Only an open or pending claim can be re-dated.'
++          : e instanceof HttpError && e.status === 423
++          ? 'The claim\'s date or its new date is in a closed period.'
++          : e instanceof HttpError && e.status === 422
++          ? 'The new date is after the person\'s retirement.'
++          : e instanceof HttpError && e.status === 400
++          ? 'Type a valid date.'
++          : 'Could not re-date this claim.',
++      };
++    }
++  }
++
+   // The server decides who may re-settle and whether the claim allows it, as for a status change.
+   async function resettle(c: Claim): Promise<void> {
+     actionError = null;
+@@ -349,6 +377,9 @@
+         <input type="date" data-testid="claim-defer-date" aria-label="Defer until"
+           bind:value={() => deferDates[c.id] ?? '', (v) => { deferDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+         <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
++        <input type="date" data-testid="claim-date-new" aria-label="New date"
++          bind:value={() => redateDates[c.id] ?? '', (v) => { redateDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
++        <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
+         <input data-testid="claim-split-amount" inputmode="decimal" aria-label="Amount to split off"
+           bind:value={() => splitAmounts[c.id] ?? '', (v) => { splitAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+         <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 2acc55c5..5a30c477 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -68,6 +68,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/paste-claims", Rollup.tracked(ClaimController::paste));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+             // Registered before the status changes, whose {action} would match it too.
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", Rollup.tracked(ClaimController::redate));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", Rollup.tracked(ClaimController::defer));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", Rollup.tracked(ClaimController::split));
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index a431fd03..7784613f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -743,6 +743,90 @@ public final class ClaimController {
+         }
+     }
+ 
++    /** The request body of a re-date: the claim's new date (blank for the sheet's today). */
++    public record RedateBody(String date) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/redate — a steward moves an OPEN or PENDING claim to a new
++     * date. Its due-by stays as it was fixed, and a figure a statement bound it to stays bound. Its
++     * period follows the new date: with per-period numbering on and the period changed, it takes the
++     * next number of its new period's sequence (its old number is never given again). Refused,
++     * writing nothing: by anyone but a steward (403); a claim in any other status (409); a claim dated
++     * in a closed period, or a new date inside one (423); a new date after its person's retirement
++     * (422); a date that is not a date (400).
++     */
++    public static void redate(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        RedateBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(RedateBody.class);
++        String text = body == null || body.date() == null ? "" : body.date().trim();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("only a steward can re-date a claim");
++                }
++                LocalDate date;
++                try {
++                    date = text.isEmpty() ? SheetController.today(c, sheet) : LocalDate.parse(text);
++                } catch (DateTimeParseException e) {
++                    throw new BadRequestResponse("the date must be a date (yyyy-mm-dd)");
++                }
++                Claim before = requireClaim(c, sheet, claimId);
++                if (!before.status().equals("OPEN") && !before.status().equals("PENDING")) {
++                    throw new ConflictResponse("only an open or pending claim can be re-dated");
++                }
++                LocalDate old = LocalDate.parse(before.date());
++                PeriodController.requireOpenOn(c, sheet, old);
++                PeriodController.requireOpenOn(c, sheet, date);
++                PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
++                String personName = requirePerson(c, sheet, before.personId());
++                String number = before.number();
++                LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
++                boolean periodNumbering = from != null && !SheetController.today(c, sheet).isBefore(from);
++                if (periodNumbering && periodIdOn(c, sheet, old) != periodIdOn(c, sheet, date)) {
++                    number = nextPeriodNumber(c, sheet, date);
++                }
++                // The guard on the status is in the UPDATE itself; the row stays locked until the commit.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET claim_date = ?, claim_number = ? WHERE id = ? AND sheet_id = ? "
++                                + "AND status IN ('OPEN', 'PENDING')")) {
++                    ps.setDate(1, Date.valueOf(date));
++                    ps.setObject(2, number);
++                    ps.setLong(3, claimId);
++                    ps.setString(4, sheet);
++                    if (ps.executeUpdate() == 0) {
++                        throw new ConflictResponse("only an open or pending claim can be re-dated");
++                    }
++                }
++                Audit.record(auditLine("CLAIM_REDATED", sheet, user, personName, new BigDecimal(before.amount()),
++                        date, number, " old=" + old + " new=" + date));
++                c.commit();
++                ctx.json(requireClaim(c, sheet, claimId));
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++        }
++    }
++
++    /** The id of the sheet's period whose dates contain the date, or 0 when it is in none. */
++    private static long periodIdOn(Connection c, String sheet, LocalDate date) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(date));
++            ps.setDate(3, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getLong(1) : 0;
++            }
++        }
++    }
++
+     /** The request body of a reassign: the id of the person the claim moves to. */
+     public record ReassignBody(Long personId) {
+     }
