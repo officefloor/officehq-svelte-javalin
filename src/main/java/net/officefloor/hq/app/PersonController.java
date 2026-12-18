@@ -129,15 +129,6 @@ public final class PersonController {
     }
 
     /**
-     * SQL true when the claim {@code claim} (its alias) is held: held on its own, or dated within a hold
-     * of its person.
-     */
-    static String heldOn(String claim) {
-        return "(" + claim + ".held OR EXISTS (SELECT 1 FROM person_hold h WHERE h.person_id = " + claim + ".person_id AND h.from_date <= "
-                + claim + ".claim_date AND (h.to_date IS NULL OR h.to_date >= " + claim + ".claim_date)))";
-    }
-
-    /**
      * SQL true when the claim {@code claim} (its alias) belongs to a person whose retirement date has
      * been reached: the sheet's today is on or after it.
      */
@@ -148,20 +139,18 @@ public final class PersonController {
 
     /**
      * SQL true when the claim {@code claim} (its alias) counts in the live totals: SETTLED, or open
-     * (OPEN or PENDING) and either bound by a statement or dated within none of its person's holds
-     * and its person's retirement date not yet reached ({@link #retiredReached});
+     * (OPEN or PENDING) and either bound by a statement or its person's retirement date not yet reached
+     * (a hold no longer takes a claim out of any total: it only affects pool cuts) ({@link #retiredReached});
      * and not deferred ({@link #deferred}).
      */
     static String countsLive(String claim) {
         return "((" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("
-                + claim + ".stated) OR (NOT " + heldOn(claim) + " AND NOT "
-                + retiredReached(claim) + "))))"
+                + claim + ".stated) OR (NOT " + retiredReached(claim) + "))))"
                 + " AND NOT " + deferred(claim) + ")";
     }
 
     /**
-     * SQL true when the claim {@code claim} (its alias) counts in claimed: as {@link #countsLive}, but a
-     * hold does not take it out (a hold leaves out only its due).
+     * SQL true when the claim {@code claim} (its alias) counts in claimed: as {@link #countsLive}.
      */
     static String countsClaimed(String claim) {
         return "((" + claim + ".status = 'SETTLED' OR (" + claim + ".status IN ('OPEN', 'PENDING') AND (("

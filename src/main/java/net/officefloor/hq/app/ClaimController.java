@@ -110,8 +110,8 @@ import java.util.regex.Pattern;
  * <p>Waiving: a steward waives an OPEN or PENDING claim's late charge ({@link #waive}); from then on
  * it bears none, whatever its overdue state.
  *
- * <p>Holding: an OPEN or PENDING claim can be held and released ({@link #hold}); while held it counts
- * in no live total, as a held person's claims do, unless bound by a statement (its bound figure stays in).
+ * <p>Holding: an OPEN or PENDING claim can be held and released ({@link #hold}); a hold is shown only:
+ * the claim still counts in every total.
  *
  * <p>Deferring: an OPEN claim can be deferred to a date after the sheet's today ({@link #defer}).
  * Until the sheet's today reaches that date it counts in no total, is not overdue, cannot be settled
@@ -156,7 +156,7 @@ public final class ClaimController {
             boolean reviewLate, // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
             boolean waived, // its late charge was waived by a steward: it bears none
             int photoProofs, // how many of its proofs are photos (the rest are receipts)
-            boolean held) { // held on its own ({@link #hold}): it counts in no live total unless bound by a statement
+            boolean held) { // held on its own ({@link #hold}): it still counts in every total
 
         /** A claim whose log is not loaded yet ({@link #withLog}). */
         Claim(long id, long personId, String amount, String date, String note, String status, String number,
@@ -1752,8 +1752,7 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/hold — hold an OPEN or PENDING claim, or release it when held.
-     * While held it leaves every live total as a held person's claims do: it counts in none, unless bound
-     * by a statement (its bound figure stays in). Refused for any other status (409). Writes CLAIM_HELD or
+     * A held claim still counts in every total. Refused for any other status (409). Writes CLAIM_HELD or
      * CLAIM_RELEASED naming the claim, and the rollup lines.
      */
     public static void hold(Context ctx) throws SQLException {

@@ -31,10 +31,8 @@ import java.util.Objects;
  * (frozen, bound, or live at the rate of an earlier grade).</li>
  * <li>A due-total (not n/a) above the sheet's cap (in force on its today) is the cap.</li>
  * <li>The sheet's totals are the sums over everyone (n/a counting as 0.00).</li>
- * <li>A person's open (OPEN or PENDING) claims dated within one of their holds (from its from-date to its
- * to-date, if any), and those held on their own, count in none of the due figures (nor in a period's
- * due-total), unless bound by a statement, but still count in claimed; their other claims count in all.
- * All of a person's open claims once their retirement date is reached (the sheet's today on or after
+ * <li>A hold (on a person, or on a claim of its own) takes nothing out of any of these figures; it only
+ * leaves the held person out of the pool cuts. All of a person's open claims once their retirement date is reached (the sheet's today on or after
  * it) count in none of these, claimed included, unless bound by a statement.</li>
  * </ul>
  *
@@ -288,11 +286,10 @@ public final class Rollup {
      * SQL true when the claim {@code claim} (its alias) counted at the end of a date (two parameters, each
      * that date): see {@link #dueBetweenByPerson}.
      */
-    // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
+    // A retirement leaves out only a claim that is still open now; a hold leaves out none.
     private static String countedAtEnd(String claim) {
         String at = statusAtEnd(claim);
-        return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND (" + claim + ".stated OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR (NOT " + PersonController.heldOn(claim)
-                + " AND NOT " + PersonController.retiredReached(claim) + "))))"
+        return "((" + at + " = 'SETTLED' OR (" + at + " IN ('OPEN', 'PENDING') AND (" + claim + ".stated OR " + claim + ".status NOT IN ('OPEN', 'PENDING') OR (NOT " + PersonController.retiredReached(claim) + "))))"
                 + " AND NOT " + PersonController.deferred(claim) + ")";
     }
 

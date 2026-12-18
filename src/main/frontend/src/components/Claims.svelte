@@ -28,7 +28,7 @@
     lines: string[]; // its lines, in the order they were added: "<label> <qty> x <unit>"; its amount is their total
     reviewLate?: boolean; // REVIEW, and its review day plus the sheet's review SLA is before the sheet's today
     added?: number; // the number it took when it was added: a forward-only rate saved with a greater one does not apply to it
-    held?: boolean; // held on its own: it counts in no live total, as a held person's claims do, unless bound by a statement
+    held?: boolean; // held on its own: shown only; it still counts in every total
     waived?: boolean; // its late charge was waived by a steward: it bears none, whatever its overdue state
   };
 

@@ -223,27 +223,22 @@
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/people`);
   const claimsBase = $derived(`/api/sheets/${encodeURIComponent(sheetId)}/claims`);
 
-  const holdsOf = $derived(new Map(people.map((p) => [p.id, p.holds])));
-  // Whether the claim is held: held on its own, or dated within one of its person's holds.
-  function heldOn(c: Claim): boolean {
-    return !!c.held || (holdsOf.get(c.personId) ?? []).some((h) => h.from <= c.date && (h.to === null || c.date <= h.to));
-  }
   const retiredFromOf = $derived(new Map(people.map((p) => [p.id, p.retiredFrom])));
   // Whether the claim's person has reached their retirement date (the sheet's today on or after it).
   function retiredReached(c: Claim): boolean {
     const from = retiredFromOf.get(c.personId) ?? null;
     return from !== null && from <= viewToday();
   }
-  // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim dated
-  // within a hold of its person, or of a person whose retirement date is reached, unless a statement
-  // binds it; nor a deferred one.
+  // Whether a claim counts in the live totals: counting, and not an open (OPEN or PENDING) claim of a
+  // person whose retirement date is reached, unless a statement binds it; nor a deferred one. A hold
+  // takes nothing out of any total (it only leaves the held person out of the pool cuts).
   function live(c: Claim): boolean {
     if (!counts(c) || deferred(c, viewToday())) return false;
     if (!isOpen(c) || c.stated) return true;
-    return !heldOn(c) && !retiredReached(c);
+    return !retiredReached(c);
   }
 
-  // Whether a claim's amount counts in claimed: as `live`, but a hold does not take it out (only its due).
+  // Whether a claim's amount counts in claimed: as `live`.
   function liveClaimed(c: Claim): boolean {
     if (!counts(c) || deferred(c, viewToday())) return false;
     if (!isOpen(c) || c.stated) return true;
@@ -252,14 +247,14 @@
 
   // Whether a claim counts in a period's live figures: by the status it had at the end of the period's
   // last day (`end`), as its log records it (none when added after): counting then, and not an open claim
-  // dated within a hold of its person, unless a statement binds it; nor one deferred now.
+  // of a person whose retirement date is reached, unless a statement binds it; nor one deferred now.
   function countedAtEnd(c: Claim, end: string): boolean {
     const status = statusAt(c, end);
     if (status === undefined || deferred(c, viewToday())) return false;
     if (status === 'SETTLED') return true;
     if (status !== 'OPEN' && status !== 'PENDING') return false;
-    // A hold leaves out only a claim that is still open now; one since voided or settled is not held.
-    return c.stated || !isOpen(c) || (!heldOn(c) && !retiredReached(c));
+    // A retirement leaves out only a claim that is still open now.
+    return c.stated || !isOpen(c) || !retiredReached(c);
   }
 
   // Whether a person is active: an open (OPEN or PENDING) claim that counts in the live totals, dated

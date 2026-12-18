@@ -18,8 +18,7 @@ import java.util.TreeMap;
  * The sheet as it stood at the end of a date, read back from the {@link History} records: every change
  * made while the sheet's today was on or before that date counts, every later change does not. Each
  * thing (a claim, a rate for a grade and from-date, a setting's value from a from-date, a person's grade
- * from a from-date, their retirement) is its latest record made on or before the date; a hold counts
- * from the day it was made.
+ * from a from-date, their retirement) is its latest record made on or before the date.
  */
 final class AsOf {
 
@@ -187,23 +186,6 @@ final class AsOf {
         }
     }
 
-    /** The person's holds made on or before the date, as from/to pairs (to null: open-ended). */
-    private static List<LocalDate[]> holds(Connection c, long personId, LocalDate date) throws SQLException {
-        List<LocalDate[]> list = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT from_date, to_date FROM person_hold WHERE person_id = ? AND made_on <= ?")) {
-            ps.setLong(1, personId);
-            ps.setDate(2, Date.valueOf(date));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date to = rs.getDate(2);
-                    list.add(new LocalDate[] {rs.getDate(1).toLocalDate(), to == null ? null : to.toLocalDate()});
-                }
-            }
-        }
-        return list;
-    }
-
     /**
      * The person's statement as of the end of the date, worked out as {@link StatementController#take} works
      * out one now, with the sheet as it stood then and the date standing in for the sheet's today.
@@ -218,7 +200,6 @@ final class AsOf {
         BigDecimal cap = dated(c, sheet, "cap", date).moneyOn(date);
         LocalDate retired = retiredFrom(c, personId, date);
         boolean retiredReached = retired != null && !retired.isAfter(date);
-        List<LocalDate[]> holds = holds(c, personId, date);
 
         Map<Long, Bind> binds = new LinkedHashMap<>();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -227,15 +208,9 @@ final class AsOf {
         for (ClaimAt k : claims(c, sheet, personId, date)) {
             String status = k.status();
             boolean open = ClaimController.isOpen(status);
-            boolean held = false;
-            for (LocalDate[] h : holds) {
-                if (!h[0].isAfter(k.date()) && (h[1] == null || !h[1].isBefore(k.date()))) {
-                    held = true;
-                }
-            }
             boolean deferred = "OPEN".equals(status) && k.deferredUntil() != null && k.deferredUntil().isAfter(date);
             boolean counts = ("SETTLED".equals(status)
-                    || (open && (k.stated() || (!held && !retiredReached)))) && !deferred;
+                    || (open && (k.stated() || !retiredReached))) && !deferred;
             if (!counts) {
                 continue;
             }

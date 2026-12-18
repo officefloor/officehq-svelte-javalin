@@ -121,7 +121,7 @@ public final class StatementController {
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         String status = rs.getString(2);
-                        // An open claim dated within a hold, and not bound already, does not count either.
+                        // A claim that does not count (e.g. once its person has retired), and not bound already, is left unbound.
                         if (!rs.getBoolean(11)) {
                             binds.add(new Bind(rs.getLong(1), false, null, false));
                             continue;
