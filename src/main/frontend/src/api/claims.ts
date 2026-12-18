@@ -33,6 +33,8 @@ export interface Claim {
   /** The claim's status log, oldest first: one line per status it has had, as
    *  "<STATUS> by <user> on <YYYY-MM-DD> due=<due>" (the due as computed when the change was made). */
   log: string[];
+  /** YYYY-MM-DD: the date an OPEN claim was deferred until; null when it was never deferred. */
+  deferredUntil: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -60,6 +62,12 @@ export function counts(c: Claim): boolean {
   return isOpen(c) || c.status === 'SETTLED';
 }
 
+/** Whether a claim is deferred on the sheet's today: until today reaches its deferred-until date it
+ *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
+export function deferred(c: Claim, today: string): boolean {
+  return c.deferredUntil !== null && today < c.deferredUntil;
+}
+
 /** A claim as typed: a blank date takes the sheet's today. */
 export interface ClaimInput {
   amount: string;
@@ -85,6 +93,11 @@ export function updateClaim(sheet: string, id: number, input: ClaimInput): Promi
  *  status does not allow. */
 export function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
+}
+
+/** Defer an OPEN claim until a date after the sheet's today; the server refuses any other. */
+export function deferClaim(sheet: string, id: number, until: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/defer`, { until });
 }
 
 /** Re-settle a SETTLED claim (a steward only): its due is frozen again at today's figure. */
@@ -122,9 +135,9 @@ export function dueBy(c: Claim): string {
   return c.dueBy;
 }
 
-/** Whether a claim is overdue: it is open (OPEN or PENDING) and its due-by is before the sheet's today. */
+/** Whether a claim is overdue: it is open (OPEN or PENDING), not deferred, and its due-by is before the sheet's today. */
 export function overdue(c: Claim, today: string): boolean {
-  return isOpen(c) && dueBy(c) < today;
+  return isOpen(c) && !deferred(c, today) && dueBy(c) < today;
 }
 
 /** The sum of the amounts of the claims that count (OPEN, PENDING and SETTLED), in cents. */

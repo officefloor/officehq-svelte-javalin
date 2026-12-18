@@ -41,11 +41,13 @@ public final class ClaimController {
      * was bound to (null when it had none, or when it is not bound). A correction's corrects date is
      * the date of the claim it corrects (null for any other claim): it rounds by that date. The due-by
      * was fixed when the claim was created (see {@link #dueByFor}). The log is the claim's status log,
-     * oldest first (see {@link #logStatus}).
+     * oldest first (see {@link #logStatus}). The deferred-until is the date an OPEN claim was deferred to
+     * (null when never deferred); deferred is whether the sheet's today is still before it — a deferred
+     * claim counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String correctsDate, String dueBy, List<String> log) {
+            String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred) {
 
         /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
         LocalDate roundingDate() {
@@ -422,6 +424,9 @@ public final class ClaimController {
         // The four-eyes guard (the opener may not settle) is in the UPDATE too.
         boolean opening = t.event().equals("CLAIM_OPENED");
         boolean settling = t.to().equals("SETTLED");
+        if (settling && !approving && requireClaim(c, sheet, claimId).deferred()) {
+            throw new ConflictResponse("a deferred claim cannot be settled until its deferred-until date");
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE claim SET status = ?" + (opening ? ", opened_by = ?" : "")
                         + " WHERE id = ? AND sheet_id = ? AND status IN ("
@@ -478,6 +483,63 @@ public final class ClaimController {
                 new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, extra));
     }
 
+    /** The request body of a defer: the date (YYYY-MM-DD) the claim is deferred until. */
+    public record DeferBody(String until) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/defer — defers an OPEN claim until a date after the
+     * sheet's today (see {@link Claim}). Refused, writing nothing: a claim that is not OPEN (409); a
+     * missing date, or one not after today (400); a claim dated in a closed period (423).
+     */
+    public static void defer(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        DeferBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(DeferBody.class);
+        String raw = body == null || body.until() == null ? "" : body.until().trim();
+        LocalDate until;
+        try {
+            until = LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("the deferred-until date must be a date (YYYY-MM-DD)");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                Claim before = requireClaim(c, sheet, claimId);
+                if (!before.status().equals("OPEN")) {
+                    throw new ConflictResponse("only an open claim can be deferred");
+                }
+                PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.date()));
+                if (!until.isAfter(SheetController.today(c, sheet))) {
+                    throw new BadRequestResponse("a claim can only be deferred to a date after today");
+                }
+                // The guard on the status is in the UPDATE itself; the row stays locked until the commit.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'")) {
+                    ps.setDate(1, Date.valueOf(until));
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("only an open claim can be deferred");
+                    }
+                }
+                Claim claim = requireClaim(c, sheet, claimId);
+                Audit.record(auditLine("CLAIM_DEFERRED", sheet, user, requirePerson(c, sheet, claim.personId()),
+                        new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number(),
+                        " until=" + until));
+                c.commit();
+                ctx.json(claim);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /**
      * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward freezes a SETTLED claim again at the
      * figure it would have today as an open claim bound by no statement: today's rates, grades, floor
@@ -503,7 +565,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false);
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -834,7 +896,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -868,7 +930,9 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
-                        + "AND k.claim_number = claim.corrects) FROM claim WHERE id = ? AND sheet_id = ?")) {
+                        + "AND k.claim_number = claim.corrects), deferred_until, "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)) "
+                        + "FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -930,7 +994,8 @@ public final class ClaimController {
                 rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
                 rs.getString(12),
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(),
-                rs.getDate(13).toLocalDate().toString(), log);
+                rs.getDate(13).toLocalDate().toString(), log,
+                rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16));
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -939,7 +1004,9 @@ public final class ClaimController {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
-                        + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
+                        + "AND k.claim_number = claim.corrects), deferred_until, "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)) "
+                        + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);
             try (ResultSet rs = ps.executeQuery()) {

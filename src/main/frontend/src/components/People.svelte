@@ -24,7 +24,7 @@
   let periods = $state<Period[]>([]);
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
-  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p)), 0));
+  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p, session.today)), 0));
 
   /** The grade a person has in force on the sheet's today: the one their row shows. */
   function gradeToday(p: Person): Grade {
@@ -34,7 +34,7 @@
   /** The sum of a person's counting claims' due figures in cents, before the cap; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDueUncapped(p: Person): number | null {
-    return personDueCents(liveClaims(p), rates, p.grades, floor.dated, lateTerms);
+    return personDueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
   }
 
   /** A person's due-total in cents: their figures' sum, at most the sheet's cap; null for n/a. */
@@ -51,7 +51,7 @@
 
   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
   function personOverdue(p: Person): { count: number; total: number } {
-    return overdueCents(liveClaims(p), rates, p.grades, floor.dated, lateTerms);
+    return overdueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
   }
 
   let overdueAll = $derived(people.map(personOverdue).reduce(
@@ -506,7 +506,7 @@
         <li data-testid="person-row-{p.id}">
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
-          <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p)))}</span></span>
+          <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p, session.today)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
           {#each periods as pd (pd.id)}
             <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms))}</span></span>

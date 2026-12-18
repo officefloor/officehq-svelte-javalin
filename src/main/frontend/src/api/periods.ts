@@ -67,7 +67,7 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
     return fixed === undefined ? 0 : cents(fixed);
   }
   let sum = 0;
-  for (const c of liveClaims(person)) {
+  for (const c of liveClaims(person, late.today)) {
     if (!counts(c) || c.date < period.from || c.date > period.to) continue;
     sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
   }

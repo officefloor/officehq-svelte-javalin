@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, resettleClaim, updateClaim, type Claim, type ClaimAction,
+    CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, resettleClaim, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -103,6 +103,8 @@
         id: c.id,
         message: e instanceof HttpError && e.status === 423
           ? `This claim is dated in a closed period, so it cannot be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(c, session.today)
+          ? `This claim is deferred until ${c.deferredUntil}, so it cannot be settled yet.`
           : e instanceof HttpError && e.status === 409
           ? `This claim's status does not allow it to be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 403 && (action === 'approve' || action === 'reject')
@@ -112,6 +114,36 @@
           : e instanceof HttpError && e.status === 403
             ? `You opened this claim, so someone else must settle it.`
             : `Could not change this claim's status.`,
+      };
+    }
+  }
+
+  /** The date typed to defer each claim until, by claim id. */
+  let deferDates = $state<Record<number, string>>({});
+
+  // The server decides whether the claim may be deferred (only an OPEN claim, not in a closed period,
+  // to a date after the sheet's today), as for a status change.
+  async function defer(c: Claim): Promise<void> {
+    actionError = null;
+    const until = (deferDates[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      actionError = { id: c.id, message: 'Type the date to defer this claim until (YYYY-MM-DD).' };
+      return;
+    }
+    try {
+      const saved = await deferClaim(session.sheet, c.id, until);
+      delete deferDates[c.id];
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'Only an open claim can be deferred.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim is dated in a closed period, so it cannot be deferred.'
+          : e instanceof HttpError && e.status === 400
+          ? 'A claim can only be deferred to a date after today.'
+          : 'Could not defer this claim.',
       };
     }
   }
@@ -247,8 +279,13 @@
         <span data-testid="claim-status">{c.status}</span>
         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
+        <span>deferred <span data-testid="claim-deferred">{deferred(c, session.today) ? 'yes' : 'no'}</span></span>
+        <span>until <span data-testid="claim-deferred-until">{deferred(c, session.today) ? c.deferredUntil : ''}</span></span>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
+        <input type="date" data-testid="claim-defer-date" aria-label="Defer until"
+          bind:value={() => deferDates[c.id] ?? '', (v) => { deferDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
         <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
         <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>

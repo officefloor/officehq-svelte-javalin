@@ -398,8 +398,12 @@ public final class PersonController {
     }
 
     /** Whether a claim of a person counts in the live totals: OPEN, PENDING and SETTLED claims do, but an
-     *  OPEN or PENDING claim dated within one of the person's holds does not, unless a statement binds it. */
+     *  OPEN or PENDING claim dated within one of the person's holds does not, unless a statement binds it,
+     *  and a deferred claim does not at all. */
     static boolean countsLive(ClaimController.Claim claim, List<Hold> holds) {
+        if (claim.deferred()) {
+            return false;
+        }
         if (claim.status().equals("SETTLED")) {
             return true;
         }

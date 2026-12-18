@@ -228,9 +228,9 @@ public final class StatementController {
                 : java.math.RoundingMode.HALF_EVEN;
     }
 
-    /** Whether a claim is overdue: it is OPEN or PENDING and its due-by (fixed when it was created) is before today. */
+    /** Whether a claim is overdue: it is OPEN or PENDING, not deferred, and its due-by (fixed when it was created) is before today. */
     static boolean overdue(ClaimController.Claim claim, Late late) {
-        return (claim.status().equals("OPEN") || claim.status().equals("PENDING"))
+        return (claim.status().equals("OPEN") || claim.status().equals("PENDING")) && !claim.deferred()
                 && LocalDate.parse(claim.dueBy()).isBefore(late.today());
     }
 

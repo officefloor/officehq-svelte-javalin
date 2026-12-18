@@ -1,5 +1,5 @@
 import { getJson, postJson } from './http';
-import type { Claim } from './claims';
+import { deferred, type Claim } from './claims';
 
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: Grade[] = ['A', 'B', 'C'];
@@ -64,11 +64,12 @@ export interface Person {
   patrons: number[];
 }
 
-/** The person's claims that count in the live totals: OPEN, PENDING and SETTLED ones, less the OPEN and
- *  PENDING ones dated within one of the person's holds and not bound by a statement. */
-export function liveClaims(p: Person): Claim[] {
-  return p.claims.filter((c) => c.status === 'SETTLED' || c.stated
-    || !((c.status === 'OPEN' || c.status === 'PENDING') && p.holds.some((h) => holdCovers(h, c.date))));
+/** The person's claims that count in the live totals on the sheet's today: OPEN, PENDING and SETTLED
+ *  ones, less the deferred ones and the OPEN and PENDING ones dated within one of the person's holds and
+ *  not bound by a statement. */
+export function liveClaims(p: Person, today: string): Claim[] {
+  return p.claims.filter((c) => !deferred(c, today) && (c.status === 'SETTLED' || c.stated
+    || !((c.status === 'OPEN' || c.status === 'PENDING') && p.holds.some((h) => holdCovers(h, c.date)))));
 }
 
 export interface PersonInput {
