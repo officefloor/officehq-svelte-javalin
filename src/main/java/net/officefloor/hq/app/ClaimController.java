@@ -4,6 +4,7 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
 import io.javalin.http.ForbiddenResponse;
+import io.javalin.http.HttpResponseException;
 import io.javalin.http.NotFoundResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -218,7 +219,8 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/claims/{claimId}/{action} — open, settle or void a claim. A change its
      * current status does not allow is refused (409) and writes nothing. Opening records the user who
-     * opened the claim; that user may not settle it (refused with 403, writing nothing).
+     * opened the claim; that user may not settle it (refused with 403, writing nothing). A clerk may
+     * not settle a claim whose due is above the sheet's clerk limit (refused with 422, writing nothing).
      */
     public static void changeStatus(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -262,6 +264,9 @@ public final class ClaimController {
                         }
                         throw new ConflictResponse("this claim's status does not allow that change");
                     }
+                }
+                if (settling) {
+                    requireWithinClerkLimit(c, sheet, claimId, user);
                 }
                 Claim before = requireClaim(c, sheet, claimId);
                 Long number = before.number();
@@ -319,7 +324,43 @@ public final class ClaimController {
      * A claim bound by its person's last statement fixes the figure it was bound to instead.
      */
     private static BigDecimal fixDue(Connection c, String sheet, long claimId) throws SQLException {
-        BigDecimal due;
+        BigDecimal due = dueNow(c, sheet, claimId);
+        if (due == null) {
+            return null;
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?")) {
+            ps.setBigDecimal(1, due);
+            ps.setLong(2, claimId);
+            ps.setString(3, sheet);
+            ps.executeUpdate();
+        }
+        return due;
+    }
+
+    /**
+     * Refuses (422) a clerk settling a claim whose due, as it would be fixed now, is above the sheet's
+     * clerk limit. A steward settles anything; with no limit, or a claim whose due is n/a, a clerk
+     * may settle it too.
+     */
+    private static void requireWithinClerkLimit(Connection c, String sheet, long claimId, String user)
+            throws SQLException {
+        if (SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            return;
+        }
+        BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+        if (limit == null) {
+            return;
+        }
+        BigDecimal due = dueNow(c, sheet, claimId);
+        if (due != null && due.compareTo(limit) > 0) {
+            throw new HttpResponseException(422,
+                    "a clerk may settle a claim only when its due is at or below the clerk limit");
+        }
+    }
+
+    /** The due a claim would have fixed if it were settled now (see fixDue); null when it has none. */
+    private static BigDecimal dueNow(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT c.amount, r.pct, c.stated, c.stated_due FROM claim c JOIN person p ON p.id = c.person_id "
                         + "LEFT JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade "
@@ -332,20 +373,9 @@ public final class ClaimController {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such claim");
                 }
-                due = rs.getBoolean(3) ? rs.getBigDecimal(4) : due(rs.getBigDecimal(1), rs.getBigDecimal(2));
-                if (due == null) {
-                    return null;
-                }
+                return rs.getBoolean(3) ? rs.getBigDecimal(4) : due(rs.getBigDecimal(1), rs.getBigDecimal(2));
             }
         }
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?")) {
-            ps.setBigDecimal(1, due);
-            ps.setLong(2, claimId);
-            ps.setString(3, sheet);
-            ps.executeUpdate();
-        }
-        return due;
     }
 
     /** An amount times a rate percent, divided by 100, rounded half to even to the cent; null with no rate. */

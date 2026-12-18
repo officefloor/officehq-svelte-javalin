@@ -45,6 +45,8 @@
           ? `This claim is dated in a closed period, so it cannot be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409
           ? `This claim's status does not allow it to be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 422 && action === 'settle'
+          ? `This claim's due is above the clerk limit, so only a steward can settle it.`
           : e instanceof HttpError && e.status === 403
             ? `You opened this claim, so someone else must settle it.`
             : `Could not change this claim's status.`,

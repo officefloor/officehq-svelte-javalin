@@ -4,6 +4,7 @@
   import SheetPicker from '../components/SheetPicker.svelte';
   import SheetToday from '../components/SheetToday.svelte';
   import People from '../components/People.svelte';
+  import Settings from '../components/Settings.svelte';
 </script>
 
 {#if !session.user}
@@ -14,6 +15,7 @@
   {#if session.sheet}
     {#key session.sheet}
       <SheetToday />
+      <Settings />
       <People />
     {/key}
   {/if}
