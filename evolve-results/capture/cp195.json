@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5ef20bf6d8242a71c92f35a5ef579178f23a02e0",
+  "reset_sha": "",
+  "preagent_sha": "e9ea3b33474c2a03874f6b0971b9fb1394137038",
+  "prev_sha": "e9ea3b33474c2a03874f6b0971b9fb1394137038",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9747987999999999,
+    "input_tokens": 54,
+    "output_tokens": 10408,
+    "cache_read_tokens": 1250114,
+    "cache_creation_tokens": 64550,
+    "num_turns": 26,
+    "duration_ms": 463755,
+    "duration_api_ms": 127364,
+    "model": "claude-opus-5-5",
+    "session_id": "1e61cd7f-e09f-40c2-9250-b70d3448c019",
+    "stop_reason": "success",
+    "result_text": "I added an \"Export statement\" button to each person's row. Three of the four spec tests pass. \"Statement export scenario 3\" fails, and the cause is the machine's real date, not this change.\n\n**What I changed:** only `src/main/frontend/src/components/People.svelte`.\n- **The button:** `person-export-statement`, placed next to the Statement / Cancel statement buttons. It clears the row's error message when pressed.\n- **The file:** a header line `number,date,amount,figure,status`, then one line per claim of that person that their last statement bound, oldest first. The figure is worked out the same way the claim's own due figure on screen is, so it reads `n/a` when the claim has none. It copies the existing claims export in the same file.\n- **The server:** unchanged. The statement already marks each claim it binds and stores the bound figure, so the screen has everything it needs.\n\n**The failing test:** it stops at `e2e/specs/acceptance.spec.ts:1364`, which expects the claim split off by part-settling to be numbered `FY2026-3`. On screen it's `FY2026-2`.\n- **What the test assumes:** the test sets up a parent sheet but never sets that sheet's today. A new sheet's today is the real date (`SheetController.java:40`), so the parent's claim is dated 2026-12-18.\n- **Why the number moves:** the fiscal year is taken from the claim's due-by date, and today plus the default terms falls in 2027. So the parent's claim became `FY2027-1`, and the child sheet's FY2026 numbers start at 1 instead of 2.\n- **When it would pass:** the expected values only hold if the real date is far enough into the year that the due-by date doesn't cross into 2027. The test seems to have been recorded on such a date.\n- **Not confirmed:** I couldn't prove this by running with a faked clock, because `faketime` isn't installed. The audit records show the chain (parent claim opened as `FY2027-1`, the child's claims starting at `FY2026-1`).\n\nI didn't change how a new sheet sets its today: that's existing behaviour, and changing it just to pass the test would be wrong. Scenario 3 doesn't use the export at all. You could run it with a faked clock set earlier in 2026, or have the test set the parent sheet's today.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9747987999999999,
+        "num_turns": 26,
+        "duration_ms": 463755,
+        "duration_api_ms": 127364,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

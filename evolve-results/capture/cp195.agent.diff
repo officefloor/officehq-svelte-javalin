@@ -1,0 +1,34 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5c0dae13..4bcc730b 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -663,6 +663,21 @@
+     downloadCsv(lines, `claims-${sheetId}.csv`);
+   }
+ 
++  // Downloads the person's statement: each claim of theirs their last statement bound, oldest
++  // first, with the bound figure as the claim shows it.
++  async function exportStatement(person: Person): Promise<void> {
++    delete personErrors[person.id];
++    await settled();
++    const lines = ['number,date,amount,figure,status'];
++    const own = [...(claimsByPerson.get(person.id) ?? [])].filter((c) => c.stated).sort(byListOrder).reverse();
++    for (const c of own) {
++      const due = claimDueCents(c, rateList, person.grades, floors, late, roundingOf(c));
++      const fields = [c.number == null ? '' : String(c.number), c.date, c.amount, showDue(due), c.status];
++      lines.push(fields.map(csvValue).join(','));
++    }
++    downloadCsv(lines, `statement-${sheetId}-${person.id}.csv`);
++  }
++
+   function rateSet(saved: Rate): void {
+     ownRates = [...ownRates.filter((r) => !sameKey(r, saved)), saved];
+   }
+@@ -1842,6 +1857,7 @@
+             />
+             <button type="button" data-testid="person-statement" onclick={() => takeStatement(person)}>Statement</button>
+             <button type="button" data-testid="person-unstate" onclick={() => cancelStatement(person)}>Cancel statement</button>
++            <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(person)}>Export statement</button>
+             <input
+               data-testid="person-retire-date"
+               placeholder="yyyy-mm-dd"
