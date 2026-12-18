@@ -1,0 +1,30 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 64f97ceb..f19613c0 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -80,11 +80,23 @@
+       .join(', ');
+   }
+ 
+-  /** A person's backing in cents: their patrons' due-totals added up, skipping any that are n/a. */
++  /** The first day of the 90 days up to and including the sheet's today (YYYY-MM-DD). */
++  let backingFrom = $derived.by(() => {
++    const d = new Date(session.today + 'T00:00:00Z');
++    d.setUTCDate(d.getUTCDate() - 89);
++    return d.toISOString().slice(0, 10);
++  });
++
++  /** A person's backing in cents: their patrons' frozen settled figures over their SETTLED claims
++   *  dated within the 90 days up to and including the sheet's today; 0 with none. */
+   function backing(p: Person): number {
+     return p.patrons.reduce((sum, id) => {
+       const patron = people.find((x) => x.id === id);
+-      return sum + (patron ? personDue(patron) ?? 0 : 0);
++      if (!patron) return sum;
++      return sum + patron.claims
++        .filter((c) => c.status === 'SETTLED' && c.settledDue !== null
++          && c.date >= backingFrom && c.date <= session.today)
++        .reduce((s, c) => s + cents(c.settledDue as string), 0);
+     }, 0);
+   }
+ 

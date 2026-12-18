@@ -1,0 +1,97 @@
+{
+  "checkpoint": 68,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp68_backing-recent-settled",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    27,
+    29,
+    32,
+    39,
+    43,
+    45,
+    47,
+    49,
+    50,
+    53,
+    54,
+    58,
+    59,
+    60,
+    61
+  ],
+  "replaced_tests": [
+    "cp27_patrons-and-backing.spec.ts::patrons and backing",
+    "cp29_reopen-period.spec.ts::reopen period scenario 1",
+    "cp32_rounding-policy-date.spec.ts::rounding policy date scenario 1",
+    "cp39_claim-log.spec.ts::claim log scenario 2",
+    "cp43_cap.spec.ts::cap",
+    "cp45_bulk-settle.spec.ts::bulk settle scenario 2",
+    "cp47_person-period-figures.spec.ts::person period figures scenario 2",
+    "cp47_person-period-figures.spec.ts::person period figures scenario 3",
+    "cp49_paste-claims.spec.ts::paste claims scenario 3",
+    "cp50_deferred-claims.spec.ts::deferred claims scenario 1",
+    "cp53_permission-matrix.spec.ts::permission matrix scenario 2",
+    "cp54_viewer-role.spec.ts::viewer role scenario 3",
+    "cp58_watch-and-notify.spec.ts::watch and notify scenario 2",
+    "cp59_period-templates.spec.ts::period templates scenario 2",
+    "cp60_trimmed-totals.spec.ts::trimmed totals scenario 3",
+    "cp61_delegation.spec.ts::delegation scenario 1"
+  ],
+  "request": {
+    "spec": "Backing is now the sum of the patrons' settled figures over their SETTLED claims dated within the\n90 days up to and including the sheet's today (each at its frozen figure), 0.00 with none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nBacking is now the sum of the patrons' settled figures over their SETTLED claims dated within the\n90 days up to and including the sheet's today (each at its frozen figure), 0.00 with none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "214d73ddbc990db880c70cf004a3a603b6452b22",
+  "reset_sha": "",
+  "preagent_sha": "0cd56d298028150e4064ca92f75802f3a5acfb8b",
+  "prev_sha": "0cd56d298028150e4064ca92f75802f3a5acfb8b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.2633666,
+    "input_tokens": 14,
+    "output_tokens": 2302,
+    "cache_read_tokens": 167393,
+    "cache_creation_tokens": 22974,
+    "num_turns": 7,
+    "duration_ms": 128812,
+    "duration_api_ms": 28636,
+    "model": "claude-opus-5-5",
+    "session_id": "9ef15c23-12f0-4219-bc58-0c06715e49a0",
+    "stop_reason": "success",
+    "result_text": "Backing now follows the new rule, and all 4 acceptance tests pass under `bin/e2e`.\n\nThe change is only in the front end, in `src/main/frontend/src/components/People.svelte`. That's where backing was already worked out. A person's backing is now the total of their patrons' SETTLED claims dated from 89 days before the sheet's today up to today itself, which makes 90 days counting today. Each claim counts at the figure frozen when it was settled, so later rate changes don't move it. With no such claims, backing shows `0.00`. The old rule, which added up the patrons' live due-totals, is gone.\n\nNothing else needed changing. Settled claims already keep their frozen figure in the stored data, and the spec expects no new audit records for this.\n\nOne edge case: a SETTLED claim with no frozen figure stored adds nothing to backing. The tests don't cover that case. I'd expect every settled claim to have a figure, but I didn't check the server to confirm it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.2633666,
+        "num_turns": 7,
+        "duration_ms": 128812,
+        "duration_api_ms": 28636,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp68.agent.jsonl",
+  "agent_diff_file": "cp68.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
