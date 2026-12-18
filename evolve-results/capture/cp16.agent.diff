@@ -1,0 +1,205 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index cd733173..76ca3319 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -33,18 +33,19 @@ public class Application {
+             // Readiness probe.
+             config.routes.get("/actuator/health", Application::health);
+ 
+-            // REST endpoints.
++            // REST endpoints. Every change is wrapped with Rollup.tracked, so its rollup lines
++            // follow it in the audit.
+             config.routes.post("/api/sheets/{id}/load", SheetController::load);
+-            config.routes.post("/api/sheets/{id}/today", SheetController::setToday);
++            config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+-            config.routes.post("/api/sheets/{id}/people", PersonController::add);
+-            config.routes.post("/api/sheets/{id}/people/{personId}", PersonController::update);
+-            config.routes.post("/api/sheets/{id}/people/{personId}/claims", ClaimController::add);
+-            config.routes.post("/api/sheets/{id}/people/{personId}/statement", StatementController::take);
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}", ClaimController::update);
+-            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", ClaimController::changeStatus);
++            config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::add));
++            config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
++            config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::add));
++            config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(StatementController::take));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+-            config.routes.post("/api/sheets/{id}/rates", RateController::set);
++            config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
+         }).start(port);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+new file mode 100644
+index 00000000..5c324d5a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -0,0 +1,131 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.Context;
++import io.javalin.http.Handler;
++import java.math.BigDecimal;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.concurrent.ConcurrentHashMap;
++
++/**
++ * The rollup audit: every change that moves a person's claimed or due-total is followed in the
++ * audit, after the change's own lines, by a ROLLUP line per person whose figures moved (in the
++ * order they were added; a new person counts as moved), then a TOTALS line when the sheet's
++ * claimed-total or due-total moved. Figures are worked out as the front end shows them.
++ *
++ * A change is wrapped with {@link #tracked(Handler)} where it is registered in {@code Application}:
++ * the sheet's figures are read before and after it, under a per-sheet lock so the lines of
++ * concurrent changes on the same sheet do not interleave.
++ */
++public final class Rollup {
++
++    private static final Map<String, Object> LOCKS = new ConcurrentHashMap<>();
++
++    private Rollup() {
++    }
++
++    /** A person's figures: claimed (two decimals) and due-total (two decimals or n/a). */
++    private record Figures(String name, String claimed, String dueTotal) {
++    }
++
++    /** The sheet's figures: each person's by id in the order added, and the sheet's totals. */
++    private record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
++    }
++
++    /** Wraps a change's handler so its rollup lines follow it in the audit. */
++    public static Handler tracked(Handler change) {
++        return ctx -> {
++            String user = SheetController.user(ctx);
++            String sheet = SheetController.sheetId(ctx);
++            synchronized (LOCKS.computeIfAbsent(sheet, k -> new Object())) {
++                Snapshot before = snapshot(sheet);
++                change.handle(ctx);
++                record(sheet, user, before, snapshot(sheet));
++            }
++        };
++    }
++
++    private static void record(String sheet, String user, Snapshot before, Snapshot after) {
++        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++            Figures now = e.getValue();
++            Figures was = before.people().get(e.getKey());
++            if (was != null && was.claimed().equals(now.claimed()) && was.dueTotal().equals(now.dueTotal())) {
++                continue;
++            }
++            Audit.record("ROLLUP sheet=" + sheet + " by=" + user + " person=" + now.name()
++                    + " claimed=" + now.claimed() + " due-total=" + now.dueTotal());
++        }
++        if (!Objects.equals(before.claimedTotal(), after.claimedTotal())
++                || !Objects.equals(before.dueTotal(), after.dueTotal())) {
++            Audit.record("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
++                    + " due-total=" + after.dueTotal());
++        }
++    }
++
++    private static Snapshot snapshot(String sheet) throws SQLException {
++        Map<Long, Figures> people = new LinkedHashMap<>();
++        long claimedTotal = 0;
++        long dueTotal = 0;
++        try (Connection c = Database.dataSource().getConnection()) {
++            LocalDate today;
++            try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (!rs.next()) {
++                        return new Snapshot(people, cents(0), cents(0));
++                    }
++                    today = rs.getDate(1).toLocalDate();
++                }
++            }
++            Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        long id = rs.getLong(1);
++                        List<StatementController.Rate> rates = StatementController.rates(c, sheet, rs.getString(3));
++                        long claimed = 0;
++                        long due = 0;
++                        boolean kept = false;
++                        for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
++                            if (!claim.status().equals("OPEN") && !claim.status().equals("SETTLED")) {
++                                continue;
++                            }
++                            claimed += toCents(new BigDecimal(claim.amount()));
++                            if (claim.settledDue() != null || (claim.stated() && claim.statedDue() != null)) {
++                                kept = true;
++                            }
++                            BigDecimal figure = StatementController.figure(claim, rates);
++                            if (figure != null) {
++                                due += toCents(figure);
++                            }
++                        }
++                        boolean na = !kept && StatementController.rateOn(rates, today) == null;
++                        claimedTotal += claimed;
++                        if (!na) {
++                            dueTotal += due;
++                        }
++                        people.put(id, new Figures(rs.getString(2), cents(claimed), na ? "n/a" : cents(due)));
++                    }
++                }
++            }
++        }
++        return new Snapshot(people, cents(claimedTotal), cents(dueTotal));
++    }
++
++    private static long toCents(BigDecimal value) {
++        return value.movePointRight(2).longValueExact();
++    }
++
++    private static String cents(long cents) {
++        return BigDecimal.valueOf(cents, 2).toPlainString();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index e14cc358..7123352c 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -132,10 +132,10 @@ public final class StatementController {
+         return out;
+     }
+ 
+-    private record Rate(BigDecimal pct, LocalDate from) {
++    record Rate(BigDecimal pct, LocalDate from) {
+     }
+ 
+-    private static List<Rate> rates(Connection c, String sheet, String grade) throws SQLException {
++    static List<Rate> rates(Connection c, String sheet, String grade) throws SQLException {
+         List<Rate> out = new ArrayList<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT pct, from_date FROM rate WHERE sheet_id = ? AND grade = ?")) {
+@@ -152,7 +152,7 @@ public final class StatementController {
+     }
+ 
+     /** The rate percent in force on a date: the latest from-date on or before it (none counts as earliest). */
+-    private static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
++    static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+         Rate best = null;
+         for (Rate r : rates) {
+             if (r.from() != null && r.from().isAfter(date)) {
+@@ -166,7 +166,7 @@ public final class StatementController {
+     }
+ 
+     /** The figure a claim has now: its settled due, else its bound figure, else its live due (null: n/a). */
+-    private static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates) {
++    static BigDecimal figure(ClaimController.Claim claim, List<Rate> rates) {
+         if (claim.settledDue() != null) {
+             return new BigDecimal(claim.settledDue());
+         }
