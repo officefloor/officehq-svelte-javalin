@@ -121,6 +121,97 @@ public final class PeriodController {
         }
     }
 
+    /** The request body of a generate. */
+    public record GenerateBody(String from, String to) {
+    }
+
+    /** The answer to a generate: how many periods were made, and every period as it now is. */
+    public record Generated(int made, List<Period> periods) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate — make one period per calendar month from the
+     * from-date's month to the to-date's month, each from the first to the last day of its month and
+     * named yyyy-mm, each audited as PERIOD_ADDED. A month whose name is already a period, or whose
+     * days overlap a period on the sheet, is left out; the others are still made. A blank from-date
+     * takes the sheet's today. A to-date before the from-date is refused (400) and writes nothing.
+     */
+    public static void generate(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        GenerateBody body = ctx.bodyAsClass(GenerateBody.class);
+        if (body == null) {
+            throw new BadRequestResponse("a generate needs a to-date");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            LocalDate from = body.from() == null || body.from().isBlank() ? today : date(body.from(), "from");
+            LocalDate to = date(body.to(), "to");
+            if (to.isBefore(from)) {
+                throw new BadRequestResponse("the to-date must be on or after the from-date");
+            }
+            int made = 0;
+            c.setAutoCommit(false);
+            try {
+                // Lock the sheet's row, as an add does, so the overlap checks hold.
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.executeQuery().close();
+                }
+                java.time.YearMonth last = java.time.YearMonth.from(to);
+                for (java.time.YearMonth m = java.time.YearMonth.from(from); !m.isAfter(last); m = m.plusMonths(1)) {
+                    String name = String.format("%04d-%02d", m.getYear(), m.getMonthValue());
+                    LocalDate first = m.atDay(1);
+                    LocalDate end = m.atEndOfMonth();
+                    if (nameTaken(c, sheet, name) || overlaps(c, sheet, first, end)) {
+                        continue;
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                        ps.setString(1, sheet);
+                        ps.setString(2, name);
+                        ps.setDate(3, Date.valueOf(first));
+                        ps.setDate(4, Date.valueOf(end));
+                        ps.executeUpdate();
+                    }
+                    Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
+                            + " from=" + first + " to=" + end);
+                    made++;
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            ctx.json(new Generated(made, periods(c, sheet)));
+        }
+    }
+
+    private static boolean nameTaken(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM period WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static boolean overlaps(Connection c, String sheet, LocalDate from, LocalDate to) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(to));
+            ps.setDate(3, Date.valueOf(from));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     /**
      * POST /api/sheets/{id}/periods/{periodId}/close — close a period, fixing its due-total as it is
      * now: the sum of the figures of the claims dated in it that counted (OPEN, PENDING or SETTLED) at

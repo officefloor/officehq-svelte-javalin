@@ -41,6 +41,14 @@ export function addPeriod(sheet: string, input: PeriodInput): Promise<Period[]> 
   return postJson<Period[]>(base(sheet), input);
 }
 
+/** Generate one period per calendar month from the from-date's month to the to-date's month (a
+ *  blank from-date takes the sheet's today), each named yyyy-mm; a month whose name is in use or whose
+ *  days overlap a period is left out. Answers how many were made and every period as it now is.
+ *  Refused (400) when the to-date is before the from-date. */
+export function generatePeriods(sheet: string, input: { from: string; to: string }): Promise<{ made: number; periods: Period[] }> {
+  return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate`, input);
+}
+
 /** Close a period, fixing its due-total; answers every period as it now is. Refused (409) when it
  *  is already closed. */
 export function closePeriod(sheet: string, id: number): Promise<Period[]> {

@@ -7,7 +7,7 @@
   import type { Person } from '../api/people';
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
-  import { addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, generatePeriods, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
@@ -58,6 +58,41 @@
             ? 'This period is not closed.'
             : 'Could not reopen this period.',
       };
+    }
+  }
+
+  let genFrom = $state('');
+  let genTo = $state('');
+  let genError = $state('');
+  let generating = $state(false);
+  /** How many the last generate made; null while none is shown (cleared as a generate starts). */
+  let generated = $state<number | null>(null);
+
+  async function generate(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const input = { from: genFrom.trim(), to: genTo.trim() };
+    if ((input.from && !DATE.test(input.from)) || !DATE.test(input.to)) {
+      genError = 'Type the dates as YYYY-MM-DD (a blank from-date is today).';
+      return;
+    }
+    if (input.to < (input.from || session.today)) {
+      genError = 'The to-date must be on or after the from-date.';
+      return;
+    }
+    generating = true;
+    try {
+      const result = await generatePeriods(session.sheet, input);
+      onchange(result.periods);
+      generated = result.made;
+    } catch (e) {
+      genError = e instanceof HttpError && e.status === 400
+        ? 'The to-date must be on or after the from-date.'
+        : 'Could not generate periods.';
+    } finally {
+      generating = false;
     }
   }
 
@@ -127,5 +162,19 @@
     </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}
+  </form>
+
+  <form data-testid="period-generate-form" onsubmit={generate} oninput={() => (genError = '')}>
+    <label>
+      From (blank: today)
+      <input type="date" data-testid="period-generate-from" bind:value={genFrom} />
+    </label>
+    <label>
+      To
+      <input type="date" data-testid="period-generate-to" bind:value={genTo} />
+    </label>
+    <button type="submit" data-testid="period-generate" disabled={generating}>Generate monthly periods</button>
+    {#if generated !== null}<span>made <span data-testid="period-generated">{generated}</span></span>{/if}
+    {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </form>
 </section>
