@@ -279,6 +279,55 @@
     }
   }
 
+  /** The amount typed in each claim's row, by claim id. */
+  let inlineAmounts = $state<Record<number, string>>({});
+
+  // Saving a row's amount is the claim form's edit with only the amount changed: the server decides,
+  // by the same rules (a DRAFT only, not locked by another user's editor, not due in a closed
+  // period, a role that may edit), and writes CLAIM_EDITED as the form does.
+  async function saveInline(c: Claim): Promise<void> {
+    actionError = null;
+    const value = (inlineAmounts[c.id] ?? '').trim();
+    const corrects = c.corrects === null ? '' : String(c.corrects);
+    if (!CLAIM_AMOUNT.test(value)) {
+      actionError = { id: c.id, message: 'Type an amount with up to two decimals (below zero only for a correction).' };
+      return;
+    }
+    if (value.startsWith('-') !== Boolean(corrects)) {
+      actionError = {
+        id: c.id,
+        message: value.startsWith('-')
+          ? 'A negative amount is a correction: this claim corrects no settled claim.'
+          : 'A correction keeps a negative amount.',
+      };
+      return;
+    }
+    try {
+      const saved = await updateClaim(session.sheet, c.id, { amount: value, date: c.date, note: c.note, corrects });
+      delete inlineAmounts[c.id];
+      if (editingId === c.id) reset();
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      const holder = e instanceof HttpError ? lockedBy(e.body) : null;
+      actionError = {
+        id: c.id,
+        message: holder !== null
+          ? `${holder} is editing this claim, so it cannot be saved until they save or cancel.`
+          : e instanceof HttpError && e.status === 409
+          ? 'Only a draft claim can be edited. Void it and add a new one.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim falls due in a closed period, so it cannot be edited.'
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not edit a claim on this sheet.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Type an amount with up to two decimals (below zero only for a correction).'
+          : e instanceof HttpError && e.status === 422
+          ? 'This person is retired; a claim cannot be dated after their retirement date.'
+          : 'Could not save this claim.',
+      };
+    }
+  }
+
   /** The claim whose edit button is waiting for the server's answer; the form is not typed in meanwhile. */
   let locking = $state<number | null>(null);
   /** Whether the open editor's edit button was refused: it holds no lock, and its edit button shows again. */
@@ -501,6 +550,9 @@
           </select>
         </label>
         <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
+        <input data-testid="claim-inline-amount" inputmode="decimal" aria-label="New amount"
+          bind:value={() => inlineAmounts[c.id] ?? '', (v) => { inlineAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-inline-save" onclick={() => saveInline(c)}>Save amount</button>
         {#if editingId === c.id}
           <button type="button" data-testid="claim-cancel" onclick={cancelEdit}>Cancel</button>
         {/if}
