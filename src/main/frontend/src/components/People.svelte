@@ -11,7 +11,7 @@
   import VoidReasons from './VoidReasons.svelte';
   import Templates, { type Template } from './Templates.svelte';
   import Pools from './Pools.svelte';
-  import Crews from './Crews.svelte';
+  import Crews, { crewDueTotal, type Crew } from './Crews.svelte';
   import Plans, { type Plan } from './Plans.svelte';
   import { heldPeople, personCutTotals, poolCuts, type Pool } from '../pools';
   import Summary from './Summary.svelte';
@@ -74,6 +74,7 @@
   let fiscalStartMonth = $state(1); // the sheet's fiscal year start month (1 to 12), read and saved by the settings
   let pot = $state(''); // the sheet's pot ('' for none), read and saved by the settings; shared out in the pools
   let pools = $state<Pool[]>([]); // the sheet's pools, loaded by the pools list
+  let crews = $state<Crew[]>([]); // the sheet's crews, loaded by the crews list
   let graces = $state<Record<string, Dated>>({}); // each grade's dated grace days, read and saved by the settings
   const late = $derived({ pct: latePcts, today: viewToday(), policyDate: policyDate || viewToday(), grace: graces, rounding: roundings });
   let listError = $state('');
@@ -526,6 +527,13 @@
   });
   const myDue = $derived(myPerson ? showDue(dueByPerson.get(myPerson.id)) : '');
   const myOverdue = $derived(myPerson ? formatCents(overdueByPerson.get(myPerson.id)?.total ?? 0) : '');
+  // The signed-in user's crew total: the due-totals of the crews their person leads, added up; ''
+  // when they lead none.
+  const myCrewDue = $derived.by(() => {
+    if (!myPerson) return '';
+    const led = crews.filter((k) => k.leadId === myPerson.id);
+    return led.length ? formatCents(led.reduce((sum, k) => sum + crewDueTotal(k, dueByPerson), 0)) : '';
+  });
 
   // The summary's figures: each person not retired with their grade today and due-total, and the
   // sheet's claims counted by status.
@@ -1453,7 +1461,7 @@
   }
 </script>
 
-<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} />
+<Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} />
 <Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
 <TreeSearch {sheetId} {loaded} />
 
@@ -1465,7 +1473,7 @@
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Templates {sheetId} {loaded} bind:templates />
 <Pools {sheetId} {loaded} {people} {pot} bind:pools />
-<Crews {sheetId} {loaded} {people} {dueByPerson} />
+<Crews {sheetId} {loaded} {people} {dueByPerson} bind:crews />
 
 <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 

@@ -1,28 +1,40 @@
+<script lang="ts" module>
+  export type CrewMember = { personId: number; name: string };
+  export type Crew = { id: number; name: string; leadId: number; lead: string; members: CrewMember[] };
+
+  // A crew's due-total: its lead's and members' due-totals added up, n/a skipped.
+  export function crewDueTotal(crew: Crew, dueByPerson: Map<number, number | null>): number {
+    let sum = 0;
+    for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) sum += dueByPerson.get(id) ?? 0;
+    return sum;
+  }
+</script>
+
 <script lang="ts">
   import { showCents } from '../locale.svelte';
   import { getJson, postJson, HttpError } from '../api/http';
 
-  type CrewMember = { personId: number; name: string };
-  type Crew = { id: number; name: string; leadId: number; lead: string; members: CrewMember[] };
   type MemberForm = { person: string; error: string; saving: boolean };
 
   // The sheet's crews. `loaded` changes on every sheet load, so the list is re-read then. `people` is
   // every person on the sheet: the ones a lead or a member is chosen from, and whose names are shown.
   // `dueByPerson` is each person's due-total as the people list shows it (null for n/a); a crew's
-  // due-total is its lead's and members' due-totals added up, n/a skipped.
+  // due-total is its lead's and members' due-totals added up, n/a skipped. `crews` is bindable so
+  // the header can add up the crews the signed-in user leads.
   let {
     sheetId,
     loaded,
     people,
     dueByPerson,
+    crews = $bindable([]),
   }: {
     sheetId: string;
     loaded: number;
     people: { id: number; name: string }[];
     dueByPerson: Map<number, number | null>;
+    crews?: Crew[];
   } = $props();
 
-  let crews = $state<Crew[]>([]);
   let forms = $state<Record<number, MemberForm>>({});
   let nameInput = $state('');
   let leadInput = $state('');
@@ -38,9 +50,7 @@
   }
 
   function dueTotal(crew: Crew): number {
-    let sum = 0;
-    for (const id of [crew.leadId, ...crew.members.map((m) => m.personId)]) sum += dueByPerson.get(id) ?? 0;
-    return sum;
+    return crewDueTotal(crew, dueByPerson);
   }
 
   $effect(() => {
