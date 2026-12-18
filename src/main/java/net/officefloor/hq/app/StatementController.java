@@ -276,23 +276,34 @@ public final class StatementController {
         return out;
     }
 
-    /** A rate: its percent, from-date (null: the beginning of time) and to-date (null: no end), inclusive. */
-    record Rate(BigDecimal pct, LocalDate from, LocalDate to) {
+    /**
+     * A rate: its percent, from-date (null: the beginning of time) and to-date (null: no end), inclusive,
+     * and the level of the sheet it is set on (0: this sheet, 1: its parent, and so on).
+     */
+    record Rate(BigDecimal pct, LocalDate from, LocalDate to, int level) {
     }
 
-    /** Every rate on the sheet, by grade. */
+    /**
+     * Every rate on the sheet, by grade, then those of its parent sheet, its parent's parent and so on
+     * up to {@link SettingsController#PARENT_LEVELS} levels up, each carrying its level.
+     */
     static Map<String, List<Rate>> ratesByGrade(Connection c, String sheet) throws SQLException {
         Map<String, List<Rate>> out = new HashMap<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Date d = rs.getDate(3);
-                    Date t = rs.getDate(4);
-                    out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
-                            .add(new Rate(rs.getBigDecimal(2), d == null ? null : d.toLocalDate(),
-                                    t == null ? null : t.toLocalDate()));
+        List<String> chain = new ArrayList<>();
+        chain.add(sheet);
+        chain.addAll(SettingsController.ancestors(c, sheet, SettingsController.PARENT_LEVELS));
+        for (int level = 0; level < chain.size(); level++) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?")) {
+                ps.setString(1, chain.get(level));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Date d = rs.getDate(3);
+                        Date t = rs.getDate(4);
+                        out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+                                .add(new Rate(rs.getBigDecimal(2), d == null ? null : d.toLocalDate(),
+                                        t == null ? null : t.toLocalDate(), level));
+                    }
                 }
             }
         }
@@ -314,12 +325,25 @@ public final class StatementController {
 
     /**
      * The rate percent in force on a date: the latest from-date on or before it (none counts as earliest);
-     * none when that rate's to-date is before the date.
+     * none when that rate's to-date is before the date. The sheet's own rates are looked at first; when
+     * none of them is in force on the date, its parent's, then its parent's parent's, and so on.
      */
     static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
+        int deepest = rates.stream().mapToInt(Rate::level).max().orElse(0);
+        for (int level = 0; level <= deepest; level++) {
+            BigDecimal pct = rateOn(rates, date, level);
+            if (pct != null) {
+                return pct;
+            }
+        }
+        return null;
+    }
+
+    /** The rate percent in force on a date among the rates set on one level's sheet (see {@link #rateOn}). */
+    private static BigDecimal rateOn(List<Rate> rates, LocalDate date, int level) {
         Rate best = null;
         for (Rate r : rates) {
-            if (r.from() != null && r.from().isAfter(date)) {
+            if (r.level() != level || (r.from() != null && r.from().isAfter(date))) {
                 continue;
             }
             if (best == null || (best.from() != null ? r.from() != null && r.from().isAfter(best.from()) : r.from() != null)) {

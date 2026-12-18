@@ -16,6 +16,7 @@
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
   import { cap } from '../state/cap.svelte';
+  import { parentSheet } from '../state/parent.svelte';
 
   const sheet = session.sheet;
 
@@ -563,11 +564,23 @@
       late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
       cap.cents = settings.cap === null ? null : cents(settings.cap);
+      ratesParent = settings.parent;
+      parentSheet.id = settings.parent;
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';
     }
   }
+
+  // A change of the sheet's parent changes the rates a grade falls back on: re-read them.
+  let ratesParent: string | null | undefined = undefined;
+  $effect(() => {
+    const parent = parentSheet.id;
+    if (ratesParent !== undefined && parent !== ratesParent) {
+      ratesParent = parent;
+      listRates(sheet).then((r) => (rates = r)).catch(() => {});
+    }
+  });
 
   // A change of the sheet's today may close periods past their grace days: re-read them.
   let periodsToday = '';

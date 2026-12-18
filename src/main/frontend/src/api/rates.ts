@@ -11,9 +11,12 @@ export interface Rate {
   from: string | null;
   /** YYYY-MM-DD, the last date it applies on, or null for no end. */
   to: string | null;
+  /** The sheet it is set on: 0 for this sheet, 1 for its parent, 2 for the parent's parent, and so on. */
+  level: number;
 }
 
-/** Every rate on a sheet, by grade then from-date (the one with none first). */
+/** Every rate on a sheet, by grade then from-date (the one with none first), then those of its
+ *  parent sheet and up (see Rate.level), each sheet's in the same order. */
 export type Rates = Rate[];
 
 /** A YYYY-MM-DD date. */
@@ -39,11 +42,22 @@ export function setRate(sheet: string, grade: Grade, pct: string, from: string |
 
 /** The grade's rate percent in force on a date: the one with the latest from-date on or before it,
  *  a rate with no from-date applying from the beginning of time; undefined when none applies, or
- *  when that rate's to-date is before the date. */
+ *  when that rate's to-date is before the date. The sheet's own rates are looked at first; when none
+ *  of them is in force on the date, its parent's, then its parent's parent's, and so on. */
 export function rateOn(rates: Rates, grade: Grade, date: string): string | undefined {
+  const deepest = rates.reduce((max, r) => Math.max(max, r.level ?? 0), 0);
+  for (let level = 0; level <= deepest; level++) {
+    const pct = levelRateOn(rates, grade, date, level);
+    if (pct !== undefined) return pct;
+  }
+  return undefined;
+}
+
+/** The grade's rate percent in force on a date among the rates set on one level's sheet (see rateOn). */
+function levelRateOn(rates: Rates, grade: Grade, date: string, level: number): string | undefined {
   let best: Rate | undefined;
   for (const r of rates) {
-    if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+    if ((r.level ?? 0) !== level || r.grade !== grade || (r.from !== null && r.from > date)) continue;
     if (best === undefined || (best.from ?? '') < (r.from ?? '')) best = r;
   }
   if (best?.to != null && best.to < date) return undefined;
@@ -229,7 +243,7 @@ export function agedCents(claims: Claim[], rates: Rates, grades: GradeFrom[], fl
  *  keeps its figure, so it does not change; a settled claim is not counted. */
 export function ratePreviewCents(people: { grades: GradeFrom[]; claims: Claim[] }[], rates: Rates, grade: Grade,
   pct: string, floor: DatedValue[], late: Late): { count: number; diff: number } {
-  const candidate: Rates = [...rates.filter((r) => r.grade !== grade), { grade, pct, from: null, to: null }];
+  const candidate: Rates = [...rates.filter((r) => r.grade !== grade), { grade, pct, from: null, to: null, level: 0 }];
   let count = 0;
   let diff = 0;
   for (const p of people) {

@@ -3,14 +3,16 @@
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
   import { cap } from '../state/cap.svelte';
+  import { parentSheet } from '../state/parent.svelte';
   import { cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { GRADES, type Grade } from '../api/people';
   import { DAYS, LIMIT, PERM, PERM_ACTIONS, ROLES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
+  parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
@@ -53,6 +55,8 @@
   let entryDateTyped = $state(false);
   let potValue = $state('');
   let potTyped = $state(false);
+  let parentValue = $state('');
+  let parentTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -104,6 +108,9 @@
     entryDateTyped = false;
     potValue = s.pot ?? '';
     potTyped = false;
+    parentValue = s.parent ?? '';
+    parentTyped = false;
+    parentSheet.id = s.parent;
     fromValue = { ...NO_FROM };
   }
 
@@ -181,6 +188,7 @@
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
     if (potTyped) change.pot = potValue.trim();
+    if (parentTyped) change.parent = parentValue.trim();
     const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
     if (typedPerms.length > 0) {
       change.permissions = Object.fromEntries(typedPerms.map((a) => [a, permValue[a].trim()]));
@@ -268,11 +276,17 @@
       settingsError = 'Type the pot as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
       return;
     }
+    if (change.parent && change.parent === sheet) {
+      settingsError = 'A sheet cannot be its own parent.';
+      return;
+    }
     savingSettings = true;
     try {
       show(await saveSettings(sheet, change));
     } catch {
-      settingsError = 'Could not save the settings.';
+      settingsError = change.parent
+        ? `Could not save the settings: the parent must be a sheet that has been loaded and does not have this sheet as an ancestor.`
+        : 'Could not save the settings.';
     } finally {
       savingSettings = false;
     }
@@ -428,6 +442,11 @@
     <label>
       Pot: shared out among each balanced pool's members as their cuts (blank: none)
       <input data-testid="setting-pot" inputmode="decimal" bind:value={potValue} onfocus={() => (potTyped = true)} oninput={() => (potTyped = true)} />
+    </label>
+    <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{settings.parent ?? ''}</span></p>
+    <label>
+      Parent sheet: a grade with no rate in force on a date here takes the parent's, up to three levels up (blank: none)
+      <input data-testid="setting-parent" bind:value={parentValue} onfocus={() => (parentTyped = true)} oninput={() => (parentTyped = true)} />
     </label>
     <fieldset>
       <legend>Permissions: the roles that may take each action, comma separated (blank: the standing rule)</legend>

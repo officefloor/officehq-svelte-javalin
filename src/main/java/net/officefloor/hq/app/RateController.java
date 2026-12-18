@@ -23,7 +23,9 @@ import java.util.regex.Pattern;
  * which it applies: a claim dated after the to-date of the rate that would apply to it has no rate
  * (n/a); a to-date before the from-date is refused. The front end works that out from the
  * rates listed here. A claim settled while a rate applied keeps the due it had then (see
- * ClaimController).
+ * ClaimController). A sheet with a parent sheet (see SettingsController) lists its parent's rates,
+ * and theirs up to three levels up, after its own, each carrying its level (0 for its own): a grade
+ * with no rate of its own in force on a date takes the nearest level's that is.
  */
 public final class RateController {
 
@@ -33,8 +35,11 @@ public final class RateController {
     private RateController() {
     }
 
-    /** A grade's rate as the front end sees it; the percent has two decimals, from and to are YYYY-MM-DD or null. */
-    public record Rate(String grade, String pct, String from, String to) {
+    /**
+     * A grade's rate as the front end sees it; the percent has two decimals, from and to are YYYY-MM-DD or
+     * null; level is the sheet it is set on (0: this sheet, 1: its parent, and so on).
+     */
+    public record Rate(String grade, String pct, String from, String to, int level) {
     }
 
     /** The request body of a set; a blank or missing from means from the beginning of time, a blank or missing to no end. */
@@ -110,17 +115,22 @@ public final class RateController {
 
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> out = new ArrayList<>();
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? "
-                        + "ORDER BY grade, from_date IS NOT NULL, from_date")) {
-            ps.setString(1, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    java.sql.Date d = rs.getDate(3);
-                    java.sql.Date t = rs.getDate(4);
-                    out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
-                            d == null ? null : d.toLocalDate().toString(),
-                            t == null ? null : t.toLocalDate().toString()));
+        List<String> chain = new ArrayList<>();
+        chain.add(sheet);
+        chain.addAll(SettingsController.ancestors(c, sheet, SettingsController.PARENT_LEVELS));
+        for (int level = 0; level < chain.size(); level++) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT grade, pct, from_date, to_date FROM rate WHERE sheet_id = ? "
+                            + "ORDER BY grade, from_date IS NOT NULL, from_date")) {
+                ps.setString(1, chain.get(level));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        java.sql.Date d = rs.getDate(3);
+                        java.sql.Date t = rs.getDate(4);
+                        out.add(new Rate(rs.getString(1), rs.getBigDecimal(2).setScale(2).toPlainString(),
+                                d == null ? null : d.toLocalDate().toString(),
+                                t == null ? null : t.toLocalDate().toString(), level));
+                    }
                 }
             }
         }

@@ -87,7 +87,7 @@
       <li>
         Grade {g}, in force today: <span data-testid="rate-current-{g}">{rateOn(rates, g, session.today) ?? 'n/a'}</span>
         <ul>
-          {#each rates.filter((r) => r.grade === g) as r (r.from)}
+          {#each rates.filter((r) => r.grade === g && r.level === 0) as r (r.from)}
             <li data-testid="rate-row-{g}-{r.from ?? 'start'}">
               <span data-testid="rate-pct">{r.pct}</span>% from {r.from ?? 'the start'}{#if r.to}
                 through <span data-testid="rate-to">{r.to}</span>{/if}

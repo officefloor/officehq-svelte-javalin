@@ -50,6 +50,11 @@ import java.util.regex.Pattern;
  * by default) in sheet_setting, keeping the values already recorded. A claim's floor, late percent
  * and the terms that fix its due-by are those in force on its date; the clerk limit and the cap
  * those in force on the sheet's today. The policy date and the period numbering from are not dated.
+ *
+ * The parent (not dated) is the id of another sheet, one that has been loaded, whose rates a grade with
+ * no rate in force on a date here falls back on, then its parent's and so on up to
+ * {@link #PARENT_LEVELS} levels up (see RateController); blank for none. A sheet cannot be its own
+ * parent, nor name a sheet that has it as an ancestor.
  */
 public final class SettingsController {
 
@@ -72,6 +77,10 @@ public final class SettingsController {
     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+    /** How many levels up a grade's rate is looked for: the parent, its parent and its parent's parent. */
+    static final int PARENT_LEVELS = 3;
+    /** Held while a parent is saved, so two saves at once cannot together make a loop of parents. */
+    private static final Object PARENT_LOCK = new Object();
 
     private SettingsController() {
     }
@@ -88,7 +97,7 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot) {
+            Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent) {
     }
 
     /** The request body of a role set. */
@@ -108,7 +117,8 @@ public final class SettingsController {
             String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions,
             String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
-            Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot) {
+            Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
+            String parent) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -162,7 +172,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -268,14 +278,46 @@ public final class SettingsController {
         boolean setPot = body.pot() != null;
         BigDecimal pot = setPot ? amount(body.pot(), null, "pot") : null;
         LocalDate entryDate = setEntryDate ? date(body.entryDate(), "entry date") : null;
+        boolean setParent = body.parent() != null;
+        String parent = setParent ? body.parent().trim() : "";
+        if (setParent && parent.equals(sheet)) {
+            throw new BadRequestResponse("a sheet cannot be its own parent");
+        }
         for (String[] d : dated) {
             date(d[2] == null ? "" : d[2], d[0] + " from-date");
         }
         for (String[] d : datedAfter) {
             date(d[2] == null ? "" : d[2], d[0] + " from-date");
         }
+        if (setParent) {
+            synchronized (PARENT_LOCK) {
+                saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
+                        setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
+                        setPot, pot, setParent, parent);
+            }
+        } else {
+            saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
+                    setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
+                    setPot, pot, false, parent);
+        }
+    }
+
+    /** Writes the settings a save has checked, in one transaction, then answers them. */
+    private static void saveWith(Context ctx, String user, String sheet, SettingsBody body, List<String[]> dated,
+            List<String[]> datedAfter, Map<String, String> perms, boolean setPolicyDate, LocalDate policyDate,
+            boolean setNumberingFrom, LocalDate numberingFrom, boolean setGraceDays, Integer graceDays,
+            boolean setEntryDate, LocalDate entryDate, boolean setPot, BigDecimal pot, boolean setParent,
+            String parent) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            if (setParent && !parent.isEmpty()) {
+                if (!exists(c, parent)) {
+                    throw new BadRequestResponse("the parent must be a sheet that has been loaded");
+                }
+                if (parent.equals(sheet) || ancestors(c, parent, Integer.MAX_VALUE).contains(sheet)) {
+                    throw new BadRequestResponse("the parent cannot be a sheet that has this sheet as an ancestor");
+                }
+            }
             c.setAutoCommit(false);
             try {
                 for (String[] d : dated) {
@@ -362,6 +404,16 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=pot value="
                             + (pot == null ? "" : pot.toPlainString()));
+                }
+                if (setParent) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET parent_id = ? WHERE id = ?")) {
+                        ps.setString(1, parent.isEmpty() ? null : parent);
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=parent value=" + parent);
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -538,6 +590,43 @@ public final class SettingsController {
                 return d == null ? null : d.toLocalDate();
             }
         }
+    }
+
+    /** Whether a sheet of that id has been loaded. */
+    private static boolean exists(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** The sheet's parent as saved; null when it has none. */
+    static String parent(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT parent_id FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The sheet's ancestors, nearest first: its parent, its parent's parent and so on, at most
+     * {@code levels} of them; a loop of parents stops where it comes back round.
+     */
+    static List<String> ancestors(Connection c, String sheet, int levels) throws SQLException {
+        List<String> out = new ArrayList<>();
+        String at = sheet;
+        while (out.size() < levels) {
+            at = parent(c, at);
+            if (at == null || at.equals(sheet) || out.contains(at)) {
+                break;
+            }
+            out.add(at);
+        }
+        return out;
     }
 
     /** The sheet's grace days as saved; null when they are off. */
@@ -809,6 +898,6 @@ public final class SettingsController {
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet),
                 graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate == null ? null : entryDate.toString(), gradeGrace(c, sheet, today),
-                gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString());
+                gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString(), parent(c, sheet));
     }
 }

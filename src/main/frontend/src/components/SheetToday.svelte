@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { archiveSheet, setSheetToday } from '../api/sheets';
+  import { parentSheet } from '../state/parent.svelte';
 
   let date = $state('');
   let error = $state('');
@@ -52,6 +53,7 @@
   Archived: <span data-testid="sheet-archived">{session.archived ? 'yes' : 'no'}</span>
   <button type="button" data-testid="sheet-archive" disabled={archiving} onclick={archive}>Archive sheet</button>
 </p>
+<p>Parent sheet: <span data-testid="sheet-parent">{parentSheet.id ?? ''}</span></p>
 <form data-testid="sheet-today-form" onsubmit={submit}>
   <label>
     Set today
