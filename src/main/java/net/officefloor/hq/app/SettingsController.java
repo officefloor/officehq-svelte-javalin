@@ -686,18 +686,13 @@ public final class SettingsController {
 
     /** The terms for a person's claim dated {@code date}: the person's own terms, else those of the grade in force on it in force on that date, else the sheet's terms in force on that date. */
     static int termsOn(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ? AND sheet_id = ?")) {
-            ps.setLong(1, personId);
-            ps.setString(2, sheet);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next() && rs.getObject(1) != null) {
-                    return rs.getInt(1);
-                }
-            }
+        Integer own = PersonController.termsOn(c, personId, date);
+        if (own != null) {
+            return own;
         }
         String grade = PersonController.gradeOn(c, personId, date);
-        String own = grade == null ? null : dated(c, sheet, "terms-" + grade.trim()).on(date);
-        return Integer.parseInt(own != null ? own : dated(c, sheet, "terms").on(date));
+        String byGrade = grade == null ? null : dated(c, sheet, "terms-" + grade.trim()).on(date);
+        return Integer.parseInt(byGrade != null ? byGrade : dated(c, sheet, "terms").on(date));
     }
 
     /** A money setting's value as typed: null for a blank clerk limit or cap. */

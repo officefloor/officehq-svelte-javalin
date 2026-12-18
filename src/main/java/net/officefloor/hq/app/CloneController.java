@@ -160,6 +160,8 @@ public final class CloneController {
             for (String sql : List.of(
                     "INSERT INTO person_grade (person_id, from_date, grade) "
                             + "SELECT ?, from_date, grade FROM person_grade WHERE person_id = ? ORDER BY from_key",
+                    "INSERT INTO person_terms (person_id, from_date, terms) "
+                            + "SELECT ?, from_date, terms FROM person_terms WHERE person_id = ? ORDER BY from_date",
                     "INSERT INTO person_grade_history (person_id, from_date, grade, made_on) "
                             + "SELECT ?, from_date, grade, made_on FROM person_grade_history WHERE person_id = ? ORDER BY id",
                     "INSERT INTO person_hold (person_id, from_date, to_date, made_on) "

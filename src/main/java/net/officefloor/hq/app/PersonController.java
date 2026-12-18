@@ -35,8 +35,13 @@ import java.util.Set;
  * compared without regard to case; adding or editing to a name already in use, as a name or as an
  * alias ({@link AliasController}), is refused (409).
  *
- * <p>A person may have terms of their own (a whole number of days; blank for none), undated: a claim
- * of theirs is due that many business days after its date, ahead of their grade's and the sheet's terms.
+ * <p>A person may have terms of their own (a whole number of days; blank for none), dated: a save
+ * with terms and a from-date records them from that date (replacing those recorded from the same
+ * date, keeping the others); a save with no from-date records them, or clears them when blank, from
+ * the beginning of time. A claim of theirs is due that many business days after its date, with the
+ * terms in force on it (the latest from-date on or before it, else those from the beginning of
+ * time), ahead of their grade's and the sheet's terms; none in force means the grade's or the
+ * sheet's. The list shows, and PERSON_EDITED carries, the terms in force on the sheet's today.
  */
 public final class PersonController {
 
@@ -378,7 +383,67 @@ public final class PersonController {
 
     private static final String COLUMNS =
             "id, name, " + gradeOn("person.id", "(SELECT s.today FROM sheet s WHERE s.id = person.sheet_id)")
-            + ", version, statement_count, stated_total, statement_date, retired_from, terms, contact, origin_sheet, tags FROM person";
+            + ", version, statement_count, stated_total, statement_date, retired_from, "
+            + termsOnSql("person", "(SELECT s.today FROM sheet s WHERE s.id = person.sheet_id)")
+            + ", contact, origin_sheet, tags FROM person";
+
+    /**
+     * SQL for the person's own terms in force on {@code date} (an SQL expression): those of the
+     * latest from-date on or before it, else those from the beginning of time; null for none.
+     */
+    static String termsOnSql(String person, String date) {
+        return "CASE WHEN EXISTS (SELECT 1 FROM person_terms t WHERE t.person_id = " + person + ".id AND t.from_date <= "
+                + date + ") THEN (SELECT t.terms FROM person_terms t WHERE t.person_id = " + person
+                + ".id AND t.from_date <= " + date + " ORDER BY t.from_date DESC LIMIT 1) ELSE " + person + ".terms END";
+    }
+
+    /** The person's own terms in force on a date; null for none. */
+    static Integer termsOn(Connection c, long personId, LocalDate date) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + termsOnSql("person", "?") + " FROM person WHERE person.id = ?")) {
+            ps.setDate(1, java.sql.Date.valueOf(date));
+            ps.setDate(2, java.sql.Date.valueOf(date));
+            ps.setLong(3, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? (Integer) rs.getObject(1) : null;
+            }
+        }
+    }
+
+    /** The terms recorded for the person from the beginning of time (null for none). */
+    private static Integer baseTerms(Connection c, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT terms FROM person WHERE id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? (Integer) rs.getObject(1) : null;
+            }
+        }
+    }
+
+    /** The terms recorded for the person from a date: empty when none is recorded from it (the value may be null). */
+    private static java.util.Optional<java.util.Optional<Integer>> datedTerms(Connection c, long personId, LocalDate from)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT terms FROM person_terms WHERE person_id = ? AND from_date = ?")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, java.sql.Date.valueOf(from));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.of(java.util.Optional.ofNullable((Integer) rs.getObject(1)))
+                        : java.util.Optional.empty();
+            }
+        }
+    }
+
+    /** Record the person's terms (null: none) from a date, replacing those recorded from it. */
+    private static void recordTerms(Connection c, long personId, LocalDate from, Integer terms) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO person_terms (person_id, from_date, terms) KEY (person_id, from_date) VALUES (?, ?, ?)")) {
+            ps.setLong(1, personId);
+            ps.setDate(2, java.sql.Date.valueOf(from));
+            ps.setObject(3, terms, java.sql.Types.INTEGER);
+            ps.executeUpdate();
+        }
+    }
 
     private static Person person(ResultSet rs) throws SQLException {
         java.sql.Date date = rs.getDate(7);
@@ -443,7 +508,12 @@ public final class PersonController {
         Fields f = fields(ctx);
         Person person = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
-            Person added = insert(c, sheet, f.name(), f.grade(), f.terms(), f.contact(), f.tags());
+            Person added = insert(c, sheet, f.name(), f.grade(), f.termsFrom() == null ? f.terms() : null,
+                    f.contact(), f.tags());
+            if (f.termsFrom() != null) {
+                recordTerms(c, added.id(), f.termsFrom(), f.terms());
+                added = find(c, sheet, added.id());
+            }
             Audit.recordAndCommit(c, Rollup.withLines(addedLine(sheet, user, added), c, sheet, user, before));
             return added;
         });
@@ -608,7 +678,7 @@ public final class PersonController {
      */
     private static Person importUpdate(Connection c, String sheet, String user, Person stored, Fields f)
             throws SQLException {
-        Integer terms = f.terms() != null ? f.terms() : stored.terms();
+        Integer terms = f.terms() != null ? f.terms() : baseTerms(c, stored.id());
         String contact = f.contact() != null ? f.contact() : stored.contact();
         requireContactFree(c, sheet, contact, stored.id());
         try (PreparedStatement ps = c.prepareStatement(
@@ -673,13 +743,16 @@ public final class PersonController {
             requireAliasesFree(c, sheet, personId);
             requireContactFree(c, sheet, f.contact(), personId);
             Person stored = find(c, sheet, personId);
-            Integer termsBefore = stored.terms();
+            Integer baseBefore = baseTerms(c, personId);
+            boolean termsChanged = f.termsFrom() == null
+                    ? !java.util.Objects.equals(baseBefore, f.terms())
+                    : !datedTerms(c, personId, f.termsFrom()).equals(java.util.Optional.of(java.util.Optional.ofNullable(f.terms())));
             String contactBefore = stored.contact();
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE person SET name = ?, terms = ?, contact = ?, tags = ?, version = version + 1"
                             + " WHERE id = ? AND sheet_id = ? AND version = ?")) {
                 ps.setString(1, f.name());
-                ps.setObject(2, f.terms(), java.sql.Types.INTEGER);
+                ps.setObject(2, f.termsFrom() == null ? f.terms() : baseBefore, java.sql.Types.INTEGER);
                 ps.setString(3, f.contact());
                 ps.setString(4, f.tagsGiven() ? f.tags() : stored.tags());
                 ps.setLong(5, personId);
@@ -694,13 +767,16 @@ public final class PersonController {
             if (f.gradeFrom() != null || !f.grade().equals(shown)) {
                 recordGrade(c, personId, f.gradeFrom() != null ? f.gradeFrom() : today, f.grade());
             }
+            if (f.termsFrom() != null) {
+                recordTerms(c, personId, f.termsFrom(), f.terms());
+            }
             if (f.tagsGiven()) {
                 ClaimController.remember(c, sheet, f.tags());
             }
             Person after = find(c, sheet, personId);
             List<String> fields = new ArrayList<>(List.of("name=" + f.name(), "grade=" + after.grade()));
-            if (!java.util.Objects.equals(termsBefore, f.terms())) {
-                fields.add("terms=" + (f.terms() == null ? "" : f.terms()));
+            if (termsChanged) {
+                fields.add("terms=" + (after.terms() == null ? "" : after.terms()));
             }
             if (!java.util.Objects.equals(contactBefore, f.contact())) {
                 fields.add("contact=" + (f.contact() == null ? "" : f.contact()));
@@ -1300,6 +1376,7 @@ public final class PersonController {
 
     private record Fields(String name, String grade, LocalDate gradeFrom, // gradeFrom: null when blank
             Integer terms, // terms: null when blank
+            LocalDate termsFrom, // the date the terms apply from: null when blank (from the beginning of time)
             String contact, // contact: trimmed and lower-cased; null when blank
             String tags, // tags: normalised ({@link ClaimController#tags}); null when none
             boolean tagsGiven) { // whether the body gave tags at all (an import line does not)
@@ -1338,13 +1415,23 @@ public final class PersonController {
             }
             terms = Integer.parseInt(termsText);
         }
+        Object rawTermsFrom = body.get("termsFrom");
+        String termsFromText = rawTermsFrom == null ? "" : rawTermsFrom.toString().trim();
+        LocalDate termsFrom = null;
+        if (!termsFromText.isEmpty()) {
+            try {
+                termsFrom = LocalDate.parse(termsFromText);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("termsFrom must be a date (yyyy-mm-dd)");
+            }
+        }
         Object rawContact = body.get("contact");
         String contact = rawContact == null ? "" : rawContact.toString().strip().toLowerCase(java.util.Locale.ROOT);
         if (contact.length() > 200) {
             throw new BadRequestResponse("the contact is too long");
         }
         boolean tagsGiven = body.containsKey("tags");
-        return new Fields(name, grade, gradeFrom, terms, contact.isEmpty() ? null : contact,
+        return new Fields(name, grade, gradeFrom, terms, termsFrom, contact.isEmpty() ? null : contact,
                 tagsGiven ? ClaimController.tags(body.get("tags")) : null, tagsGiven);
     }
 

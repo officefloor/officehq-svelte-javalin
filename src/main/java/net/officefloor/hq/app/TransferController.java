@@ -121,6 +121,13 @@ public final class TransferController {
 
             long arrived = copyPerson(c, sheet, to, personId);
             copyGrades(c, to, personId, arrived);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO person_terms (person_id, from_date, terms) "
+                            + "SELECT ?, from_date, terms FROM person_terms WHERE person_id = ? ORDER BY from_date")) {
+                ps.setLong(1, arrived);
+                ps.setLong(2, personId);
+                ps.executeUpdate();
+            }
             for (String alias : aliases) {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO person_alias (sheet_id, person_id, alias) VALUES (?, ?, ?)")) {
@@ -412,6 +419,7 @@ public final class TransferController {
                 "DELETE FROM person_snapshot WHERE person_id = ?",
                 "DELETE FROM person_watch WHERE person_id = ?",
                 "DELETE FROM person_grade WHERE person_id = ?",
+                "DELETE FROM person_terms WHERE person_id = ?",
                 "DELETE FROM person_grade_history WHERE person_id = ?",
                 "DELETE FROM person_retire_history WHERE person_id = ?",
                 "DELETE FROM person_retirement WHERE person_id = ?",

@@ -34,7 +34,7 @@
     statedTotal: string | null; // the last statement's due-total; null before the first
     statementDate: string | null; // the sheet's today when the last statement was taken
     retiredFrom: string | null; // set, the person counts as retired at once, whatever the date
-    terms: number | null; // their own terms in days; null for none
+    terms: number | null; // their own terms in force on the sheet's today; null for none
     contact: string | null; // their contact, trimmed and lower-cased; null for none
     tags: string | null; // their tags, lower-cased, sorted and comma separated ("a,b"); null when none
     clashing: boolean; // their name or an alias is in use on another sheet of the sheet's tree
@@ -84,6 +84,7 @@
   let formGrade = $state<Grade>('A');
   let formGradeFrom = $state(''); // the date the grade applies from (blank: the sheet's today)
   let formTerms = $state(''); // the person's own terms in days (blank: none)
+  let formTermsFrom = $state(''); // the date the terms apply from (blank: the beginning of time)
   let formContact = $state(''); // the person's contact (blank: none)
   let formTags = $state(''); // the person's tags, comma separated (blank: none)
   let formError = $state('');
@@ -1359,6 +1360,7 @@
     formGrade = 'A';
     formGradeFrom = '';
     formTerms = '';
+    formTermsFrom = '';
     formContact = '';
     formTags = '';
     formError = '';
@@ -1370,6 +1372,7 @@
     formGrade = gradeNow(person) ?? 'A';
     formGradeFrom = '';
     formTerms = person.terms === null ? '' : String(person.terms);
+    formTermsFrom = '';
     formContact = person.contact ?? '';
     formTags = personTags(person).join(', ');
     editingVersion = person.version;
@@ -1415,6 +1418,11 @@
       formError = 'Type the grade from-date as yyyy-mm-dd.';
       return;
     }
+    const termsFrom = formTermsFrom.trim();
+    if (termsFrom && !/^\d{4}-\d{2}-\d{2}$/.test(termsFrom)) {
+      formError = 'Type the terms from-date as yyyy-mm-dd.';
+      return;
+    }
     const terms = formTerms.trim();
     if (terms && !/^\d{1,5}$/.test(terms)) {
       // refused: nothing is saved, and an open editor closes so the form is ready for the next person
@@ -1426,8 +1434,8 @@
     const contact = formContact.trim().toLowerCase();
     const id = editingId;
     const body = id === null
-      ? { name, grade: formGrade, gradeFrom, terms, contact, tags: formTags }
-      : { name, grade: formGrade, gradeFrom, terms, contact, tags: formTags, version: editingVersion };
+      ? { name, grade: formGrade, gradeFrom, terms, termsFrom, contact, tags: formTags }
+      : { name, grade: formGrade, gradeFrom, terms, termsFrom, contact, tags: formTags, version: editingVersion };
     const path = base;
     saving = true;
     try {
@@ -1495,6 +1503,10 @@
     <label>
       Terms (days)
       <input data-testid="person-form-terms" inputmode="numeric" bind:value={formTerms} oninput={() => (formError = '')} />
+    </label>
+    <label>
+      Terms from
+      <input data-testid="person-form-terms-from" placeholder="yyyy-mm-dd (empty: always)" bind:value={formTermsFrom} oninput={() => (formError = '')} />
     </label>
     <label>
       Contact

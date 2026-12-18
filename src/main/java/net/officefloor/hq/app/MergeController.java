@@ -240,6 +240,7 @@ public final class MergeController {
                 "DELETE FROM person_snapshot WHERE person_id = ?",
                 "DELETE FROM person_watch WHERE person_id = ?",
                 "DELETE FROM person_grade WHERE person_id = ?",
+                "DELETE FROM person_terms WHERE person_id = ?",
                 "DELETE FROM person_grade_history WHERE person_id = ?",
                 "DELETE FROM person_retire_history WHERE person_id = ?",
                 "DELETE FROM person_retirement WHERE person_id = ?",
