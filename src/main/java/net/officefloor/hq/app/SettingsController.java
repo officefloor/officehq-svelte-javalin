@@ -82,7 +82,7 @@ public final class SettingsController {
     public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
-            Map<String, String> permissions, Integer graceDays, String noteThreshold) {
+            Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate) {
     }
 
     /** The request body of a role set. */
@@ -100,7 +100,7 @@ public final class SettingsController {
             String periodNumberingFrom, Map<String, String> gradeTerms, String cap, String clerkLimitFrom,
             String floorFrom, String termsFrom, String latePctFrom, Map<String, String> gradeTermsFrom,
             String capFrom, String proofThreshold, String proofThresholdFrom, Map<String, String> permissions,
-            String graceDays, String noteThreshold, String noteThresholdFrom) {
+            String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -154,7 +154,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -225,6 +225,8 @@ public final class SettingsController {
             }
             graceDays = Integer.parseInt(body.graceDays().trim());
         }
+        boolean setEntryDate = body.entryDate() != null;
+        LocalDate entryDate = setEntryDate ? date(body.entryDate(), "entry date") : null;
         for (String[] d : dated) {
             date(d[2] == null ? "" : d[2], d[0] + " from-date");
         }
@@ -297,6 +299,17 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=grace-days value="
                             + (graceDays == null ? "" : graceDays));
+                }
+                if (setEntryDate) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET entry_date = ? WHERE id = ?")) {
+                        ps.setDate(1, entryDate == null ? null : java.sql.Date.valueOf(entryDate));
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=entry-date value="
+                            + (entryDate == null ? "" : entryDate));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -441,6 +454,27 @@ public final class SettingsController {
                 return d == null ? null : d.toLocalDate();
             }
         }
+    }
+
+    /** The sheet's entry date as saved; null when it is off (a new claim is then dated the sheet's today). */
+    static LocalDate entryDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT entry_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
+            }
+        }
+    }
+
+    /**
+     * The default date of a new claim: the sheet's entry date while it is set, else the sheet's
+     * today (refusing a sheet that was never loaded).
+     */
+    static LocalDate entryDay(Connection c, String sheet) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        LocalDate entry = entryDate(c, sheet);
+        return entry == null ? today : entry;
     }
 
     /** The sheet's period numbering from as saved; null when it is off. */
@@ -634,6 +668,7 @@ public final class SettingsController {
         BigDecimal noteThreshold = noteThreshold(c, sheet, today);
         LocalDate policyDate = policyDate(c, sheet);
         LocalDate numberingFrom = periodNumberingFrom(c, sheet);
+        LocalDate entryDate = entryDate(c, sheet);
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -651,6 +686,7 @@ public final class SettingsController {
                 numberingFrom == null ? null : numberingFrom.toString(), gradeTerms(c, sheet, today),
                 cap == null ? null : cap.toPlainString(), floor.list(), latePct.list(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet),
-                graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString());
+                graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString(),
+                entryDate == null ? null : entryDate.toString());
     }
 }

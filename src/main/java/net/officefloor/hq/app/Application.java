@@ -48,7 +48,8 @@ public class Application {
             config.routes.before("/api/sheets/{id}/*", Application::refuseAsOf);
             // A viewer may change nothing: every change on a sheet is refused (403) before it runs,
             // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
-            // each selected claim by its own rules (a viewer's role is allowed no action).
+            // each selected claim by its own rules (a viewer's role is allowed no action); a viewer's
+            // bulk grade goes through and grades nobody.
             config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
             // An archived sheet stays visible and refuses every change (409) before it runs, writing
             // nothing. A bulk action goes through, refusing each selected claim.
@@ -126,7 +127,8 @@ public class Application {
             return;
         }
         String path = ctx.path();
-        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")) {
+        if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")
+                || path.endsWith("/bulk-grade")) {
             return;
         }
         String user = ctx.header(SheetController.USER_HEADER);

@@ -204,7 +204,9 @@ public final class PersonController {
      * POST /api/sheets/{id}/bulk-grade — gives each selected person, in list order, the grade from the
      * from-date (the sheet's today when blank), exactly as an edit of the person would: their version
      * moves on and each is its own change, with its PERSON_EDITED line followed by its rollup lines.
-     * Holds the sheet's rollup lock itself (registered untracked). Ids not on the sheet are skipped.
+     * As an edit, the grade is not recorded for a person who has it in force when no from-date was typed.
+     * Holds the sheet's rollup lock itself (registered untracked). Ids not on the sheet are skipped;
+     * a viewer's bulk grade changes nobody.
      */
     public static void bulkGrade(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -232,13 +234,15 @@ public final class PersonController {
             try (Connection c = Database.dataSource().getConnection()) {
                 LocalDate today = SheetController.today(c, sheet);
                 LocalDate gradeFrom = from != null ? from : today;
+                // A viewer may change nothing: the bulk grade goes through, refusing every person.
+                boolean viewer = SettingsController.isViewer(c, sheet, user);
                 List<Long> ordered = new ArrayList<>();
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT id FROM person WHERE sheet_id = ? ORDER BY id")) {
                     ps.setString(1, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
-                            if (selected.contains(rs.getLong(1))) {
+                            if (!viewer && selected.contains(rs.getLong(1))) {
                                 ordered.add(rs.getLong(1));
                             }
                         }
@@ -254,7 +258,10 @@ public final class PersonController {
                             ps.setString(2, sheet);
                             ps.executeUpdate();
                         }
-                        recordGrade(c, sheet, personId, grade, gradeFrom);
+                        // As an edit: the grade is recorded unless it is the one in force and no from-date was typed.
+                        if (from != null || !grade.equals(person(c, sheet, personId).grade())) {
+                            recordGrade(c, sheet, personId, grade, gradeFrom);
+                        }
                         Person saved = person(c, sheet, personId);
                         List<String> lines = new ArrayList<>();
                         lines.add(auditLine("PERSON_EDITED", sheet, user,

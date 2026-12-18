@@ -10,7 +10,7 @@
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'note-threshold';
@@ -45,6 +45,8 @@
   let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
   let graceDaysValue = $state('');
   let graceDaysTyped = $state(false);
+  let entryDateValue = $state('');
+  let entryDateTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -88,6 +90,8 @@
     }
     graceDaysValue = s.graceDays === null ? '' : String(s.graceDays);
     graceDaysTyped = false;
+    entryDateValue = s.entryDate ?? '';
+    entryDateTyped = false;
     fromValue = { ...NO_FROM };
   }
 
@@ -147,6 +151,7 @@
       change.noteThresholdFrom = fromOf('note-threshold');
     }
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
+    if (entryDateTyped) change.entryDate = entryDateValue.trim();
     const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
     if (typedPerms.length > 0) {
       change.permissions = Object.fromEntries(typedPerms.map((a) => [a, permValue[a].trim()]));
@@ -209,6 +214,10 @@
     }
     if (change.graceDays && !DAYS.test(change.graceDays)) {
       settingsError = 'Type the grace days as a whole number of days, 0 or more, or leave them blank for off.';
+      return;
+    }
+    if (change.entryDate && !(DATE.test(change.entryDate) && !Number.isNaN(Date.parse(change.entryDate)))) {
+      settingsError = 'Type the entry date as a date (YYYY-MM-DD), or leave it blank for off.';
       return;
     }
     savingSettings = true;
@@ -339,6 +348,11 @@
     <label>
       Grace days: when the sheet's today is changed, every open period whose to-date plus them is before it is closed (blank: off)
       <input data-testid="setting-grace-days" inputmode="numeric" bind:value={graceDaysValue} onfocus={() => (graceDaysTyped = true)} oninput={() => (graceDaysTyped = true)} />
+    </label>
+    <p>Entry date in force (blank: off): <span data-testid="setting-entry-date-current">{settings.entryDate ?? ''}</span></p>
+    <label>
+      Entry date: while set, a new claim with no date typed is dated it instead of the sheet's today (blank: off)
+      <input data-testid="setting-entry-date" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={entryDateValue} onfocus={() => (entryDateTyped = true)} oninput={() => (entryDateTyped = true)} />
     </label>
     <fieldset>
       <legend>Permissions: the roles that may take each action, comma separated (blank: the standing rule)</legend>

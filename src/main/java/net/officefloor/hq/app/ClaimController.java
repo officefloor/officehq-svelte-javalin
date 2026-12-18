@@ -75,7 +75,7 @@ public final class ClaimController {
         BigDecimal amount = amount(body);
         String note = note(body);
         try (Connection c = Database.dataSource().getConnection()) {
-            LocalDate date = date(body, SheetController.today(c, sheet));
+            LocalDate date = date(body, SettingsController.entryDay(c, sheet));
             String personName = requirePerson(c, sheet, personId);
             PersonController.requireNotRetiredOn(c, sheet, personId, date);
             PeriodController.requireOpenOn(c, sheet, date);
@@ -137,7 +137,7 @@ public final class ClaimController {
             try (Connection c = Database.dataSource().getConnection()) {
                 c.setAutoCommit(false);
                 try {
-                    LocalDate date = SheetController.today(c, sheet); // refuses a sheet never loaded
+                    LocalDate date = SettingsController.entryDay(c, sheet); // refuses a sheet never loaded
                     PeriodController.requireOpenOn(c, sheet, date);
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     Long personId = personNamed(c, sheet, personBody.name());
@@ -238,7 +238,7 @@ public final class ClaimController {
         }
         List<String> lines = new ArrayList<>();
         try (Connection c = Database.dataSource().getConnection()) {
-            LocalDate today = SheetController.today(c, sheet);
+            LocalDate today = SettingsController.entryDay(c, sheet);
             List<PasteLine> checked = new ArrayList<>();
             for (String[] fields : rows) {
                 String name = fields[0].trim();
