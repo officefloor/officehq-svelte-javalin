@@ -39,7 +39,7 @@ public final class ClaimController {
 
     /** POST /api/sheets/{id}/people/{personId}/claims — add a claim to a person. */
     public static void add(Context ctx) throws SQLException {
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         ClaimBody body = ctx.bodyAsClass(ClaimBody.class);
@@ -47,7 +47,7 @@ public final class ClaimController {
         String note = note(body);
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate date = date(body, SheetController.today(c, sheet));
-            requirePerson(c, sheet, personId);
+            String personName = requirePerson(c, sheet, personId);
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS)) {
@@ -59,6 +59,7 @@ public final class ClaimController {
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
+                    audit("CLAIM_ADDED", sheet, user, personName, amount, date);
                     ctx.status(201).json(new Claim(keys.getLong(1), personId, amount.toPlainString(),
                             date.toString(), note));
                 }
@@ -68,7 +69,7 @@ public final class ClaimController {
 
     /** POST /api/sheets/{id}/claims/{claimId} — edit a claim's amount, date and note. */
     public static void update(Context ctx) throws SQLException {
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
         ClaimBody body = ctx.bodyAsClass(ClaimBody.class);
@@ -77,8 +78,10 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate date = date(body, SheetController.today(c, sheet));
             long personId;
+            String personName;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?")) {
+                    "SELECT c.person_id, p.name FROM claim c JOIN person p ON p.id = c.person_id "
+                            + "WHERE c.id = ? AND c.sheet_id = ?")) {
                 ps.setLong(1, claimId);
                 ps.setString(2, sheet);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -86,6 +89,7 @@ public final class ClaimController {
                         throw new NotFoundResponse("no such claim");
                     }
                     personId = rs.getLong(1);
+                    personName = rs.getString(2);
                 }
             }
             try (PreparedStatement ps = c.prepareStatement(
@@ -95,8 +99,11 @@ public final class ClaimController {
                 ps.setString(3, note);
                 ps.setLong(4, claimId);
                 ps.setString(5, sheet);
-                ps.executeUpdate();
+                if (ps.executeUpdate() == 0) {
+                    throw new NotFoundResponse("no such claim");
+                }
             }
+            audit("CLAIM_EDITED", sheet, user, personName, amount, date);
             ctx.json(new Claim(claimId, personId, amount.toPlainString(), date.toString(), note));
         }
     }
@@ -143,14 +150,23 @@ public final class ClaimController {
         return body == null || body.note() == null ? "" : body.note().trim();
     }
 
-    private static void requirePerson(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM person WHERE id = ? AND sheet_id = ?")) {
+    /** Records a claim change, once it is written: the event, sheet, user, then person, amount, date. */
+    private static void audit(String event, String sheet, String user, String person, BigDecimal amount,
+            LocalDate date) {
+        Audit.record(event + " sheet=" + sheet + " by=" + user + " person=" + person
+                + " amount=" + amount.setScale(2).toPlainString() + " date=" + date);
+    }
+
+    /** The person's name; refuses a person not on the sheet. */
+    private static String requirePerson(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new NotFoundResponse("no such person");
                 }
+                return rs.getString(1);
             }
         }
     }

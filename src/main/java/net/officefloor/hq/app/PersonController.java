@@ -44,7 +44,7 @@ public final class PersonController {
 
     /** POST /api/sheets/{id}/people — add a person. */
     public static void add(Context ctx) throws SQLException {
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
         try (Connection c = Database.dataSource().getConnection()) {
@@ -59,6 +59,7 @@ public final class PersonController {
                 executeUnique(ps);
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
+                    audit("PERSON_ADDED", sheet, user, body);
                     ctx.status(201).json(new Person(keys.getLong(1), body.name(), body.grade(), List.of()));
                 }
             }
@@ -67,7 +68,7 @@ public final class PersonController {
 
     /** POST /api/sheets/{id}/people/{personId} — edit a person. */
     public static void update(Context ctx) throws SQLException {
-        SheetController.user(ctx);
+        String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
@@ -82,9 +83,15 @@ public final class PersonController {
             if (executeUnique(ps) == 0) {
                 throw new NotFoundResponse("no such person");
             }
+            audit("PERSON_EDITED", sheet, user, body);
             ctx.json(new Person(personId, body.name(), body.grade(),
                     ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of())));
         }
+    }
+
+    /** Records a person change, once it is written: the event, sheet, user, then name, grade. */
+    private static void audit(String event, String sheet, String user, PersonBody body) {
+        Audit.record(event + " sheet=" + sheet + " by=" + user + " name=" + body.name() + " grade=" + body.grade());
     }
 
     private static PersonBody valid(PersonBody body) {
