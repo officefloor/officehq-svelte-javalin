@@ -161,7 +161,8 @@ public final class Rollup {
 
     /**
      * The rate in force on the date: the sheet's own, else (when it has none in force) its parent's,
-     * then the parent's parent, up to {@link Rates#LEVELS} levels up; null when none is. This is the
+     * then the parent's parent, up to {@link Rates#LEVELS} levels up, then the sheets it was cloned from
+     * ({@link Rates#chain}); null when none is. This is the
      * rate as the rates panel shows it, without regard to forward-only rates.
      */
     static BigDecimal rateOn(List<Rate> rates, LocalDate date) {
@@ -173,7 +174,11 @@ public final class Rollup {
      * versions saved after it was added (null: none left out).
      */
     static BigDecimal rateFor(List<Rate> rates, LocalDate date, Long added) {
-        for (int level = 0; level <= Rates.LEVELS; level++) {
+        int top = 0;
+        for (Rate r : rates) {
+            top = Math.max(top, r.level());
+        }
+        for (int level = 0; level <= top; level++) {
             BigDecimal pct = rateOn(rates, date, level, added);
             if (pct != null) {
                 return pct;

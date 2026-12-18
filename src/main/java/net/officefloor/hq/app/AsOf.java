@@ -86,7 +86,7 @@ final class AsOf {
         Map<String, List<Rollup.Rate>> rates = new HashMap<>();
         rates(c, sheet, date, 0, rates);
         int level = 1;
-        for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
+        for (String ancestor : Rates.chain(c, sheet)) {
             rates(c, ancestor, date, level++, rates);
         }
         return rates;

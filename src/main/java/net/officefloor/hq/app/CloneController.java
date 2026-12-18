@@ -33,6 +33,9 @@ import java.util.Map;
  * (no claim is bound, every statement count starts at 0), nor are references, settle batches,
  * watches, delegations and closed-period totals.
  *
+ * <p>The clone records this sheet as its source: a grade with no rate in force on the clone nor on
+ * its parents goes by this sheet's (see {@link Rates#chain}).
+ *
  * <p>This sheet writes SHEET_CLONE_MADE {@code to=<id>}; the clone SHEET_CLONED
  * {@code from=<id>}, followed by a ROLLUP line for every person and its TOTALS line.
  */
@@ -63,6 +66,11 @@ public final class CloneController {
             }
             copySheet(c, sheet, to, user);
             copySheetTables(c, sheet, to);
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO sheet_source (sheet_id, source_id) VALUES (?, ?)")) {
+                ps.setString(1, to);
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
             Map<Long, Long> people = copyPeople(c, sheet, to);
             Map<Long, Long> periods = copyPeriods(c, sheet, to);
             copyPools(c, sheet, to, people);

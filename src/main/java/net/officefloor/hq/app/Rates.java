@@ -15,6 +15,8 @@ import java.util.Map;
  * The rates a sheet goes by. A sheet may name a parent sheet ({@code parent}, see
  * {@link SettingsController}): when a grade has no rate in force on a date on the sheet, the parent's
  * rate for that grade and date is used, then the parent's parent, up to {@link #LEVELS} levels up.
+ * When none of those has one in force, a sheet that was cloned goes by the sheet it was cloned from
+ * (its {@code source}): that sheet's own, then its parents', then its own source's, and so on.
  */
 public final class Rates {
 
@@ -34,6 +36,41 @@ public final class Rates {
         }
     }
 
+    /** The sheet the sheet was cloned from; null when it was not cloned. */
+    static String source(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT source_id FROM sheet_source WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The sheets whose rates the sheet falls back on, in the order they are looked at (the sheet itself
+     * left out): its ancestors (up to {@link #LEVELS}), then the sheet it was cloned from and that
+     * sheet's ancestors, then that sheet's source, and so on. Each sheet appears once.
+     */
+    static List<String> chain(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheet);
+        String at = sheet;
+        while (true) {
+            for (String a : ancestors(c, at, LEVELS)) {
+                if (seen.add(a)) {
+                    out.add(a);
+                }
+            }
+            String src = source(c, at);
+            if (src == null || !seen.add(src)) {
+                return out;
+            }
+            out.add(src);
+            at = src;
+        }
+    }
+
     /** The sheet's ancestors, nearest first, up to {@code max} of them. */
     static List<String> ancestors(Connection c, String sheet, int max) throws SQLException {
         List<String> chain = new ArrayList<>();
@@ -49,13 +86,13 @@ public final class Rates {
         return chain;
     }
 
-    /** Every grade's rates: the sheet's own (level 0) and those of its ancestors (level 1 to {@link #LEVELS}). */
+    /** Every grade's rates: the sheet's own (level 0) and those of the sheets of its {@link #chain} (level 1 on). */
     static Map<String, List<Rollup.Rate>> layered(Connection c, String sheet) throws SQLException {
         Map<String, List<Rollup.Rate>> rates = new HashMap<>();
         own(c, sheet, 0, rates);
         int level = 1;
-        for (String ancestor : ancestors(c, sheet, LEVELS)) {
-            own(c, ancestor, level++, rates);
+        for (String other : chain(c, sheet)) {
+            own(c, other, level++, rates);
         }
         return rates;
     }

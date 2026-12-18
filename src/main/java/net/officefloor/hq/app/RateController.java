@@ -106,7 +106,7 @@ public final class RateController {
         List<Inherited> rates = new ArrayList<>();
         try (Connection c = Database.read(ctx, sheet)) {
             int level = 1;
-            for (String ancestor : Rates.ancestors(c, sheet, Rates.LEVELS)) {
+            for (String ancestor : Rates.chain(c, sheet)) {
                 for (Rate r : stored(c, ancestor)) {
                     rates.add(new Inherited(r.grade(), r.from(), r.pct(), r.to(), level, r.after(), r.older()));
                 }
