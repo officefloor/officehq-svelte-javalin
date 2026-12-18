@@ -1,0 +1,255 @@
+diff --git a/src/main/frontend/src/components/Consolidated.svelte b/src/main/frontend/src/components/Consolidated.svelte
+index b718291b..1ec38462 100644
+--- a/src/main/frontend/src/components/Consolidated.svelte
++++ b/src/main/frontend/src/components/Consolidated.svelte
+@@ -8,7 +8,8 @@
+ 
+   // Consolidated figures over the sheet and all its descendants (the sheets naming it as their
+   // parent, and theirs in turn). The people count, due- and overdue-totals are the whole tree's, read
+-  // from the server (each person once across the tree; the trim applied once over the tree). Per
++  // from the server (each person once across the tree; the trim applied once over the tree), and so
++  // are the settled-, open- and cut totals (trimmed once over every person row's figure of the tree). Per
+   // grade and per status: the sheet's own figures as this screen shows them, plus each descendant's. While the screen shows an as-of date, both are as of that
+   // date: every sheet of the tree as it stood at the end of that day.
+   let {
+@@ -17,6 +18,9 @@
+     peopleCount,
+     dueTotal,
+     overdueTotal,
++    settledTotal,
++    openTotal,
++    cutTotal,
+     gradeRows,
+     statusCounts,
+   }: {
+@@ -25,6 +29,9 @@
+     peopleCount: number; // the sheet's own people, retired included
+     dueTotal: number; // the sheet's own due-total, in cents
+     overdueTotal: number; // the sheet's own overdue-total, in cents
++    settledTotal: number; // the sheet's own settled-total, in cents
++    openTotal: number; // the sheet's own open-total, in cents
++    cutTotal: number; // the sheet's own cut total, in cents
+     gradeRows: { grade: Grade | undefined; due: number | null }[]; // the sheet's own people not retired: grade today and due-total
+     statusCounts: Map<string, number>; // the sheet's own claims by status
+   } = $props();
+@@ -38,6 +45,9 @@
+     treePeopleCount: number; // the whole tree, the sheet included: each person once
+     treeDueTotal: string; // the whole tree, trimmed once over every person's figure
+     treeOverdueTotal: string;
++    treeSettledTotal: string; // the whole tree, trimmed once over every person's figure
++    treeOpenTotal: string;
++    treeCutTotal: string;
+   };
+   let below = $state<{
+     sheetId: string;
+@@ -50,6 +60,9 @@
+     treePeople: number;
+     treeDue: number;
+     treeOverdue: number;
++    treeSettled: number;
++    treeOpen: number;
++    treeCut: number;
+   } | null>(null);
+   let error = $state('');
+ 
+@@ -60,6 +73,9 @@
+     void peopleCount;
+     void dueTotal;
+     void overdueTotal;
++    void settledTotal;
++    void openTotal;
++    void cutTotal;
+     const id = sheetId;
+     const asof = session.asof;
+     below = null;
+@@ -78,6 +94,9 @@
+             treePeople: f.treePeopleCount,
+             treeDue: cents(f.treeDueTotal),
+             treeOverdue: cents(f.treeOverdueTotal),
++            treeSettled: cents(f.treeSettledTotal),
++            treeOpen: cents(f.treeOpenTotal),
++            treeCut: cents(f.treeCutTotal),
+           };
+       })
+       .catch(() => {
+@@ -101,6 +120,9 @@
+     <span>People: <strong data-testid="consolidated-people-count">{current.treePeople}</strong></span>
+     <span>Due: <strong data-testid="consolidated-due-total">{showCents(current.treeDue)}</strong></span>
+     <span>Overdue: <strong data-testid="consolidated-overdue-total">{showCents(current.treeOverdue)}</strong></span>
++    <span>Settled: <strong data-testid="consolidated-settled-total">{showCents(current.treeSettled)}</strong></span>
++    <span>Open: <strong data-testid="consolidated-open-total">{showCents(current.treeOpen)}</strong></span>
++    <span>Cuts: <strong data-testid="consolidated-cut-total">{showCents(current.treeCut)}</strong></span>
+     {#each grades as g (g)}
+       <span>Due {g}: <strong data-testid="consolidated-grade-{g}-due-total">{showCents((ownGradeDues.get(g) ?? 0) + (current.gradeDues.get(g) ?? 0))}</strong></span>
+     {/each}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 728f1df5..f6db4cc8 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -403,8 +403,8 @@
+     }
+     return by;
+   });
+-  // The sheet's settled- and open-totals: everyone's figures added up (not trimmed).
+-  const settledTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.settled, 0));
++  // The sheet's settled- and open-totals: everyone has a figure (0.00 with nothing), trimmed.
++  const settledTotal = $derived(trimmedSum(people.map((p) => splitByPerson.get(p.id)?.settled ?? 0)));
+   // Each person's cuts across every pool they are a member of, added up, and everyone's added up. A
+   // person with a hold in force on the screen's day cuts nothing; the others share out their cut.
+   // The sheet's pools and its crews, each crew a pool too.
+@@ -415,8 +415,9 @@
+       poolCuts(allPools, new Set(people.filter((p) => p.retiredFrom !== null).map((p) => p.id)), pot, heldPeople(people, viewToday()), viewToday()),
+     ),
+   );
+-  const cutTotal = $derived([...cutByPerson.values()].reduce((sum, c) => sum + c, 0));
+-  const openTotal = $derived([...splitByPerson.values()].reduce((sum, s) => sum + s.open, 0));
++  // The sheet's cut total: everyone has a figure (0.00 when they cut nothing), trimmed.
++  const cutTotal = $derived(trimmedSum(people.map((p) => cutByPerson.get(p.id) ?? 0)));
++  const openTotal = $derived(trimmedSum(people.map((p) => splitByPerson.get(p.id)?.open ?? 0)));
+   // The room a person's due-total has under the cap: the cap covers their due-total plus their cut
+   // total, so it is the cap less their cut total, not below 0.00 (null when there is no cap).
+   function capRoom(personId: number): number | null {
+@@ -1946,7 +1947,7 @@
+ </script>
+ 
+ <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} {myReviews} {watchedDue} />
+-<Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} gradeRows={summaryGrades} {statusCounts} />
++<Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} {settledTotal} {openTotal} {cutTotal} gradeRows={summaryGrades} {statusCounts} />
+ <Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
+ <TreeSearch {sheetId} {loaded} />
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+index 91d21a89..63a94136 100644
+--- a/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
++++ b/src/main/java/net/officefloor/hq/app/ConsolidatedController.java
+@@ -32,7 +32,8 @@ import java.util.Set;
+  * itself included: people whose names or aliases match (as names are compared, case and surrounding
+  * spaces ignored), on any sheets of the tree, are one person; and the trim rule applies once, over
+  * every person's figure of the tree (each person row's figure on its sheet; n/a is no figure),
+- * leaving out the single highest and the single lowest when three or more have one.
++ * leaving out the single highest and the single lowest when three or more have one. The tree's
++ * settled-, open- and cut totals are trimmed the same way, once over every person row's figure.
+  */
+ public final class ConsolidatedController {
+ 
+@@ -42,7 +43,8 @@ public final class ConsolidatedController {
+     /** The descendants' figures, summed: people count, due-total and overdue-total; and their overdue claims that count. */
+     record Figures(List<String> sheets, int peopleCount, String dueTotal, String overdueTotal,
+             Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts,
+-            int treePeopleCount, String treeDueTotal, String treeOverdueTotal, int overdueCount) {
++            int treePeopleCount, String treeDueTotal, String treeOverdueTotal, int overdueCount,
++            String treeSettledTotal, String treeOpenTotal, String treeCutTotal) {
+     }
+ 
+     /** GET /api/sheets/{id}/consolidated — the figures of the sheet's descendants (itself excluded). */
+@@ -75,7 +77,9 @@ public final class ConsolidatedController {
+         Tree tree = tree(ctx, sheet, descendants);
+         ctx.json(new Figures(descendants, people, ClaimController.money(due), ClaimController.money(overdue),
+                 gradeDueTotals, statuses, tree.people(), ClaimController.money(tree.due()),
+-                ClaimController.money(tree.overdue()), overdueCount));
++                ClaimController.money(tree.overdue()), overdueCount,
++                ClaimController.money(tree.settled()), ClaimController.money(tree.open()),
++                ClaimController.money(tree.cut())));
+     }
+ 
+     /** Another sheet's per-grade due-totals, for comparing with this one; none when it does not exist. */
+@@ -106,7 +110,7 @@ public final class ConsolidatedController {
+         ctx.json(new Comparison(exists, totals));
+     }
+ 
+-    private record Tree(int people, BigDecimal due, BigDecimal overdue) {
++    private record Tree(int people, BigDecimal due, BigDecimal overdue, BigDecimal settled, BigDecimal open, BigDecimal cut) {
+     }
+ 
+     /**
+@@ -120,12 +124,16 @@ public final class ConsolidatedController {
+         sheets.addAll(descendants);
+         List<BigDecimal> dues = new ArrayList<>();
+         List<BigDecimal> overdues = new ArrayList<>();
++        List<BigDecimal> settleds = new ArrayList<>();
++        List<BigDecimal> opens = new ArrayList<>();
++        List<BigDecimal> cuts = new ArrayList<>();
+         // Union-find over the tree's person rows, joined through the name keys they carry.
+         List<Integer> parent = new ArrayList<>();
+         Map<String, Integer> byKey = new HashMap<>();
+         for (String d : sheets) {
+             try (Connection c = Database.read(ctx, d)) {
+                 Rollup.Snapshot s = Rollup.now(c, d);
++                Map<Long, Long> cutCents = Cuts.totals(c, d, SheetController.today(c, d));
+                 Map<Long, List<String>> keys = new HashMap<>();
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
+@@ -142,6 +150,9 @@ public final class ConsolidatedController {
+                         dues.add(new BigDecimal(f.dueTotal()));
+                     }
+                     overdues.add(new BigDecimal(f.overdueTotal()));
++                    settleds.add(new BigDecimal(f.settledTotal()));
++                    opens.add(new BigDecimal(f.openTotal()));
++                    cuts.add(BigDecimal.valueOf(cutCents.getOrDefault(e.getKey(), 0L), 2));
+                     int me = parent.size();
+                     parent.add(me);
+                     List<String> mine = new ArrayList<>(keys.getOrDefault(e.getKey(), List.of()));
+@@ -161,7 +172,8 @@ public final class ConsolidatedController {
+                 people++;
+             }
+         }
+-        return new Tree(people, Rollup.trimmedSum(dues), Rollup.trimmedSum(overdues));
++        return new Tree(people, Rollup.trimmedSum(dues), Rollup.trimmedSum(overdues),
++                Rollup.trimmedSum(settleds), Rollup.trimmedSum(opens), Rollup.trimmedSum(cuts));
+     }
+ 
+     private static int find(List<Integer> parent, int i) {
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index 8ae42c9c..76786218 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -50,7 +50,7 @@ public final class Rollup {
+     private Rollup() {
+     }
+ 
+-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score) { // score: as the screen shows it
++    record Figures(String name, String claimed, String dueTotal, String overdueTotal, int score, String settledTotal, String openTotal) { // score: as the screen shows it
+     }
+ 
+     record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
+@@ -428,6 +428,8 @@ public final class Rollup {
+             boolean kept; // a counting claim has a figure
+             BigDecimal settled = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims that correct nothing
+             int overdueCount; // how many of its claims are overdue
++            BigDecimal settledAll = BigDecimal.ZERO.setScale(2); // figures of its SETTLED claims, corrections included
++            BigDecimal open = BigDecimal.ZERO.setScale(2); // figures of its OPEN and PENDING claims
+         }
+         Map<Long, Acc> people = new LinkedHashMap<>();
+         Map<Long, List<PersonController.DatedGrade>> grades = PersonController.grades(c, sheet);
+@@ -498,11 +500,21 @@ public final class Rollup {
+                             own = own.subtract(part);
+                             h.kept = true;
+                             h.due = h.due.add(part);
++                            if ("SETTLED".equals(status)) {
++                                h.settledAll = h.settledAll.add(part);
++                            } else {
++                                h.open = h.open.add(part);
++                            }
+                             if ("SETTLED".equals(status) && rs.getString(11) == null) {
+                                 h.settled = h.settled.add(part);
+                             }
+                         }
+                         a.due = a.due.add(own);
++                        if ("SETTLED".equals(status)) {
++                            a.settledAll = a.settledAll.add(own);
++                        } else {
++                            a.open = a.open.add(own);
++                        }
+                         if ("SETTLED".equals(status) && rs.getString(11) == null) { // a correction is left out of the score
+                             a.settled = a.settled.add(own);
+                         }
+@@ -530,7 +542,8 @@ public final class Rollup {
+             boolean shown = hasRate || a.kept;
+             BigDecimal due = SettingsController.capped(a.due, cap, cuts.getOrDefault(e.getKey(), 0L));
+             figures.put(e.getKey(), new Figures(a.name, ClaimController.money(a.claimed),
+-                    shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue), score(a.settled, a.overdueCount)));
++                    shown ? ClaimController.money(due) : "n/a", ClaimController.money(a.overdue), score(a.settled, a.overdueCount),
++                    ClaimController.money(a.settledAll), ClaimController.money(a.open)));
+             overdues.add(a.overdue);
+             claimedTotal = claimedTotal.add(a.claimed);
+             if (shown) {
