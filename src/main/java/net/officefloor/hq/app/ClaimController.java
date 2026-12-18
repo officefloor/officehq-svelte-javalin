@@ -44,10 +44,12 @@ public final class ClaimController {
      * oldest first (see {@link #logStatus}). The deferred-until is the date an OPEN claim was deferred to
      * (null when never deferred); deferred is whether the sheet's today is still before it — a deferred
      * claim counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+     * The locked-by is the user whose open editor holds the claim (see {@link #lock}); null when none.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
             String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-            String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom) {
+            String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
+            String lockedBy) {
 
         /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
         LocalDate roundingDate() {
@@ -328,13 +330,15 @@ public final class ClaimController {
             if (!before.status().equals("DRAFT")) {
                 throw new ConflictResponse("only a draft claim can be edited");
             }
+            requireNotLockedByOther(c, sheet, claimId, user);
             // Neither the date it has nor the date it is moved to may be inside a closed period.
             PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.date()));
             PeriodController.requireOpenOn(c, sheet, date);
             PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
             String corrects = requireCorrects(c, sheet, before.personId(), amount, body);
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                    "UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, locked_by = NULL "
+                            + "WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
                 ps.setBigDecimal(1, amount);
                 ps.setDate(2, Date.valueOf(date));
                 ps.setString(3, note);
@@ -347,6 +351,85 @@ public final class ClaimController {
             }
             audit("CLAIM_EDITED", sheet, user, personName, amount, date, before.number());
             ctx.json(requireClaim(c, sheet, claimId));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/lock — open a claim's editor: locks the claim for the
+     * signed-in user until they save or cancel it, or the sheet's today changes. A claim that cannot
+     * be edited (not a DRAFT: 409; dated in a closed period: 423) or that another user's editor holds
+     * (409, with {@code lockedBy} in the details) is refused and takes no lock. Writes no audit line.
+     */
+    public static void lock(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            Claim claim = requireClaim(c, sheet, claimId);
+            if (!claim.status().equals("DRAFT")) {
+                throw new ConflictResponse("only a draft claim can be edited");
+            }
+            PeriodController.requireOpenOn(c, sheet, LocalDate.parse(claim.date()));
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET locked_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' "
+                            + "AND (locked_by IS NULL OR locked_by = ?)")) {
+                ps.setString(1, user);
+                ps.setLong(2, claimId);
+                ps.setString(3, sheet);
+                ps.setString(4, user);
+                if (ps.executeUpdate() == 0) {
+                    requireNotLockedByOther(c, sheet, claimId, user);
+                    throw new ConflictResponse("only a draft claim can be edited");
+                }
+            }
+            ctx.json(requireClaim(c, sheet, claimId));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/unlock — cancel a claim's editor: releases the lock
+     * when the signed-in user holds it; a lock another user holds is left as it is.
+     */
+    public static void unlock(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            requireClaim(c, sheet, claimId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET locked_by = NULL WHERE id = ? AND sheet_id = ? AND locked_by = ?")) {
+                ps.setLong(1, claimId);
+                ps.setString(2, sheet);
+                ps.setString(3, user);
+                ps.executeUpdate();
+            }
+            ctx.status(204);
+        }
+    }
+
+    /** Releases every claim lock on the sheet: done when the sheet's today changes. */
+    static void unlockAll(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL")) {
+            ps.setString(1, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Refuses (409, with {@code lockedBy} in the details) a claim whose editor another user holds. */
+    private static void requireNotLockedByOther(Connection c, String sheet, long claimId, String user)
+            throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT locked_by FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String holder = rs.next() ? rs.getString(1) : null;
+                if (holder != null && !holder.equals(user)) {
+                    throw new ConflictResponse("the claim is being edited by " + holder,
+                            Map.of("lockedBy", holder));
+                }
+            }
         }
     }
 
@@ -711,7 +794,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy());
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1205,7 +1288,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -1231,7 +1314,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by "
                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
@@ -1296,7 +1379,7 @@ public final class ClaimController {
                 rs.getDate(14) == null ? null : rs.getDate(14).toLocalDate().toString(),
                 rs.getDate(13).toLocalDate().toString(), log,
                 rs.getDate(15) == null ? null : rs.getDate(15).toLocalDate().toString(), rs.getBoolean(16),
-                rs.getInt(17), rs.getString(18));
+                rs.getInt(17), rs.getString(18), rs.getString(19));
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -1306,7 +1389,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by "
                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);

@@ -40,6 +40,9 @@ export interface Claim {
   proofs: number;
   /** The number of the claim this one was split from; null for any claim not made by a split. */
   splitFrom: string | null;
+  /** The user whose open editor holds the claim: no other user may open its editor until that user
+   *  saves or cancels it, or the sheet's today changes; null when none does. */
+  lockedBy: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -92,6 +95,24 @@ export function addClaim(sheet: string, personId: number, input: ClaimInput): Pr
 
 export function updateClaim(sheet: string, id: number, input: ClaimInput): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}`, input);
+}
+
+/** Open a claim's editor: locks it for the signed-in user until they save or cancel it, or the
+ *  sheet's today changes; refused (409) when it is not a DRAFT or another user's editor holds it
+ *  (the holder in `details.lockedBy`), and (423) when it is dated in a closed period. */
+export function lockClaim(sheet: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/lock`, {});
+}
+
+/** Cancel a claim's editor: releases the signed-in user's lock on it. */
+export function unlockClaim(sheet: string, id: number): Promise<void> {
+  return postJson<void>(`${sheetBase(sheet)}/claims/${id}/unlock`, {});
+}
+
+/** The user whose editor holds a claim, from a lock refusal's body; null when it does not say. */
+export function lockedBy(body: unknown): string | null {
+  const details = (body as { details?: { lockedBy?: unknown } } | undefined)?.details;
+  return typeof details?.lockedBy === 'string' ? details.lockedBy : null;
 }
 
 /** Open, settle, void, approve or reject (with a reason) a claim; the server refuses a change its

@@ -132,6 +132,8 @@ public final class SheetController {
                         throw new NotFoundResponse("no such sheet");
                     }
                 }
+                // A changed today releases every claim editor's lock on the sheet.
+                ClaimController.unlockAll(c, id);
                 // Every open period past its grace days is closed, after the new today is set.
                 PeriodController.autoClose(c, id, user, today);
                 c.commit();

@@ -68,6 +68,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/paste-claims", Rollup.tracked(ClaimController::paste));
             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
             // Registered before the status changes, whose {action} would match it too.
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/lock", ClaimController::lock);
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/unlock", ClaimController::unlock);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/redate", Rollup.tracked(ClaimController::redate));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", Rollup.tracked(ClaimController::defer));

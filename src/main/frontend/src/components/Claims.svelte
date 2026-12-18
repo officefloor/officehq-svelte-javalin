@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, updateClaim, lockClaim, unlockClaim, lockedBy, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -256,9 +256,57 @@
     }
   }
 
-  function startEdit(c: Claim): void {
+  /** The claim whose edit button is waiting for the server's answer; the form is not typed in meanwhile. */
+  let locking = $state<number | null>(null);
+  /** Whether the open editor's edit button was refused: it holds no lock, and its edit button shows again. */
+  let refused = $state(false);
+
+  // The server decides whether the editor may open: only a DRAFT not dated in a closed period, and
+  // not while another user's editor holds it. Opening locks the claim for every other user. A refused
+  // editor stays on the claim (its error showing) with an empty form, so a save from it is refused
+  // as well, until it is cancelled.
+  async function startEdit(c: Claim): Promise<void> {
+    if (locking !== null) return;
+    const previous = editingId;
     actionError = null;
+    locking = c.id;
     editingId = c.id;
+    refused = false;
+    amount = '';
+    date = '';
+    note = '';
+    corrects = '';
+    error = '';
+    try {
+      const fresh = await lockClaim(session.sheet, c.id);
+      if (previous !== null && previous !== c.id) unlockClaim(session.sheet, previous).catch(() => undefined);
+      onchange(claims.map((x) => (x.id === fresh.id ? fresh : x.id === previous ? { ...x, lockedBy: null } : x)));
+      fill(fresh);
+    } catch (e) {
+      refused = true;
+      const holder = e instanceof HttpError ? lockedBy(e.body) : null;
+      actionError = {
+        id: c.id,
+        message: holder !== null
+          ? `${holder} is editing this claim, so it cannot be edited until they save or cancel.`
+          : e instanceof HttpError && e.status === 409 && c.status === 'DRAFT'
+          ? 'Another user is editing this claim, so it cannot be edited until they save or cancel.'
+          : e instanceof HttpError && e.status === 409
+          ? 'Only a draft claim can be edited. Void it and add a new one.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim is dated in a closed period, so it cannot be edited.'
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not edit a claim on this sheet.'
+          : 'Could not open this claim for editing.',
+      };
+    } finally {
+      locking = null;
+    }
+  }
+
+  function fill(c: Claim): void {
+    editingId = c.id;
+    refused = false;
     amount = c.amount;
     date = c.date;
     note = c.note;
@@ -266,8 +314,30 @@
     error = '';
   }
 
+  // An editor this user left open (its lock is still theirs, e.g. after the sheet is re-loaded)
+  // shows open again.
+  $effect(() => {
+    if (editingId !== null || locking !== null) return;
+    const held = claims.find((c) => c.lockedBy === session.user && c.status === 'DRAFT');
+    if (held) fill(held);
+  });
+
+  // Cancelling the editor releases its lock, so another user may edit the claim.
+  function cancelEdit(): void {
+    const id = editingId;
+    if (id !== null) {
+      if (actionError?.id === id) actionError = null;
+    }
+    if (id !== null && !refused) {
+      unlockClaim(session.sheet, id).catch(() => undefined);
+      onchange(claims.map((x) => (x.id === id && x.lockedBy === session.user ? { ...x, lockedBy: null } : x)));
+    }
+    reset();
+  }
+
   function reset(): void {
     editingId = null;
+    refused = false;
     amount = '';
     date = '';
     note = '';
@@ -309,8 +379,15 @@
       reset();
     } catch (e) {
       if (editingId !== null && e instanceof HttpError && e.status === 409) {
-        // Only a draft can be edited: the refusal is shown on the claim, and the editor stays open.
-        actionError = { id: editingId, message: 'Only a draft claim can be edited. Void it and add a new one.' };
+        // Only a draft can be edited, and not while another user's editor holds it: the refusal is
+        // shown on the claim, and the editor stays open.
+        const holder = lockedBy(e.body);
+        actionError = {
+          id: editingId,
+          message: holder !== null
+            ? `${holder} is editing this claim, so it cannot be saved until they save or cancel.`
+            : 'Only a draft claim can be edited. Void it and add a new one.',
+        };
         return;
       }
       error = e instanceof HttpError && e.status === 400 && input.amount.startsWith('-')
@@ -329,19 +406,19 @@
 <form data-testid="claim-form" onsubmit={submit} oninput={() => { error = ''; if (editingId !== null && actionError?.id === editingId) actionError = null; }}>
   <label>
     Amount
-    <input data-testid="claim-form-amount" inputmode="decimal" bind:value={amount} />
+    <input data-testid="claim-form-amount" disabled={locking !== null} inputmode="decimal" bind:value={amount} />
   </label>
   <label>
     Date
-    <input type="date" data-testid="claim-form-date" bind:value={date} />
+    <input type="date" data-testid="claim-form-date" disabled={locking !== null} bind:value={date} />
   </label>
   <label>
     Note
-    <input data-testid="claim-form-note" bind:value={note} />
+    <input data-testid="claim-form-note" disabled={locking !== null} bind:value={note} />
   </label>
   <label>
     Corrects claim #
-    <input data-testid="claim-form-corrects" bind:value={corrects} />
+    <input data-testid="claim-form-corrects" disabled={locking !== null} bind:value={corrects} />
   </label>
   <button type="submit" data-testid="claim-form-submit" disabled={saving}>
     {editingId === null ? 'Add claim' : 'Save claim'}
@@ -399,9 +476,10 @@
         </label>
         <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
         {#if editingId === c.id}
-          <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
-        {:else}
-          <button type="button" data-testid="claim-edit" onclick={() => startEdit(c)}>Edit</button>
+          <button type="button" data-testid="claim-cancel" onclick={cancelEdit}>Cancel</button>
+        {/if}
+        {#if editingId !== c.id || refused}
+          <button type="button" data-testid="claim-edit" disabled={locking === c.id} onclick={() => startEdit(c)}>Edit</button>
         {/if}
         {#if c.log.length > 0}
           <ol data-testid="claim-log" aria-label="Status log">
