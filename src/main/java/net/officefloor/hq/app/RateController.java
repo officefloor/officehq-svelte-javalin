@@ -25,7 +25,8 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** A grade as typed: one to three capital letters; whether it is one of the sheet's is checked in the change. */
+    private static final java.util.regex.Pattern GRADE = java.util.regex.Pattern.compile("[A-Z]{1,3}");
     private static final Pattern PCT = Pattern.compile("\\d{1,8}(\\.\\d{1,2})?");
 
     private RateController() {
@@ -123,8 +124,8 @@ public final class RateController {
     /** Check a rate as the rate form does: a refused one throws {@link BadRequestResponse}. */
     private static Input parse(Object rawGrade, Object rawPct, Object rawFrom, Object rawTo) {
         String grade = rawGrade == null ? "" : rawGrade.toString().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GRADE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         String text = rawPct == null ? "" : rawPct.toString().trim();
         if (!PCT.matcher(text).matches()) {
@@ -165,6 +166,9 @@ public final class RateController {
      */
     private static Rate apply(Connection c, String sheet, String user, Input in, List<String> lines) throws SQLException {
         Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist
+        if (!GradeController.known(c, sheet, in.grade())) {
+            throw new BadRequestResponse("grade " + in.grade() + " is not one of the sheet's grades");
+        }
         java.sql.Date fromDate = in.from() == null ? null : java.sql.Date.valueOf(in.from());
         java.sql.Date toDate = in.to() == null ? null : java.sql.Date.valueOf(in.to());
         // A rate from the sheet's today or later is forward-only (V86): it takes the next number, and applies
@@ -314,8 +318,8 @@ public final class RateController {
         SheetController.user(ctx);
         String rawGrade = ctx.queryParam("grade");
         String grade = rawGrade == null ? "" : rawGrade.trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GRADE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         String rawPct = ctx.queryParam("pct");
         String text = rawPct == null ? "" : rawPct.trim();
@@ -324,6 +328,9 @@ public final class RateController {
         }
         BigDecimal pct = new BigDecimal(text).setScale(2);
         try (Connection c = Database.read(ctx, sheet)) {
+            if (!GradeController.known(c, sheet, grade)) {
+                throw new BadRequestResponse("grade " + grade + " is not one of the sheet's grades");
+            }
             ctx.json(Rollup.preview(c, sheet, grade, pct));
         }
     }

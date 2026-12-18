@@ -475,11 +475,14 @@ public final class SettingsController {
 
     /** Save the default grade: one of the grades, or blank for A. Not dated; changes no one. */
     private static void setDefaultGrade(Context ctx, String sheet, String user, String text) throws SQLException {
-        if (!text.isEmpty() && !List.of("A", "B", "C").contains(text)) {
-            throw new BadRequestResponse("the default grade must be A, B or C, or blank for A");
+        if (!text.isEmpty() && !text.matches("[A-Z]{1,3}")) {
+            throw new BadRequestResponse("the default grade must be one of the sheet's grades, or blank for A");
         }
         Database.transaction(c -> {
             Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (!text.isEmpty() && !GradeController.known(c, sheet, text)) {
+                throw new BadRequestResponse("the default grade must be one of the sheet's grades, or blank for A");
+            }
             try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
                 ps.setString(1, text.isEmpty() ? null : text);
                 ps.setString(2, sheet);

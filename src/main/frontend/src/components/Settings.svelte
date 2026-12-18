@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fig, showCents } from '../locale.svelte';
   import { getJson, postJson } from '../api/http';
+  import { grades } from '../grades.svelte';
   import { START_FLOOR, START_LATE_PCT, PROOF_KINDS, type Dated } from './Claims.svelte';
 
   // The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, each grade's own terms and the late percent) and the roles assigned to user names. A
@@ -476,8 +477,8 @@
       return;
     }
     const defaultGradeValue = defaultGradeInput.trim();
-    if (defaultGradeValue !== '' && !['A', 'B', 'C'].includes(defaultGradeValue)) {
-      settingsError = 'Type the default grade as A, B or C, or leave it blank for A.';
+    if (defaultGradeValue !== '' && !grades.includes(defaultGradeValue)) {
+      settingsError = "Type the default grade as one of the sheet's grades, or leave it blank for A.";
       return;
     }
     const fiscalValue = fiscalInput.trim();

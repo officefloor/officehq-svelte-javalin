@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getJson, postJson, HttpError } from '../api/http';
   import { grades, type Grade } from './Rates.svelte';
+  import { setGrades, addGrade } from '../grades.svelte';
 
   // The sheet's grades and which are retired. A retired grade cannot be chosen for a new person or
   // in an edit; people already on it keep it. `loaded` changes on every sheet load, so the list is
@@ -23,6 +24,8 @@
   let mergeInto = $state<Grade>('B');
   // How many people the last merge regraded; null until one is done (and while one runs).
   let merged = $state<number | null>(null);
+  // The code typed to add a grade: one to three capital letters not yet a grade.
+  let newCode = $state('');
 
   const base = $derived(`/api/sheets/${encodeURIComponent(sheetId)}`);
 
@@ -35,7 +38,10 @@
     merged = null;
     getJson<Row[]>(`${path}/grades`)
       .then((list) => {
-        if (current) rows = list;
+        if (current) {
+          rows = list;
+          setGrades(list.map((r) => r.grade));
+        }
       })
       .catch(() => {
         if (current) error = 'The grades could not be loaded.';
@@ -64,6 +70,37 @@
           e instanceof HttpError && e.status === 409
             ? `Grade ${grade} is already retired.`
             : 'The grade could not be retired.';
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function add(): Promise<void> {
+    if (saving) return;
+    error = '';
+    const grade = newCode.trim();
+    if (!/^[A-Z]{1,3}$/.test(grade)) {
+      error = 'Type a grade as one to three capital letters.';
+      return;
+    }
+    if (rows.some((r) => r.grade === grade)) {
+      error = `Grade ${grade} is already a grade.`;
+      return;
+    }
+    const path = base;
+    saving = true;
+    try {
+      const row = await postJson<Row>(`${path}/grades`, { grade });
+      if (path !== base) return;
+      if (!rows.some((r) => r.grade === row.grade)) rows = [...rows, row];
+      addGrade(row.grade);
+      newCode = '';
+    } catch (e) {
+      if (path === base)
+        error =
+          e instanceof HttpError && e.status === 409
+            ? `Grade ${grade} is already a grade.`
+            : 'The grade could not be added.';
     } finally {
       saving = false;
     }
@@ -100,6 +137,11 @@
 
 <section data-testid="grades">
   <h3>Grades</h3>
+  <label>
+    New grade
+    <input data-testid="grade-add-code" bind:value={newCode} oninput={() => (error = '')} />
+  </label>
+  <button type="button" data-testid="grade-add" disabled={saving} onclick={add}>Add grade</button>
   <label>
     Grade
     <select data-testid="grade-retire-select" bind:value={choice} onchange={() => (error = '')}>

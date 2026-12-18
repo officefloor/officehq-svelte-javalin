@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * People on a sheet: each has a name and a grade (A, B or C). They are listed by their position
+ * People on a sheet: each has a name and a grade (A, B, C or one added on the sheet). They are listed by their position
  * ({@code list_position}): a new person goes to the end, and moving a person up or down swaps them
  * with the one above or below ({@link #move}).
  *
@@ -46,7 +46,8 @@ import java.util.Set;
  */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** A grade as typed: one to three capital letters; whether it is one of the sheet's is checked when chosen. */
+    private static final java.util.regex.Pattern GRADE = java.util.regex.Pattern.compile("[A-Z]{1,3}");
 
     private PersonController() {
     }
@@ -824,8 +825,8 @@ public final class PersonController {
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
         Object rawGrade = ctx.bodyAsClass(Map.class).get("grade");
         String grade = rawGrade == null ? "" : rawGrade.toString().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GRADE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         Person saved = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
@@ -866,8 +867,8 @@ public final class PersonController {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         Object rawGrade = body.get("grade");
         String grade = rawGrade == null ? "" : rawGrade.toString().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GRADE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         Object rawFrom = body.get("from");
         String fromText = rawFrom == null ? "" : rawFrom.toString().trim();
@@ -1545,8 +1546,8 @@ public final class PersonController {
         String name = name(body.get("name"));
         Object rawGrade = body.get("grade");
         String grade = rawGrade == null ? "" : rawGrade.toString().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (!GRADE.matcher(grade).matches()) {
+            throw new BadRequestResponse("grade must be one of the sheet's grades");
         }
         Object rawFrom = body.get("gradeFrom");
         String fromText = rawFrom == null ? "" : rawFrom.toString().trim();

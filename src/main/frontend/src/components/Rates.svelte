@@ -1,5 +1,6 @@
 <script lang="ts" module>
-  export type Grade = 'A' | 'B' | 'C';
+  import { grades, type Grade } from '../grades.svelte';
+  export { grades, type Grade };
   // `from` is the date the rate applies from (yyyy-mm-dd); null when it applies from the start.
   // `to` is the date it applies through; null (or absent) when it has no end.
   // `version` is the rate's version count: setting it again for the same grade and from-date adds a version.
@@ -22,7 +23,6 @@
   };
   /** How many levels up a sheet's rates are looked for. */
   export const LEVELS = 3;
-  export const grades: Grade[] = ['A', 'B', 'C'];
 
   /**
    * The percent of the grade's rate in force on `date`: the sheet's own when one is in force, else its

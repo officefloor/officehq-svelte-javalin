@@ -135,6 +135,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/void-reasons", VoidReasonController::list);
             config.routes.post("/api/sheets/{id}/void-reasons", VoidReasonController::add);
             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
+            config.routes.post("/api/sheets/{id}/grades", GradeController::add);
             config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
             config.routes.post("/api/sheets/{id}/grades/merge", GradeController::merge);
             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);

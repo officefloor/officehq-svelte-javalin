@@ -16,14 +16,18 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * The sheet's grades (A, B and C) and which are retired. A grade is retired with GRADE_RETIRED
+ * The sheet's grades (A, B and C, then any added with GRADE_ADDED grade=<grade>) and which are retired. A grade is retired with GRADE_RETIRED
  * grade=<grade>; an unknown grade, or one already retired, is refused and writes nothing. A retired
  * grade cannot be chosen for a new person or in an edit (the form, the row's grade select, the bulk
  * grade, an import or the quick-add bar); people already on it keep it.
  */
 public final class GradeController {
 
+    /** The grades every sheet has; a sheet's added grades follow them. */
     static final List<String> GRADES = List.of("A", "B", "C");
+
+    /** A grade's code as one can be added: one to three capital letters. */
+    private static final java.util.regex.Pattern CODE = java.util.regex.Pattern.compile("[A-Z]{1,3}");
 
     private GradeController() {
     }
@@ -38,11 +42,60 @@ public final class GradeController {
         try (Connection c = Database.read(ctx, sheet)) {
             Set<String> retired = retired(c, sheet);
             List<Grade> out = new ArrayList<>();
-            for (String g : GRADES) {
+            for (String g : grades(c, sheet)) {
                 out.add(new Grade(g, retired.contains(g)));
             }
             ctx.json(out);
         }
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades {grade} — add a grade to the sheet: GRADE_ADDED grade=<grade>. A code
+     * that is not one to three capital letters, or that is already a grade, is refused and writes nothing.
+     */
+    public static void add(Context ctx) throws SQLException {
+        String sheet = sheetId(ctx);
+        String user = SheetController.user(ctx);
+        Object raw = ctx.bodyAsClass(Map.class).get("grade");
+        String grade = raw == null ? "" : raw.toString().trim();
+        if (!CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("a grade is one to three capital letters");
+        }
+        Database.transaction(c -> {
+            Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (grades(c, sheet).contains(grade)) {
+                throw new ConflictResponse("grade " + grade + " is already a grade");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO sheet_grade (sheet_id, grade) VALUES (?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, grade);
+                ps.executeUpdate();
+            }
+            Audit.recordAndCommit(c, Audit.change("GRADE_ADDED", sheet, user, "grade=" + grade));
+            return null;
+        });
+        ctx.status(201).json(new Grade(grade, false));
+    }
+
+    /** The sheet's grades, in order: A, B and C, then those added on it, oldest first. */
+    static List<String> grades(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>(GRADES);
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT grade FROM sheet_grade WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Whether the grade is one of the sheet's grades. */
+    static boolean known(Connection c, String sheet, String grade) throws SQLException {
+        return grades(c, sheet).contains(grade);
     }
 
     /** POST /api/sheets/{id}/grades/retire {grade} — retire a grade on the sheet. */
@@ -51,11 +104,14 @@ public final class GradeController {
         String user = SheetController.user(ctx);
         Object raw = ctx.bodyAsClass(Map.class).get("grade");
         String grade = raw == null ? "" : raw.toString().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("grade must be A, B or C");
+        if (grade.isEmpty()) {
+            throw new BadRequestResponse("grade required");
         }
         Database.transaction(c -> {
             Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (!known(c, sheet, grade)) {
+                throw new BadRequestResponse("unknown grade " + grade);
+            }
             if (retired(c, sheet).contains(grade)) {
                 throw new ConflictResponse("grade " + grade + " is already retired");
             }
@@ -87,14 +143,17 @@ public final class GradeController {
         Map<?, ?> body = ctx.bodyAsClass(Map.class);
         String from = body.get("from") == null ? "" : body.get("from").toString().trim();
         String into = body.get("into") == null ? "" : body.get("into").toString().trim();
-        if (!GRADES.contains(from) || !GRADES.contains(into)) {
-            throw new BadRequestResponse("grades must be A, B or C");
+        if (from.isEmpty() || into.isEmpty()) {
+            throw new BadRequestResponse("grades required");
         }
         if (from.equals(into)) {
             throw new HttpResponseException(422, "a grade cannot be merged into itself");
         }
         MergeResult result = Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet); // the sheet must exist; locks it
+            if (!known(c, sheet, from) || !known(c, sheet, into)) {
+                throw new BadRequestResponse("unknown grade");
+            }
             if (!SettingsController.STEWARD.equals(SettingsController.role(c, sheet, user))) {
                 throw new ForbiddenResponse("only a steward may merge grades");
             }
@@ -123,8 +182,11 @@ public final class GradeController {
         return out;
     }
 
-    /** Refuse (409) choosing a grade retired on the sheet. */
+    /** Refuse choosing a grade that is not the sheet's (400) or is retired on it (409). */
     static void requireChoosable(Connection c, String sheet, String grade) throws SQLException {
+        if (!known(c, sheet, grade)) {
+            throw new BadRequestResponse("grade " + grade + " is not one of the sheet's grades");
+        }
         if (retired(c, sheet).contains(grade)) {
             throw new ConflictResponse("grade " + grade + " is retired and cannot be chosen");
         }
