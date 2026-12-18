@@ -59,6 +59,7 @@ public final class MergeController {
             moveAliases(c, sheet, from, intoId);
             movePatrons(c, sheet, fromId, intoId);
             movePools(c, sheet, fromId, intoId);
+            CrewController.move(c, sheet, fromId, intoId);
             movePeriodTotals(c, fromId, intoId);
             PlanController.move(c, fromId, intoId);
             StatementController.move(c, sheet, fromId, sheet, intoId);

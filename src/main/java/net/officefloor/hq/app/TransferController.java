@@ -393,6 +393,9 @@ public final class TransferController {
 
     /** Everything else of the person on this sheet is dropped, and then the person. */
     private static void drop(Connection c, long personId) throws SQLException {
+        if (CrewController.leads(c, sheetOf(c, personId), personId)) {
+            throw new ConflictResponse("the person leads a crew");
+        }
         PlanController.drop(c, personId);
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?")) {
             ps.setLong(1, personId);
@@ -401,6 +404,7 @@ public final class TransferController {
         }
         for (String sql : List.of(
                 "DELETE FROM pool_member WHERE person_id = ?",
+                "DELETE FROM crew_member WHERE person_id = ?",
                 "DELETE FROM person_alias WHERE person_id = ?",
                 "DELETE FROM period_person_total WHERE person_id = ?",
                 "DELETE FROM statement WHERE person_id = ?",
@@ -426,5 +430,14 @@ public final class TransferController {
             throw new BadRequestResponse("name the sheet to transfer to");
         }
         return to;
+    }
+
+    private static String sheetOf(Connection c, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM person WHERE id = ?")) {
+            ps.setLong(1, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : "";
+            }
+        }
     }
 }

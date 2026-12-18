@@ -66,6 +66,7 @@ public final class CloneController {
             Map<Long, Long> people = copyPeople(c, sheet, to);
             Map<Long, Long> periods = copyPeriods(c, sheet, to);
             copyPools(c, sheet, to, people);
+            CrewController.copy(c, sheet, to, people);
             copyClaims(c, sheet, to, people);
 
             List<String> lines = new ArrayList<>();

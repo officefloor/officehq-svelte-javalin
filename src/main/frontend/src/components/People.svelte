@@ -11,6 +11,7 @@
   import VoidReasons from './VoidReasons.svelte';
   import Templates, { type Template } from './Templates.svelte';
   import Pools from './Pools.svelte';
+  import Crews from './Crews.svelte';
   import Plans, { type Plan } from './Plans.svelte';
   import { heldPeople, personCutTotals, poolCuts, type Pool } from '../pools';
   import Summary from './Summary.svelte';
@@ -1464,6 +1465,7 @@
 <VoidReasons {sheetId} {loaded} bind:reasons={voidReasons} />
 <Templates {sheetId} {loaded} bind:templates />
 <Pools {sheetId} {loaded} {people} {pot} bind:pools />
+<Crews {sheetId} {loaded} {people} {dueByPerson} />
 
 <Periods {sheetId} {periods} {fiscalStartMonth} {dueByPeriod} onadded={periodSaved} onclosed={periodSaved} onreopened={periodSaved} />
 
