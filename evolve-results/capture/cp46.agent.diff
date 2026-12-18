@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 9b785f80..d89d7337 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -87,6 +87,11 @@ export function changeClaimStatus(sheet: string, id: number, action: ClaimAction
+   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
+ }
+ 
++/** Re-settle a SETTLED claim (a steward only): its due is frozen again at today's figure. */
++export function resettleClaim(sheet: string, id: number): Promise<Claim> {
++  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/resettle`, {});
++}
++
+ /** An amount of 0.00 or more with up to two decimals. */
+ export const AMOUNT = /^\d+(\.\d{1,2})?$/;
+ 
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index c19b347c..69ff0382 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -5,7 +5,7 @@
+   import { selection, select } from '../state/selection.svelte';
+   import { HttpError } from '../api/http';
+   import {
+-    CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, updateClaim, type Claim, type ClaimAction,
++    CLAIM_AMOUNT, addClaim, dueBy, overdue, changeClaimStatus, resettleClaim, updateClaim, type Claim, type ClaimAction,
+   } from '../api/claims';
+   import { claimDueCents, dueText, type Rates } from '../api/rates';
+   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
+@@ -116,6 +116,26 @@
+     }
+   }
+ 
++  // The server decides who may re-settle and whether the claim allows it, as for a status change.
++  async function resettle(c: Claim): Promise<void> {
++    actionError = null;
++    try {
++      const saved = await resettleClaim(session.sheet, c.id);
++      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
++    } catch (e) {
++      actionError = {
++        id: c.id,
++        message: e instanceof HttpError && e.status === 403
++          ? 'Only a steward can re-settle a claim.'
++          : e instanceof HttpError && e.status === 409
++          ? 'Only a settled claim can be re-settled.'
++          : e instanceof HttpError && e.status === 423
++          ? 'This claim is dated in a closed period, so it cannot be re-settled.'
++          : 'Could not re-settle this claim.',
++      };
++    }
++  }
++
+   function startEdit(c: Claim): void {
+     actionError = null;
+     editingId = c.id;
+@@ -229,6 +249,7 @@
+         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
+         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
+         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
++        <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
+         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
+         <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
+         <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason to reject"
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index ccb91250..f61ea674 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -50,6 +50,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/claims/{claimId}", Rollup.tracked(ClaimController::update));
+             // Registered before the status changes, whose {action} would match it too.
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
++            config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", Rollup.tracked(ClaimController::resettle));
+             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));
+             // Bulk open holds the rollup lock itself: each claim it opens is a change of its own.
+             config.routes.post("/api/sheets/{id}/bulk-open", ClaimController::bulkOpen);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 3d72a6e8..9562ec9f 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -385,6 +385,62 @@ public final class ClaimController {
+                 new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, extra));
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/claims/{claimId}/resettle — a steward freezes a SETTLED claim again at the
++     * figure it would have today as an open claim bound by no statement: today's rates, grades, floor
++     * and late charge. Its status log gains a SETTLED line. Refused, writing nothing: by anyone but a
++     * steward (403); a claim in any other status (409); a claim dated in a closed period (423).
++     */
++    public static void resettle(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
++        try (Connection c = Database.dataSource().getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("only a steward can re-settle a claim");
++                }
++                Claim before = requireClaim(c, sheet, claimId);
++                if (!before.status().equals("SETTLED")) {
++                    throw new ConflictResponse("only a settled claim can be re-settled");
++                }
++                PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.date()));
++                String personName = requirePerson(c, sheet, before.personId());
++                // Worked out as an open claim bound by no statement, so today's figures and late charge count.
++                Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
++                        "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
++                        before.correctsDate(), before.dueBy(), before.log());
++                BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
++                        PersonController.grades(c, sheet, before.personId()),
++                        SettingsController.floor(c, sheet), StatementController.late(c, sheet));
++                // The guard on the status is in the UPDATE itself; the row stays locked until the commit.
++                try (PreparedStatement ps = c.prepareStatement(
++                        "UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'")) {
++                    ps.setBigDecimal(1, due);
++                    ps.setLong(2, claimId);
++                    ps.setString(3, sheet);
++                    if (ps.executeUpdate() == 0) {
++                        throw new ConflictResponse("only a settled claim can be re-settled");
++                    }
++                }
++                logStatus(c, sheet, user, claimId);
++                Claim claim = requireClaim(c, sheet, claimId);
++                Audit.record(auditLine("CLAIM_RESETTLED", sheet, user, personName, new BigDecimal(claim.amount()),
++                        LocalDate.parse(claim.date()), claim.number(),
++                        " old=" + (before.settledDue() == null ? "n/a" : before.settledDue())
++                                + " new=" + (due == null ? "n/a" : due.toPlainString())));
++                c.commit();
++                ctx.json(claim);
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++        }
++    }
++
+     /** The request body of a reassign: the id of the person the claim moves to. */
+     public record ReassignBody(Long personId) {
+     }
