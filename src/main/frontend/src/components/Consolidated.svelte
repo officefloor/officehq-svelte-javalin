@@ -3,6 +3,8 @@
   import { getJson } from '../api/http';
   import { cents, formatCents } from '../money';
   import { session } from '../session.svelte';
+  import { grades, type Grade } from './Rates.svelte';
+  import { statuses } from './Summary.svelte';
 
   // Consolidated figures over the sheet and all its descendants (the sheets naming it as their
   // parent, and theirs in turn): the sheet's own figures as this screen shows them, plus each
@@ -14,20 +16,34 @@
     peopleCount,
     dueTotal,
     overdueTotal,
+    gradeRows,
+    statusCounts,
   }: {
     sheetId: string;
     loaded: number; // bumped whenever the sheet is (re-)loaded: the descendants are re-read
     peopleCount: number; // the sheet's own people, retired included
     dueTotal: number; // the sheet's own due-total, in cents
     overdueTotal: number; // the sheet's own overdue-total, in cents
+    gradeRows: { grade: Grade | undefined; due: number | null }[]; // the sheet's own people not retired: grade today and due-total
+    statusCounts: Map<string, number>; // the sheet's own claims by status
   } = $props();
 
   type Figures = {
     peopleCount: number;
     dueTotal: string;
     overdueTotal: string;
+    gradeDueTotals: Record<string, string>;
+    statusCounts: Record<string, number>;
   };
-  let below = $state<{ sheetId: string; asof: string; people: number; due: number; overdue: number } | null>(null);
+  let below = $state<{
+    sheetId: string;
+    asof: string;
+    people: number;
+    due: number;
+    overdue: number;
+    gradeDues: Map<string, number>;
+    statusCounts: Map<string, number>;
+  } | null>(null);
   let error = $state('');
 
   $effect(() => {
@@ -45,6 +61,8 @@
             people: f.peopleCount,
             due: cents(f.dueTotal),
             overdue: cents(f.overdueTotal),
+            gradeDues: new Map(Object.entries(f.gradeDueTotals ?? {}).map(([g, v]) => [g, cents(v)])),
+            statusCounts: new Map(Object.entries(f.statusCounts ?? {})),
           };
       })
       .catch(() => {
@@ -56,6 +74,12 @@
   const current = $derived(below && below.sheetId === sheetId && below.asof === session.asof ? below : null);
   // The sheet's own part: as this screen shows it.
   const own = $derived({ people: peopleCount, due: dueTotal, overdue: overdueTotal });
+  // Per grade, the sheet's own people's due-totals (n/a as 0.00), by their grade today.
+  const ownGradeDues = $derived.by(() => {
+    const by = new Map<string, number>();
+    for (const row of gradeRows) if (row.grade !== undefined) by.set(row.grade, (by.get(row.grade) ?? 0) + (row.due ?? 0));
+    return by;
+  });
 </script>
 
 <section data-testid="consolidated">
@@ -64,6 +88,12 @@
     <span>People: <strong data-testid="consolidated-people-count">{own.people + current.people}</strong></span>
     <span>Due: <strong data-testid="consolidated-due-total">{showCents(own.due + current.due)}</strong></span>
     <span>Overdue: <strong data-testid="consolidated-overdue-total">{showCents(own.overdue + current.overdue)}</strong></span>
+    {#each grades as g (g)}
+      <span>Due {g}: <strong data-testid="consolidated-grade-{g}-due-total">{showCents((ownGradeDues.get(g) ?? 0) + (current.gradeDues.get(g) ?? 0))}</strong></span>
+    {/each}
+    {#each statuses as st (st)}
+      <span>{st}: <strong data-testid="consolidated-status-{st}-count">{(statusCounts.get(st) ?? 0) + (current.statusCounts.get(st) ?? 0)}</strong></span>
+    {/each}
   {/if}
   {#if error}<p data-testid="consolidated-error">{error}</p>{/if}
 </section>

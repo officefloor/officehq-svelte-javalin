@@ -1619,7 +1619,7 @@
 </script>
 
 <Header peopleCount={people.length} {statusCounts} {dueTotal} {overdueTotal} {myDue} {myOverdue} {myCrewDue} />
-<Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} />
+<Consolidated {sheetId} {loaded} peopleCount={people.length} {dueTotal} {overdueTotal} gradeRows={summaryGrades} {statusCounts} />
 <Dashboard {sheetId} {loaded} {statusCounts} {overdueCount} />
 <TreeSearch {sheetId} {loaded} />
 
