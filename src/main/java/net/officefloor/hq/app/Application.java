@@ -60,6 +60,7 @@ public class Application {
             // Registered before the status changes, whose {action} would match it too.
             config.routes.post("/api/sheets/{id}/claims/{claimId}/reassign", Rollup.tracked(ClaimController::reassign));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", Rollup.tracked(ClaimController::defer));
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/split", Rollup.tracked(ClaimController::split));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/resettle", Rollup.tracked(ClaimController::resettle));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/proof", Rollup.tracked(ClaimController::addProof));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/{action}", Rollup.tracked(ClaimController::changeStatus));

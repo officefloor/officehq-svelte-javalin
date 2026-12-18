@@ -5,7 +5,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, resettleClaim, addClaimProof, updateClaim, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, deferred, dueBy, overdue, changeClaimStatus, resettleClaim, splitClaim, addClaimProof, updateClaim, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -171,6 +171,38 @@
     }
   }
 
+  /** The amount typed to split off each claim, by claim id. */
+  let splitAmounts = $state<Record<number, string>>({});
+
+  // The server decides whether the claim may be split (only an OPEN claim, not deferred, not in a
+  // closed period, by a role that may open a claim), as for a status change.
+  async function split(c: Claim): Promise<void> {
+    actionError = null;
+    const part = (splitAmounts[c.id] ?? '').trim();
+    if (!AMOUNT.test(part)) {
+      actionError = { id: c.id, message: 'Type an amount above 0.00 and below the claim\'s amount to split off.' };
+      return;
+    }
+    try {
+      const [added, saved] = await splitClaim(session.sheet, c.id, part);
+      delete splitAmounts[c.id];
+      onchange([added, ...claims.map((x) => (x.id === saved.id ? saved : x))]);
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Your role may not open a claim, so it may not split one on this sheet.'
+          : e instanceof HttpError && e.status === 409
+          ? 'Only an open claim that is not deferred can be split.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim is dated in a closed period, so it cannot be split.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Type an amount above 0.00 and below the claim\'s amount to split off.'
+          : 'Could not split this claim.',
+      };
+    }
+  }
+
   // The server decides who may re-settle and whether the claim allows it, as for a status change.
   async function resettle(c: Claim): Promise<void> {
     actionError = null;
@@ -304,6 +336,7 @@
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
         <span>deferred <span data-testid="claim-deferred">{deferred(c, session.today) ? 'yes' : 'no'}</span></span>
         <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
+        <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
         <span>proofs <span data-testid="claim-proofs">{c.proofs}</span></span>
         <button type="button" data-testid="claim-proof" onclick={() => addProof(c)}>Add proof</button>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
@@ -311,6 +344,9 @@
         <input type="date" data-testid="claim-defer-date" aria-label="Defer until"
           bind:value={() => deferDates[c.id] ?? '', (v) => { deferDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
+        <input data-testid="claim-split-amount" inputmode="decimal" aria-label="Amount to split off"
+          bind:value={() => splitAmounts[c.id] ?? '', (v) => { splitAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
         <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
         <button type="button" data-testid="claim-void" onclick={() => act(c, 'void')}>Void</button>
         <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>

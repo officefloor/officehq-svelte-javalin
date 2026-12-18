@@ -38,6 +38,8 @@ export interface Claim {
   /** How many proofs the claim has; one with a due above the proof threshold in force on its date
    *  cannot be settled or approved while it has none. */
   proofs: number;
+  /** The number of the claim this one was split from; null for any claim not made by a split. */
+  splitFrom: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
@@ -106,6 +108,12 @@ export function deferClaim(sheet: string, id: number, until: string): Promise<Cl
 /** Add a proof to a claim (not a SETTLED or VOID one, nor one dated in a closed period). */
 export function addClaimProof(sheet: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
+}
+
+/** Split an amount (more than 0.00, less than the claim's) off an OPEN claim into a new OPEN claim:
+ *  answers the new claim, then the original as it now is. */
+export function splitClaim(sheet: string, id: number, amount: string): Promise<[Claim, Claim]> {
+  return postJson<[Claim, Claim]>(`${sheetBase(sheet)}/claims/${id}/split`, { amount });
 }
 
 /** Re-settle a SETTLED claim (a steward only): its due is frozen again at today's figure. */
