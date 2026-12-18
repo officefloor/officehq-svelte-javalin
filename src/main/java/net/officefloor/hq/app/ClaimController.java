@@ -91,10 +91,38 @@ public final class ClaimController {
 
     /** POST /api/sheets/{id}/people/{personId}/claims — add a claim to a person. */
     public static void add(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        add(ctx, ctx.bodyAsClass(ClaimBody.class));
+    }
+
+    /** The request body of a claim from a template: the template's name. */
+    public record FromTemplateBody(String template) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/claims/from-template — add a DRAFT claim with the
+     * named template's amount and note as they are now, with no date (so dated as the claim form
+     * dates one), by every rule of the claim form. Refused (404) when the sheet has no such
+     * template, writing nothing. The claim keeps no link to the template.
+     */
+    public static void fromTemplate(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        FromTemplateBody body = ctx.bodyAsClass(FromTemplateBody.class);
+        TemplateController.Template t;
+        try (Connection c = Database.dataSource().getConnection()) {
+            t = TemplateController.template(c, sheet, body == null ? null : body.template());
+        }
+        if (t == null) {
+            throw new NotFoundResponse("the sheet has no such template");
+        }
+        add(ctx, new ClaimBody(t.amount(), "", t.note(), "", "", ""));
+    }
+
+    private static void add(Context ctx, ClaimBody body) throws SQLException {
         String user = SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         long personId = ctx.pathParamAsClass("personId", Long.class).get();
-        ClaimBody body = ctx.bodyAsClass(ClaimBody.class);
         BigDecimal amount = amount(body);
         String note = note(body);
         try (Connection c = Database.dataSource().getConnection()) {

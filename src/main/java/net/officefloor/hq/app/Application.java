@@ -73,6 +73,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", Rollup.tracked(PersonController::addPatron));
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", Rollup.tracked(PersonController::addAlias));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::add));
+            config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", Rollup.tracked(ClaimController::fromTemplate));
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(StatementController::take));
             config.routes.post("/api/sheets/{id}/people/{personId}/statement/cancel", Rollup.tracked(StatementController::cancel));
             // Quick-add holds the rollup lock itself: it is two changes (a person, a claim) in one.
@@ -110,6 +111,8 @@ public class Application {
             config.routes.get("/api/sheets/{id}/void-reasons", VoidReasonController::list);
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
             config.routes.post("/api/sheets/{id}/void-reasons", Rollup.tracked(VoidReasonController::add));
+            config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
+            config.routes.post("/api/sheets/{id}/templates", Rollup.tracked(TemplateController::save));
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", Rollup.tracked(PeriodController::add));
             config.routes.post("/api/sheets/{id}/periods/generate", Rollup.tracked(PeriodController::generate));

@@ -9,6 +9,7 @@
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
+  import Templates from '../components/Templates.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
 </script>
 
@@ -25,6 +26,7 @@
       <Delegations />
       <Holidays />
       <VoidReasons />
+      <Templates />
       <People />
       <AuditViewer />
     {/key}

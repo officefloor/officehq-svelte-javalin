@@ -3,6 +3,8 @@
   import { late } from '../state/late.svelte';
   import { session } from '../state/session.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
+  import { templates } from '../state/templates.svelte';
+  import { claimFromTemplate } from '../api/templates';
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
@@ -473,6 +475,35 @@
     error = '';
   }
 
+  /** The template chosen to add a claim from (its name, or blank). */
+  let templateName = $state('');
+
+  // A claim from a template is added by every rule of the claim form, so a refusal shows on it.
+  async function addFromTemplate(): Promise<void> {
+    if (saving) return;
+    error = '';
+    actionError = null;
+    if (!templateName) {
+      error = 'Choose a template to add a claim from.';
+      return;
+    }
+    saving = true;
+    try {
+      const added = await claimFromTemplate(session.sheet, personId, templateName);
+      onchange([added, ...claims]);
+    } catch (e) {
+      error = e instanceof HttpError && e.status === 404
+        ? 'That template is no longer on the sheet.'
+        : e instanceof HttpError && e.status === 423
+        ? 'A claim due in a closed period cannot be added or changed.'
+        : e instanceof HttpError && e.status === 422
+        ? 'This person is retired; a claim cannot be dated after their retirement date.'
+        : 'Could not add a claim from this template.';
+    } finally {
+      saving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered stores nothing more
@@ -565,6 +596,19 @@
   </button>
   {#if error}<p data-testid="claim-form-error" role="alert">{error}</p>{/if}
 </form>
+
+<div data-testid="claim-template">
+  <label>
+    From template
+    <select data-testid="claim-template-select" bind:value={templateName} onchange={() => (error = '')}>
+      <option value="">(choose)</option>
+      {#each templates.list as t (t.name)}
+        <option value={t.name}>{t.name}</option>
+      {/each}
+    </select>
+  </label>
+  <button type="button" data-testid="claim-template-add" disabled={saving} onclick={addFromTemplate}>Add from template</button>
+</div>
 
 {#if claims.length > 0}
   <ul data-testid="claims-list">
