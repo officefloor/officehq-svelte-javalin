@@ -4,11 +4,10 @@
   import { SHARE, addPool, addPoolMember, allCuts, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
   import type { Person } from '../api/people';
 
-  let { people }: { people: Person[] } = $props();
+  let { people, pools = $bindable([]) }: { people: Person[]; pools?: Pool[] } = $props();
 
   const sheet = session.sheet;
 
-  let pools = $state<Pool[]>([]);
   let name = $state('');
   let formError = $state('');
   let saving = $state(false);

@@ -125,3 +125,20 @@ export function allCuts(pools: Pool[], retired: (m: PoolMember) => boolean): Map
   pools.forEach((p) => of(p, new Set([p.id])));
   return out;
 }
+
+/** Each person's cut total in cents, by person id: their cuts across every pool they are a member
+ *  of, added up (a pool with no cuts adds nothing). */
+export function personCutTotals(pools: Pool[], retired: (m: PoolMember) => boolean): Map<number, number> {
+  const out = new Map<number, number>();
+  const all = allCuts(pools, retired);
+  for (const p of pools) {
+    const c = all.get(p.id);
+    if (!c) continue;
+    for (const m of p.members) {
+      const cut = m.personId === null ? undefined : c.get(memberKey(m));
+      if (m.personId === null || cut === undefined) continue;
+      out.set(m.personId, (out.get(m.personId) ?? 0) + Number(hundredths(cut)));
+    }
+  }
+  return out;
+}

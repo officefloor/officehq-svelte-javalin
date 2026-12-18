@@ -9,6 +9,7 @@
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import Pools from './Pools.svelte';
+  import { personCutTotals, type Pool, type PoolMember } from '../api/pools';
   import Summary from './Summary.svelte';
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
@@ -120,6 +121,17 @@
 
   // Every claim on the sheet, retired people's included, counted per status.
   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
+
+  // The sheet's pools, as the pools list last read them; with them each person's cut total and
+  // the sheet's (a member counts retired as the people list now shows them).
+  let pools = $state<Pool[]>([]);
+  function poolMemberRetired(m: PoolMember): boolean {
+    if (m.personId === null) return false;
+    const p = people.find((x) => x.id === m.personId);
+    return p ? p.retiredFrom !== null : m.retired;
+  }
+  let cutTotals = $derived(personCutTotals(pools, poolMemberRetired));
+  let cutTotal = $derived(people.reduce((sum, p) => sum + (cutTotals.get(p.id) ?? 0), 0));
 
   /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
   function patronNames(p: Person): string {
@@ -772,7 +784,7 @@
 {/if}
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
-<Pools {people} />
+<Pools {people} bind:pools />
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
@@ -785,6 +797,7 @@
     open in total: <span data-testid="rollup-open-total">{money(settledOpenAll.open)}</span></p>
   <p>Overdue: <span data-testid="rollup-overdue-count">{overdueAll.count}</span>
     claims, due <span data-testid="rollup-overdue-total">{money(overdueAll.total)}</span></p>
+  <p>Cuts in total: <span data-testid="rollup-cut-total">{money(cutTotal)}</span></p>
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
 
   <div data-testid="bulk-actions">
@@ -940,6 +953,7 @@
           <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p, session.today)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
+          <span>cuts <span data-testid="person-cut-total">{money(cutTotals.get(p.id) ?? 0)}</span></span>
           {#each periods as pd (pd.id)}
             <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms))}</span></span>
           {/each}
