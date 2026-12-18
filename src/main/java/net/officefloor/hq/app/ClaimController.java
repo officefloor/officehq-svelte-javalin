@@ -449,6 +449,23 @@ public final class ClaimController {
         return Database.transaction(c -> {
             Rollup.Snapshot before = Rollup.before(c, sheet);
             Fields f = fieldsOf.read(c, sheet, claimId);
+            Edited e = editOn(c, sheet, user, claimId, f, releaseLock);
+            Audit.recordAndCommit(c, Rollup.withLines(e.line(), c, sheet, user, before));
+            return e.claim();
+        });
+    }
+
+    /** A DRAFT's edit made but not yet committed: the claim as it now is, and its CLAIM_EDITED line. */
+    record Edited(Claim claim, String line) {
+    }
+
+    /**
+     * Edit a DRAFT claim on {@code c} by the claim form's rules without committing it; a refusal
+     * throws. The caller writes the CLAIM_EDITED line (with the rollup lines) and commits.
+     */
+    static Edited editOn(Connection c, String sheet, String user, long claimId, Fields f, boolean releaseLock)
+            throws SQLException {
+        {
             long personId;
             String person;
             String status;
@@ -512,10 +529,18 @@ public final class ClaimController {
             }
             History.claim(c, sheet, claimId);
             remember(c, sheet, f.tags());
-            Audit.recordAndCommit(c, Rollup.withLines(withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number),
-                    c, sheet, user, before));
-            return withLog(c, sheet, f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy));
-        });
+            return new Edited(withLog(c, sheet, f.toClaim(claimId, personId, status, number, due, openedBy, stated, statedDue, listOrder(c, claimId), dueBy)),
+                    withNumber(f.audit("CLAIM_EDITED", sheet, user, person), number));
+        }
+    }
+
+    /**
+     * Open a claim on {@code c} exactly as its open button does, without committing it; a refusal
+     * throws. Answers the claim as it now is and its audit lines (CLAIM_OPENED and the rollup lines).
+     */
+    static Map.Entry<Claim, List<String>> openOn(Connection c, String sheet, String user, long claimId) throws SQLException {
+        StatusChange change = applyStatus(c, sheet, user, claimId, Transition.OPEN, null, null);
+        return Map.entry(change.claim(), change.lines());
     }
 
     private static final Pattern QTY = Pattern.compile("\\d{1,9}");
