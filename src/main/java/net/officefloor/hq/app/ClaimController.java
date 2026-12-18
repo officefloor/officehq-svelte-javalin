@@ -1379,7 +1379,7 @@ public final class ClaimController {
      * Takes the sheet's next claim number. The UPDATE locks the sheet's row until the commit, so two
      * claims opened at once get different numbers, with no gaps.
      */
-    private static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
+    static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
         if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
             return nextPeriodNumber(c, sheet, dueBy);
@@ -1960,7 +1960,7 @@ public final class ClaimController {
     }
 
     /** Keeps each of the tags (as stored on a claim; null for none) among the sheet's tags ever used. */
-    private static void recordTags(Connection c, String sheet, String tags) throws SQLException {
+    static void recordTags(Connection c, String sheet, String tags) throws SQLException {
         if (tags == null) {
             return;
         }

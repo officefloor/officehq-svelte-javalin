@@ -95,7 +95,8 @@ public final class SheetController {
     /**
      * GET /api/sheets/{id}/descendants — the figures of every sheet below this one (its children, the
      * sheets naming it as their parent, then theirs and so on), each sheet's as it shows them itself
-     * now, added up. The sheet's own figures are not included: the screen adds them as it shows them.
+     * now, added up. The sheet's own figures are not included: the screen adds them as it shows them;
+     * with {@code ?self=true} (the screen shows the sheet as of a date) they are, as they stand now.
      */
     public static void descendants(Context ctx) throws SQLException {
         user(ctx);
@@ -109,6 +110,12 @@ public final class SheetController {
         long due = 0;
         long overdue = 0;
         try (Connection c = Database.dataSource().getConnection()) {
+            if ("true".equals(ctx.queryParam("self"))) {
+                Rollup.Snapshot figures = Rollup.snapshot(c, id);
+                people += figures.people().size();
+                due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
+                overdue += new java.math.BigDecimal(figures.overdueTotal()).movePointRight(2).longValueExact();
+            }
             while (!queue.isEmpty()) {
                 String at = queue.poll();
                 java.util.List<String> children = new java.util.ArrayList<>();

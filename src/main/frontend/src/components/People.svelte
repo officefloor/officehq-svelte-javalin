@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, gradeOn, isActive, addPatron, addPerson, cancelStatement, holdPerson, liveClaims, listPeople, mergePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -312,6 +312,35 @@
     }
   }
 
+  /** The sheet id typed on each person's row to transfer them to, by person id. */
+  let transferTos = $state<Record<number, string>>({});
+
+  async function transfer(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    const to = (transferTos[p.id] ?? '').trim();
+    if (!to) {
+      rowError = { id: p.id, message: 'Type the id of the sheet to transfer to.' };
+      return;
+    }
+    if (to === sheet) {
+      rowError = { id: p.id, message: 'A person cannot be transferred to this sheet.' };
+      return;
+    }
+    try {
+      people = await transferPerson(sheet, p.id, to);
+      delete transferTos[p.id];
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 403
+        ? 'Only a steward may transfer people.'
+        : e instanceof HttpError && e.status === 422
+          ? 'A retired person cannot be transferred.'
+          : e instanceof HttpError && e.status === 409
+            ? 'The name, an alias or the contact is already on that sheet.'
+            : 'Could not transfer this person.' };
+    }
+  }
+
   /** The person whose last row action (a statement) was refused, and why. */
   let rowError = $state<{ id: number; message: string } | null>(null);
 
@@ -563,7 +592,7 @@
   async function load(): Promise<void> {
     try {
       let settings: Settings;
-      [people, rates, periods, settings, tagsUsed, descendants] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet)]);
+      [people, rates, periods, settings, tagsUsed, descendants] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet, session.asOf !== '')]);
       floor.dated = settings.floorDated;
       late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
@@ -682,8 +711,13 @@
 </script>
 
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} />
-<Consolidated peopleCount={people.length + descendants.peopleCount} dueTotal={dueTotal + descendants.dueTotal}
-  overdueTotal={overdueAll.total + descendants.overdueTotal} />
+<!-- As of a date, the consolidated figures are the sheet's own as they stand now, with its descendants'. -->
+{#if session.asOf}
+  <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
+{:else}
+  <Consolidated peopleCount={people.length + descendants.peopleCount} dueTotal={dueTotal + descendants.dueTotal}
+    overdueTotal={overdueAll.total + descendants.overdueTotal} />
+{/if}
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
 <Pools {people} />
@@ -910,6 +944,12 @@
             </select>
           </label>
           <button type="button" data-testid="person-merge" onclick={() => merge(p)}>Merge</button>
+          <label>
+            Transfer to sheet
+            <input data-testid="person-transfer-to" bind:value={transferTos[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
+          <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people}
             onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />

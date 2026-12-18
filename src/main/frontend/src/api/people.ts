@@ -175,6 +175,13 @@ export function mergePerson(sheet: string, id: number, intoId: number): Promise<
   return postJson<Person[]>(`${base(sheet)}/${id}/merge`, { intoId });
 }
 
+/** A steward transfers the person to another sheet by id; answers everyone left on this sheet.
+ *  Refused (403) for anyone but a steward, (400) for this sheet's own id, (422) for a retired person,
+ *  (409) when the person's name, an alias or their contact is already on the other sheet. */
+export function transferPerson(sheet: string, id: number, to: string): Promise<Person[]> {
+  return postJson<Person[]>(`${base(sheet)}/${id}/transfer`, { to });
+}
+
 /** Start (true) or stop (false) watching a person as the signed-in user. */
 export function watchPerson(sheet: string, id: number, on: boolean): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/watch`, { on });

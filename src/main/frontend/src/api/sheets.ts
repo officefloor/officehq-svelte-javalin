@@ -41,7 +41,8 @@ export interface DescendantFigures {
   overdueTotal: number;
 }
 
-/** Read the added-up figures of a sheet's descendants, as they stand now. */
-export function getDescendants(id: string): Promise<DescendantFigures> {
-  return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants`);
+/** Read the added-up figures of a sheet's descendants, as they stand now; with `self`, the sheet's own
+ *  figures as they stand now are added in too (sheets does not count it). */
+export function getDescendants(id: string, self = false): Promise<DescendantFigures> {
+  return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants${self ? '?self=true' : ''}`);
 }

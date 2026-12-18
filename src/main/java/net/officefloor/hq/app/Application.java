@@ -74,6 +74,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/people/{personId}/patrons", Rollup.tracked(PersonController::addPatron));
             config.routes.post("/api/sheets/{id}/people/{personId}/aliases", Rollup.tracked(PersonController::addAlias));
             config.routes.post("/api/sheets/{id}/people/{personId}/merge", Rollup.tracked(PersonController::merge));
+            // Transfer holds the rollup locks of both sheets itself: it changes two sheets at once.
+            config.routes.post("/api/sheets/{id}/people/{personId}/transfer", PersonController::transfer);
             config.routes.post("/api/sheets/{id}/people/{personId}/claims", Rollup.tracked(ClaimController::add));
             config.routes.post("/api/sheets/{id}/people/{personId}/claims/from-template", Rollup.tracked(ClaimController::fromTemplate));
             config.routes.post("/api/sheets/{id}/people/{personId}/statement", Rollup.tracked(StatementController::take));
