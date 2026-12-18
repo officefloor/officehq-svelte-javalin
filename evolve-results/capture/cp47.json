@@ -1,0 +1,64 @@
+{
+  "checkpoint": 47,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp47_person-period-figures",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row shows, for every period on the sheet, the person's due-total for that period:\nthe due of their claims that count whose date falls in the period. Closing a period fixes these\nfigures too, at that moment, for every person on the sheet; a person added later shows 0.00 for\na closed period. Reopening makes them live again. The period's own due-total is always the sum of\nthe people's figures for it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ef38f8a76d6c80907ee724b6759bd927503990dd",
+  "reset_sha": "",
+  "preagent_sha": "0d49caade0060aac7a8f7dc36c9b2e75f4739665",
+  "prev_sha": "0d49caade0060aac7a8f7dc36c9b2e75f4739665",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7190094,
+    "input_tokens": 24,
+    "output_tokens": 6433,
+    "cache_read_tokens": 519467,
+    "cache_creation_tokens": 60795,
+    "num_turns": 14,
+    "duration_ms": 141827,
+    "duration_api_ms": 68341,
+    "model": "claude-opus-5-5",
+    "session_id": "873328eb-0972-4b8c-bb32-afbfd5cd95f4",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows their due-total for every period on the sheet, and all 4 tests in `bin/e2e` pass.\n\n- **On screen:** every person row has a `person-period-<name>-due-total` figure per period. While a period is open, it is the due of that person's counting claims dated in the period. A period's due-total, both in its row and in the summary, is now the sum of the people's figures for it.\n- **Stored data:** a new migration, `V34__period_person_total.sql`, adds a table holding each person's figure for a closed period.\n- **Close:** closing a period now works out each person's figure and saves it in that table. The period's fixed total is the sum of those figures. The `PERIOD_CLOSED` audit line is unchanged.\n- **People added later:** someone added after a period was closed has no saved figure for it, so they show 0.00.\n- **Reopen:** reopening deletes the period's saved figures, so they go live again.\n- **Server:** the periods the server sends now include, for a closed period, each person's fixed figure (`closedPeople`). An open period has none.\n\nThe code changes are in `PeriodController.java`, `api/periods.ts` and `People.svelte`. After the tests passed I reworded the class comment in `PeriodController.java` and didn't rerun them; it changes no code.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7190094,
+        "num_turns": 14,
+        "duration_ms": 141827,
+        "duration_api_ms": 68341,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp47.agent.jsonl",
+  "agent_diff_file": "cp47.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
