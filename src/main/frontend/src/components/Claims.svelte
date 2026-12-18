@@ -1,10 +1,13 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
-  import { AMOUNT, addClaim, updateClaim, type Claim } from '../api/claims';
+  import { AMOUNT, addClaim, cents, updateClaim, type Claim } from '../api/claims';
+  import { dueCents, dueText } from '../api/rates';
 
-  let { personId, claims, onchange }: {
+  let { personId, claims, rate, onchange }: {
     personId: number;
     claims: Claim[];
+    /** The rate percent for the person's grade; undefined when the grade has none. */
+    rate: string | undefined;
     onchange: (claims: Claim[]) => void;
   } = $props();
 
@@ -87,6 +90,7 @@
         <span data-testid="claim-amount">{c.amount}</span>
         <span data-testid="claim-date">{c.date}</span>
         <span data-testid="claim-note">{c.note}</span>
+        <span>due <span data-testid="claim-due">{dueText(dueCents(cents(c.amount), rate))}</span></span>
         {#if editingId === c.id}
           <button type="button" data-testid="claim-cancel" onclick={reset}>Cancel</button>
         {:else}
