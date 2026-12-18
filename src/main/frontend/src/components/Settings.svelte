@@ -4,12 +4,12 @@
   import { terms } from '../state/terms.svelte';
   import { late } from '../state/late.svelte';
   import { cents } from '../api/claims';
-  import { PCT } from '../api/rates';
+  import { DATE, PCT } from '../api/rates';
   import { DAYS, LIMIT, ROLES, getSettings, saveSettings, setRole, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null });
 
   // Each field shows the setting in force; only the fields entered or typed in since are saved
   // (saving a field as it is still records the setting).
@@ -21,6 +21,8 @@
   let termsTyped = $state(false);
   let latePctValue = $state('');
   let latePctTyped = $state(false);
+  let policyDateValue = $state('');
+  let policyDateTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -43,6 +45,9 @@
     late.pct = s.latePct;
     latePctValue = s.latePct;
     latePctTyped = false;
+    late.policyDate = s.policyDate ?? '';
+    policyDateValue = s.policyDate ?? '';
+    policyDateTyped = false;
   }
 
   $effect(() => {
@@ -58,6 +63,7 @@
     if (floorTyped) change.floor = floorValue.trim();
     if (termsTyped) change.terms = termsValue.trim();
     if (latePctTyped) change.latePct = latePctValue.trim();
+    if (policyDateTyped) change.policyDate = policyDateValue.trim();
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
       settingsError = 'Type the clerk limit as an amount of 0.00 or more, with up to two decimals, or leave it blank.';
       return;
@@ -72,6 +78,10 @@
     }
     if (change.latePct && !PCT.test(change.latePct)) {
       settingsError = 'Type the late percent as a percent of 0.00 or more, with up to two decimals, or leave it blank for 0.00.';
+      return;
+    }
+    if (change.policyDate && !(DATE.test(change.policyDate) && !Number.isNaN(Date.parse(change.policyDate)))) {
+      settingsError = "Type the policy date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
       return;
     }
     savingSettings = true;
@@ -133,6 +143,11 @@
     <label>
       Late percent: added to an overdue claim's due for every full 30 days overdue (blank: 0.00)
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePctValue} onfocus={() => (latePctTyped = true)} oninput={() => (latePctTyped = true)} />
+    </label>
+    <p>Policy date in force: <span data-testid="setting-policy-date-current">{settings.policyDate ?? ''}</span></p>
+    <label>
+      Policy date: a claim dated before it rounds half up, on or after it half to even (blank: the sheet's today)
+      <input data-testid="setting-policy-date" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={policyDateValue} onfocus={() => (policyDateTyped = true)} oninput={() => (policyDateTyped = true)} />
     </label>
     <button type="submit" data-testid="settings-save" disabled={savingSettings}>Save settings</button>
     {#if settingsError}<p data-testid="settings-error" role="alert">{settingsError}</p>{/if}

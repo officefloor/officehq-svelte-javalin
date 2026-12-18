@@ -38,10 +38,17 @@ public final class ClaimController {
      * A claim as the front end sees it; the amount has two decimals. The settled due is the due fixed
      * when the claim was settled, with two decimals; null when it has none (its due is then live).
      * Stated is whether the person's last statement bound the claim; the stated due is the figure it
-     * was bound to (null when it had none, or when it is not bound).
+     * was bound to (null when it had none, or when it is not bound). A correction's corrects date is
+     * the date of the claim it corrects (null for any other claim): it rounds by that date.
      */
     public record Claim(long id, long personId, String amount, String date, String note, String status,
-            Long number, String settledDue, String openedBy, boolean stated, String statedDue, Long corrects) {
+            Long number, String settledDue, String openedBy, boolean stated, String statedDue, Long corrects,
+            String correctsDate) {
+
+        /** The date the claim's figures round by: a correction's corrected claim's date, else its own. */
+        LocalDate roundingDate() {
+            return LocalDate.parse(correctsDate != null ? correctsDate : date);
+        }
 
         /** Whether the claim is a correction: its amount is below zero. */
         boolean correction() {
@@ -80,8 +87,7 @@ public final class ClaimController {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     keys.next();
                     audit("CLAIM_ADDED", sheet, user, personName, amount, date, null);
-                    ctx.status(201).json(new Claim(keys.getLong(1), personId, amount.toPlainString(),
-                            date.toString(), note, "DRAFT", null, null, null, false, null, corrects));
+                    ctx.status(201).json(requireClaim(c, sheet, keys.getLong(1)));
                 }
             }
         }
@@ -334,7 +340,7 @@ public final class ClaimController {
     /**
      * Fixes a claim's due as it is now: its amount times its person's grade's rate in force on the
      * claim's date (the one with the latest from-date on or before it), divided by 100,
-     * rounded half to even to the cent, at least the sheet's floor. With no rate for the grade nothing is fixed and null is answered.
+     * rounded to the cent by the sheet's policy date (see StatementController.rounding), at least the sheet's floor. With no rate for the grade nothing is fixed and null is answered.
      * A claim bound by its person's last statement fixes the figure it was bound to instead. An
      * overdue claim's late charge as it is today is fixed in on top.
      */
@@ -391,23 +397,24 @@ public final class ClaimController {
         }
         // Worked out as the claim is before it is settled: OPEN, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
-                claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects());
+                claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
+                claim.correctsDate());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
     }
 
-    /** An amount times a rate percent, divided by 100, rounded half to even to the cent; null with no rate. */
-    static BigDecimal due(BigDecimal amount, BigDecimal pct) {
-        return pct == null ? null : amount.multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_EVEN);
+    /** An amount times a rate percent, divided by 100, rounded to the cent as given; null with no rate. */
+    static BigDecimal due(BigDecimal amount, BigDecimal pct, RoundingMode rounding) {
+        return pct == null ? null : amount.multiply(pct).divide(BigDecimal.valueOf(100), 2, rounding);
     }
 
     /**
      * A claim's live due: its due (see {@link #due}), at least the sheet's floor; null with no rate.
      * A correction's (a negative amount's) due has no floor.
      */
-    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor) {
-        BigDecimal due = due(amount, pct);
+    static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, RoundingMode rounding) {
+        BigDecimal due = due(amount, pct, rounding);
         return due == null || amount.signum() < 0 || due.compareTo(floor) >= 0 ? due : floor.setScale(2);
     }
 
@@ -423,7 +430,9 @@ public final class ClaimController {
 
     private static Claim requireClaim(Connection c, String sheet, long claimId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE id = ? AND sheet_id = ?")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
+                        + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                        + "AND k.claim_number = claim.corrects) FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -442,14 +451,17 @@ public final class ClaimController {
                 rs.getBigDecimal(8) == null ? null : rs.getBigDecimal(8).setScale(2).toPlainString(),
                 rs.getString(9), rs.getBoolean(10),
                 rs.getBigDecimal(11) == null ? null : rs.getBigDecimal(11).setScale(2).toPlainString(),
-                rs.getObject(12, Long.class));
+                rs.getObject(12, Long.class),
+                rs.getDate(13) == null ? null : rs.getDate(13).toLocalDate().toString());
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
     static Map<Long, List<Claim>> claimsByPerson(Connection c, String sheet) throws SQLException {
         Map<Long, List<Claim>> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
+                "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
+                        + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                        + "AND k.claim_number = claim.corrects) FROM claim WHERE sheet_id = ? ORDER BY id DESC")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

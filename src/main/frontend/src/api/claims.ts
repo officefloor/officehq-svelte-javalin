@@ -23,6 +23,9 @@ export interface Claim {
   /** For a correction (a negative amount): the number of the SETTLED claim of the same person it
    *  corrects; null for any other claim. */
   corrects: number | null;
+  /** For a correction: the date (YYYY-MM-DD) of the claim it corrects, which it rounds by; null
+   *  for any other claim. */
+  correctsDate: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */

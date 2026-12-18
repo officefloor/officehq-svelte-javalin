@@ -8,6 +8,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -19,7 +21,9 @@ import java.util.regex.Pattern;
  * (the least a claim's live due can be, two decimals; 1.00 to start with, and when saved blank)
  * and the terms (the number of days after its date a claim is due by; 14 to start with, and when
  * saved blank) and the late percent (the percent of its figure an overdue claim's due gains for every
- * full 30 days it is overdue, two decimals; 0.00 to start with, and when saved blank).
+ * full 30 days it is overdue, two decimals; 0.00 to start with, and when saved blank) and the
+ * policy date (a claim dated before it rounds half up, one on or after it half to even; none when
+ * blank, and then it is the sheet's today).
  */
 public final class SettingsController {
 
@@ -44,7 +48,8 @@ public final class SettingsController {
      * The sheet's settings as the front end sees them; the clerk limit is null when there is none.
      * The floor and the late percent have two decimals; the terms are a whole number of days.
      */
-    public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles) {
+    public record Settings(String clerkLimit, String floor, int terms, String latePct, List<Role> roles,
+            String policyDate) {
     }
 
     /** The request body of a role set. */
@@ -54,9 +59,9 @@ public final class SettingsController {
     /**
      * The request body of a settings save. A missing key leaves that setting as it is; a blank clerk
      * limit means no limit, a blank floor the default 1.00 and blank terms the default 14 days
-     * and a blank late percent the default 0.00.
+     * and a blank late percent the default 0.00 and a blank policy date none (the sheet's today).
      */
-    public record SettingsBody(String clerkLimit, String floor, String terms, String latePct) {
+    public record SettingsBody(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -117,6 +122,8 @@ public final class SettingsController {
         int terms = setTerms ? days(body.terms()) : DEFAULT_TERMS;
         boolean setLatePct = body != null && body.latePct() != null;
         BigDecimal latePct = setLatePct ? percent(body.latePct()) : null;
+        boolean setPolicyDate = body != null && body.policyDate() != null;
+        LocalDate policyDate = setPolicyDate ? date(body.policyDate()) : null;
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses a sheet that was never loaded
             c.setAutoCommit(false);
@@ -145,6 +152,17 @@ public final class SettingsController {
                     update(c, sheet, "late_pct", latePct);
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=late-pct value="
                             + latePct.toPlainString());
+                }
+                if (setPolicyDate) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET policy_date = ? WHERE id = ?")) {
+                        ps.setDate(1, policyDate == null ? null : java.sql.Date.valueOf(policyDate));
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=policy-date value="
+                            + (policyDate == null ? "" : policyDate));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -187,6 +205,30 @@ public final class SettingsController {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getBigDecimal(1).setScale(2) : DEFAULT_LATE_PCT;
+            }
+        }
+    }
+
+    /** A typed policy date (YYYY-MM-DD); blank answers none. */
+    private static LocalDate date(String typed) {
+        String raw = typed.trim();
+        if (raw.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("the policy date must be a date (YYYY-MM-DD), or blank");
+        }
+    }
+
+    /** The sheet's policy date as saved; null when there is none (it is then the sheet's today). */
+    static LocalDate policyDate(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT policy_date FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                java.sql.Date d = rs.next() ? rs.getDate(1) : null;
+                return d == null ? null : d.toLocalDate();
             }
         }
     }
@@ -257,6 +299,7 @@ public final class SettingsController {
 
     private static Settings settings(Connection c, String sheet) throws SQLException {
         BigDecimal limit = clerkLimit(c, sheet);
+        LocalDate policyDate = policyDate(c, sheet);
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -269,6 +312,7 @@ public final class SettingsController {
         }
         return new Settings(limit == null ? null : limit.setScale(2).toPlainString(),
                 floor(c, sheet).toPlainString(), terms(c, sheet),
-                latePct(c, sheet).toPlainString(), roles);
+                latePct(c, sheet).toPlainString(), roles,
+                policyDate == null ? null : policyDate.toString());
     }
 }

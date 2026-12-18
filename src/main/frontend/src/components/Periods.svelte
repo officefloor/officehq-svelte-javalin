@@ -11,7 +11,7 @@
   import { addPeriod, closePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
-  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct });
+  let lateTerms = $derived({ today: session.today, termsDays: terms.days, pct: late.pct, policyDate: late.policyDate });
 
   let { periods, people, rates, onchange }: {
     periods: Period[];

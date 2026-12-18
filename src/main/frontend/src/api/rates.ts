@@ -46,9 +46,12 @@ export function rateOn(rates: Rates, grade: Grade, date: string): string | undef
   return best?.pct;
 }
 
-/** An amount in cents times a rate, divided by 100, in cents rounded half to even; null with no
- *  rate. */
-export function dueCents(amountCents: number, pct: string | undefined): number | null {
+/** How a figure rounds to the cent: half up, or half to even. */
+export type Rounding = 'half-up' | 'half-even';
+
+/** An amount in cents times a rate, divided by 100, in cents rounded as given (half to even by
+ *  default); null with no rate. */
+export function dueCents(amountCents: number, pct: string | undefined, rounding: Rounding = 'half-even'): number | null {
   if (pct === undefined) return null;
   // cents × hundredths of a percent = 1/10000 of a cent; BigInt keeps it exact.
   // Rounded on the size, then signed, so a negative amount rounds as a positive one does.
@@ -56,7 +59,8 @@ export function dueCents(amountCents: number, pct: string | undefined): number |
   const scaled = signed < 0n ? -signed : signed;
   const q = scaled / 10000n;
   const r = scaled % 10000n;
-  const rounded = Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
+  const up = r > 5000n || (r === 5000n && (rounding === 'half-up' || q % 2n === 1n));
+  const rounded = Number(up ? q + 1n : q);
   return signed < 0n ? -rounded : rounded;
 }
 
@@ -65,21 +69,29 @@ export function dueText(c: number | null): string {
   return c === null ? 'n/a' : money(c);
 }
 
-/** What a late charge is worked out from: the sheet's today, its terms in days and its late
- *  percent (two decimals). */
+/** What a claim's live figures are worked out from: the sheet's today, its terms in days, its late
+ *  percent (two decimals) and its policy date ('' for none: the sheet's today). */
 export interface Late {
   today: string;
   termsDays: number;
   pct: string;
+  policyDate: string;
+}
+
+/** How a claim's live figures round: half up when it is dated before the policy date, half to
+ *  even on or after it. A correction goes by the date of the claim it corrects. */
+export function rounding(c: Claim, late: Late): Rounding {
+  const policy = late.policyDate || late.today;
+  return (c.correctsDate ?? c.date) < policy ? 'half-up' : 'half-even';
 }
 
 /** A claim's late charge in cents on its figure: the late percent of the figure for every full 30
- *  days it is overdue, rounded half to even; 0 when it is not overdue or is a correction. */
+ *  days it is overdue, rounded by the policy date (see rounding); 0 when it is not overdue or is a correction. */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
   if (correction(c) || !overdue(c, late.termsDays, late.today)) return 0;
   const days = Math.round((Date.parse(`${late.today}T00:00:00Z`) - Date.parse(`${dueBy(c, late.termsDays)}T00:00:00Z`)) / 86_400_000);
   const periods = Math.floor(days / 30);
-  return dueCents(figureCents * periods, late.pct) ?? 0;
+  return dueCents(figureCents * periods, late.pct, rounding(c, late)) ?? 0;
 }
 
 /** The rate percent in force on a date for the grade a person has in force on that date. */
@@ -92,10 +104,10 @@ export function personRateOn(rates: Rates, grades: GradeFrom[], date: string): s
  *  last statement bound it to, or else (live) its amount times the rate in force on its date of the
  *  grade its person has in force on its date, at least the sheet's floor (in cents; a correction
  *  has no floor); null when it has none. */
-export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number): number | null {
+export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
-  const due = dueCents(cents(c.amount), personRateOn(rates, grades, c.date));
+  const due = dueCents(cents(c.amount), personRateOn(rates, grades, c.date), rounding(c, late));
   return due === null || correction(c) ? due : Math.max(due, floorCents);
 }
 
@@ -103,7 +115,7 @@ export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], fl
  *  statement (it follows the sheet's today); a settled claim's fixed figure already has it in. Null
  *  when it has no figure. */
 export function claimDueCents(c: Claim, rates: Rates, grades: GradeFrom[], floorCents: number, late: Late): number | null {
-  const figure = claimFigureCents(c, rates, grades, floorCents);
+  const figure = claimFigureCents(c, rates, grades, floorCents, late);
   return figure === null ? null : figure + lateCents(c, figure, late);
 }
 

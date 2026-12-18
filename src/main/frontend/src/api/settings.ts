@@ -20,6 +20,9 @@ export interface Settings {
   /** Two decimals: the percent of its figure an overdue claim's due gains per full 30 days overdue. */
   latePct: string;
   roles: RoleRow[];
+  /** YYYY-MM-DD, or null for none (then the sheet's today): a claim dated before it rounds half up,
+   *  one on or after it half to even. */
+  policyDate: string | null;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -46,6 +49,8 @@ export interface SettingsChange {
   terms?: string;
   /** Blank: the default 0.00. */
   latePct?: string;
+  /** Blank: none (the sheet's today). */
+  policyDate?: string;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */
