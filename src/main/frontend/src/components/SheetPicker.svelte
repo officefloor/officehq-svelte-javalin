@@ -18,6 +18,7 @@
     try {
       const sheet = await loadSheet(wanted);
       session.sheet = sheet.id;
+      session.today = sheet.today;
     } catch {
       error = `Could not load sheet ${wanted}.`;
     } finally {

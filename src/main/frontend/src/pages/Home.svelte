@@ -2,6 +2,7 @@
   import { session } from '../state/session.svelte';
   import SignIn from '../components/SignIn.svelte';
   import SheetPicker from '../components/SheetPicker.svelte';
+  import SheetToday from '../components/SheetToday.svelte';
 </script>
 
 {#if !session.user}
@@ -11,6 +12,7 @@
   <SheetPicker />
   {#if session.sheet}
     {#key session.sheet}
+      <SheetToday />
       <p data-testid="home-empty">Nothing here yet.</p>
     {/key}
   {/if}
