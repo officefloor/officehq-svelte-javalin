@@ -158,6 +158,11 @@ public final class StatementController {
             grade = PersonController.find(c, sheet, personId).grade(); // the grade in force on today
             dueTotal = kept || hasRate(c, sheet, grade, today)
                     ? SettingsController.capped(total, SettingsController.cap(c, sheet), Cuts.totals(c, sheet, today).getOrDefault(personId, 0L)).toPlainString() : "n/a";
+            // A person holding a part of a shared claim, or sharing one of theirs, states the due-total as
+            // shown: each holder's part counts for the holder, the rest for the claim's own person.
+            if (sharesInvolve(c, sheet, personId) && before.people().containsKey(personId)) {
+                dueTotal = before.people().get(personId).dueTotal();
+            }
             }
             LocalDate stmtDate = asof != null ? asof : today;
             try (PreparedStatement ps = c.prepareStatement(
@@ -201,6 +206,21 @@ public final class StatementController {
             return view;
         });
         ctx.json(result);
+    }
+
+    /** Whether the person holds a part of a shared claim, or one of their claims is shared. */
+    private static boolean sharesInvolve(java.sql.Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT 1 FROM claim_share s WHERE s.sheet_id = ? AND (s.person_id = ? OR s.claim_id IN "
+                        + "(SELECT id FROM claim WHERE sheet_id = ? AND person_id = ?)) FETCH FIRST 1 ROW ONLY")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setString(3, sheet);
+            ps.setLong(4, personId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     /**

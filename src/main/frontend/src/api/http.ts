@@ -43,6 +43,8 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (session.user) headers.set('X-User', session.user);
   // A screen showing the sheet as of a date reads it as it stood then; the server refuses its changes.
   if (session.asof) headers.set('X-As-Of', session.asof);
+  // A screen previewing a date reads the sheet's current records with that date as its today.
+  if (session.preview) headers.set('X-Preview', session.preview);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     throw new HttpError(`${init?.method ?? 'GET'} ${path} -> ${res.status}`, res.status, await res.text().catch(() => ''));

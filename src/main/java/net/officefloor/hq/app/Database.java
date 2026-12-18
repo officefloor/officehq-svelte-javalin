@@ -48,20 +48,26 @@ public final class Database {
     /**
      * A connection to read the sheet with, for the signed-in user's screen: the sheet as it stands, or,
      * when the screen shows it as of a date ({@link AsOfView}), as it stood then — rewound in a
-     * transaction that closing the connection rolls back, so the read changes nothing.
+     * transaction that closing the connection rolls back, so the read changes nothing; or, when the
+     * screen previews a date ({@link PreviewView}), its current records with that date as its today.
      */
     public static Connection read(io.javalin.http.Context ctx, String sheet) throws SQLException {
         java.time.LocalDate asof = AsOfView.date(ctx);
+        java.time.LocalDate preview = asof == null ? PreviewView.date(ctx) : null;
         Connection c = DATA_SOURCE.getConnection();
-        if (asof == null) {
+        if (asof == null && preview == null) {
             return c;
         }
         try {
             c.setAutoCommit(false);
-            AsOfView.rewind(c, sheet, asof);
-            // The rates the sheet inherits are its ancestors' as they stood then too.
-            for (String ancestor : Rates.chain(c, sheet)) {
-                AsOfView.rewind(c, ancestor, asof);
+            if (asof != null) {
+                AsOfView.rewind(c, sheet, asof);
+                // The rates the sheet inherits are its ancestors' as they stood then too.
+                for (String ancestor : Rates.chain(c, sheet)) {
+                    AsOfView.rewind(c, ancestor, asof);
+                }
+            } else {
+                PreviewView.apply(c, sheet, preview);
             }
         } catch (SQLException | RuntimeException e) {
             c.rollback();

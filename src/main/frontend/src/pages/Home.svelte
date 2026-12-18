@@ -21,6 +21,9 @@
   // The date typed for the as-of view; the one shown is session.asof (this screen's only).
   let asofInput = $state('');
   let asofError = $state('');
+  // The date typed for the preview; the one shown is session.preview (this screen's only).
+  let previewInput = $state('');
+  let previewError = $state('');
 
   type Sheet = { id: string; today: string; archived: boolean };
   // Whether the loaded sheet is archived: everything stays visible, every change is refused.
@@ -119,6 +122,26 @@
     } catch {
       if (ticket === loading) sheetError = 'The sheet could not be loaded.';
     }
+    loaded++;
+  }
+
+  // Show the sheet's current records as if its today were a date (or as they are, cleared).
+  function submitPreview(event: SubmitEvent): void {
+    event.preventDefault();
+    previewError = '';
+    const date = previewInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      previewError = 'Type a date as yyyy-mm-dd.';
+      return;
+    }
+    session.preview = date;
+    loaded++;
+  }
+
+  function clearPreview(): void {
+    previewError = '';
+    previewInput = '';
+    session.preview = '';
     loaded++;
   }
 
@@ -243,6 +266,22 @@
       <button type="submit" data-testid="asof-set">Set as-of</button>
       <button type="button" data-testid="asof-clear" onclick={clearAsOf}>Clear as-of</button>
       {#if asofError}<p data-testid="asof-error">{asofError}</p>{/if}
+    </form>
+
+    <form data-testid="preview-form" onsubmit={submitPreview}>
+      Preview: <strong data-testid="sheet-preview">{session.preview}</strong>
+      <label>
+        Preview today as
+        <input
+          type="date"
+          data-testid="preview-date"
+          bind:value={previewInput}
+          oninput={() => (previewError = '')}
+        />
+      </label>
+      <button type="submit" data-testid="preview-set">Set preview</button>
+      <button type="button" data-testid="preview-clear" onclick={clearPreview}>Clear preview</button>
+      {#if previewError}<p data-testid="preview-error">{previewError}</p>{/if}
     </form>
 
     <label>
