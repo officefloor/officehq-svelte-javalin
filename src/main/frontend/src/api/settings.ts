@@ -79,6 +79,10 @@ export interface Settings {
   /** A whole number of days, or null for none: a REVIEW claim whose review day plus them is before
    *  the sheet's today is review-late. Not dated. */
   reviewSla: number | null;
+  /** Whole numbers, or null for none: while both are set each person shows a score band (see
+   *  bandOf). Not dated. */
+  scoreMid: number | null;
+  scoreHigh: number | null;
   /** The proof kinds, comma separated ('' for none): while set, a claim above the proof threshold
    *  needs at least one proof of each listed kind before it can be settled or approved. Not dated. */
   proofKinds: string;
@@ -121,6 +125,8 @@ export const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 
 /** A whole number of days, 0 or more. */
 export const DAYS = /^\d{1,5}$/;
+/** A whole number, which may be negative (a score threshold). */
+export const WHOLE = /^-?\d{1,9}$/;
 
 function base(sheet: string): string {
   return `/api/sheets/${encodeURIComponent(sheet)}`;
@@ -173,6 +179,9 @@ export interface SettingsChange {
   escalateAfter?: string;
   /** The review SLA, a whole number of days; blank: none. Not dated. */
   reviewSla?: string;
+  /** The score thresholds, whole numbers (may be negative); blank: none. Not dated. */
+  scoreMid?: string;
+  scoreHigh?: string;
   /** The proof kinds, comma separated, each receipt or photo; blank: none. Not dated. */
   proofKinds?: string;
   /** A, B or C; blank: none (A). Not dated. */
@@ -214,4 +223,13 @@ export function setRole(sheet: string, user: string, role: string): Promise<Sett
 /** The signed-in user's role on the sheet (a delegation in force counted); as it stood on the as-of date when one is shown. */
 export async function getMyRole(sheet: string): Promise<Role> {
   return (await getJson<{ role: Role }>(`${base(sheet)}/role`)).role;
+}
+
+/** A person's score band: HIGH at or above the high threshold, MID at or above the mid one, else
+ *  LOW; '' while either threshold is blank. */
+export function bandOf(score: number, scoreMid: number | null, scoreHigh: number | null): '' | 'LOW' | 'MID' | 'HIGH' {
+  if (scoreMid === null || scoreHigh === null) return '';
+  if (score >= scoreHigh) return 'HIGH';
+  if (score >= scoreMid) return 'MID';
+  return 'LOW';
 }

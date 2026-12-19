@@ -71,6 +71,10 @@ import java.util.regex.Pattern;
  * whose review day (the sheet's today when it went to REVIEW) plus it is before the sheet's today is
  * review-late.
  *
+ * The score thresholds (score-mid and score-high; whole numbers, may be negative; none when blank;
+ * not dated): while both are set each person shows a band — HIGH when their score is at or above the
+ * high threshold, MID when at or above the mid one, else LOW.
+ *
  * The rounding mode (dated, like the floor): half-up or half-even, blank for none. A claim whose date has
  * one in force rounds every live figure by it; one with none in force on its date rounds by the policy date.
  */
@@ -100,6 +104,7 @@ public final class SettingsController {
     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+    private static final Pattern WHOLE = Pattern.compile("-?\\d{1,9}");
     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
     /** How many levels up a grade's rate is looked for: the parent, its parent and its parent's parent. */
     static final int PARENT_LEVELS = 3;
@@ -124,7 +129,7 @@ public final class SettingsController {
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
             Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit) {
+            Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh) {
     }
 
     /** The request body of a role set. */
@@ -148,7 +153,7 @@ public final class SettingsController {
             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
             String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
             String proofKinds, String defaultGrade, Map<String, String> gradeClerkLimit,
-            Map<String, String> gradeClerkLimitFrom) {
+            Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -214,7 +219,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -356,6 +361,8 @@ public final class SettingsController {
             }
             reviewSla = Integer.parseInt(body.reviewSla().trim());
         }
+        scoreThreshold(body.scoreMid(), "mid"); // refuses a threshold that is not a whole number before anything is written
+        scoreThreshold(body.scoreHigh(), "high");
         boolean setFiscalStart = body.fiscalStartMonth() != null;
         int fiscalStart = 1;
         if (setFiscalStart && !body.fiscalStartMonth().trim().isEmpty()) {
@@ -568,6 +575,12 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=review-sla value="
                             + (reviewSla == null ? "" : reviewSla));
+                }
+                if (body.scoreMid() != null) {
+                    saveScoreThreshold(c, user, sheet, "score_mid", "score-mid", scoreThreshold(body.scoreMid(), "mid"));
+                }
+                if (body.scoreHigh() != null) {
+                    saveScoreThreshold(c, user, sheet, "score_high", "score-high", scoreThreshold(body.scoreHigh(), "high"));
                 }
                 if (body.proofKinds() != null) {
                     String kinds = String.join(",", proofKindsOf(body.proofKinds()));
@@ -839,6 +852,49 @@ public final class SettingsController {
     /** The sheet's escalation gap in days as saved; null when it is off. */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    /** A typed score threshold: a whole number (may be negative); null when missing or blank. Refuses (400) any other. */
+    private static Integer scoreThreshold(String raw, String which) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        if (!WHOLE.matcher(raw.trim()).matches()) {
+            throw new BadRequestResponse("the " + which + " score threshold must be a whole number, or blank");
+        }
+        return Integer.parseInt(raw.trim());
+    }
+
+    /** Writes one score threshold (null: none) and its SETTING_CHANGED line. */
+    private static void saveScoreThreshold(Connection c, String user, String sheet, String column, String key,
+            Integer value) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
+            if (value == null) {
+                ps.setNull(1, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(1, value);
+            }
+            ps.setString(2, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new NotFoundResponse("no such sheet");
+            }
+        }
+        Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key + " value="
+                + (value == null ? "" : value));
+    }
+
+    /** One of the sheet's score thresholds (score_mid or score_high) as saved; null when there is none. */
+    static Integer scoreThreshold(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -1209,7 +1265,7 @@ public final class SettingsController {
                 mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
                 reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet),
-                gradeClerkLimit(c, sheet));
+                gradeClerkLimit(c, sheet), scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"));
     }
 
     /** The kinds a proof may have; a proof added with none chosen is a receipt. */

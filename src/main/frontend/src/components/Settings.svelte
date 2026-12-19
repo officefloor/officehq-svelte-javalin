@@ -9,12 +9,12 @@
   import { PROOF_KINDS, cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { GRADES, type Grade } from '../api/people';
-  import { DAYS, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
+  import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, scoreMid: null, scoreHigh: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
@@ -61,6 +61,10 @@
   let escalateAfterTyped = $state(false);
   let reviewSlaValue = $state('');
   let reviewSlaTyped = $state(false);
+  let scoreMidValue = $state('');
+  let scoreMidTyped = $state(false);
+  let scoreHighValue = $state('');
+  let scoreHighTyped = $state(false);
   let proofKindsValue = $state('');
   let proofKindsTyped = $state(false);
   let defaultGradeValue = $state('');
@@ -132,6 +136,10 @@
     escalateAfterTyped = false;
     reviewSlaValue = s.reviewSla === null ? '' : String(s.reviewSla);
     reviewSlaTyped = false;
+    scoreMidValue = s.scoreMid === null ? '' : String(s.scoreMid);
+    scoreMidTyped = false;
+    scoreHighValue = s.scoreHigh === null ? '' : String(s.scoreHigh);
+    scoreHighTyped = false;
     proofKindsValue = s.proofKinds;
     proofKindsTyped = false;
     defaultGradeValue = s.defaultGrade ?? '';
@@ -240,6 +248,8 @@
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (escalateAfterTyped) change.escalateAfter = escalateAfterValue.trim();
     if (reviewSlaTyped) change.reviewSla = reviewSlaValue.trim();
+    if (scoreMidTyped) change.scoreMid = scoreMidValue.trim();
+    if (scoreHighTyped) change.scoreHigh = scoreHighValue.trim();
     if (proofKindsTyped) change.proofKinds = proofKindsValue.trim();
     if (defaultGradeTyped) change.defaultGrade = defaultGradeValue.trim().toUpperCase();
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
@@ -347,6 +357,10 @@
     }
     if (change.reviewSla && !DAYS.test(change.reviewSla)) {
       settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
+      return;
+    }
+    if ((change.scoreMid && !WHOLE.test(change.scoreMid)) || (change.scoreHigh && !WHOLE.test(change.scoreHigh))) {
+      settingsError = 'Type each score threshold as a whole number, or leave it blank for none.';
       return;
     }
     if (change.proofKinds && change.proofKinds.split(',').some((k) => k.trim() !== '' && !(PROOF_KINDS as readonly string[]).includes(k.trim().toLowerCase()))) {
@@ -563,6 +577,16 @@
     <label>
       Review SLA: a claim still in review more than this many days after it went to review is review-late (blank: none)
       <input data-testid="setting-review-sla" inputmode="numeric" bind:value={reviewSlaValue} onfocus={() => (reviewSlaTyped = true)} oninput={() => (reviewSlaTyped = true)} />
+    </label>
+    <p>Mid score threshold (blank: none): <span data-testid="setting-score-mid-current">{settings.scoreMid ?? ''}</span></p>
+    <label>
+      Mid score threshold: while both thresholds are set, a person whose score is at or above this is MID (blank: none)
+      <input data-testid="setting-score-mid" inputmode="numeric" bind:value={scoreMidValue} onfocus={() => (scoreMidTyped = true)} oninput={() => (scoreMidTyped = true)} />
+    </label>
+    <p>High score threshold (blank: none): <span data-testid="setting-score-high-current">{settings.scoreHigh ?? ''}</span></p>
+    <label>
+      High score threshold: while both thresholds are set, a person whose score is at or above this is HIGH (blank: none)
+      <input data-testid="setting-score-high" inputmode="numeric" bind:value={scoreHighValue} onfocus={() => (scoreHighTyped = true)} oninput={() => (scoreHighTyped = true)} />
     </label>
     <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{settings.proofKinds}</span></p>
     <label>

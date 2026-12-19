@@ -26,7 +26,7 @@
   import Consolidated from './Consolidated.svelte';
   import { distinctPeople, getDescendants, type DescendantFigures } from '../api/sheets';
   import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, personPeriodCarriedCents, classicPeriodDueCents, type Period } from '../api/periods';
-  import { getMyRole, getSettings, type Role, type Settings } from '../api/settings';
+  import { bandOf, getMyRole, getSettings, type Role, type Settings } from '../api/settings';
   import Dashboard from './Dashboard.svelte';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
@@ -43,6 +43,9 @@
   let periods = $state<Period[]>([]);
   /** The sheet's review SLA in days; null for none. */
   let reviewSla = $state<number | null>(null);
+  /** The sheet's score thresholds; null for none. */
+  let scoreMid = $state<number | null>(null);
+  let scoreHigh = $state<number | null>(null);
   /** The sheet's plans, in the order they were added. */
   let plans = $state<Plan[]>([]);
   /** Every tag ever given to a claim on the sheet, as the store held them when the sheet was loaded. */
@@ -988,6 +991,8 @@
       ratesParent = settings.parent;
       parentSheet.id = settings.parent;
       reviewSla = settings.reviewSla;
+      scoreMid = settings.scoreMid;
+      scoreHigh = settings.scoreHigh;
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';
@@ -1385,6 +1390,7 @@
           <span>settled <span data-testid="person-settled-total">{fig(money(so.settled))}</span></span>
           <span>open <span data-testid="person-open-total">{fig(money(so.open))}</span></span>
           <span>score <span data-testid="person-score">{scoreOf(so.settled, od.count)}</span></span>
+          <span>band <span data-testid="person-band">{bandOf(scoreOf(so.settled, od.count), scoreMid, scoreHigh)}</span></span>
           {#if shows('overdue-count')}<span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>{/if}
           {#if shows('overdue-total')}<span>overdue due <span data-testid="person-overdue-total">{fig(money(od.total))}</span></span>{/if}
           <span>aged 0-30 <span data-testid="person-aged-0-30">{fig(money(aged.upTo30))}</span></span>
