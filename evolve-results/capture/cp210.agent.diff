@@ -1,0 +1,322 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index bf9be005..6488c979 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -79,6 +79,10 @@ export interface Settings {
+   /** A whole number of days, or null for none: a REVIEW claim whose review day plus them is before
+    *  the sheet's today is review-late. Not dated. */
+   reviewSla: number | null;
++  /** Whole numbers, or null for none: while both are set each person shows a score band (see
++   *  bandOf). Not dated. */
++  scoreMid: number | null;
++  scoreHigh: number | null;
+   /** The proof kinds, comma separated ('' for none): while set, a claim above the proof threshold
+    *  needs at least one proof of each listed kind before it can be settled or approved. Not dated. */
+   proofKinds: string;
+@@ -121,6 +125,8 @@ export const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
+ 
+ /** A whole number of days, 0 or more. */
+ export const DAYS = /^\d{1,5}$/;
++/** A whole number, which may be negative (a score threshold). */
++export const WHOLE = /^-?\d{1,9}$/;
+ 
+ function base(sheet: string): string {
+   return `/api/sheets/${encodeURIComponent(sheet)}`;
+@@ -173,6 +179,9 @@ export interface SettingsChange {
+   escalateAfter?: string;
+   /** The review SLA, a whole number of days; blank: none. Not dated. */
+   reviewSla?: string;
++  /** The score thresholds, whole numbers (may be negative); blank: none. Not dated. */
++  scoreMid?: string;
++  scoreHigh?: string;
+   /** The proof kinds, comma separated, each receipt or photo; blank: none. Not dated. */
+   proofKinds?: string;
+   /** A, B or C; blank: none (A). Not dated. */
+@@ -215,3 +224,12 @@ export function setRole(sheet: string, user: string, role: string): Promise<Sett
+ export async function getMyRole(sheet: string): Promise<Role> {
+   return (await getJson<{ role: Role }>(`${base(sheet)}/role`)).role;
+ }
++
++/** A person's score band: HIGH at or above the high threshold, MID at or above the mid one, else
++ *  LOW; '' while either threshold is blank. */
++export function bandOf(score: number, scoreMid: number | null, scoreHigh: number | null): '' | 'LOW' | 'MID' | 'HIGH' {
++  if (scoreMid === null || scoreHigh === null) return '';
++  if (score >= scoreHigh) return 'HIGH';
++  if (score >= scoreMid) return 'MID';
++  return 'LOW';
++}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2713023c..352a7243 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -26,7 +26,7 @@
+   import Consolidated from './Consolidated.svelte';
+   import { distinctPeople, getDescendants, type DescendantFigures } from '../api/sheets';
+   import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, personPeriodCarriedCents, classicPeriodDueCents, type Period } from '../api/periods';
+-  import { getMyRole, getSettings, type Role, type Settings } from '../api/settings';
++  import { bandOf, getMyRole, getSettings, type Role, type Settings } from '../api/settings';
+   import Dashboard from './Dashboard.svelte';
+   import { floor } from '../state/floor.svelte';
+   import { late } from '../state/late.svelte';
+@@ -43,6 +43,9 @@
+   let periods = $state<Period[]>([]);
+   /** The sheet's review SLA in days; null for none. */
+   let reviewSla = $state<number | null>(null);
++  /** The sheet's score thresholds; null for none. */
++  let scoreMid = $state<number | null>(null);
++  let scoreHigh = $state<number | null>(null);
+   /** The sheet's plans, in the order they were added. */
+   let plans = $state<Plan[]>([]);
+   /** Every tag ever given to a claim on the sheet, as the store held them when the sheet was loaded. */
+@@ -988,6 +991,8 @@
+       ratesParent = settings.parent;
+       parentSheet.id = settings.parent;
+       reviewSla = settings.reviewSla;
++      scoreMid = settings.scoreMid;
++      scoreHigh = settings.scoreHigh;
+       loadError = '';
+     } catch {
+       loadError = 'Could not load the people on this sheet.';
+@@ -1385,6 +1390,7 @@
+           <span>settled <span data-testid="person-settled-total">{fig(money(so.settled))}</span></span>
+           <span>open <span data-testid="person-open-total">{fig(money(so.open))}</span></span>
+           <span>score <span data-testid="person-score">{scoreOf(so.settled, od.count)}</span></span>
++          <span>band <span data-testid="person-band">{bandOf(scoreOf(so.settled, od.count), scoreMid, scoreHigh)}</span></span>
+           {#if shows('overdue-count')}<span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>{/if}
+           {#if shows('overdue-total')}<span>overdue due <span data-testid="person-overdue-total">{fig(money(od.total))}</span></span>{/if}
+           <span>aged 0-30 <span data-testid="person-aged-0-30">{fig(money(aged.upTo30))}</span></span>
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 7f58b3a5..7b8e6e38 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -9,12 +9,12 @@
+   import { PROOF_KINDS, cents } from '../api/claims';
+   import { DATE, PCT } from '../api/rates';
+   import { GRADES, type Grade } from '../api/people';
+-  import { DAYS, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
++  import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
+ 
+   const sheet = session.sheet;
+   parentSheet.id = null; // until this sheet's settings are read
+ 
+-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
++  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, scoreMid: null, scoreHigh: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+ 
+   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
+   type DatedKey = 'clerk-limit' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
+@@ -61,6 +61,10 @@
+   let escalateAfterTyped = $state(false);
+   let reviewSlaValue = $state('');
+   let reviewSlaTyped = $state(false);
++  let scoreMidValue = $state('');
++  let scoreMidTyped = $state(false);
++  let scoreHighValue = $state('');
++  let scoreHighTyped = $state(false);
+   let proofKindsValue = $state('');
+   let proofKindsTyped = $state(false);
+   let defaultGradeValue = $state('');
+@@ -132,6 +136,10 @@
+     escalateAfterTyped = false;
+     reviewSlaValue = s.reviewSla === null ? '' : String(s.reviewSla);
+     reviewSlaTyped = false;
++    scoreMidValue = s.scoreMid === null ? '' : String(s.scoreMid);
++    scoreMidTyped = false;
++    scoreHighValue = s.scoreHigh === null ? '' : String(s.scoreHigh);
++    scoreHighTyped = false;
+     proofKindsValue = s.proofKinds;
+     proofKindsTyped = false;
+     defaultGradeValue = s.defaultGrade ?? '';
+@@ -240,6 +248,8 @@
+     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
+     if (escalateAfterTyped) change.escalateAfter = escalateAfterValue.trim();
+     if (reviewSlaTyped) change.reviewSla = reviewSlaValue.trim();
++    if (scoreMidTyped) change.scoreMid = scoreMidValue.trim();
++    if (scoreHighTyped) change.scoreHigh = scoreHighValue.trim();
+     if (proofKindsTyped) change.proofKinds = proofKindsValue.trim();
+     if (defaultGradeTyped) change.defaultGrade = defaultGradeValue.trim().toUpperCase();
+     if (entryDateTyped) change.entryDate = entryDateValue.trim();
+@@ -349,6 +359,10 @@
+       settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
+       return;
+     }
++    if ((change.scoreMid && !WHOLE.test(change.scoreMid)) || (change.scoreHigh && !WHOLE.test(change.scoreHigh))) {
++      settingsError = 'Type each score threshold as a whole number, or leave it blank for none.';
++      return;
++    }
+     if (change.proofKinds && change.proofKinds.split(',').some((k) => k.trim() !== '' && !(PROOF_KINDS as readonly string[]).includes(k.trim().toLowerCase()))) {
+       settingsError = `Type the proof kinds as a comma separated list of ${PROOF_KINDS.join(' and ')}, or leave them blank for none.`;
+       return;
+@@ -564,6 +578,16 @@
+       Review SLA: a claim still in review more than this many days after it went to review is review-late (blank: none)
+       <input data-testid="setting-review-sla" inputmode="numeric" bind:value={reviewSlaValue} onfocus={() => (reviewSlaTyped = true)} oninput={() => (reviewSlaTyped = true)} />
+     </label>
++    <p>Mid score threshold (blank: none): <span data-testid="setting-score-mid-current">{settings.scoreMid ?? ''}</span></p>
++    <label>
++      Mid score threshold: while both thresholds are set, a person whose score is at or above this is MID (blank: none)
++      <input data-testid="setting-score-mid" inputmode="numeric" bind:value={scoreMidValue} onfocus={() => (scoreMidTyped = true)} oninput={() => (scoreMidTyped = true)} />
++    </label>
++    <p>High score threshold (blank: none): <span data-testid="setting-score-high-current">{settings.scoreHigh ?? ''}</span></p>
++    <label>
++      High score threshold: while both thresholds are set, a person whose score is at or above this is HIGH (blank: none)
++      <input data-testid="setting-score-high" inputmode="numeric" bind:value={scoreHighValue} onfocus={() => (scoreHighTyped = true)} oninput={() => (scoreHighTyped = true)} />
++    </label>
+     <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{settings.proofKinds}</span></p>
+     <label>
+       Proof kinds: while set, a claim above the proof threshold needs at least one proof of each listed kind (comma separated: receipt, photo) before it can be settled or approved (blank: none)
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 5519e6b6..adff8a69 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -71,6 +71,10 @@ import java.util.regex.Pattern;
+  * whose review day (the sheet's today when it went to REVIEW) plus it is before the sheet's today is
+  * review-late.
+  *
++ * The score thresholds (score-mid and score-high; whole numbers, may be negative; none when blank;
++ * not dated): while both are set each person shows a band — HIGH when their score is at or above the
++ * high threshold, MID when at or above the mid one, else LOW.
++ *
+  * The rounding mode (dated, like the floor): half-up or half-even, blank for none. A claim whose date has
+  * one in force rounds every live figure by it; one with none in force on its date rounds by the policy date.
+  */
+@@ -100,6 +104,7 @@ public final class SettingsController {
+     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
+     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
++    private static final Pattern WHOLE = Pattern.compile("-?\\d{1,9}");
+     private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+     /** How many levels up a grade's rate is looked for: the parent, its parent and its parent's parent. */
+     static final int PARENT_LEVELS = 3;
+@@ -124,7 +129,7 @@ public final class SettingsController {
+             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
+             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
+             Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade,
+-            Map<String, String> gradeClerkLimit) {
++            Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh) {
+     }
+ 
+     /** The request body of a role set. */
+@@ -148,7 +153,7 @@ public final class SettingsController {
+             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
+             String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
+             String proofKinds, String defaultGrade, Map<String, String> gradeClerkLimit,
+-            Map<String, String> gradeClerkLimitFrom) {
++            Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh) {
+     }
+ 
+     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
+@@ -214,7 +219,7 @@ public final class SettingsController {
+         String sheet = SheetController.sheetId(ctx);
+         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
+         if (body == null) {
+-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
++            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+         }
+         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
+         List<String[]> dated = new ArrayList<>();
+@@ -356,6 +361,8 @@ public final class SettingsController {
+             }
+             reviewSla = Integer.parseInt(body.reviewSla().trim());
+         }
++        scoreThreshold(body.scoreMid(), "mid"); // refuses a threshold that is not a whole number before anything is written
++        scoreThreshold(body.scoreHigh(), "high");
+         boolean setFiscalStart = body.fiscalStartMonth() != null;
+         int fiscalStart = 1;
+         if (setFiscalStart && !body.fiscalStartMonth().trim().isEmpty()) {
+@@ -569,6 +576,12 @@ public final class SettingsController {
+                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=review-sla value="
+                             + (reviewSla == null ? "" : reviewSla));
+                 }
++                if (body.scoreMid() != null) {
++                    saveScoreThreshold(c, user, sheet, "score_mid", "score-mid", scoreThreshold(body.scoreMid(), "mid"));
++                }
++                if (body.scoreHigh() != null) {
++                    saveScoreThreshold(c, user, sheet, "score_high", "score-high", scoreThreshold(body.scoreHigh(), "high"));
++                }
+                 if (body.proofKinds() != null) {
+                     String kinds = String.join(",", proofKindsOf(body.proofKinds()));
+                     try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+@@ -850,6 +863,49 @@ public final class SettingsController {
+         }
+     }
+ 
++    /** A typed score threshold: a whole number (may be negative); null when missing or blank. Refuses (400) any other. */
++    private static Integer scoreThreshold(String raw, String which) {
++        if (raw == null || raw.trim().isEmpty()) {
++            return null;
++        }
++        if (!WHOLE.matcher(raw.trim()).matches()) {
++            throw new BadRequestResponse("the " + which + " score threshold must be a whole number, or blank");
++        }
++        return Integer.parseInt(raw.trim());
++    }
++
++    /** Writes one score threshold (null: none) and its SETTING_CHANGED line. */
++    private static void saveScoreThreshold(Connection c, String user, String sheet, String column, String key,
++            Integer value) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET " + column + " = ? WHERE id = ?")) {
++            if (value == null) {
++                ps.setNull(1, java.sql.Types.INTEGER);
++            } else {
++                ps.setInt(1, value);
++            }
++            ps.setString(2, sheet);
++            if (ps.executeUpdate() == 0) {
++                throw new NotFoundResponse("no such sheet");
++            }
++        }
++        Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + key + " value="
++                + (value == null ? "" : value));
++    }
++
++    /** One of the sheet's score thresholds (score_mid or score_high) as saved; null when there is none. */
++    static Integer scoreThreshold(Connection c, String sheet, String column) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT " + column + " FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return null;
++                }
++                int v = rs.getInt(1);
++                return rs.wasNull() ? null : v;
++            }
++        }
++    }
++
+     /** The sheet's review SLA in days as saved; null when there is none. */
+     static Integer reviewSla(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
+@@ -1209,7 +1265,7 @@ public final class SettingsController {
+                 mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
+                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
+                 reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet),
+-                gradeClerkLimit(c, sheet));
++                gradeClerkLimit(c, sheet), scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"));
+     }
+ 
+     /** The kinds a proof may have; a proof added with none chosen is a receipt. */
+diff --git a/src/main/java/net/officefloor/hq/app/SheetCloneController.java b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+index 0d8dd72c..2557d080 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetCloneController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+@@ -100,9 +100,9 @@ public final class SheetCloneController {
+     private static void copy(Connection c, String from, String to, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, "
+-                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, cloned_from) "
++                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, score_mid, score_high, cloned_from) "
+                         + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, "
+-                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, ? FROM sheet WHERE id = ?")) {
++                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, score_mid, score_high, ? FROM sheet WHERE id = ?")) {
+             ps.setString(1, to);
+             ps.setString(2, user);
+             ps.setString(3, from);
+diff --git a/src/main/resources/db/migration/V112__sheet_score_bands.sql b/src/main/resources/db/migration/V112__sheet_score_bands.sql
+new file mode 100644
+index 00000000..95b42492
+--- /dev/null
++++ b/src/main/resources/db/migration/V112__sheet_score_bands.sql
+@@ -0,0 +1,4 @@
++-- The sheet's score thresholds: whole numbers; while both are set each person shows a band (HIGH at
++-- or above score_high, MID at or above score_mid, else LOW). NULL for none. Not dated.
++ALTER TABLE sheet ADD COLUMN score_mid INT;
++ALTER TABLE sheet ADD COLUMN score_high INT;
