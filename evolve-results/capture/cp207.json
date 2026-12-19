@@ -1,0 +1,64 @@
+{
+  "checkpoint": 207,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp207_year-end-rollover",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can roll the year over: a year entry and a button. It generates the next fiscal year's\ntwelve periods exactly as the fiscal year generator does, and for each person their open figure at\nthe end of the old year's last period (the due of their claims that count, belonging to a period of\nthe old year, OPEN or PENDING at that period's end) is added to their carried figure for the new\nyear's first period as OPENING_SET lines; then ROLLOVER fy=<old FY> periods=<made> is written. A year\nwith no periods, anyone but a steward, or a bad year is refused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can roll the year over: a year entry and a button. It generates the next fiscal year's\ntwelve periods exactly as the fiscal year generator does, and for each person their open figure at\nthe end of the old year's last period (the due of their claims that count, belonging to a period of\nthe old year, OPEN or PENDING at that period's end) is added to their carried figure for the new\nyear's first period as OPENING_SET lines; then ROLLOVER fy=<old FY> periods=<made> is written. A year\nwith no periods, anyone but a steward, or a bad year is refused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e7497566e2a9257fbedb2e3dd820e6eb9bbff38e",
+  "reset_sha": "",
+  "preagent_sha": "cea3e14e9a7849e3ef3f9ccddcc5ab94bb79f434",
+  "prev_sha": "cea3e14e9a7849e3ef3f9ccddcc5ab94bb79f434",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7496859999999996,
+    "input_tokens": 78,
+    "output_tokens": 18157,
+    "cache_read_tokens": 2822410,
+    "cache_creation_tokens": 102719,
+    "num_turns": 39,
+    "duration_ms": 725676,
+    "duration_api_ms": 226998,
+    "model": "claude-opus-5-5",
+    "session_id": "b6a48552-7657-4236-bdfa-2c3d294bb7cf",
+    "stop_reason": "success",
+    "result_text": "I've added the year rollover. With the real clock, `bin/e2e` passes 3 of 4 tests. The rollover test itself passes, and so do scenarios 1 and 3. Scenario 2 fails on something the rollover doesn't touch.\n\n**What it does:** the Periods panel has a fiscal-year entry and a \"Roll the year over\" button. When it succeeds, it shows how many periods it made. When it's refused, it shows an error. On the server, a rollover:\n- makes the next fiscal year's twelve monthly periods, through the same code the fiscal year generator uses;\n- works out each person's open figure: the due of their counting claims that fall due in a period of the old year and were still OPEN or PENDING at the end of that year's last period;\n- adds that figure to the person's opening balance for the new year's first period, writing one `OPENING_SET` line each;\n- then writes `ROLLOVER fy=FY<yyyy> periods=<made>`.\n\nIt is refused, with nothing written to the store or the audit file, when:\n- the year isn't four digits;\n- the user isn't a steward (a delegated steward counts as one);\n- the year has no periods.\n\nTwo choices of mine you may want to change:\n- **Old-year periods:** a period belongs to the old year if its from-date falls in it. That's the same rule the screen uses for a period's fiscal year label.\n- **Zero figures:** a person whose open figure is 0.00 gets no `OPENING_SET` line.\n\nThe main changes are in `PeriodController.java`. I pulled the generator's insert step and the carried-figure calculation out into shared helpers that the rollover also uses; the existing behaviour is unchanged. The front end changes are in `api/periods.ts` and `Periods.svelte`.\n\n**Why scenario 2 fails:** a new sheet's today starts as the real date, which is 2026-12-19. So the parent sheet's rates are recorded as set after the scenario's as-of date of 2026-03-20, and the as-of view leaves them out. Grade C's April rate then shows \"n/a\" instead of the 12.50 inherited from the parent. As a temporary experiment I pinned that start date to 2026-01-01, and then I put the original line back:\n- scenario 2 passed;\n- scenario 3 failed instead, because it expects a later real date.\n\nSo scenarios 2 and 3 can't both pass on any single real date, whatever the rollover does. I left the clock as it is because changing it is outside this request.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7496859999999996,
+        "num_turns": 39,
+        "duration_ms": 725676,
+        "duration_api_ms": 226998,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp207.agent.jsonl",
+  "agent_diff_file": "cp207.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
