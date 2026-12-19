@@ -154,6 +154,18 @@ public final class SettingsController {
         }
     }
 
+    /**
+     * GET /api/sheets/{id}/role — the signed-in user's role on the sheet, a delegation in force on
+     * the sheet's today counted: as it stood at the end of the as-of date when one is given.
+     */
+    public static void myRole(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        try (Connection c = SheetController.reading(ctx, sheet)) {
+            ctx.json(Map.of("role", roleOf(c, sheet, user)));
+        }
+    }
+
     /** POST /api/sheets/{id}/roles — give a user name a role on the sheet. */
     public static void setRole(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);

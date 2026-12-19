@@ -23,7 +23,8 @@
   import Consolidated from './Consolidated.svelte';
   import { getDescendants, type DescendantFigures } from '../api/sheets';
   import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, personPeriodCarriedCents, classicPeriodDueCents, type Period } from '../api/periods';
-  import { getSettings, type Settings } from '../api/settings';
+  import { getMyRole, getSettings, type Role, type Settings } from '../api/settings';
+  import Dashboard from './Dashboard.svelte';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
   import { cap } from '../state/cap.svelte';
@@ -32,6 +33,8 @@
   const sheet = session.sheet;
 
   let people = $state<Person[]>([]);
+  /** The signed-in user's role on the sheet (as of the as-of date when one is shown); null until read. */
+  let myRole = $state<Role | null>(null);
   let loadError = $state('');
   let rates = $state<GradeRates>([]);
   let periods = $state<Period[]>([]);
@@ -854,7 +857,7 @@
   async function load(): Promise<void> {
     try {
       let settings: Settings;
-      [people, rates, periods, settings, tagsUsed, descendants, plans] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet, session.asOf !== ''), listPlans(sheet)]);
+      [people, rates, periods, settings, tagsUsed, descendants, plans, myRole] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet, session.asOf !== ''), listPlans(sheet), getMyRole(sheet)]);
       floor.dated = settings.floorDated;
       late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
@@ -986,6 +989,10 @@
 </script>
 
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} />
+<Dashboard steward={myRole === 'steward'}
+  pending={statuses.find((s) => s.status === 'PENDING')?.count ?? 0}
+  review={statuses.find((s) => s.status === 'REVIEW')?.count ?? 0}
+  overdue={overdueAll.count} />
 <!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
 {#if session.asOf}
   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />

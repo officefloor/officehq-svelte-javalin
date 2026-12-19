@@ -126,6 +126,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
             config.routes.post("/api/sheets/{id}/settings", Rollup.tracked(SettingsController::save));
             config.routes.post("/api/sheets/{id}/roles", Rollup.tracked(SettingsController::setRole));
+            config.routes.get("/api/sheets/{id}/role", SettingsController::myRole);
             config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
             config.routes.post("/api/sheets/{id}/delegations", Rollup.tracked(DelegationController::add));
             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);

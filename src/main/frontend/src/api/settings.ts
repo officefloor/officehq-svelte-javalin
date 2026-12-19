@@ -196,3 +196,8 @@ export function saveSettings(sheet: string, change: SettingsChange): Promise<Set
 export function setRole(sheet: string, user: string, role: string): Promise<Settings> {
   return postJson<Settings>(`${base(sheet)}/roles`, { user, role });
 }
+
+/** The signed-in user's role on the sheet (a delegation in force counted); as it stood on the as-of date when one is shown. */
+export async function getMyRole(sheet: string): Promise<Role> {
+  return (await getJson<{ role: Role }>(`${base(sheet)}/role`)).role;
+}
