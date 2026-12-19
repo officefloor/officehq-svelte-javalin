@@ -42,11 +42,11 @@ public final class PeriodController {
      * when it was soft-closed, as a closed one does.
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-            Map<Long, String> closedPeople, boolean softClosed) {
+            Map<Long, String> closedPeople, boolean softClosed, Integer cap) {
     }
 
     /** The request body of an add. */
-    public record PeriodBody(String name, String from, String to) {
+    public record PeriodBody(String name, String from, String to, String cap) {
     }
 
     /** GET /api/sheets/{id}/periods — the sheet's periods, by from-date. */
@@ -75,6 +75,7 @@ public final class PeriodController {
             if (to.isBefore(from)) {
                 throw new BadRequestResponse("the to-date must be on or after the from-date");
             }
+            Integer cap = cap(body.cap());
             c.setAutoCommit(false);
             try {
                 // Lock the sheet's row so two users adding overlapping periods at once cannot both
@@ -105,15 +106,16 @@ public final class PeriodController {
                     }
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                        "INSERT INTO period (sheet_id, name, from_date, to_date, claim_cap) VALUES (?, ?, ?, ?, ?)")) {
                     ps.setString(1, sheet);
                     ps.setString(2, name);
                     ps.setDate(3, Date.valueOf(from));
                     ps.setDate(4, Date.valueOf(to));
+                    ps.setObject(5, cap);
                     ps.executeUpdate();
                 }
                 Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
-                        + " from=" + from + " to=" + to);
+                        + " from=" + from + " to=" + to + (cap == null ? "" : " cap=" + cap));
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -598,7 +600,7 @@ public final class PeriodController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -607,11 +609,73 @@ public final class PeriodController {
                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(),
                             rs.getBoolean(5), total == null ? null : total.setScale(2).toPlainString(),
                             rs.getBoolean(5) || rs.getBoolean(7) ? fixed.getOrDefault(rs.getLong(1), Map.of()) : null,
-                            rs.getBoolean(7)));
+                            rs.getBoolean(7), rs.getObject(8, Integer.class)));
                 }
             }
         }
         return out;
+    }
+
+    /** A typed cap on open claims per person: blank for none, else a whole number of at least 1 (400 otherwise). */
+    private static Integer cap(String raw) {
+        String t = raw == null ? "" : raw.trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (!t.matches("[0-9]{1,9}") || Integer.parseInt(t) < 1) {
+            throw new BadRequestResponse("the cap must be a whole number of at least 1, or blank for none");
+        }
+        return Integer.parseInt(t);
+    }
+
+    /**
+     * Refuses (409) opening a claim of a person whose due-by falls in a period with a cap on open
+     * claims, when the person already has that many OPEN or PENDING claims due by a day in it. The
+     * person's row is locked first, so two users opening claims of one person at once cannot both pass.
+     */
+    static void requireUnderCap(Connection c, String sheet, long personId, long claimId, LocalDate dueBy)
+            throws SQLException {
+        String name;
+        int cap;
+        LocalDate from;
+        LocalDate to;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name, claim_cap, from_date, to_date FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?"
+                        + " AND claim_cap IS NOT NULL")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(dueBy));
+            ps.setDate(3, Date.valueOf(dueBy));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return;
+                }
+                name = rs.getString(1);
+                cap = rs.getInt(2);
+                from = rs.getDate(3).toLocalDate();
+                to = rs.getDate(4).toLocalDate();
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.executeQuery().close();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND id <> ?"
+                        + " AND status IN ('OPEN', 'PENDING') AND due_by >= ? AND due_by <= ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setLong(3, claimId);
+            ps.setDate(4, Date.valueOf(from));
+            ps.setDate(5, Date.valueOf(to));
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getInt(1) >= cap) {
+                    throw new ConflictResponse("this person already has " + cap
+                            + " open claims in the period " + name);
+                }
+            }
+        }
     }
 
     private static LocalDate date(String raw, String which) {

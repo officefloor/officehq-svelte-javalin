@@ -24,6 +24,7 @@
   let name = $state('');
   let from = $state('');
   let to = $state('');
+  let cap = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -140,7 +141,7 @@
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered stores nothing more
     error = '';
-    const input = { name: name.trim(), from: from.trim(), to: to.trim() };
+    const input = { name: name.trim(), from: from.trim(), to: to.trim(), cap: cap.trim() };
     if (!input.name) {
       error = 'Type a name.';
       return;
@@ -153,12 +154,17 @@
       error = 'The to-date must be on or after the from-date.';
       return;
     }
+    if (input.cap && (!/^[0-9]+$/.test(input.cap) || Number(input.cap) < 1)) {
+      error = 'The cap must be a whole number of at least 1, or blank for none.';
+      return;
+    }
     saving = true;
     try {
       onchange(await addPeriod(session.sheet, input));
       name = '';
       from = '';
       to = '';
+      cap = '';
     } catch (e) {
       error = e instanceof HttpError && e.status === 409
         ? 'That name is in use, or the dates overlap another period.'
@@ -178,6 +184,7 @@
           <span data-testid="period-name">{p.name}</span>
           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
           <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.dated, lateTerms))}</span></span>
+          <span>cap <span data-testid="period-cap">{p.cap ?? ''}</span></span>
           <span data-testid="period-fy">{fiscalYear(p.from, fiscal.startMonth)}</span>
           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</span></span>
           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
@@ -201,6 +208,10 @@
     <label>
       To
       <input type="date" data-testid="period-form-to" bind:value={to} />
+    </label>
+    <label>
+      Open claims per person (blank: no cap)
+      <input inputmode="numeric" data-testid="period-form-cap" bind:value={cap} />
     </label>
     <button type="submit" data-testid="period-form-submit" disabled={saving}>Add period</button>
     {#if error}<p data-testid="period-form-error" role="alert">{error}</p>{/if}

@@ -21,6 +21,8 @@ export interface Period {
   /** Whether the period is soft-closed: its figures are fixed (closedTotal, closedPeople) as when it
    *  was soft-closed, but claims due by a day in it can still be added and changed. */
   softClosed: boolean;
+  /** The most OPEN or PENDING claims a person may have due by a day in the period; null for no cap. */
+  cap: number | null;
 }
 
 /** A period as typed: a blank from-date takes the sheet's today. */
@@ -28,6 +30,8 @@ export interface PeriodInput {
   name: string;
   from: string;
   to: string;
+  /** A whole number of at least 1, or blank for no cap. */
+  cap: string;
 }
 
 function base(sheet: string): string {
@@ -39,7 +43,8 @@ export function listPeriods(sheet: string): Promise<Period[]> {
   return getJson<Period[]>(base(sheet));
 }
 
-/** Add a period; answers every period as it now is. Refused (409) for a name in use or an overlap. */
+/** Add a period; answers every period as it now is. Refused (409) for a name in use or an overlap,
+ *  (400) for a cap that is not a whole number of at least 1. */
 export function addPeriod(sheet: string, input: PeriodInput): Promise<Period[]> {
   return postJson<Period[]>(base(sheet), input);
 }

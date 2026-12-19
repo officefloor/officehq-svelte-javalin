@@ -715,6 +715,10 @@ public final class ClaimController {
                 throw new ConflictResponse("a deleted claim can be restored only on the day it was deleted");
             }
         }
+        if (opening && t.from().contains(was.status())) {
+            // A period may cap the person's OPEN and PENDING claims due by a day in it.
+            PeriodController.requireUnderCap(c, sheet, was.personId(), claimId, LocalDate.parse(was.dueBy()));
+        }
         if (settling && !approving && requireClaim(c, sheet, claimId).deferred()) {
             throw new ConflictResponse("a deferred claim cannot be settled until its deferred-until date");
         }
