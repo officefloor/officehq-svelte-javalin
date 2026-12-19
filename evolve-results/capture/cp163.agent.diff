@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index aa72118c..dd59b3e0 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -53,6 +53,8 @@ export interface Person {
+   statedTotal: string | null;
+   /** The sheet's today when the last statement was taken (YYYY-MM-DD); null before the first. */
+   statementDate: string | null;
++  /** Every statement standing, oldest first: its date (YYYY-MM-DD) and due-total (two decimals or n/a). */
++  statementLines: { date: string; dueTotal: string }[];
+   /** The date the person is retired from (YYYY-MM-DD); null when not retired. Any date set counts
+    *  as retired at once; from the day today reaches it, their open claims leave the live totals. */
+   retiredFrom: string | null;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 832ca84f..bd163c52 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1189,6 +1189,9 @@
+           {#if shows('statement-date')}<span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>{/if}
+           {#if shows('retired')}<span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>{/if}
+           <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
++          <ul data-testid="person-statement-lines">
++            {#each p.statementLines ?? [] as l, i (i)}<li data-testid="person-statement-line-line">{l.date} {fig(l.dueTotal)}</li>{/each}
++          </ul>
+           <ul data-testid="person-retirements">
+             {#each p.retirements as r, i (i)}<li data-testid="person-retirement-line">{r.from} to {r.to}</li>{/each}
+           </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+index 0b2eb8bf..5ae0efd5 100644
+--- a/src/main/java/net/officefloor/hq/app/History.java
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -307,6 +307,31 @@ public final class History implements org.h2.api.Trigger {
+                 ps.setString(2, sheet);
+                 ps.executeUpdate();
+             }
++            // The sheet's ancestors (its parent, theirs, up to three levels), whose rates its grades fall
++            // back on: each one's row and rates as they stand now, so the view reads its parents' rates too.
++            java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheet));
++            String at = sheet;
++            for (int level = 0; level < 3; level++) {
++                String parent = null;
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT parent_id FROM " + SCHEMA + ".sheet WHERE id = ?")) {
++                    ps.setString(1, at);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (rs.next()) {
++                            parent = rs.getString(1);
++                        }
++                    }
++                }
++                if (parent == null || !seen.add(parent)) {
++                    break;
++                }
++                try (Statement st = c.createStatement()) {
++                    String id = "'" + parent.replace("'", "''") + "'";
++                    st.execute("INSERT INTO " + SCHEMA + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + id);
++                    st.execute("INSERT INTO " + SCHEMA + ".rate SELECT * FROM PUBLIC.rate WHERE sheet_id = " + id);
++                }
++                at = parent;
++            }
+             try (Statement st = c.createStatement()) {
+                 st.execute("SET SCHEMA " + SCHEMA);
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index d8f6485e..cf568165 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -37,7 +37,7 @@ public final class PersonController {
+             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
+             List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers, Integer terms,
+             String contact, List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
+-            String tags, List<String> snapshots) {
++            String tags, List<String> snapshots, List<StatementController.Line> statementLines) {
+ 
+         /**
+          * The person with their grade history; their grade is the one in force on {@code today}. Clashing:
+@@ -49,7 +49,7 @@ public final class PersonController {
+                 boolean clashing, String origin, List<Retirement> retirements, String tags, List<String> snapshots) {
+             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
+                     !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing, origin,
+-                    retirements, tags, snapshots);
++                    retirements, tags, snapshots, s.lines());
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index bf3d167d..ce95dabf 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -29,9 +29,16 @@ public final class StatementController {
+     private StatementController() {
+     }
+ 
+-    /** A person's statements as the front end sees them: how many, and the last one's due-total and date. */
+-    public record Summary(long count, String statedTotal, String date) {
+-        static final Summary NONE = new Summary(0, null, null);
++    /**
++     * A person's statements as the front end sees them: how many, the last one's due-total and date, and
++     * every statement standing, oldest first (by date, then by their place among the person's statements).
++     */
++    public record Summary(long count, String statedTotal, String date, List<Line> lines) {
++        static final Summary NONE = new Summary(0, null, null, List.of());
++    }
++
++    /** One statement standing: its date (YYYY-MM-DD) and due-total (two decimals, or n/a). */
++    public record Line(String date, String dueTotal) {
+     }
+ 
+     /** A statement's optional date: blank takes it now; else a date on or before the sheet's today. */
+@@ -263,20 +270,24 @@ public final class StatementController {
+      */
+     static Map<Long, Summary> summaries(Connection c, String sheet) throws SQLException {
+         Map<Long, Summary> out = new HashMap<>();
++        Map<Long, List<Line>> lines = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT s.person_id, COUNT(*) OVER (PARTITION BY s.person_id) cnt, s.due_total, s.statement_date, "
+                         + "ROW_NUMBER() OVER (PARTITION BY s.person_id ORDER BY s.seq DESC, s.id DESC) rn "
+-                        + "FROM statement s WHERE s.sheet_id = ?")) {
++                        + "FROM statement s WHERE s.sheet_id = ? "
++                        + "ORDER BY s.person_id, s.statement_date, s.seq, s.id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    if (rs.getLong(5) != 1) {
+-                        continue;
+-                    }
++                    long person = rs.getLong(1);
+                     BigDecimal due = rs.getBigDecimal(3);
+-                    out.put(rs.getLong(1), new Summary(rs.getLong(2),
+-                            due == null ? "n/a" : due.setScale(2).toPlainString(),
+-                            rs.getDate(4).toLocalDate().toString()));
++                    String figure = due == null ? "n/a" : due.setScale(2).toPlainString();
++                    String date = rs.getDate(4).toLocalDate().toString();
++                    List<Line> own = lines.computeIfAbsent(person, k -> new ArrayList<>());
++                    own.add(new Line(date, figure));
++                    if (rs.getLong(5) == 1) {
++                        out.put(person, new Summary(rs.getLong(2), figure, date, own));
++                    }
+                 }
+             }
+         }

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 163,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp163_statement-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0279513c8b60a5209f187b139c6c81bd859a95e2",
+  "reset_sha": "",
+  "preagent_sha": "2d77380ef1bdb230611b14c5821ac543a847474b",
+  "prev_sha": "2d77380ef1bdb230611b14c5821ac543a847474b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9774588000000002,
+    "input_tokens": 62,
+    "output_tokens": 11968,
+    "cache_read_tokens": 1408454,
+    "cache_creation_tokens": 57020,
+    "num_turns": 32,
+    "duration_ms": 469549,
+    "duration_api_ms": 153770,
+    "model": "claude-opus-5-5",
+    "session_id": "73c95d56-a565-4f0b-a3f3-b8900b943a18",
+    "stop_reason": "success",
+    "result_text": "Each person now shows their statements, one line each as `<date> <due-total>`, oldest first. Cancelled statements drop off, and ones brought over by a merge or transfer fall into place by date. `bin/e2e` passes all 4 tests.\n\n**The change:**\n- **Server** (`StatementController.java`): the statement summary for each person now also carries the list of statements still standing. They are ordered by date; when two share a date, the one placed earlier among the person's statements comes first, then the one recorded first. A due-total with no figure shows as `n/a`, the same as the existing \"last stated\" value. `PersonController.Person` gains a `statementLines` field that carries the list.\n- **Front end** (`api/people.ts`, `People.svelte`): each person row lists them under `person-statement-lines`, one `person-statement-line-line` item per statement.\n\n**A second fix, outside the request.** One test (scenario 2) still failed on something unrelated: a claim's due showed `n/a` instead of `1.29`. The cause was in `History.asOf`. When you view a sheet as of a past date, the app rebuilds only that sheet's own rows, so the rates a sheet inherits from its parent sheet were missing. Any grade that relied on a parent's rate had no rate in that view.\n\nI fixed it by copying each ancestor sheet's row and rates into the as-of view, up to three levels up. They are copied as they stand now, not as they stood on the as-of date. Replaying the parent's own history wouldn't work: a new sheet's \"today\" starts at the real date (2026-12-19), so all its changes count as later than a date like 2026-03-20 and would be left out. The catch is that a parent rate changed after the as-of date will show its new value in that view. If you'd rather leave inherited rates out of as-of views, that part can be reverted on its own.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9774588000000002,
+        "num_turns": 32,
+        "duration_ms": 469549,
+        "duration_api_ms": 153770,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp163.agent.jsonl",
+  "agent_diff_file": "cp163.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
