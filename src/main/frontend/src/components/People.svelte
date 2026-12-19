@@ -218,6 +218,10 @@
     return led.reduce((sum, c) => sum + crewDueCents(c, due), 0);
   });
 
+  // The due-totals of the people the signed-in user watches, added up (n/a counts as none; 0 when
+  // watching no one).
+  let watchedDue = $derived(people.filter(watched).reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
+
   // The REVIEW claims on the sheet assigned to the signed-in user.
   let myReviews = $derived(reviewsAssignedTo(people.flatMap((p) => p.claims), session.user));
 
@@ -1149,7 +1153,7 @@
   }
 </script>
 
-<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} {myReviews} />
+<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} {myReviews} {watchedDue} />
 <Dashboard steward={myRole === 'steward'}
   pending={statuses.find((s) => s.status === 'PENDING')?.count ?? 0}
   review={statuses.find((s) => s.status === 'REVIEW')?.count ?? 0}

@@ -3,7 +3,7 @@
   import { money, type ClaimStatus } from '../api/claims';
   import { dueText } from '../api/rates';
 
-  let { peopleCount, statuses, dueTotal, overdueTotal, mine, myCrewDue, myReviews }: {
+  let { peopleCount, statuses, dueTotal, overdueTotal, mine, myCrewDue, myReviews, watchedDue }: {
     /** Everyone on the sheet, retired people included. */
     peopleCount: number;
     /** The claims per status, as the summary counts them. */
@@ -19,6 +19,8 @@
     myCrewDue: number | null;
     /** The REVIEW claims assigned to the signed-in user. */
     myReviews: number;
+    /** The due-totals of the people the signed-in user watches, added up, in cents. */
+    watchedDue: number;
   } = $props();
 </script>
 
@@ -33,6 +35,7 @@
   <span>My overdue <span data-testid="my-overdue-total">{fig(mine ? money(mine.overdue) : '')}</span></span>
   <span>My crews due <span data-testid="my-crew-due-total">{fig(myCrewDue === null ? '' : money(myCrewDue))}</span></span>
   <span>My reviews <span data-testid="my-reviews-count">{myReviews}</span></span>
+  <span>Watched due <span data-testid="watched-due-total">{fig(money(watchedDue))}</span></span>
 </header>
 
 <style>
