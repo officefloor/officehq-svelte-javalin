@@ -6,7 +6,7 @@
   import { downloadCsv } from '../lib/csv';
   import { session, viewDay } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { addAlias, bulkGrade, bulkHold, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { addAlias, bulkGrade, bulkHold, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, undoMerge, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, pendingLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -550,6 +550,22 @@
         : e instanceof HttpError && e.status === 422
           ? 'A retired person cannot be merged.'
           : 'Could not merge this person.' };
+    }
+  }
+
+  async function mergeUndo(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    try {
+      people = await undoMerge(sheet, p.id);
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 403
+        ? 'Only the steward who made the merge may undo it.'
+        : e instanceof HttpError && e.status === 422
+          ? 'Only the last merge into this person, made today, can be undone.'
+          : e instanceof HttpError && e.status === 409
+            ? 'The merged person\'s name is already in use on this sheet.'
+            : 'Could not undo this merge.' };
     }
   }
 
@@ -1595,6 +1611,7 @@
             </select>
           </label>
           <button type="button" data-testid="person-merge" onclick={() => merge(p)}>Merge</button>
+          <button type="button" data-testid="person-merge-undo" onclick={() => mergeUndo(p)}>Undo merge</button>
           <label>
             Transfer to sheet
             <input data-testid="person-transfer-to" bind:value={transferTos[p.id]}

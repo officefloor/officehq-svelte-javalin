@@ -248,6 +248,14 @@ export function mergePerson(sheet: string, id: number, intoId: number): Promise<
   return postJson<Person[]>(`${base(sheet)}/${id}/merge`, { intoId });
 }
 
+/** The steward who made the last merge into the person undoes it on the same sheet-today: the merged
+ *  person is back at the end of the list with the claims and aliases that came from them. Answers
+ *  everyone on the sheet. Refused (403) for anyone but that steward, (422) for a person with no merge
+ *  to undo or on a later day, (409) when the merged person's name is in use again. */
+export function undoMerge(sheet: string, id: number): Promise<Person[]> {
+  return postJson<Person[]>(`${base(sheet)}/${id}/merge-undo`, {});
+}
+
 /** Swap the person with the one above (up) or below (down) them in the list; answers everyone on the
  *  sheet in the new order. Refused (422) for the top person moving up or the bottom one moving down. */
 export function movePerson(sheet: string, id: number, direction: 'up' | 'down'): Promise<Person[]> {
