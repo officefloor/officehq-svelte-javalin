@@ -11,14 +11,14 @@ export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
 export const ROLES: Role[] = ['clerk', 'steward', 'viewer', 'restricted'];
 
 /** The actions of the permission matrix. */
-export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
+export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen' | 'today';
 
-export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
 
 /** The roles each action has by the standing rule, when its permission is blank. */
 export const STANDING: Record<PermAction, string> = {
   open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
-  reassign: 'steward', reopen: 'steward',
+  reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
 };
 
 /** A permission as typed: a comma separated list of roles. */

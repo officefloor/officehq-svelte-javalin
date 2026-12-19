@@ -460,6 +460,8 @@ public final class SheetController {
                 // taken; it is written, in list order, ahead of any period closes and the change's
                 // rollup lines, once the new today is set (so the sheet as of the day left does not
                 // yet hold it).
+                // Only a role the permission matrix allows may change the sheet's today.
+                SettingsController.requireAllowed(c, id, user, "today");
                 LocalDate left = today(c, id);
                 Rollup.Snapshot leaving = today.equals(left) ? null : Rollup.snapshot(c, id);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {

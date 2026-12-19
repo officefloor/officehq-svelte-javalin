@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
  * is empty, two decimals; none when blank) and the review threshold (dated, like the floor: a claim
  * whose due is above the one in force on its date goes to REVIEW when opened instead of OPEN, for a
  * steward to review; two decimals; none when blank) and the
- * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
+ * permission matrix (for each of open, settle, void, reassign, close, reopen and today, the roles that may
  * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated)
  * and the grace days (a whole number of days; when the sheet's today is changed, every open period
  * whose to-date plus them is before the new today is closed; off when blank; not dated) and the
@@ -102,10 +102,11 @@ public final class SettingsController {
     /** The roles a user name may be given; a viewer sees everything and may change nothing. */
     private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     /** The actions of the permission matrix, in the order they are audited. */
-    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
     /** The standing rule: the roles that may take an action whose permission is blank. */
     private static final Map<String, String> STANDING = Map.of("open", "clerk,steward", "settle", "clerk,steward",
-            "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward");
+            "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward",
+            "today", "clerk,steward");
     /** The rounding modes a sheet may have in force (blank: none, then the policy date decides). */
     static final String HALF_UP = "half-up";
     static final String HALF_EVEN = "half-even";

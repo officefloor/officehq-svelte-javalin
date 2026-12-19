@@ -54,9 +54,9 @@
   let noteThresholdTyped = $state(false);
   let reviewThresholdValue = $state('');
   let reviewThresholdTyped = $state(false);
-  const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+  const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' };
   let permValue = $state<Record<PermAction, string>>({ ...NO_PERMS });
-  let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
+  let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false });
   let graceDaysValue = $state('');
   let graceDaysTyped = $state(false);
   let escalateAfterValue = $state('');
