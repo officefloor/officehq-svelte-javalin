@@ -1,0 +1,117 @@
+diff --git a/src/main/frontend/src/api/audit.ts b/src/main/frontend/src/api/audit.ts
+index 12b71b40..50332b11 100644
+--- a/src/main/frontend/src/api/audit.ts
++++ b/src/main/frontend/src/api/audit.ts
+@@ -10,3 +10,8 @@ export function getAuditLines(sheet: string, name: string): Promise<string[]> {
+ export function getClaimTimeline(sheet: string, claimId: number): Promise<string[]> {
+   return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/timeline`);
+ }
++
++/** The sheet's activity: one line `<user> <EVENT> <count>` per user and event, sorted by user then event. */
++export function getActivity(sheet: string): Promise<string[]> {
++  return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/activity`);
++}
+diff --git a/src/main/frontend/src/components/AuditViewer.svelte b/src/main/frontend/src/components/AuditViewer.svelte
+index dc2384cd..33ac8468 100644
+--- a/src/main/frontend/src/components/AuditViewer.svelte
++++ b/src/main/frontend/src/components/AuditViewer.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+-  import { getAuditLines } from '../api/audit';
++  import { getActivity, getAuditLines } from '../api/audit';
+ 
+   const sheet = session.sheet;
+ 
+@@ -22,6 +22,23 @@
+       loading = false;
+     }
+   }
++
++  let activity = $state<string[]>([]);
++  let activityError = $state('');
++  let activityLoading = $state(false);
++
++  async function showActivity(): Promise<void> {
++    activityError = '';
++    activity = [];
++    activityLoading = true;
++    try {
++      activity = await getActivity(sheet);
++    } catch {
++      activityError = 'Could not read the activity.';
++    } finally {
++      activityLoading = false;
++    }
++  }
+ </script>
+ 
+ <section data-testid="audit-viewer">
+@@ -39,4 +56,14 @@
+       <li data-testid="audit-line">{line}</li>
+     {/each}
+   </ol>
++  <h4>Activity</h4>
++  <button type="button" data-testid="activity-show" disabled={activityLoading} onclick={showActivity}>
++    Show activity
++  </button>
++  {#if activityError}<p data-testid="activity-error" role="alert">{activityError}</p>{/if}
++  <ul data-testid="activity-lines">
++    {#each activity as line, i (i)}
++      <li data-testid="activity-line">{line}</li>
++    {/each}
++  </ul>
+ </section>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index edb36faa..afe3d533 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -139,6 +139,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/notes", NoteController::list);
+             config.routes.post("/api/sheets/{id}/notes", Rollup.tracked(NoteController::add));
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
+             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::timeline);
+             config.routes.post("/api/sheets/{id}/void-reasons", Rollup.tracked(VoidReasonController::add));
+             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 287eefae..71d41a52 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -143,6 +143,36 @@ public final class AuditController {
+         ctx.json(out);
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/activity — the sheet's activity: for every user and every event in the
++     * sheet's audit lines, one line {@code <user> <EVENT> <count>}, sorted by user then event.
++     */
++    public static void activity(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        String mark = " sheet=" + sheet + " ";
++        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
++        for (String line : Audit.lines()) {
++            if (!(line + " ").contains(mark)) {
++                continue;
++            }
++            java.util.Map<String, List<String>> fields = fields(line);
++            if (!fields.getOrDefault("sheet", List.of()).contains(sheet)) {
++                continue;
++            }
++            List<String> by = fields.getOrDefault("by", List.of());
++            int space = line.indexOf(' ');
++            if (by.isEmpty() || space <= 0) {
++                continue;
++            }
++            counts.computeIfAbsent(by.get(0), k -> new java.util.TreeMap<>())
++                    .merge(line.substring(0, space), 1, Integer::sum);
++        }
++        List<String> out = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
++        ctx.json(out);
++    }
++
+     /** The line's fields: each key with its values, in order. */
+     private static java.util.Map<String, List<String>> fields(String line) {
+         java.util.Map<String, List<String>> out = new java.util.HashMap<>();
