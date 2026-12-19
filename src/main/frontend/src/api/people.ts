@@ -22,6 +22,12 @@ export function gradeOn(grades: GradeFrom[], date: string): Grade | undefined {
   return best?.grade;
 }
 
+/** How the screen shows a person's name: `<name> (<grade in force on the date>)`. Exports, audit
+ *  lines, the import and paste boxes and the selects of names keep the plain name. */
+export function nameWithGrade(p: Person, date: string): string {
+  return `${p.name} (${gradeOn(p.grades, date) ?? p.grade})`;
+}
+
 /** A hold of a person: from a date to an optional to-date (inclusive). Their OPEN and PENDING
  *  claims dated within it count in no live total, unless a statement binds them. */
 export interface Hold {

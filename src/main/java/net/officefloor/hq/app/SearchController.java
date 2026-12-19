@@ -21,7 +21,7 @@ public final class SearchController {
     private SearchController() {
     }
 
-    /** One line of the search: the person's sheet, their name and their due-total (two decimals or n/a). */
+    /** One line of the search: the person's sheet, their name with the grade in force on that sheet's today, and their due-total (two decimals or n/a). */
     record Line(String sheet, String name, String dueTotal) {
     }
 
@@ -39,9 +39,16 @@ public final class SearchController {
             for (String at : sheets) {
                 Set<Long> matched = matching(c, at, needle);
                 Rollup.Snapshot figures = Rollup.snapshot(c, at);
+                if (figures.people().isEmpty()) {
+                    continue;
+                }
+                java.time.LocalDate today = SheetController.today(c, at);
+                Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, at);
                 for (Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
                     if (matched.contains(e.getKey())) {
-                        lines.add(new Line(at, e.getValue().name(), e.getValue().dueTotal()));
+                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
+                        String name = e.getValue().name() + (grade == null ? "" : " (" + grade + ")");
+                        lines.add(new Line(at, name, e.getValue().dueTotal()));
                     }
                 }
             }

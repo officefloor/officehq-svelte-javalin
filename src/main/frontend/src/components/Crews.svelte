@@ -4,7 +4,7 @@
   import { HttpError } from '../api/http';
   import { addCrew, addCrewMember, crewDueCents, getCrews, type Crew } from '../api/crews';
   import { money } from '../api/claims';
-  import type { Person } from '../api/people';
+  import { nameWithGrade, type Person } from '../api/people';
 
   let { people, personDue, crews = $bindable([]) }: {
     people: Person[];
@@ -40,6 +40,12 @@
   function nameOf(id: number | null, fallback: string | null): string {
     if (id === null) return '';
     return people.find((p) => p.id === id)?.name ?? fallback ?? '';
+  }
+
+  /** The crew lead as the screen shows a name: with their grade in force on the sheet's today. */
+  function leadName(id: number | null, fallback: string | null): string {
+    const p = id === null ? undefined : people.find((x) => x.id === id);
+    return p ? nameWithGrade(p, session.today) : nameOf(id, fallback);
   }
 
   function due(id: number): number | null {
@@ -109,7 +115,7 @@
     {#each crews as crew (crew.id)}
       <li data-testid={`crew-row-${crew.name}`}>
         <strong data-testid="crew-name">{crew.name}</strong>
-        <span>lead <span data-testid="crew-lead">{nameOf(crew.leadId, crew.lead)}</span></span>
+        <span>lead <span data-testid="crew-lead">{leadName(crew.leadId, crew.lead)}</span></span>
         <span>due <span data-testid="crew-due-total">{fig(money(crewDueCents(crew, due)))}</span></span>
         <ul>
           {#each crew.members as m (m.personId)}

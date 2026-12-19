@@ -4,7 +4,7 @@
   import { downloadCsv } from '../lib/csv';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -192,8 +192,9 @@
   function patronNames(p: Person): string {
     return patronShares(p.patrons)
       .map(({ id, share }) => {
-        const name = people.find((x) => x.id === id)?.name;
-        return name === undefined ? undefined : { name, text: `${name} ${money(share)}` };
+        const patron = people.find((x) => x.id === id);
+        return patron === undefined ? undefined
+          : { name: patron.name, text: `${nameWithGrade(patron, session.today)} ${money(share)}` };
       })
       .filter((n): n is { name: string; text: string } => n !== undefined)
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -1270,7 +1271,7 @@
         <li data-testid="person-row-{p.id}">
           <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
-          <span data-testid="person-name" style="white-space: pre">{p.name}</span>
+          <span data-testid="person-name" style="white-space: pre">{nameWithGrade(p, session.today)}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
           <select data-testid="person-inline-grade" aria-label="Grade of {p.name}"
             value={inlineGrades[p.id] ?? gradeToday(p)}
