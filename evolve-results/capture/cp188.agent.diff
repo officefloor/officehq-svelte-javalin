@@ -1,0 +1,207 @@
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index a609d4ff..ec152c8c 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -557,7 +557,7 @@
+     </label>
+     <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{settings.parent ?? ''}</span></p>
+     <label>
+-      Parent sheet: a grade with no rate in force on a date here takes the parent's, up to three levels up (blank: none)
++      Parent sheet: a grade with no rate in force on a date here takes the parent's, up to three levels up, then a cloned sheet takes the rates of the sheet it was cloned from (blank: none)
+       <input data-testid="setting-parent" bind:value={parentValue} onfocus={() => (parentTyped = true)} oninput={() => (parentTyped = true)} />
+     </label>
+     <p>Fiscal year start month in force: <span data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</span></p>
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+index 99a35932..db3a4900 100644
+--- a/src/main/java/net/officefloor/hq/app/History.java
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -307,31 +307,29 @@ public final class History implements org.h2.api.Trigger {
+                 ps.setString(2, sheet);
+                 ps.executeUpdate();
+             }
+-            // The sheet's ancestors (its parent, theirs, up to three levels), whose rates its grades fall
+-            // back on: each one's row as it stands now, and its rates as they stood at the end of the date
+-            // (replayed as the sheet's own rows are), so the view reads its parents' rates too.
+-            java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheet));
+-            String at = sheet;
+-            for (int level = 0; level < 3; level++) {
+-                String parent = null;
+-                try (PreparedStatement ps = c.prepareStatement(
+-                        "SELECT parent_id FROM " + SCHEMA + ".sheet WHERE id = ?")) {
+-                    ps.setString(1, at);
+-                    try (ResultSet rs = ps.executeQuery()) {
+-                        if (rs.next()) {
+-                            parent = rs.getString(1);
+-                        }
++            // The sheets whose rates its grades fall back on (its parents, then the sheet it was cloned
++            // from and so on; see SettingsController.rateChain): each one's row as it stands now, and its
++            // rates as they stood at the end of the date (replayed as the sheet's own rows are), so the
++            // view reads their rates too.
++            // The walk reads the view's own sheet rows, so the sheet's parent is the one it had then.
++            List<String> chain = new ArrayList<>();
++            String start = sheet;
++            while (start != null && !chain.contains(start)) {
++                chain.add(start);
++                String at = start;
++                for (int level = 0; level < SettingsController.PARENT_LEVELS; level++) {
++                    String parent = column(c, at, "parent_id");
++                    if (parent == null || parent.equals(start) || chain.contains(parent)) {
++                        break;
+                     }
++                    chain.add(parent);
++                    copySheet(c, parent, date);
++                    at = parent;
+                 }
+-                if (parent == null || !seen.add(parent)) {
+-                    break;
+-                }
+-                try (Statement st = c.createStatement()) {
+-                    String id = "'" + parent.replace("'", "''") + "'";
+-                    st.execute("INSERT INTO " + SCHEMA + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + id);
++                start = column(c, start, "cloned_from");
++                if (start != null && !chain.contains(start)) {
++                    copySheet(c, start, date);
+                 }
+-                replayRates(c, parent, date);
+-                at = parent;
+             }
+             try (Statement st = c.createStatement()) {
+                 st.execute("SET SCHEMA " + SCHEMA);
+@@ -344,6 +342,26 @@ public final class History implements org.h2.api.Trigger {
+     }
+ 
+     /** Replays into {@code ASOF} the sheet's rates as they stood at the end of the date. */
++    /** A column of a sheet's row in the view; null when the sheet is not there. */
++    private static String column(Connection c, String sheet, String column) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT " + column + " FROM " + SCHEMA + ".sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    /** Copies another sheet's row as it stands now into the view, with its rates as at the end of the date. */
++    private static void copySheet(Connection c, String other, LocalDate date) throws SQLException {
++        try (Statement st = c.createStatement()) {
++            String id = "'" + other.replace("'", "''") + "'";
++            st.execute("INSERT INTO " + SCHEMA + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + id);
++        }
++        replayRates(c, other, date);
++    }
++
+     private static void replayRates(Connection c, String sheet, LocalDate date) throws SQLException {
+         String table = "RATE";
+         if (!KEYS.containsKey(table)) {
+diff --git a/src/main/java/net/officefloor/hq/app/RateController.java b/src/main/java/net/officefloor/hq/app/RateController.java
+index 07d190dc..ea677bfe 100644
+--- a/src/main/java/net/officefloor/hq/app/RateController.java
++++ b/src/main/java/net/officefloor/hq/app/RateController.java
+@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
+  * rates listed here. A claim settled while a rate applied keeps the due it had then (see
+  * ClaimController). A sheet with a parent sheet (see SettingsController) lists its parent's rates,
+  * and theirs up to three levels up, after its own, each carrying its level (0 for its own): a grade
+- * with no rate of its own in force on a date takes the nearest level's that is.
++ * with no rate of its own in force on a date takes the nearest level's that is. A sheet that was
++ * cloned (see SheetCloneController) then lists the rates of the sheet it was cloned from, with that
++ * sheet's parents and source, at the levels after its parents' (see SettingsController.rateChain).
+  *
+  * A rate saved with a from-date on or after the sheet's today is forward-only: that version applies
+  * only to claims added after it was saved (by any path); a claim already on the sheet keeps the
+@@ -256,8 +258,7 @@ public final class RateController {
+     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
+         List<Rate> out = new ArrayList<>();
+         List<String> chain = new ArrayList<>();
+-        chain.add(sheet);
+-        chain.addAll(SettingsController.ancestors(c, sheet, SettingsController.PARENT_LEVELS));
++        chain.addAll(SettingsController.rateChain(c, sheet));
+         for (int level = 0; level < chain.size(); level++) {
+             java.util.Map<String, List<Earlier>> earlier = new java.util.HashMap<>();
+             try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 397fbaf8..79da872a 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -773,6 +773,37 @@ public final class SettingsController {
+         return out;
+     }
+ 
++    /** The sheet a clone was made from as saved; null when it was not cloned. */
++    static String clonedFrom(Connection c, String sheet) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM sheet WHERE id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                return rs.next() ? rs.getString(1) : null;
++            }
++        }
++    }
++
++    /**
++     * The sheets whose rates a grade on the sheet is looked for on, nearest first: the sheet itself,
++     * its ancestors (up to {@link #PARENT_LEVELS}), then, for a clone, the sheet it was cloned from
++     * with its own ancestors and source, and so on. Each sheet appears once; a loop stops where it
++     * comes back round.
++     */
++    static List<String> rateChain(Connection c, String sheet) throws SQLException {
++        List<String> out = new ArrayList<>();
++        String at = sheet;
++        while (at != null && !out.contains(at)) {
++            out.add(at);
++            for (String a : ancestors(c, at, PARENT_LEVELS)) {
++                if (!out.contains(a)) {
++                    out.add(a);
++                }
++            }
++            at = clonedFrom(c, at);
++        }
++        return out;
++    }
++
+     /** The sheet's escalation gap in days as saved; null when it is off. */
+     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+diff --git a/src/main/java/net/officefloor/hq/app/SheetCloneController.java b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+index c1d0fff8..0d8dd72c 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetCloneController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+@@ -100,12 +100,13 @@ public final class SheetCloneController {
+     private static void copy(Connection c, String from, String to, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, "
+-                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla) "
++                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, cloned_from) "
+                         + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, "
+-                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla FROM sheet WHERE id = ?")) {
++                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, ? FROM sheet WHERE id = ?")) {
+             ps.setString(1, to);
+             ps.setString(2, user);
+             ps.setString(3, from);
++            ps.setString(4, from);
+             try {
+                 ps.executeUpdate();
+             } catch (SQLException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index c8e986e5..2952b7d2 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -316,8 +316,7 @@ public final class StatementController {
+     static Map<String, List<Rate>> ratesByGrade(Connection c, String sheet) throws SQLException {
+         Map<String, List<Rate>> out = new HashMap<>();
+         List<String> chain = new ArrayList<>();
+-        chain.add(sheet);
+-        chain.addAll(SettingsController.ancestors(c, sheet, SettingsController.PARENT_LEVELS));
++        chain.addAll(SettingsController.rateChain(c, sheet));
+         for (int level = 0; level < chain.size(); level++) {
+             // Older versions by grade and from-date, oldest first, each linked to the one before it.
+             Map<String, Rate> older = new HashMap<>();
+diff --git a/src/main/resources/db/migration/V106__sheet_cloned_from.sql b/src/main/resources/db/migration/V106__sheet_cloned_from.sql
+new file mode 100644
+index 00000000..3978cd0a
+--- /dev/null
++++ b/src/main/resources/db/migration/V106__sheet_cloned_from.sql
+@@ -0,0 +1,4 @@
++-- The sheet a clone was made from: a grade with no rate in force on a date on the sheet nor on its
++-- parents falls back on that sheet's rates (then its parents', then the sheet it was cloned from,
++-- and so on); null for a sheet that was not cloned.
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);
