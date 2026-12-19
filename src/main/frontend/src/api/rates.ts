@@ -303,3 +303,14 @@ export function ratePreviewCents(people: { grades: GradeFrom[]; claims: Claim[] 
   }
   return { count, diff };
 }
+
+/** A person's score: their settled figures (cents, see settledOpenCents) divided by 100, minus 5 for
+ *  every overdue claim that counts, rounded half to even to a whole number. Worked in whole
+ *  hundredths of a cent so no rounding error creeps in. */
+export function scoreOf(settledCents: number, overdueCount: number): number {
+  const n = settledCents - 50_000 * overdueCount; // the score in 1/10000ths
+  const q = Math.floor(n / 10_000);
+  const r = n - q * 10_000;
+  if (r > 5_000 || (r === 5_000 && q % 2 !== 0)) return q + 1;
+  return q;
+}

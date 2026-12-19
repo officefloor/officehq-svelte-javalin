@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import { fig } from '../state/locale.svelte';
   import { shows } from '../state/columns.svelte';
   import { downloadCsv } from '../lib/csv';
@@ -8,7 +9,7 @@
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
-  import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
+  import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, scoreOf, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Plans from './Plans.svelte';
   import { generatePlans, listPlans, type Plan } from '../api/plans';
@@ -302,9 +303,11 @@
   // Retired people are listed only while "show retired" is on; their claims count in every total.
   // A restricted user lists only its own person (by its name) and the people of the crews that
   // person leads or belongs to; every total is still over everyone on the sheet.
+  // A person added on this screen stays listed until the sheet is re-read.
+  const addedHere = new SvelteSet<number>();
   let visibleIds = $derived.by((): Set<number> | null => {
     if (myRole !== 'restricted') return null;
-    const ids = new Set<number>();
+    const ids = new Set<number>(addedHere);
     const p = minePerson;
     if (!p) return ids;
     ids.add(p.id);
@@ -680,6 +683,7 @@
       people = people.some((p) => p.id === saved.id)
         ? people.map((p) => (p.id === saved.id ? saved : p))
         : [...people, saved];
+      addedHere.add(saved.id);
       quickName = '';
       quickAmount = '';
     } catch (e) {
@@ -974,6 +978,7 @@
   async function load(): Promise<void> {
     try {
       let settings: Settings;
+      addedHere.clear();
       [people, rates, periods, settings, tagsUsed, descendants, plans, myRole] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet, session.asOf !== ''), listPlans(sheet), getMyRole(sheet)]);
       floor.dated = settings.floorDated;
       late.pct = settings.latePctDated;
@@ -1073,6 +1078,7 @@
       if (editingId === null) {
         const added = await addPerson(sheet, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), tags: personTagsText.trim() });
         people = [...people, added];
+        addedHere.add(added.id);
       } else {
         const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), tags: personTagsText.trim(), gradeFrom: gradeFrom.trim(), termsFrom: termsFrom.trim() });
         people = people.map((p) => (p.id === saved.id ? saved : p));
@@ -1378,6 +1384,7 @@
           {/each}
           <span>settled <span data-testid="person-settled-total">{fig(money(so.settled))}</span></span>
           <span>open <span data-testid="person-open-total">{fig(money(so.open))}</span></span>
+          <span>score <span data-testid="person-score">{scoreOf(so.settled, od.count)}</span></span>
           {#if shows('overdue-count')}<span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>{/if}
           {#if shows('overdue-total')}<span>overdue due <span data-testid="person-overdue-total">{fig(money(od.total))}</span></span>{/if}
           <span>aged 0-30 <span data-testid="person-aged-0-30">{fig(money(aged.upTo30))}</span></span>
