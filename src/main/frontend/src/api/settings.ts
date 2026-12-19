@@ -79,6 +79,9 @@ export interface Settings {
   /** A whole number of days, or null for none: a REVIEW claim whose review day plus them is before
    *  the sheet's today is review-late. Not dated. */
   reviewSla: number | null;
+  /** A whole number, or null for none: opening a claim is refused while its person already has
+   *  that many OPEN or PENDING claims. Not dated. */
+  maxOpen: number | null;
   /** Whole numbers, or null for none: while both are set each person shows a score band (see
    *  bandOf). Not dated. */
   scoreMid: number | null;
@@ -181,6 +184,8 @@ export interface SettingsChange {
   escalateAfter?: string;
   /** The review SLA, a whole number of days; blank: none. Not dated. */
   reviewSla?: string;
+  /** The maximum of OPEN and PENDING claims per person, a whole number; blank: none. Not dated. */
+  maxOpen?: string;
   /** The score thresholds, whole numbers (may be negative); blank: none. Not dated. */
   scoreMid?: string;
   scoreHigh?: string;

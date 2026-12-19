@@ -14,7 +14,7 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
@@ -61,6 +61,8 @@
   let escalateAfterTyped = $state(false);
   let reviewSlaValue = $state('');
   let reviewSlaTyped = $state(false);
+  let maxOpenValue = $state('');
+  let maxOpenTyped = $state(false);
   let scoreMidValue = $state('');
   let scoreMidTyped = $state(false);
   let scoreHighValue = $state('');
@@ -138,6 +140,8 @@
     escalateAfterTyped = false;
     reviewSlaValue = s.reviewSla === null ? '' : String(s.reviewSla);
     reviewSlaTyped = false;
+    maxOpenValue = s.maxOpen === null ? '' : String(s.maxOpen);
+    maxOpenTyped = false;
     scoreMidValue = s.scoreMid === null ? '' : String(s.scoreMid);
     scoreMidTyped = false;
     scoreHighValue = s.scoreHigh === null ? '' : String(s.scoreHigh);
@@ -252,6 +256,7 @@
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (escalateAfterTyped) change.escalateAfter = escalateAfterValue.trim();
     if (reviewSlaTyped) change.reviewSla = reviewSlaValue.trim();
+    if (maxOpenTyped) change.maxOpen = maxOpenValue.trim();
     if (scoreMidTyped) change.scoreMid = scoreMidValue.trim();
     if (scoreHighTyped) change.scoreHigh = scoreHighValue.trim();
     if (scoreLogTyped) change.scoreLog = scoreLogValue.trim();
@@ -362,6 +367,10 @@
     }
     if (change.reviewSla && !DAYS.test(change.reviewSla)) {
       settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
+      return;
+    }
+    if (change.maxOpen && !DAYS.test(change.maxOpen)) {
+      settingsError = 'Type the maximum of open claims as a whole number, 0 or more, or leave it blank for none.';
       return;
     }
     if ((change.scoreMid && !WHOLE.test(change.scoreMid)) || (change.scoreHigh && !WHOLE.test(change.scoreHigh))) {
@@ -586,6 +595,11 @@
     <label>
       Review SLA: a claim still in review more than this many days after it went to review is review-late (blank: none)
       <input data-testid="setting-review-sla" inputmode="numeric" bind:value={reviewSlaValue} onfocus={() => (reviewSlaTyped = true)} oninput={() => (reviewSlaTyped = true)} />
+    </label>
+    <p>Maximum open claims per person (blank: none): <span data-testid="setting-max-open-current">{settings.maxOpen ?? ''}</span></p>
+    <label>
+      Maximum open claims: opening a claim is refused while its person already has this many OPEN or PENDING claims (blank: none)
+      <input data-testid="setting-max-open" inputmode="numeric" bind:value={maxOpenValue} onfocus={() => (maxOpenTyped = true)} oninput={() => (maxOpenTyped = true)} />
     </label>
     <p>Mid score threshold (blank: none): <span data-testid="setting-score-mid-current">{settings.scoreMid ?? ''}</span></p>
     <label>

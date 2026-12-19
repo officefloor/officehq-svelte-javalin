@@ -913,6 +913,9 @@ public final class ClaimController {
             // A period may cap the person's OPEN and PENDING claims due by a day in it.
             PeriodController.requireUnderCap(c, sheet, was.personId(), claimId, LocalDate.parse(was.dueBy()));
         }
+        if (opening && t.from().contains(was.status())) {
+            requireUnderMaxOpen(c, sheet, was.personId(), claimId);
+        }
         if (settling && !approving && requireClaim(c, sheet, claimId).deferred()) {
             throw new ConflictResponse("a deferred claim cannot be settled until its deferred-until date");
         }
@@ -1890,6 +1893,36 @@ public final class ClaimController {
      * Takes a status change on each selected claim in list order, each its own change under the
      * sheet's rollup lock; answers how many went through and how many were refused.
      */
+    /**
+     * Refuses (409) opening a claim while its person already has the sheet's maximum of OPEN or
+     * PENDING claims (other than this one); no maximum, no refusal. The person's row is locked until
+     * the commit, so two opens at once cannot both pass the count.
+     */
+    static void requireUnderMaxOpen(Connection c, String sheet, long personId, long claimId) throws SQLException {
+        Integer max = SettingsController.maxOpen(c, sheet);
+        if (max == null) {
+            return;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            ps.executeQuery().close();
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND id <> ?"
+                        + " AND status IN ('OPEN', 'PENDING')")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setLong(3, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getInt(1) >= max) {
+                    throw new ConflictResponse("this person already has " + max + " open claims, the sheet's maximum");
+                }
+            }
+        }
+    }
+
     private static int[] bulk(Context ctx, Transition t) throws SQLException {
         BulkBody body = ctx.bodyAsClass(BulkBody.class);
         List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();

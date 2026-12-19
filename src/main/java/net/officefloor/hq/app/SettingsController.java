@@ -71,6 +71,10 @@ import java.util.regex.Pattern;
  * whose review day (the sheet's today when it went to REVIEW) plus it is before the sheet's today is
  * review-late.
  *
+ * The maximum open claims (max-open; a whole number, 0 or more; none when blank; not dated):
+ * opening a claim (alone, by the bulk button or by a paste) is refused while its person already has
+ * that many OPEN or PENDING claims (see ClaimController#requireUnderMaxOpen).
+ *
  * The score thresholds (score-mid and score-high; whole numbers, may be negative; none when blank;
  * not dated): while both are set each person shows a band — HIGH when their score is at or above the
  * high threshold, MID when at or above the mid one, else LOW.
@@ -133,7 +137,8 @@ public final class SettingsController {
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
             Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh, String scoreLog) {
+            Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh, String scoreLog,
+            Integer maxOpen) {
     }
 
     /** The request body of a role set. */
@@ -157,7 +162,8 @@ public final class SettingsController {
             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
             String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
             String proofKinds, String defaultGrade, Map<String, String> gradeClerkLimit,
-            Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh, String scoreLog) {
+            Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh, String scoreLog,
+            String maxOpen) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -223,7 +229,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -367,6 +373,7 @@ public final class SettingsController {
         }
         scoreThreshold(body.scoreMid(), "mid"); // refuses a threshold that is not a whole number before anything is written
         scoreThreshold(body.scoreHigh(), "high");
+        maxOpenOf(body.maxOpen()); // refuses a maximum that is not a whole number before anything is written
         scoreLogOf(body.scoreLog()); // refuses anything but on or blank before anything is written
         boolean setFiscalStart = body.fiscalStartMonth() != null;
         int fiscalStart = 1;
@@ -586,6 +593,9 @@ public final class SettingsController {
                 }
                 if (body.scoreHigh() != null) {
                     saveScoreThreshold(c, user, sheet, "score_high", "score-high", scoreThreshold(body.scoreHigh(), "high"));
+                }
+                if (body.maxOpen() != null) {
+                    saveScoreThreshold(c, user, sheet, "max_open", "max-open", maxOpenOf(body.maxOpen()));
                 }
                 if (body.scoreLog() != null) {
                     boolean on = scoreLogOf(body.scoreLog());
@@ -889,6 +899,22 @@ public final class SettingsController {
             throw new BadRequestResponse("the " + which + " score threshold must be a whole number, or blank");
         }
         return Integer.parseInt(raw.trim());
+    }
+
+    /** A typed maximum of open claims: null when blank. Refuses (400) anything but a whole number, 0 or more. */
+    private static Integer maxOpenOf(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        if (!DAYS.matcher(raw.trim()).matches()) {
+            throw new BadRequestResponse("the maximum of open claims must be a whole number, 0 or more, or blank");
+        }
+        return Integer.parseInt(raw.trim());
+    }
+
+    /** The sheet's maximum of OPEN and PENDING claims per person as saved; null when there is none. */
+    static Integer maxOpen(Connection c, String sheet) throws SQLException {
+        return scoreThreshold(c, sheet, "max_open");
     }
 
     /** A typed score log switch: true for on, false when blank. Refuses (400) any other. */
@@ -1304,7 +1330,7 @@ public final class SettingsController {
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
                 reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet),
                 gradeClerkLimit(c, sheet), scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
-                scoreLog(c, sheet) ? "on" : null);
+                scoreLog(c, sheet) ? "on" : null, maxOpen(c, sheet));
     }
 
     /** The kinds a proof may have; a proof added with none chosen is a receipt. */
