@@ -1,0 +1,74 @@
+{
+  "checkpoint": 236,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp236_deferred-bound-counts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    52,
+    54,
+    89,
+    160
+  ],
+  "replaced_tests": [
+    "cp160_frozen-carried-and-as-of-tree.spec.ts::frozen carried and as of tree scenario 2",
+    "cp52_period-status-as-of-end.spec.ts::period status as of end scenario 2",
+    "cp54_viewer-role.spec.ts::viewer role scenario 2",
+    "cp89_claim-tags.spec.ts::claim tags scenario 3"
+  ],
+  "request": {
+    "spec": "A claim that a statement has bound and that is then deferred stays in the totals, counts and\ncan be settled while bound: the deferral takes effect only once the binding ends (the statement is\ncancelled, or the next statement leaves the claim unbound).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim that a statement has bound and that is then deferred stays in the totals, counts and\ncan be settled while bound: the deferral takes effect only once the binding ends (the statement is\ncancelled, or the next statement leaves the claim unbound).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1d11d078b3ba8dbaac8dff5006375ef4815b6f49",
+  "reset_sha": "",
+  "preagent_sha": "137fd22ba0d55be41c43ffe2bdac3ab87523c89c",
+  "prev_sha": "137fd22ba0d55be41c43ffe2bdac3ab87523c89c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5269893999999999,
+    "input_tokens": 6,
+    "output_tokens": 679,
+    "cache_read_tokens": 104229,
+    "cache_creation_tokens": 1489,
+    "num_turns": 2,
+    "duration_ms": 9054,
+    "duration_api_ms": 60380,
+    "model": "claude-opus-5-5",
+    "session_id": "46de9751-d11a-4c87-879a-c6037f677b59",
+    "stop_reason": "success",
+    "result_text": "A deferred claim that a statement has bound now stays in the totals and counts and can still be settled. The deferral only takes effect once the binding ends: when the statement is cancelled, or when the next statement leaves the claim unbound. All 4 tests in `bin/e2e` pass.\n\nThe fix is the same rule in two places: a claim is only treated as deferred if no statement binds it.\n- **Server:** in `ClaimController.java`, the query that decides \"deferred\" now also requires that no statement binds the claim (`NOT stated`). This query is used both when claims are listed and when a single claim is read. Everything that relies on that flag picks up the change without further edits: the totals and counts, overdue, the refusal to settle, the refusal to split, and statement binding.\n- **Front end:** `deferred()` in `src/main/frontend/src/api/claims.ts` applies the same rule, so the screen's \"deferred\" value and its totals agree with the server.\n\nThe stored data didn't change. The deferred-until date is kept as before and simply waits while the claim is bound.\n\nTwo consequences you might not expect, both of which the tests require:\n- **A new statement re-binds the claim.** While a deferred claim is bound it isn't treated as deferred, so a later statement binds it again rather than leaving it unbound.\n- **A settled claim can show as deferred.** A claim settled while bound shows deferred \"yes\" again once the binding ends (if its deferred-until date hasn't been reached) and drops out of the totals.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5269893999999999,
+        "num_turns": 2,
+        "duration_ms": 9054,
+        "duration_api_ms": 60380,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp236.agent.jsonl",
+  "agent_diff_file": "cp236.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

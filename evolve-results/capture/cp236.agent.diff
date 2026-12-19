@@ -1,0 +1,49 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index 1f4a05f0..d0eed654 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -122,9 +122,10 @@ export function counts(c: Claim): boolean {
+ }
+ 
+ /** Whether a claim is deferred on the sheet's today: until today reaches its deferred-until date it
+- *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
++ *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other.
++ *  While a statement binds the claim its deferral does not take effect: it waits for the binding to end. */
+ export function deferred(c: Claim, today: string): boolean {
+-  return c.deferredUntil !== null && today < c.deferredUntil;
++  return c.deferredUntil !== null && !c.stated && today < c.deferredUntil;
+ }
+ 
+ /** A claim as typed: a blank date takes the sheet's today. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 822a6435..2d96338a 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -43,7 +43,8 @@ public final class ClaimController {
+      * the date of the claim it corrects (null for any other claim): it rounds by that date. The due-by
+      * was fixed when the claim was created (see {@link #termsFor}). The log is the claim's status log,
+      * oldest first (see {@link #logStatus}). The deferred-until is the date an OPEN claim was deferred to
+-     * (null when never deferred); deferred is whether the sheet's today is still before it — a deferred
++     * (null when never deferred); deferred is whether the sheet's today is still before it and no statement
++     * binds the claim (a bound claim's deferral takes effect only once the binding ends) — a deferred
+      * claim counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
+      * The locked-by is the user whose open editor holds the claim (see {@link #lock}); null when none.
+      * The reminded-on is the last sheet-today a reminder was written for the claim (see {@link #remind}); null when none.
+@@ -2812,7 +2813,7 @@ public final class ClaimController {
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                         + "AND k.claim_number = claim.corrects), deferred_until, "
+-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held, review_assignee, pending_on "
++                        + "(deferred_until IS NOT NULL AND NOT stated AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held, review_assignee, pending_on "
+                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
+             ps.setLong(1, claimId);
+             ps.setString(2, sheet);
+@@ -2897,7 +2898,7 @@ public final class ClaimController {
+                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
+                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
+                         + "AND k.claim_number = claim.corrects), deferred_until, "
+-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held, review_assignee, pending_on "
++                        + "(deferred_until IS NOT NULL AND NOT stated AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held, review_assignee, pending_on "
+                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
+             ps.setString(1, sheet);
+             Map<Long, List<String>> logs = logs(c, sheet, null);
