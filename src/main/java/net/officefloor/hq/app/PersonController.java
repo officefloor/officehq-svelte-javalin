@@ -1123,6 +1123,21 @@ public final class PersonController {
         return claim.stated() || (!retired && !claim.held() && holds.stream().noneMatch(h -> h.covers(claim.date())));
     }
 
+    /** Whether a claim of a person counts toward claimed: as {@link #countsLive}, except that a hold
+     *  (the person's or the claim's) does not take it out. */
+    static boolean countsClaimed(ClaimController.Claim claim, boolean retired) {
+        if (claim.deferred()) {
+            return false;
+        }
+        if (claim.status().equals("SETTLED")) {
+            return true;
+        }
+        if (!claim.status().equals("OPEN") && !claim.status().equals("PENDING")) {
+            return false;
+        }
+        return claim.stated() || !retired;
+    }
+
     /**
      * Each person on the sheet whose retirement date the sheet's today has reached (today on or after
      * it): their OPEN and PENDING claims not bound by a statement leave the live totals, as a hold's do.

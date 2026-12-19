@@ -4,7 +4,7 @@
   import { downloadCsv } from '../lib/csv';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -48,7 +48,7 @@
   let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
-  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p, session.today)), 0));
+  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(claimedClaims(p, session.today)), 0));
 
   /** The grade a person has in force on the sheet's today: the one their row shows. */
   function gradeToday(p: Person): Grade {
@@ -1252,7 +1252,7 @@
           {#if shows('terms')}<span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>{/if}
           {#if shows('contact')}<span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>{/if}
           <span>tags <span data-testid="person-tags">{personTags(p).join(', ')}</span></span>
-          {#if shows('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(liveClaims(p, session.today))))}</span></span>{/if}
+          {#if shows('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(claimedClaims(p, session.today))))}</span></span>{/if}
           {#if shows('due-total')}<span>due <span data-testid="person-due-total">{fig(dueText(personDue(p)))}</span></span>{/if}
           <span>cuts <span data-testid="person-cut-total">{fig(money(cutTotals.get(p.id) ?? 0))}</span></span>
           {#each periods as pd (pd.id)}

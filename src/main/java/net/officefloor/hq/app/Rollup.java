@@ -142,11 +142,12 @@ public final class Rollup {
                     long overdue = 0;
                     boolean kept = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
+                        // A hold (the person's or the claim's) leaves claimed alone; only the due figures leave.
+                        if (claim.corrects() == null && PersonController.countsClaimed(claim, retired.contains(id))) {
+                            claimed += toCents(new BigDecimal(claim.amount()));
+                        }
                         if (!PersonController.countsLive(claim, holds.getOrDefault(id, List.of()), retired.contains(id))) {
                             continue;
-                        }
-                        if (claim.corrects() == null) {
-                            claimed += toCents(new BigDecimal(claim.amount()));
                         }
                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
                         if (figure != null) {

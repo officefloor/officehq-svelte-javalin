@@ -119,6 +119,12 @@ export function liveClaims(p: Person, today: string): Claim[] {
     || !((c.status === 'OPEN' || c.status === 'PENDING') && (retired || c.held || p.holds.some((h) => holdCovers(h, c.date))))));
 }
 
+/** A person's claims that count toward claimed on the sheet's today: as liveClaims, except that a hold
+ *  (the person's or the claim's) does not take a claim out — only the due figures leave while held. */
+export function claimedClaims(p: Person, today: string): Claim[] {
+  return liveClaims({ ...p, holds: [], claims: p.claims.map((c) => (c.held ? { ...c, held: false } : c)) }, today);
+}
+
 /** How many days up to and including the sheet's today a claim's date may lie in for the person to be active. */
 export const ACTIVE_DAYS = 30;
 
