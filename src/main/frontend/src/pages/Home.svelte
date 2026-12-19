@@ -15,6 +15,7 @@
   import Templates from '../components/Templates.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
+  import SnapshotCompare from '../components/SnapshotCompare.svelte';
 </script>
 
 {#if !session.user}
@@ -35,6 +36,7 @@
       <Notes />
       <Templates />
       <People />
+      <SnapshotCompare />
       <TreeSearch />
       <AuditViewer />
     {/key}

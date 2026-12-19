@@ -99,7 +99,7 @@ public final class SheetController {
 
     /**
      * Adds a sheet's per-grade due-totals (each person's due-total, n/a as nothing, under the grade in
-     * force on the sheet's today; retired people left out) and per-status claim counts into the maps.
+     * force on the sheet's today; retired people — any retirement date set, as the list shows them — left out) and per-status claim counts into the maps.
      */
     private static void addBreakdown(Connection c, String sheet, Rollup.Snapshot figures,
             java.util.Map<String, Long> gradeDue, java.util.Map<String, Long> statusCounts) throws SQLException {
@@ -114,7 +114,7 @@ public final class SheetController {
             }
         }
         java.util.Map<Long, java.util.List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
-        java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, today);
+        java.util.Set<Long> retired = PersonController.retired(c, sheet);
         for (java.util.Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
             if (retired.contains(e.getKey()) || "n/a".equals(e.getValue().dueTotal())) {
                 continue;

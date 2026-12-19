@@ -57,3 +57,18 @@ export interface DescendantFigures {
 export function getDescendants(id: string, self = false): Promise<DescendantFigures> {
   return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants${self ? '?self=true' : ''}`);
 }
+
+/** One person's line of a snapshot comparison; `then`/`now` are '' when there is no figure. */
+export interface SnapshotLine {
+  personId: number;
+  name: string;
+  then: string;
+  now: string;
+}
+
+/** Compare two snapshot dates, per person in list order: the due-total snapshotted when the sheet's
+ *  today was changed away from `from`, and likewise for `to` (the due-total now when `to` is ''). */
+export function compareSnapshots(id: string, from: string, to: string): Promise<SnapshotLine[]> {
+  const q = new URLSearchParams({ from, to });
+  return getJson<SnapshotLine[]>(`/api/sheets/${encodeURIComponent(id)}/snapshots/compare?${q}`);
+}

@@ -1215,6 +1215,21 @@ public final class PersonController {
         return out;
     }
 
+    /** The people on a sheet with a retirement date set (whether or not today has reached it). */
+    static java.util.Set<Long> retired(Connection c, String sheet) throws SQLException {
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getLong(1));
+                }
+            }
+        }
+        return out;
+    }
+
     /** The date a person is retired from, or null when they are not retired. */
     static LocalDate retiredFrom(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
