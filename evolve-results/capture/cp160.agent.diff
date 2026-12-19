@@ -1,0 +1,279 @@
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index e9fa579a..8b49bedb 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -21,6 +21,9 @@ export interface Period {
+   /** Whether the period is soft-closed: its figures are fixed (closedTotal, closedPeople) as when it
+    *  was soft-closed, but claims due by a day in it can still be added and changed. */
+   softClosed: boolean;
++  /** Each person's carried figure for the period fixed when it was closed or soft-closed, by person
++   *  id, two decimals; a person absent was added since and has 0.00. Null while it is open. */
++  closedCarried: Record<string, string> | null;
+   /** The most OPEN or PENDING claims a person may have due by a day in the period; null for no cap. */
+   cap: number | null;
+ }
+@@ -123,11 +126,16 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
+   return sum;
+ }
+ 
+-/** A person's carried figure for a period in cents: the due figures now (live ones at least the floor)
++/** A person's carried figure for a period in cents: for a closed or soft-closed period, the figure
++ *  fixed for them when it was closed (0 for someone added since); else the due figures now (live ones at least the floor)
+  *  of their counting claims that belong to a period ending before this one starts and were still OPEN
+  *  or PENDING at the end of this period's last day, by the status log, under the same live rules as the
+  *  period figures (a claim with no figure adds nothing). */
+ export function personPeriodCarriedCents(period: Period, periods: Period[], person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
++  if (period.closedCarried != null) {
++    const fixed = period.closedCarried[String(person.id)];
++    return fixed === undefined ? 0 : cents(fixed);
++  }
+   const earlier = periods.filter((q) => q.to < period.from);
+   let sum = 0;
+   for (const c of person.claims) {
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index 4c0552ec..9a8a8b6c 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -46,8 +46,9 @@ export interface DescendantFigures {
+   overdueTotal: number;
+ }
+ 
+-/** Read the added-up figures of a sheet's descendants, as they stand now; with `self`, the sheet's own
+- *  figures as they stand now are added in too (sheets does not count it). */
++/** Read the added-up figures of a sheet's descendants, as they stand now (while the screen shows an
++ *  as-of date, each as it stood at the end of that date); with `self`, the sheet's own figures are
++ *  added in too (sheets does not count it). */
+ export function getDescendants(id: string, self = false): Promise<DescendantFigures> {
+   return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants${self ? '?self=true' : ''}`);
+ }
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 878e06f2..832ca84f 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -940,7 +940,7 @@
+ </script>
+ 
+ <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} />
+-<!-- As of a date, the consolidated figures are the sheet's own as they stand now, with its descendants'. -->
++<!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
+ {#if session.asOf}
+   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
+ {:else}
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index f1773808..33efbd85 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -42,7 +42,7 @@ public final class PeriodController {
+      * when it was soft-closed, as a closed one does.
+      */
+     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
+-            Map<Long, String> closedPeople, boolean softClosed, Integer cap) {
++            Map<Long, String> closedPeople, boolean softClosed, Integer cap, Map<Long, String> closedCarried) {
+     }
+ 
+     /** The request body of an add. */
+@@ -313,6 +313,7 @@ public final class PeriodController {
+             ps.executeUpdate();
+         }
+         Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
++        Map<Long, BigDecimal> carried = carriedTotals(c, sheet, from, to);
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         for (BigDecimal t : perPerson.values()) {
+             total = total.add(t);
+@@ -330,11 +331,12 @@ public final class PeriodController {
+             }
+         }
+         try (PreparedStatement ps = c.prepareStatement(
+-                "INSERT INTO period_person_total (period_id, person_id, total) VALUES (?, ?, ?)")) {
++                "INSERT INTO period_person_total (period_id, person_id, total, carried) VALUES (?, ?, ?, ?)")) {
+             for (Map.Entry<Long, BigDecimal> e : perPerson.entrySet()) {
+                 ps.setLong(1, periodId);
+                 ps.setLong(2, e.getKey());
+                 ps.setBigDecimal(3, e.getValue());
++                ps.setBigDecimal(4, carried.getOrDefault(e.getKey(), BigDecimal.ZERO.setScale(2)));
+                 ps.addBatch();
+             }
+             ps.executeBatch();
+@@ -538,6 +540,68 @@ public final class PeriodController {
+         return out;
+     }
+ 
++    /**
++     * Each person's carried figure for a period as the front end works it out (by person id, in the
++     * order added): the figures now of their counting claims that belong to a period ending before this
++     * one starts and were still OPEN or PENDING at the end of this period's last day, under the same
++     * live rules as the period figures.
++     */
++    private static Map<Long, BigDecimal> carriedTotals(Connection c, String sheet, LocalDate from, LocalDate to)
++            throws SQLException {
++        List<LocalDate[]> earlier = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT from_date, to_date FROM period WHERE sheet_id = ? AND to_date < ?")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(from));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    earlier.add(new LocalDate[] {rs.getDate(1).toLocalDate(), rs.getDate(2).toLocalDate()});
++                }
++            }
++        }
++        Map<Long, BigDecimal> out = new java.util.LinkedHashMap<>();
++        Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
++        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
++        SettingsController.Dated floor = SettingsController.floor(c, sheet);
++        StatementController.Late late = StatementController.late(c, sheet);
++        Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
++        java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, late.today());
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
++            ps.setString(1, sheet);
++            Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    long personId = rs.getLong(1);
++                    BigDecimal sum = BigDecimal.ZERO.setScale(2);
++                    List<PersonController.GradeFrom> personGrades = grades.getOrDefault(personId, List.of());
++                    for (ClaimController.Claim claim : claims.getOrDefault(personId, List.of())) {
++                        LocalDate dueBy = LocalDate.parse(claim.dueBy());
++                        if (earlier.stream().noneMatch(q -> !dueBy.isBefore(q[0]) && !dueBy.isAfter(q[1]))) {
++                            continue;
++                        }
++                        String status = statusAt(claim, to);
++                        if (!"OPEN".equals(status) && !"PENDING".equals(status)) {
++                            continue;
++                        }
++                        boolean openNow = claim.status().equals("OPEN") || claim.status().equals("PENDING");
++                        List<PersonController.Hold> personHolds = openNow
++                                ? holds.getOrDefault(personId, List.of()) : List.of();
++                        if (!PersonController.countsLive(withStatus(claim, status), personHolds,
++                                openNow && retired.contains(personId))) {
++                            continue;
++                        }
++                        BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
++                        if (figure != null) {
++                            sum = sum.add(figure);
++                        }
++                    }
++                    out.put(personId, sum.setScale(2));
++                }
++            }
++        }
++        return out;
++    }
++
+     private static final java.util.regex.Pattern LOG_LINE =
+             java.util.regex.Pattern.compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
+ 
+@@ -588,14 +652,18 @@ public final class PeriodController {
+     private static List<Period> periods(Connection c, String sheet) throws SQLException {
+         List<Period> out = new ArrayList<>();
+         Map<Long, Map<Long, String>> fixed = new HashMap<>();
++        Map<Long, Map<Long, String>> fixedCarried = new HashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT t.period_id, t.person_id, t.total FROM period_person_total t"
++                "SELECT t.period_id, t.person_id, t.total, t.carried FROM period_person_total t"
+                         + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     fixed.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashMap<>())
+                             .put(rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString());
++                    BigDecimal carried = rs.getBigDecimal(4); // null in a replay of a line fixed before it was kept
++                    fixedCarried.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashMap<>())
++                            .put(rs.getLong(2), (carried == null ? BigDecimal.ZERO : carried).setScale(2).toPlainString());
+                 }
+             }
+         }
+@@ -609,7 +677,8 @@ public final class PeriodController {
+                             rs.getDate(3).toLocalDate().toString(), rs.getDate(4).toLocalDate().toString(),
+                             rs.getBoolean(5), total == null ? null : total.setScale(2).toPlainString(),
+                             rs.getBoolean(5) || rs.getBoolean(7) ? fixed.getOrDefault(rs.getLong(1), Map.of()) : null,
+-                            rs.getBoolean(7), rs.getObject(8, Integer.class)));
++                            rs.getBoolean(7), rs.getObject(8, Integer.class),
++                            rs.getBoolean(5) || rs.getBoolean(7) ? fixedCarried.getOrDefault(rs.getLong(1), Map.of()) : null));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index b475d2aa..d8f6485e 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1927,13 +1927,13 @@ public final class PersonController {
+         }
+     }
+ 
+-    /** A closed period's total for the merged person is added to the other's. */
++    /** A closed period's total and carried figure for the merged person are added to the other's. */
+     private static void movePeriodTotals(Connection c, long fromId, long intoId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+-                "MERGE INTO period_person_total t USING (SELECT period_id, total FROM period_person_total "
++                "MERGE INTO period_person_total t USING (SELECT period_id, total, carried FROM period_person_total "
+                         + "WHERE person_id = ?) s ON t.period_id = s.period_id AND t.person_id = ? "
+-                        + "WHEN MATCHED THEN UPDATE SET t.total = t.total + s.total "
+-                        + "WHEN NOT MATCHED THEN INSERT (period_id, person_id, total) VALUES (s.period_id, ?, s.total)")) {
++                        + "WHEN MATCHED THEN UPDATE SET t.total = t.total + s.total, t.carried = t.carried + s.carried "
++                        + "WHEN NOT MATCHED THEN INSERT (period_id, person_id, total, carried) VALUES (s.period_id, ?, s.total, s.carried)")) {
+             ps.setLong(1, fromId);
+             ps.setLong(2, intoId);
+             ps.setLong(3, intoId);
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 99afe99f..3e7e2381 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -96,7 +96,9 @@ public final class SheetController {
+      * GET /api/sheets/{id}/descendants — the figures of every sheet below this one (its children, the
+      * sheets naming it as their parent, then theirs and so on), each sheet's as it shows them itself
+      * now, added up. The sheet's own figures are not included: the screen adds them as it shows them;
+-     * with {@code ?self=true} (the screen shows the sheet as of a date) they are, as they stand now.
++     * with {@code ?self=true} (the screen shows the sheet as of a date) they are. With an as-of date
++     * (the request's {@code X-As-Of}), every sheet's figures are as it stood at the end of that date,
++     * with that date as its today (see {@link History#asOf}); the tree is the sheets' as it is now.
+      */
+     public static void descendants(Context ctx) throws SQLException {
+         user(ctx);
+@@ -110,8 +112,9 @@ public final class SheetController {
+         long due = 0;
+         long overdue = 0;
+         try (Connection c = Database.dataSource().getConnection()) {
++            LocalDate asOf = asOf(ctx);
+             if ("true".equals(ctx.queryParam("self"))) {
+-                Rollup.Snapshot figures = Rollup.snapshot(c, id);
++                Rollup.Snapshot figures = figures(c, id, asOf);
+                 people += figures.people().size();
+                 due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
+                 overdue += new java.math.BigDecimal(figures.overdueTotal()).movePointRight(2).longValueExact();
+@@ -132,7 +135,7 @@ public final class SheetController {
+                         continue;
+                     }
+                     queue.add(child);
+-                    Rollup.Snapshot figures = Rollup.snapshot(c, child);
++                    Rollup.Snapshot figures = figures(c, child, asOf);
+                     sheets++;
+                     people += figures.people().size();
+                     due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
+@@ -143,6 +146,16 @@ public final class SheetController {
+         ctx.json(new DescendantFigures(sheets, people, due, overdue));
+     }
+ 
++    /** A sheet's figures as it shows them now, or as it stood at the end of an as-of date. */
++    private static Rollup.Snapshot figures(Connection c, String sheet, LocalDate asOf) throws SQLException {
++        if (asOf == null) {
++            return Rollup.snapshot(c, sheet);
++        }
++        try (History.AsOf then = History.asOf(sheet, asOf)) {
++            return Rollup.snapshot(then.connection(), sheet);
++        }
++    }
++
+     /** POST /api/sheets/{id}/load — load (and, the first time, start) the sheet. */
+     public static void load(Context ctx) throws SQLException {
+         String user = user(ctx);
+diff --git a/src/main/resources/db/migration/V90__period_person_carried.sql b/src/main/resources/db/migration/V90__period_person_carried.sql
+new file mode 100644
+index 00000000..4142929b
+--- /dev/null
++++ b/src/main/resources/db/migration/V90__period_person_carried.sql
+@@ -0,0 +1,4 @@
++-- Each person's carried figure for a closed or soft-closed period, fixed with their due-total for it
++-- when the period was closed: the figures then of their counting claims belonging to an earlier period
++-- and still OPEN or PENDING at the end of this period's last day. Reopening drops it with the line.
++ALTER TABLE period_person_total ADD COLUMN carried DECIMAL(19, 2) DEFAULT 0 NOT NULL;
