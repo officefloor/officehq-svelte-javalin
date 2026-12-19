@@ -123,6 +123,26 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
   return sum;
 }
 
+/** A person's carried figure for a period in cents: the due figures now (live ones at least the floor)
+ *  of their counting claims that belong to a period ending before this one starts and were still OPEN
+ *  or PENDING at the end of this period's last day, by the status log, under the same live rules as the
+ *  period figures (a claim with no figure adds nothing). */
+export function personPeriodCarriedCents(period: Period, periods: Period[], person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
+  const earlier = periods.filter((q) => q.to < period.from);
+  let sum = 0;
+  for (const c of person.claims) {
+    if (!earlier.some((q) => q.from <= c.dueBy && c.dueBy <= q.to)) continue;
+    const status = statusAt(c, period.to);
+    if (status !== 'OPEN' && status !== 'PENDING') continue;
+    const then = { ...c, status };
+    const holds = isOpen(c) ? person.holds : [];
+    const retiredFrom = isOpen(c) ? person.retiredFrom : null;
+    if (!counts(then) || liveClaims({ ...person, holds, retiredFrom, claims: [then] }, late.today).length === 0) continue;
+    sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
+  }
+  return sum;
+}
+
 /** The status a claim had at the end of a day, as its status log records it (each line dated the
  *  sheet's today when the change was made): the last line dated on or before the day; null when the
  *  claim had not been added by then. A claim with no log (made before logs were kept) has its status now. */

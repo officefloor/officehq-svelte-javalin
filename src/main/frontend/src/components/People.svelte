@@ -20,7 +20,7 @@
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
   import { getDescendants, type DescendantFigures } from '../api/sheets';
-  import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, classicPeriodDueCents, type Period } from '../api/periods';
+  import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, personPeriodCarriedCents, classicPeriodDueCents, type Period } from '../api/periods';
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
@@ -1175,6 +1175,7 @@
           <span>cuts <span data-testid="person-cut-total">{fig(money(cutTotals.get(p.id) ?? 0))}</span></span>
           {#each periods as pd (pd.id)}
             <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{fig(money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms)))}</span></span>
+            <span>{pd.name} carried <span data-testid="person-period-{pd.name}-carried">{fig(money(personPeriodCarriedCents(pd, periods, p, rates, floor.dated, lateTerms)))}</span></span>
           {/each}
           <span>settled <span data-testid="person-settled-total">{fig(money(so.settled))}</span></span>
           <span>open <span data-testid="person-open-total">{fig(money(so.open))}</span></span>
