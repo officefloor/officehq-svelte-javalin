@@ -1,0 +1,64 @@
+{
+  "checkpoint": 235,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp235_bulk-hold",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be held together: a from-date, a to-date and a button beside the bulk\nbuttons; each selected person gets the hold in list order exactly as the row's hold does; show how\nmany were held.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be held together: a from-date, a to-date and a button beside the bulk\nbuttons; each selected person gets the hold in list order exactly as the row's hold does; show how\nmany were held.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dd8ccc2632c2e34ff28bf11a1fac8fcea8025bc9",
+  "reset_sha": "",
+  "preagent_sha": "291f590250be1941d559868665ce66b267379d57",
+  "prev_sha": "291f590250be1941d559868665ce66b267379d57",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7462255999999998,
+    "input_tokens": 42,
+    "output_tokens": 7969,
+    "cache_read_tokens": 885028,
+    "cache_creation_tokens": 51209,
+    "num_turns": 21,
+    "duration_ms": 962093,
+    "duration_api_ms": 98717,
+    "model": "claude-opus-5-5",
+    "session_id": "214a4c34-63c5-452a-b12d-b6f40ced267a",
+    "stop_reason": "success",
+    "result_text": "You can now hold several people at once, and all 4 tests in `bin/e2e` pass. My last edit after that run only re-wrapped a code comment, so I didn't run the suite again.\n\n**What's on screen:** next to the bulk grade and bulk retire controls there's a from-date, a to-date and a \"Hold selected\" button. When the hold finishes, the screen shows how many people were held. A bad date or a to-date earlier than the from-date shows an error and changes nothing.\n\n**What the server does:** a new endpoint, `POST /api/sheets/{id}/bulk-hold` (the `bulkHold` method in `PersonController.java`), holds each selected person in the order they appear in the list, not the order they were ticked. For each person it does exactly what the row's own hold does:\n- it adds a hold with the same dates;\n- a blank from-date means the sheet's today;\n- it writes one `PERSON_HELD \u2026 name=<name> from=<date>` audit line, followed by any summary-figure lines that changed.\n\nEach person is saved separately. A to-date before the from-date is refused before anyone is held.\n\n**Viewers:** a viewer's bulk hold goes through but holds nobody and shows 0, which is what the test expects. The app normally refuses every change a viewer makes before it runs, so I added `bulk-hold` to the list of bulk actions that are let through to report 0 instead (`Application.java`, `refuseViewer`), as bulk grade and bulk retire already are.\n\nThe front end changes are in `People.svelte` and `api/people.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7462255999999998,
+        "num_turns": 21,
+        "duration_ms": 962093,
+        "duration_api_ms": 98717,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp235.agent.jsonl",
+  "agent_diff_file": "cp235.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
