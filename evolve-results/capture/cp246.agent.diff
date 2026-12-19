@@ -1,0 +1,13 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index bb80e8d6..01a4165a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -1540,6 +1540,8 @@
+           {/each}
+           <span>settled <span data-testid="person-settled-total">{fig(money(so.settled))}</span></span>
+           <span>open <span data-testid="person-open-total">{fig(money(so.open))}</span></span>
++          <span>open claims <span data-testid="person-claims-OPEN-count">{p.claims.filter((c) => c.status === 'OPEN').length}</span></span>
++          <span>settled claims <span data-testid="person-claims-SETTLED-count">{p.claims.filter((c) => c.status === 'SETTLED').length}</span></span>
+           <span>score <span data-testid="person-score">{scoreOf(personScoreSettled(p), od.count)}</span></span>
+           <span>band <span data-testid="person-band">{bandOf(scoreOf(personScoreSettled(p), od.count), scoreMid, scoreHigh)}</span></span>
+           {#if shows('overdue-count')}<span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>{/if}
