@@ -1,0 +1,100 @@
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index 3978ae9c..2f259600 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -140,3 +140,22 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
+ export function periodDueCents(period: Period, people: Person[], rates: Rates, floor: DatedValue[], late: Late): number {
+   return people.reduce((sum, p) => sum + personPeriodDueCents(period, p, rates, floor, late), 0);
+ }
++
++/** A person's classic due-total for a period in cents: for a closed or soft-closed period, the figure
++ *  fixed for them when it was closed (0 for someone added since); else the due figures now (live ones
++ *  at least the floor) of their claims due by a day in it that count by their status now (OPEN,
++ *  SETTLED, PENDING) and are live on the sheet's today (a claim with no figure adds nothing). */
++export function classicPersonPeriodDueCents(period: Period, person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
++  if (period.closedPeople !== null) {
++    const fixed = period.closedPeople[String(person.id)];
++    return fixed === undefined ? 0 : cents(fixed);
++  }
++  return liveClaims(person, late.today)
++    .filter((c) => c.dueBy >= period.from && c.dueBy <= period.to && counts(c))
++    .reduce((sum, c) => sum + (claimDueCents(c, rates, person.grades, floor, late) ?? 0), 0);
++}
++
++/** A period's classic due-total in cents: the sum of everyone's classic due-total for it. */
++export function classicPeriodDueCents(period: Period, people: Person[], rates: Rates, floor: DatedValue[], late: Late): number {
++  return people.reduce((sum, p) => sum + classicPersonPeriodDueCents(period, p, rates, floor, late), 0);
++}
+diff --git a/src/main/frontend/src/components/ClassicSummary.svelte b/src/main/frontend/src/components/ClassicSummary.svelte
+new file mode 100644
+index 00000000..d5a6138b
+--- /dev/null
++++ b/src/main/frontend/src/components/ClassicSummary.svelte
+@@ -0,0 +1,31 @@
++<script lang="ts">
++  import { money } from '../api/claims';
++  import type { Period } from '../api/periods';
++
++  let { periods, periodDue, dueTotal }: {
++    periods: Period[];
++    /** A period's classic due-total in cents: its claims counted by their status now; a closed
++     *  period's figure fixed when it closed. */
++    periodDue: (p: Period) => number;
++    /** The sheet's due-total in cents with no trimming: everyone's due-total added up. */
++    dueTotal: number;
++  } = $props();
++</script>
++
++<section data-testid="classic-summary">
++  <h2>Classic summary</h2>
++  <p>Due in total: <span data-testid="classic-due-total">{money(dueTotal)}</span></p>
++  {#if periods.length > 0}
++    <table>
++      <thead><tr><th>Period</th><th>Due</th></tr></thead>
++      <tbody>
++        {#each periods as p (p.id)}
++          <tr>
++            <td>{p.name}</td>
++            <td data-testid="classic-period-{p.name}-due-total">{money(periodDue(p))}</td>
++          </tr>
++        {/each}
++      </tbody>
++    </table>
++  {/if}
++</section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 812eda45..2f1857c3 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -14,10 +14,11 @@
+   import Pools from './Pools.svelte';
+   import { personCutTotals, type Pool, type PoolMember } from '../api/pools';
+   import Summary from './Summary.svelte';
++  import ClassicSummary from './ClassicSummary.svelte';
+   import Header from './Header.svelte';
+   import Consolidated from './Consolidated.svelte';
+   import { getDescendants, type DescendantFigures } from '../api/sheets';
+-  import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, type Period } from '../api/periods';
++  import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, classicPeriodDueCents, type Period } from '../api/periods';
+   import { getSettings, type Settings } from '../api/settings';
+   import { floor } from '../state/floor.svelte';
+   import { late } from '../state/late.svelte';
+@@ -93,6 +94,9 @@
+   // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
+   let dueTotal = $derived(trimmedSum(people.map(personDue).filter((d): d is number => d !== null)));
+ 
++  // The classic due-total: everyone's due-total added up, with no trimming (n/a counts as none).
++  let classicDueTotal = $derived(people.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
++
+   // Per tag ever used on the sheet (those stored, and any a claim or person shown carries), sorted:
+   // the due figures of the claims that count which carry it, or whose person carries it (once),
+   // everyone's added up (a claim with two tags counts in both).
+@@ -947,6 +951,8 @@
+ <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
+   personActive={(p) => isActive(p, session.today)}
+   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
++<ClassicSummary {periods} dueTotal={classicDueTotal}
++  periodDue={(pd) => classicPeriodDueCents(pd, people, rates, floor.dated, lateTerms)} />
+ 
+ <section data-testid="people">
+   <h2>People</h2>
