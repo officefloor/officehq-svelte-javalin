@@ -11,6 +11,8 @@ export interface Plan {
   day: number | null;
   end: string;
   generated: number;
+  /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
+  nextDates: string;
 }
 
 export interface PlanInput {
