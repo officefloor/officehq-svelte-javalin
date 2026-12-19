@@ -89,7 +89,62 @@ public final class SheetController {
     }
 
     /** The figures of a sheet's descendants added up: people, due-total and overdue-total in cents. */
-    public record DescendantFigures(int sheets, long peopleCount, long dueTotal, long overdueTotal) {
+    public record DescendantFigures(int sheets, long peopleCount, long dueTotal, long overdueTotal,
+            java.util.Map<String, Long> treeGradeDue, java.util.Map<String, Long> treeStatusCounts) {
+    }
+
+    private static final java.util.List<String> TREE_GRADES = java.util.List.of("A", "B", "C");
+    private static final java.util.List<String> TREE_STATUSES =
+            java.util.List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+
+    /**
+     * Adds a sheet's per-grade due-totals (each person's due-total, n/a as nothing, under the grade in
+     * force on the sheet's today; retired people left out) and per-status claim counts into the maps.
+     */
+    private static void addBreakdown(Connection c, String sheet, Rollup.Snapshot figures,
+            java.util.Map<String, Long> gradeDue, java.util.Map<String, Long> statusCounts) throws SQLException {
+        LocalDate today;
+        try (PreparedStatement ps = c.prepareStatement("SELECT today FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return;
+                }
+                today = rs.getDate(1).toLocalDate();
+            }
+        }
+        java.util.Map<Long, java.util.List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
+        java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, today);
+        for (java.util.Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
+            if (retired.contains(e.getKey()) || "n/a".equals(e.getValue().dueTotal())) {
+                continue;
+            }
+            String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), java.util.List.of()), today);
+            if (grade == null || !gradeDue.containsKey(grade)) {
+                continue;
+            }
+            long cents = new java.math.BigDecimal(e.getValue().dueTotal()).movePointRight(2).longValueExact();
+            gradeDue.merge(grade, cents, Long::sum);
+        }
+        for (java.util.List<ClaimController.Claim> claims : ClaimController.claimsByPerson(c, sheet).values()) {
+            for (ClaimController.Claim claim : claims) {
+                if (statusCounts.containsKey(claim.status())) {
+                    statusCounts.merge(claim.status(), 1L, Long::sum);
+                }
+            }
+        }
+    }
+
+    /** As {@link #addBreakdown(Connection, String, Rollup.Snapshot, java.util.Map, java.util.Map)}, as of a date. */
+    private static void breakdown(Connection c, String sheet, LocalDate asOf, Rollup.Snapshot figures,
+            java.util.Map<String, Long> gradeDue, java.util.Map<String, Long> statusCounts) throws SQLException {
+        if (asOf == null) {
+            addBreakdown(c, sheet, figures, gradeDue, statusCounts);
+            return;
+        }
+        try (History.AsOf then = History.asOf(sheet, asOf)) {
+            addBreakdown(then.connection(), sheet, figures, gradeDue, statusCounts);
+        }
     }
 
     /**
@@ -111,10 +166,16 @@ public final class SheetController {
         long people = 0;
         long due = 0;
         long overdue = 0;
+        java.util.Map<String, Long> gradeDue = new java.util.LinkedHashMap<>();
+        TREE_GRADES.forEach(g -> gradeDue.put(g, 0L));
+        java.util.Map<String, Long> statusCounts = new java.util.LinkedHashMap<>();
+        TREE_STATUSES.forEach(st -> statusCounts.put(st, 0L));
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate asOf = asOf(ctx);
+            Rollup.Snapshot own = figures(c, id, asOf);
+            breakdown(c, id, asOf, own, gradeDue, statusCounts);
             if ("true".equals(ctx.queryParam("self"))) {
-                Rollup.Snapshot figures = figures(c, id, asOf);
+                Rollup.Snapshot figures = own;
                 people += figures.people().size();
                 due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
                 overdue += new java.math.BigDecimal(figures.overdueTotal()).movePointRight(2).longValueExact();
@@ -136,6 +197,7 @@ public final class SheetController {
                     }
                     queue.add(child);
                     Rollup.Snapshot figures = figures(c, child, asOf);
+                    breakdown(c, child, asOf, figures, gradeDue, statusCounts);
                     sheets++;
                     people += figures.people().size();
                     due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
@@ -143,7 +205,7 @@ public final class SheetController {
                 }
             }
         }
-        ctx.json(new DescendantFigures(sheets, people, due, overdue));
+        ctx.json(new DescendantFigures(sheets, people, due, overdue, gradeDue, statusCounts));
     }
 
     /** A sheet's figures as it shows them now, or as it stood at the end of an as-of date. */

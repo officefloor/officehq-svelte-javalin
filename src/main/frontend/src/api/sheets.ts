@@ -44,6 +44,11 @@ export interface DescendantFigures {
   dueTotal: number;
   /** In cents. */
   overdueTotal: number;
+  /** Per grade, the due-totals of the people on it (retired left out) over the whole tree — the
+   *  sheet itself included — in cents. */
+  treeGradeDue: Record<string, number>;
+  /** Per status, the count of claims in it over the whole tree, the sheet itself included. */
+  treeStatusCounts: Record<string, number>;
 }
 
 /** Read the added-up figures of a sheet's descendants, as they stand now (while the screen shows an

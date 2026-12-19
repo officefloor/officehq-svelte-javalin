@@ -47,7 +47,7 @@
   /** Every tag ever given to a claim on the sheet, as the store held them when the sheet was loaded. */
   let tagsUsed = $state<string[]>([]);
   /** The figures of the sheets below this one, added up, as the store held them when the sheet was loaded. */
-  let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
+  let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0, treeGradeDue: {}, treeStatusCounts: {} });
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(claimedClaims(p, session.today)), 0));
@@ -1085,10 +1085,12 @@
   overdue={overdueAll.count} />
 <!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
 {#if session.asOf}
-  <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
+  <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal}
+    gradeDue={descendants.treeGradeDue} statusCounts={descendants.treeStatusCounts} />
 {:else}
   <Consolidated peopleCount={people.length + descendants.peopleCount} dueTotal={dueTotal + descendants.dueTotal}
-    overdueTotal={overdueAll.total + descendants.overdueTotal} />
+    overdueTotal={overdueAll.total + descendants.overdueTotal}
+    gradeDue={descendants.treeGradeDue} statusCounts={descendants.treeStatusCounts} />
 {/if}
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
