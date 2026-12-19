@@ -29,7 +29,7 @@ import javax.sql.DataSource;
  * Every change to a row of a sheet's tables is written to {@code row_history} by this trigger, with
  * the sheet's today when it was made. {@link #asOf} replays, in the order they were made, the changes
  * made while the sheet's today was on or before a date (a skipped update leaves its columns as they
- * were; the sheet's own row takes every change) into the {@code ASOF} schema, a column-for-column
+ * were; the sheet's own row takes every change but its pot, which is as set by then) into the {@code ASOF} schema, a column-for-column
  * copy of the app's tables with no constraints, sets the sheet's today there to that date, and points
  * the connection at it: the app's ordinary queries then read the sheet as it stood then. The work is
  * rolled back when the view is closed, so nothing is ever kept in {@code ASOF}.
@@ -40,6 +40,9 @@ public final class History implements org.h2.api.Trigger {
     static final String SCHEMA = "ASOF";
 
     private static final String SHEET = "SHEET";
+
+    /** The sheet's pot column: replayed as it stood by the date, unlike the rest of the sheet's row. */
+    private static final String POT = "POT";
 
     /** Each tracked table's columns, in order. */
     private static final Map<String, List<String>> COLUMNS = new ConcurrentHashMap<>();
@@ -229,6 +232,8 @@ public final class History implements org.h2.api.Trigger {
         try {
             c.setAutoCommit(false);
             Map<String, LinkedHashMap<List<Object>, Map<String, Object>>> rows = new HashMap<>();
+            // The sheet's pot as it stood then: its value in the last change to it made by then.
+            Object pot = null;
             try (PreparedStatement ps = c.prepareStatement("SELECT table_name, op, made_on, row_key, row_data "
                     + "FROM PUBLIC.row_history WHERE sheet_id = ? ORDER BY id")) {
                 ps.setString(1, sheet);
@@ -244,6 +249,13 @@ public final class History implements org.h2.api.Trigger {
                         LinkedHashMap<List<Object>, Map<String, Object>> t = rows.computeIfAbsent(table,
                                 k -> new LinkedHashMap<>());
                         List<Object> key = object(rs.getBytes(4));
+                        if (table.equals(SHEET) && !rs.getDate(3).toLocalDate().isAfter(date)
+                                && !rs.getString(2).equals("D")) {
+                            Map<String, Object> changed = object(rs.getBytes(5));
+                            if (changed.containsKey(POT)) {
+                                pot = changed.get(POT);
+                            }
+                        }
                         switch (rs.getString(2)) {
                             case "I" -> t.put(key, new HashMap<>(History.<Map<String, Object>>object(rs.getBytes(5))));
                             case "U" -> {
@@ -278,6 +290,12 @@ public final class History implements org.h2.api.Trigger {
             }
             try (PreparedStatement ps = c.prepareStatement("UPDATE " + SCHEMA + ".sheet SET today = ? WHERE id = ?")) {
                 ps.setDate(1, Date.valueOf(date));
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            // The sheet's row takes every change, but its pot is the one set by then.
+            try (PreparedStatement ps = c.prepareStatement("UPDATE " + SCHEMA + ".sheet SET pot = ? WHERE id = ?")) {
+                ps.setObject(1, pot);
                 ps.setString(2, sheet);
                 ps.executeUpdate();
             }
