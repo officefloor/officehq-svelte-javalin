@@ -71,6 +71,9 @@ export interface Settings {
   /** A whole number of days, or null for off: when the sheet's today is changed, every open period
    *  whose to-date plus them is before the new today is closed. Not dated. */
   graceDays: number | null;
+  /** A whole number of days, or null for off: reminding a claim whose previous reminder was at least
+   *  that many days before the sheet's today escalates it (ESCALATE, once per claim). Not dated. */
+  escalateAfter: number | null;
   /** YYYY-MM-DD, or null for off: while set, the default date of a new claim (the claim form, the
    *  quick-add bar, a pasted line with a blank date and a correction) instead of the sheet's today. Not dated. */
   entryDate: string | null;
@@ -151,6 +154,8 @@ export interface SettingsChange {
   permissions?: Partial<Record<PermAction, string>>;
   /** A whole number of days; blank: off. Not dated. */
   graceDays?: string;
+  /** The escalation gap, a whole number of days; blank: off. Not dated. */
+  escalateAfter?: string;
   /** YYYY-MM-DD; blank: off (a new claim is dated the sheet's today). Not dated. */
   entryDate?: string;
   /** An amount with up to two decimals; blank: none. Not dated. */

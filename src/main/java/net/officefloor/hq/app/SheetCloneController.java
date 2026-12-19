@@ -100,9 +100,9 @@ public final class SheetCloneController {
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, "
-                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold) "
+                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after) "
                         + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, "
-                        + "settle_batch, pot, fiscal_start_month, alert_threshold FROM sheet WHERE id = ?")) {
+                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after FROM sheet WHERE id = ?")) {
             ps.setString(1, to);
             ps.setString(2, user);
             ps.setString(3, from);
@@ -239,10 +239,10 @@ public final class SheetCloneController {
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, opened_by, "
-                                + "due_by, deferred_until, proofs, late_entry, reminded_on, ext_ref, tags, void_reason, "
+                                + "due_by, deferred_until, proofs, late_entry, reminded_on, escalated, ext_ref, tags, void_reason, "
                                 + "edited_by, settle_batch, terms, added_seq) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, settled_due, opened_by, "
-                                + "due_by, deferred_until, proofs, late_entry, reminded_on, ext_ref, tags, void_reason, "
+                                + "due_by, deferred_until, proofs, late_entry, reminded_on, escalated, ext_ref, tags, void_reason, "
                                 + "edited_by, settle_batch, terms, added_seq FROM claim WHERE id = ? AND sheet_id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);

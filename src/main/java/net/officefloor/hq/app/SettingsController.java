@@ -61,6 +61,10 @@ import java.util.regex.Pattern;
  * The alert threshold (two decimals; off when blank; not dated): a change that takes a person's
  * due-total from at or below it (or no due-total) to above it is followed by an ALERT line (see Rollup).
  *
+ * The escalation gap (escalate-after; a whole number of days; off when blank; not dated): reminding
+ * a claim whose previous reminder was at least that many days before the sheet's today writes an
+ * ESCALATE line after its REMIND, once per claim ever (see ClaimController#remind).
+ *
  * The rounding mode (dated, like the floor): half-up or half-even, blank for none. A claim whose date has
  * one in force rounds every live figure by it; one with none in force on its date rounds by the policy date.
  */
@@ -110,7 +114,8 @@ public final class SettingsController {
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
-            int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold) {
+            int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
+            Integer escalateAfter) {
     }
 
     /** The request body of a role set. */
@@ -132,7 +137,7 @@ public final class SettingsController {
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
-            String reviewThreshold, String reviewThresholdFrom) {
+            String reviewThreshold, String reviewThresholdFrom, String escalateAfter) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -186,7 +191,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -300,6 +305,14 @@ public final class SettingsController {
             }
             graceDays = Integer.parseInt(body.graceDays().trim());
         }
+        boolean setEscalate = body.escalateAfter() != null;
+        Integer escalateAfter = null;
+        if (setEscalate && !body.escalateAfter().trim().isEmpty()) {
+            if (!DAYS.matcher(body.escalateAfter().trim()).matches()) {
+                throw new BadRequestResponse("the escalation gap must be a whole number of days, 0 or more, or blank");
+            }
+            escalateAfter = Integer.parseInt(body.escalateAfter().trim());
+        }
         boolean setFiscalStart = body.fiscalStartMonth() != null;
         int fiscalStart = 1;
         if (setFiscalStart && !body.fiscalStartMonth().trim().isEmpty()) {
@@ -330,12 +343,12 @@ public final class SettingsController {
             synchronized (PARENT_LOCK) {
                 saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
                         setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
-                        setPot, pot, setParent, parent, setFiscalStart, fiscalStart, setAlert, alert);
+                        setPot, pot, setParent, parent, setFiscalStart, fiscalStart, setAlert, alert, setEscalate, escalateAfter);
             }
         } else {
             saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
                     setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
-                    setPot, pot, false, parent, setFiscalStart, fiscalStart, setAlert, alert);
+                    setPot, pot, false, parent, setFiscalStart, fiscalStart, setAlert, alert, setEscalate, escalateAfter);
         }
     }
 
@@ -344,8 +357,8 @@ public final class SettingsController {
             List<String[]> datedAfter, Map<String, String> perms, boolean setPolicyDate, LocalDate policyDate,
             boolean setNumberingFrom, LocalDate numberingFrom, boolean setGraceDays, Integer graceDays,
             boolean setEntryDate, LocalDate entryDate, boolean setPot, BigDecimal pot, boolean setParent,
-            String parent, boolean setFiscalStart, int fiscalStart, boolean setAlert, BigDecimal alert)
-            throws SQLException {
+            String parent, boolean setFiscalStart, int fiscalStart, boolean setAlert, BigDecimal alert,
+            boolean setEscalate, Integer escalateAfter) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
             if (setParent && !parent.isEmpty()) {
@@ -474,6 +487,21 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=alert-threshold value="
                             + (alert == null ? "" : alert.toPlainString()));
+                }
+                if (setEscalate) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET escalate_after = ? WHERE id = ?")) {
+                        if (escalateAfter == null) {
+                            ps.setNull(1, java.sql.Types.INTEGER);
+                        } else {
+                            ps.setInt(1, escalateAfter);
+                        }
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=escalate-after value="
+                            + (escalateAfter == null ? "" : escalateAfter));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -689,7 +717,20 @@ public final class SettingsController {
         return out;
     }
 
-    /** The sheet's grace days as saved; null when they are off. */
+    /** The sheet's escalation gap in days as saved; null when it is off. */
+    static Integer escalateAfter(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
     /** The sheet's alert threshold as saved, at scale 2; null when it is off. */
     static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
@@ -728,6 +769,7 @@ public final class SettingsController {
         }
     }
 
+    /** The sheet's grace days as saved; null when they are off. */
     static Integer graceDays(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT grace_days FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
@@ -1008,6 +1050,6 @@ public final class SettingsController {
                 gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString(), parent(c, sheet),
                 fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString(),
                 mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
-                reviewThreshold == null ? null : reviewThreshold.toPlainString());
+                reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet));
     }
 }

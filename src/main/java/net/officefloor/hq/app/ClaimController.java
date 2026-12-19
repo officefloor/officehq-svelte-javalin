@@ -1013,7 +1013,9 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/claims/{claimId}/remind — reminds an OPEN or PENDING claim: REMIND is
      * written and the claim's reminded-on becomes the sheet's today. Refused, writing nothing: a claim
-     * in any other status, or one already reminded on the sheet's today (409).
+     * in any other status, or one already reminded on the sheet's today (409). When the sheet has an
+     * escalation gap and the claim's previous reminder was at least that many days before the sheet's
+     * today, ESCALATE follows the REMIND line, once per claim ever.
      */
     public static void remind(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -1024,6 +1026,24 @@ public final class ClaimController {
             try {
                 requireClaim(c, sheet, claimId);
                 LocalDate today = SheetController.today(c, sheet);
+                // The previous reminder and whether the claim was ever escalated, read under a row lock.
+                LocalDate previous = null;
+                boolean escalated = false;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT reminded_on, escalated FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            Date d = rs.getDate(1);
+                            previous = d == null ? null : d.toLocalDate();
+                            escalated = rs.getBoolean(2);
+                        }
+                    }
+                }
+                Integer gap = SettingsController.escalateAfter(c, sheet);
+                boolean escalate = !escalated && gap != null && previous != null
+                        && !previous.plusDays(gap).isAfter(today);
                 // The guards are in the UPDATE itself; the row stays locked until the commit.
                 try (PreparedStatement ps = c.prepareStatement(
                         "UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING') "
@@ -1036,9 +1056,22 @@ public final class ClaimController {
                         throw new ConflictResponse("only an open or pending claim, not yet reminded today, can be reminded");
                     }
                 }
+                if (escalate) {
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ?")) {
+                        ps.setLong(1, claimId);
+                        ps.setString(2, sheet);
+                        ps.executeUpdate();
+                    }
+                }
                 Claim claim = requireClaim(c, sheet, claimId);
-                Audit.record(auditLine("REMIND", sheet, user, requirePerson(c, sheet, claim.personId()),
+                String person = requirePerson(c, sheet, claim.personId());
+                Audit.record(auditLine("REMIND", sheet, user, person,
                         new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number(), ""));
+                if (escalate) {
+                    Audit.record(auditLine("ESCALATE", sheet, user, person,
+                            new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number(), ""));
+                }
                 c.commit();
                 ctx.json(claim);
             } catch (RuntimeException | SQLException e) {
