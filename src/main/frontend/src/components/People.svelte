@@ -300,7 +300,23 @@
   }
 
   // Retired people are listed only while "show retired" is on; their claims count in every total.
-  let listedPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
+  // A restricted user lists only its own person (by its name) and the people of the crews that
+  // person leads or belongs to; every total is still over everyone on the sheet.
+  let visibleIds = $derived.by((): Set<number> | null => {
+    if (myRole !== 'restricted') return null;
+    const ids = new Set<number>();
+    const p = minePerson;
+    if (!p) return ids;
+    ids.add(p.id);
+    for (const c of crews) {
+      if (c.leadId !== p.id && !c.members.some((m) => m.personId === p.id)) continue;
+      if (c.leadId !== null) ids.add(c.leadId);
+      for (const m of c.members) ids.add(m.personId);
+    }
+    return ids;
+  });
+  let listedPeople = $derived(people.filter((p) =>
+    (session.showRetired || p.retiredFrom === null) && (visibleIds === null || visibleIds.has(p.id))));
 
   /** The listed people in the order the screen's sort asks for; equal keys keep list order
    *  (the sort is stable). Names compare trimmed, ignoring case; a due-total of n/a goes last. */

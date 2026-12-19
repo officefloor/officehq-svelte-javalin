@@ -3,10 +3,12 @@ import type { Grade } from './people';
 import type { DatedValue } from './rates';
 
 /** A role a user name can have on a sheet; any name without one is a clerk. */
-export type Role = 'clerk' | 'steward' | 'viewer';
+export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
 
-/** A viewer sees every screen and figure and may change nothing. */
-export const ROLES: Role[] = ['clerk', 'steward', 'viewer'];
+/** A viewer sees every screen and figure and may change nothing. A restricted user lists only its
+ *  own person and the people of the crews that person leads or belongs to (every figure is still
+ *  over the whole sheet); in every rule it is a clerk. */
+export const ROLES: Role[] = ['clerk', 'steward', 'viewer', 'restricted'];
 
 /** The actions of the permission matrix. */
 export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';

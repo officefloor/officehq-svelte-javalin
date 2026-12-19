@@ -79,10 +79,12 @@ public final class SettingsController {
     static final String CLERK = "clerk";
     static final String STEWARD = "steward";
     static final String VIEWER = "viewer";
+    /** A restricted user lists only its own person and the people of its crews; in every rule it is a clerk. */
+    static final String RESTRICTED = "restricted";
     /** The roles a permission may name. */
     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
     /** The roles a user name may be given; a viewer sees everything and may change nothing. */
-    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
+    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
     /** The actions of the permission matrix, in the order they are audited. */
     static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
     /** The standing rule: the roles that may take an action whose permission is blank. */
@@ -181,7 +183,7 @@ public final class SettingsController {
             throw new BadRequestResponse("the user must be a name without spaces");
         }
         if (!ASSIGNABLE.contains(role)) {
-            throw new BadRequestResponse("the role must be clerk, steward or viewer");
+            throw new BadRequestResponse("the role must be clerk, steward, viewer or restricted");
         }
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses a sheet that was never loaded
@@ -1024,7 +1026,9 @@ public final class SettingsController {
     /** Whether a user name's role on the sheet may take an action of the permission matrix. */
     static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
         String roles = permissions(c, sheet).getOrDefault(action, STANDING.get(action));
-        return List.of(roles.split(",")).contains(roleOf(c, sheet, user));
+        String role = roleOf(c, sheet, user);
+        // A restricted user takes actions as a clerk does; only the people it lists are fewer.
+        return List.of(roles.split(",")).contains(RESTRICTED.equals(role) ? CLERK : role);
     }
 
     /** Refuses (403) a user name whose role on the sheet may not take an action of the permission matrix. */
