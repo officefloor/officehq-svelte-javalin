@@ -140,3 +140,22 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
 export function periodDueCents(period: Period, people: Person[], rates: Rates, floor: DatedValue[], late: Late): number {
   return people.reduce((sum, p) => sum + personPeriodDueCents(period, p, rates, floor, late), 0);
 }
+
+/** A person's classic due-total for a period in cents: for a closed or soft-closed period, the figure
+ *  fixed for them when it was closed (0 for someone added since); else the due figures now (live ones
+ *  at least the floor) of their claims due by a day in it that count by their status now (OPEN,
+ *  SETTLED, PENDING) and are live on the sheet's today (a claim with no figure adds nothing). */
+export function classicPersonPeriodDueCents(period: Period, person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
+  if (period.closedPeople !== null) {
+    const fixed = period.closedPeople[String(person.id)];
+    return fixed === undefined ? 0 : cents(fixed);
+  }
+  return liveClaims(person, late.today)
+    .filter((c) => c.dueBy >= period.from && c.dueBy <= period.to && counts(c))
+    .reduce((sum, c) => sum + (claimDueCents(c, rates, person.grades, floor, late) ?? 0), 0);
+}
+
+/** A period's classic due-total in cents: the sum of everyone's classic due-total for it. */
+export function classicPeriodDueCents(period: Period, people: Person[], rates: Rates, floor: DatedValue[], late: Late): number {
+  return people.reduce((sum, p) => sum + classicPersonPeriodDueCents(period, p, rates, floor, late), 0);
+}

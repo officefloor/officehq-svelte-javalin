@@ -14,10 +14,11 @@
   import Pools from './Pools.svelte';
   import { personCutTotals, type Pool, type PoolMember } from '../api/pools';
   import Summary from './Summary.svelte';
+  import ClassicSummary from './ClassicSummary.svelte';
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
   import { getDescendants, type DescendantFigures } from '../api/sheets';
-  import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, type Period } from '../api/periods';
+  import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, classicPeriodDueCents, type Period } from '../api/periods';
   import { getSettings, type Settings } from '../api/settings';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
@@ -92,6 +93,9 @@
 
   // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
   let dueTotal = $derived(trimmedSum(people.map(personDue).filter((d): d is number => d !== null)));
+
+  // The classic due-total: everyone's due-total added up, with no trimming (n/a counts as none).
+  let classicDueTotal = $derived(people.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
 
   // Per tag ever used on the sheet (those stored, and any a claim or person shown carries), sorted:
   // the due figures of the claims that count which carry it, or whose person carries it (once),
@@ -947,6 +951,8 @@
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
+<ClassicSummary {periods} dueTotal={classicDueTotal}
+  periodDue={(pd) => classicPeriodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 
 <section data-testid="people">
   <h2>People</h2>
