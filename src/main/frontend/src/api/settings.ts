@@ -77,6 +77,9 @@ export interface Settings {
   /** A whole number of days, or null for none: a REVIEW claim whose review day plus them is before
    *  the sheet's today is review-late. Not dated. */
   reviewSla: number | null;
+  /** The proof kinds, comma separated ('' for none): while set, a claim above the proof threshold
+   *  needs at least one proof of each listed kind before it can be settled or approved. Not dated. */
+  proofKinds: string;
   /** YYYY-MM-DD, or null for off: while set, the default date of a new claim (the claim form, the
    *  quick-add bar, a pasted line with a blank date and a correction) instead of the sheet's today. Not dated. */
   entryDate: string | null;
@@ -161,6 +164,8 @@ export interface SettingsChange {
   escalateAfter?: string;
   /** The review SLA, a whole number of days; blank: none. Not dated. */
   reviewSla?: string;
+  /** The proof kinds, comma separated, each receipt or photo; blank: none. Not dated. */
+  proofKinds?: string;
   /** YYYY-MM-DD; blank: off (a new claim is dated the sheet's today). Not dated. */
   entryDate?: string;
   /** An amount with up to two decimals; blank: none. Not dated. */

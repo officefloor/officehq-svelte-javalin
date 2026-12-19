@@ -280,10 +280,10 @@ public final class SheetCloneController {
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, opened_by, "
-                                + "due_by, deferred_until, proofs, late_entry, reminded_on, escalated, review_on, waived, ext_ref, tags, void_reason, "
+                                + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, waived, ext_ref, tags, void_reason, "
                                 + "edited_by, settle_batch, terms, added_seq) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, settled_due, opened_by, "
-                                + "due_by, deferred_until, proofs, late_entry, reminded_on, escalated, review_on, waived, ext_ref, tags, void_reason, "
+                                + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, waived, ext_ref, tags, void_reason, "
                                 + "edited_by, settle_batch, terms, added_seq FROM claim WHERE id = ? AND sheet_id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);

@@ -10,7 +10,7 @@
   import { HttpError } from '../api/http';
   import { getClaimTimeline } from '../api/audit';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -91,6 +91,8 @@
 
   /** The reason chosen from the sheet's list for voiding each claim, by claim id. */
   let voidChoices = $state<Record<number, string>>({});
+  /** The proof kind chosen on each claim for its next proof, by claim id ('' or missing: none, a receipt). */
+  let proofChoices = $state<Record<number, ProofKind | ''>>({});
 
   /** The reason typed for rejecting each pending claim, by claim id. */
   let rejectReasons = $state<Record<number, string>>({});
@@ -128,7 +130,7 @@
           : e instanceof HttpError && e.status === 422 && action === 'open'
           ? `This claim's due is above the note threshold, so it needs a note before it can be opened.`
           : e instanceof HttpError && e.status === 422
-          ? `This claim's due is above the proof threshold, so it needs a proof before it can be ${DONE[action]}.`
+          ? `This claim's due is above the proof threshold, so it needs a proof (of each of the sheet's proof kinds, when it lists any) before it can be ${DONE[action]}.`
           : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(c, session.today)
           ? `This claim is deferred until ${c.deferredUntil}, so it cannot be settled yet.`
           : e instanceof HttpError && e.status === 400 && action === 'void'
@@ -239,7 +241,8 @@
   async function addProof(c: Claim): Promise<void> {
     actionError = null;
     try {
-      const saved = await addClaimProof(session.sheet, c.id);
+      const saved = await addClaimProof(session.sheet, c.id, proofChoices[c.id] ?? '');
+      delete proofChoices[c.id];
       onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
     } catch (e) {
       actionError = {
@@ -746,6 +749,15 @@
         <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
         <span>late entry <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span></span>
         <span>proofs <span data-testid="claim-proofs">{c.proofs}</span></span>
+        <span>receipts <span data-testid="claim-proofs-receipt">{c.proofs - c.photoProofs}</span></span>
+        <span>photos <span data-testid="claim-proofs-photo">{c.photoProofs}</span></span>
+        <select data-testid="claim-proof-kind" aria-label="Proof kind"
+          bind:value={() => proofChoices[c.id] ?? '', (v) => { proofChoices[c.id] = v; if (actionError?.id === c.id) actionError = null; }}>
+          <option value="">receipt (default)</option>
+          {#each PROOF_KINDS as kind (kind)}
+            <option value={kind}>{kind}</option>
+          {/each}
+        </select>
         <button type="button" data-testid="claim-proof" onclick={() => addProof(c)}>Add proof</button>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>

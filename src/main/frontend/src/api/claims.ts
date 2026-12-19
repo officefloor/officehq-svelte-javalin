@@ -43,6 +43,8 @@ export interface Claim {
   /** How many proofs the claim has; one with a due above the proof threshold in force on its date
    *  cannot be settled or approved while it has none. */
   proofs: number;
+  /** How many of the proofs are photos; the rest are receipts. */
+  photoProofs: number;
   /** The number of the claim this one was split from; null for any claim not made by a split. */
   splitFrom: string | null;
   /** The user whose open editor holds the claim: no other user may open its editor until that user
@@ -196,9 +198,14 @@ export function deferClaim(sheet: string, id: number, until: string): Promise<Cl
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/defer`, { until });
 }
 
-/** Add a proof to a claim (not a SETTLED or VOID one, nor one whose due-by is in a closed period). */
-export function addClaimProof(sheet: string, id: number): Promise<Claim> {
-  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, {});
+/** The kinds a proof may have; a proof added with none chosen is a receipt. */
+export const PROOF_KINDS = ['receipt', 'photo'] as const;
+export type ProofKind = (typeof PROOF_KINDS)[number];
+
+/** Add a proof of a kind ('' for none chosen: a receipt) to a claim (not a SETTLED or VOID one, nor
+ *  one whose due-by is in a closed period). */
+export function addClaimProof(sheet: string, id: number, kind: ProofKind | ''): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/proof`, kind === '' ? {} : { kind });
 }
 
 /** Comment on a claim (any status); a blank comment is refused (400). */

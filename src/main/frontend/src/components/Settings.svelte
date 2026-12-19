@@ -6,7 +6,7 @@
   import { cap } from '../state/cap.svelte';
   import { parentSheet } from '../state/parent.svelte';
   import { fiscal } from '../state/fiscal.svelte';
-  import { cents } from '../api/claims';
+  import { PROOF_KINDS, cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { GRADES, type Grade } from '../api/people';
   import { DAYS, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
@@ -14,7 +14,7 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, proofKinds: '', entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [] });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
@@ -59,6 +59,8 @@
   let escalateAfterTyped = $state(false);
   let reviewSlaValue = $state('');
   let reviewSlaTyped = $state(false);
+  let proofKindsValue = $state('');
+  let proofKindsTyped = $state(false);
   let entryDateValue = $state('');
   let entryDateTyped = $state(false);
   let potValue = $state('');
@@ -124,6 +126,8 @@
     escalateAfterTyped = false;
     reviewSlaValue = s.reviewSla === null ? '' : String(s.reviewSla);
     reviewSlaTyped = false;
+    proofKindsValue = s.proofKinds;
+    proofKindsTyped = false;
     entryDateValue = s.entryDate ?? '';
     entryDateTyped = false;
     potValue = s.pot ?? '';
@@ -220,6 +224,7 @@
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (escalateAfterTyped) change.escalateAfter = escalateAfterValue.trim();
     if (reviewSlaTyped) change.reviewSla = reviewSlaValue.trim();
+    if (proofKindsTyped) change.proofKinds = proofKindsValue.trim();
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
     if (potTyped) change.pot = potValue.trim();
     if (alertThresholdTyped) change.alertThreshold = alertThresholdValue.trim();
@@ -318,6 +323,10 @@
     }
     if (change.reviewSla && !DAYS.test(change.reviewSla)) {
       settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
+      return;
+    }
+    if (change.proofKinds && change.proofKinds.split(',').some((k) => k.trim() !== '' && !(PROOF_KINDS as readonly string[]).includes(k.trim().toLowerCase()))) {
+      settingsError = `Type the proof kinds as a comma separated list of ${PROOF_KINDS.join(' and ')}, or leave them blank for none.`;
       return;
     }
     if (change.entryDate && !(DATE.test(change.entryDate) && !Number.isNaN(Date.parse(change.entryDate)))) {
@@ -515,6 +524,11 @@
     <label>
       Review SLA: a claim still in review more than this many days after it went to review is review-late (blank: none)
       <input data-testid="setting-review-sla" inputmode="numeric" bind:value={reviewSlaValue} onfocus={() => (reviewSlaTyped = true)} oninput={() => (reviewSlaTyped = true)} />
+    </label>
+    <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{settings.proofKinds}</span></p>
+    <label>
+      Proof kinds: while set, a claim above the proof threshold needs at least one proof of each listed kind (comma separated: receipt, photo) before it can be settled or approved (blank: none)
+      <input data-testid="setting-proof-kinds" bind:value={proofKindsValue} onfocus={() => (proofKindsTyped = true)} oninput={() => (proofKindsTyped = true)} />
     </label>
     <p>Entry date in force (blank: off): <span data-testid="setting-entry-date-current">{settings.entryDate ?? ''}</span></p>
     <label>

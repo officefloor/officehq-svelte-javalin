@@ -119,7 +119,7 @@ public final class SettingsController {
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
-            Integer escalateAfter, Integer reviewSla) {
+            Integer escalateAfter, Integer reviewSla, String proofKinds) {
     }
 
     /** The request body of a role set. */
@@ -141,7 +141,8 @@ public final class SettingsController {
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
-            String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla) {
+            String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
+            String proofKinds) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -195,7 +196,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -335,6 +336,9 @@ public final class SettingsController {
             fiscalStart = Integer.parseInt(raw);
         }
         boolean setEntryDate = body.entryDate() != null;
+        if (body.proofKinds() != null) {
+            proofKindsOf(body.proofKinds()); // refuses an unknown kind before anything is written
+        }
         boolean setPot = body.pot() != null;
         BigDecimal pot = setPot ? amount(body.pot(), null, "pot") : null;
         LocalDate entryDate = setEntryDate ? date(body.entryDate(), "entry date") : null;
@@ -531,6 +535,17 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=review-sla value="
                             + (reviewSla == null ? "" : reviewSla));
+                }
+                if (body.proofKinds() != null) {
+                    String kinds = String.join(",", proofKindsOf(body.proofKinds()));
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET proof_kinds = ? WHERE id = ?")) {
+                        ps.setString(1, kinds.isEmpty() ? null : kinds);
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=proof-kinds value=" + kinds);
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -1094,6 +1109,41 @@ public final class SettingsController {
                 fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString(),
                 mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
-                reviewSla(c, sheet));
+                reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)));
+    }
+
+    /** The kinds a proof may have; a proof added with none chosen is a receipt. */
+    static final List<String> PROOF_KINDS = List.of("receipt", "photo");
+
+    /**
+     * A typed proof kinds list: comma separated kinds, each receipt or photo, spaces around them and
+     * empty items ignored, each kept once in the order typed; blank for none. Refuses (400) any other kind.
+     */
+    static List<String> proofKindsOf(String raw) {
+        List<String> out = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String kind = part.trim().toLowerCase(java.util.Locale.ROOT);
+            if (kind.isEmpty()) {
+                continue;
+            }
+            if (!PROOF_KINDS.contains(kind)) {
+                throw new BadRequestResponse("each proof kind must be receipt or photo");
+            }
+            if (!out.contains(kind)) {
+                out.add(kind);
+            }
+        }
+        return out;
+    }
+
+    /** The sheet's proof kinds: each a claim above the proof threshold needs a proof of; empty for none. */
+    static List<String> proofKinds(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT proof_kinds FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                String v = rs.next() ? rs.getString(1) : null;
+                return v == null ? List.of() : proofKindsOf(v);
+            }
+        }
     }
 }
