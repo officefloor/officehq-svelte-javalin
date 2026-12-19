@@ -1,0 +1,117 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 423d6c6e..bf9be005 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -3,10 +3,12 @@ import type { Grade } from './people';
+ import type { DatedValue } from './rates';
+ 
+ /** A role a user name can have on a sheet; any name without one is a clerk. */
+-export type Role = 'clerk' | 'steward' | 'viewer';
++export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
+ 
+-/** A viewer sees every screen and figure and may change nothing. */
+-export const ROLES: Role[] = ['clerk', 'steward', 'viewer'];
++/** A viewer sees every screen and figure and may change nothing. A restricted user lists only its
++ *  own person and the people of the crews that person leads or belongs to (every figure is still
++ *  over the whole sheet); in every rule it is a clerk. */
++export const ROLES: Role[] = ['clerk', 'steward', 'viewer', 'restricted'];
+ 
+ /** The actions of the permission matrix. */
+ export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index d06cbc8a..1c5761c9 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -300,7 +300,23 @@
+   }
+ 
+   // Retired people are listed only while "show retired" is on; their claims count in every total.
+-  let listedPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
++  // A restricted user lists only its own person (by its name) and the people of the crews that
++  // person leads or belongs to; every total is still over everyone on the sheet.
++  let visibleIds = $derived.by((): Set<number> | null => {
++    if (myRole !== 'restricted') return null;
++    const ids = new Set<number>();
++    const p = minePerson;
++    if (!p) return ids;
++    ids.add(p.id);
++    for (const c of crews) {
++      if (c.leadId !== p.id && !c.members.some((m) => m.personId === p.id)) continue;
++      if (c.leadId !== null) ids.add(c.leadId);
++      for (const m of c.members) ids.add(m.personId);
++    }
++    return ids;
++  });
++  let listedPeople = $derived(people.filter((p) =>
++    (session.showRetired || p.retiredFrom === null) && (visibleIds === null || visibleIds.has(p.id))));
+ 
+   /** The listed people in the order the screen's sort asks for; equal keys keep list order
+    *  (the sort is stable). Names compare trimmed, ignoring case; a due-total of n/a goes last. */
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 645d2c2b..7f58b3a5 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -404,7 +404,7 @@
+       return;
+     }
+     if (!(ROLES as string[]).includes(role)) {
+-      roleError = 'The role must be clerk, steward or viewer.';
++      roleError = 'The role must be clerk, steward, viewer or restricted.';
+       return;
+     }
+     savingRole = true;
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index ed2eb05e..5519e6b6 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -79,10 +79,12 @@ public final class SettingsController {
+     static final String CLERK = "clerk";
+     static final String STEWARD = "steward";
+     static final String VIEWER = "viewer";
++    /** A restricted user lists only its own person and the people of its crews; in every rule it is a clerk. */
++    static final String RESTRICTED = "restricted";
+     /** The roles a permission may name. */
+     private static final Set<String> ROLES = Set.of(CLERK, STEWARD);
+     /** The roles a user name may be given; a viewer sees everything and may change nothing. */
+-    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER);
++    private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
+     /** The actions of the permission matrix, in the order they are audited. */
+     static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+     /** The standing rule: the roles that may take an action whose permission is blank. */
+@@ -181,7 +183,7 @@ public final class SettingsController {
+             throw new BadRequestResponse("the user must be a name without spaces");
+         }
+         if (!ASSIGNABLE.contains(role)) {
+-            throw new BadRequestResponse("the role must be clerk, steward or viewer");
++            throw new BadRequestResponse("the role must be clerk, steward, viewer or restricted");
+         }
+         try (Connection c = Database.dataSource().getConnection()) {
+             SheetController.today(c, sheet); // refuses a sheet that was never loaded
+@@ -1024,7 +1026,9 @@ public final class SettingsController {
+     /** Whether a user name's role on the sheet may take an action of the permission matrix. */
+     static boolean allowed(Connection c, String sheet, String user, String action) throws SQLException {
+         String roles = permissions(c, sheet).getOrDefault(action, STANDING.get(action));
+-        return List.of(roles.split(",")).contains(roleOf(c, sheet, user));
++        String role = roleOf(c, sheet, user);
++        // A restricted user takes actions as a clerk does; only the people it lists are fewer.
++        return List.of(roles.split(",")).contains(RESTRICTED.equals(role) ? CLERK : role);
+     }
+ 
+     /** Refuses (403) a user name whose role on the sheet may not take an action of the permission matrix. */
+diff --git a/src/main/resources/db/migration/V111__role_restricted.sql b/src/main/resources/db/migration/V111__role_restricted.sql
+new file mode 100644
+index 00000000..cd2cc35d
+--- /dev/null
++++ b/src/main/resources/db/migration/V111__role_restricted.sql
+@@ -0,0 +1,11 @@
++-- A fourth role, restricted: lists only the people of the crews the user's person leads or belongs
++-- to, and that person; every figure is still over the whole sheet. In every rule it counts as a clerk.
++CREATE TABLE sheet_role_new (
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    user_name VARCHAR(200) NOT NULL,
++    role VARCHAR(20) NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer', 'restricted')),
++    PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_new SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_new RENAME TO sheet_role;
