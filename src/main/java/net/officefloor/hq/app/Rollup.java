@@ -195,9 +195,10 @@ public final class Rollup {
 
     /**
      * Each person's change from the claims shared on the sheet, by person id: their due (cents), the
-     * part of it from SETTLED claims (cents), and how many parts they hold. A claim that counts for its own person and has
-     * a due gives each holder the due times their share divided by 100, rounded half to even, and its
-     * own person loses that part (as the front end's sharePartsCents).
+     * part of it from SETTLED claims (cents), and how many parts they hold (a part from a grade with no rate is
+     * not held). A claim that counts for its own person and has a due gives each holder their part (see
+     * {@link #holderPartCents}; a SETTLED claim keeps its frozen parts, see {@link #partCents}) and its own
+     * person loses that part (as the front end's sharePartsCents).
      */
     static Map<Long, long[]> shareParts(Map<Long, List<ClaimController.Claim>> claims,
             Map<Long, List<PersonController.GradeFrom>> grades, Map<String, List<StatementController.Rate>> rates,
@@ -218,12 +219,22 @@ public final class Rollup {
                 boolean settledClaim = claim.status().equals("SETTLED");
                 long dueCents = toCents(figure);
                 for (ClaimController.Share share : claim.shares()) {
-                    long p = partCents(dueCents, share.share());
+                    long p;
+                    boolean rated = true;
+                    if (settledClaim) {
+                        p = partCents(dueCents, share.share());
+                    } else {
+                        BigDecimal rate = holderRate(claim, rates, grades.getOrDefault(share.personId(), List.of()));
+                        rated = rate != null;
+                        p = rated ? holderPartCents(claim, share.share(), rate, late) : 0;
+                    }
                     long[] holder = out.computeIfAbsent(share.personId(), k -> new long[3]);
                     long[] own = out.computeIfAbsent(owner, k -> new long[3]);
                     holder[0] += p;
                     own[0] -= p;
-                    holder[2] += 1;
+                    if (rated) {
+                        holder[2] += 1;
+                    }
                     if (settledClaim) {
                         holder[1] += p;
                         own[1] -= p;
@@ -234,7 +245,25 @@ public final class Rollup {
         return out;
     }
 
-    /** A holder's part of a due in cents: the due times the share (percent, two decimals) divided by 100, rounded half to even. */
+    /** The rate of the holder's own grade in force on the claim's date, among those that apply to the claim (null: none). */
+    static BigDecimal holderRate(ClaimController.Claim claim, Map<String, List<StatementController.Rate>> rates,
+            List<PersonController.GradeFrom> holderGrades) {
+        LocalDate date = LocalDate.parse(claim.date());
+        return StatementController.rateOn(
+                StatementController.forClaim(StatementController.ratesFor(rates, holderGrades, date), claim.added()), date);
+    }
+
+    /**
+     * A holder's part of an unsettled shared claim in cents: the claim's amount times the share divided by 100,
+     * times the holder's rate divided by 100, rounded as the claim's figure rounds (as the front end's holderPartCents).
+     */
+    static long holderPartCents(ClaimController.Claim claim, String share, BigDecimal rate, StatementController.Late late) {
+        return new BigDecimal(claim.amount()).multiply(new BigDecimal(share)).multiply(rate)
+                .divide(BigDecimal.valueOf(10_000), 2, StatementController.rounding(claim, late))
+                .movePointRight(2).longValueExact();
+    }
+
+    /** A settled claim's frozen holder part in cents: the due times the share (percent, two decimals) divided by 100, rounded half to even. */
     static long partCents(long dueCents, String share) {
         return BigDecimal.valueOf(dueCents).multiply(new BigDecimal(share)).movePointLeft(2)
                 .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();

@@ -246,9 +246,32 @@ export function sharePartCents(dueCents: number, share: string): number {
   return q % 2 === 0 ? q : q + 1;
 }
 
+/** The rate percent of a holder's own grade in force on a claim's date, among the rates that apply
+ *  to the claim (see ratesForClaim); undefined when none. */
+export function holderRateOn(c: Claim, rates: Rates, holderGrades: GradeFrom[]): string | undefined {
+  return personRateOn(ratesForClaim(rates, c.added), holderGrades, c.date);
+}
+
+/** A holder's part of an unsettled shared claim in cents: the claim's amount times the share divided
+ *  by 100, times the holder's rate divided by 100, rounded as the claim's figure rounds (see
+ *  rounding); 0 when the holder's grade has no rate. */
+export function holderPartCents(c: Claim, share: string, pct: string | undefined, late: Late): number {
+  if (pct === undefined) return 0;
+  // cents × hundredths × hundredths = 1/10^8 of a cent; BigInt keeps it exact.
+  const signed = BigInt(cents(c.amount)) * BigInt(cents(share)) * BigInt(cents(pct));
+  const scaled = signed < 0n ? -signed : signed;
+  const q = scaled / 100_000_000n;
+  const r = scaled % 100_000_000n;
+  const up = r > 50_000_000n || (r === 50_000_000n && (rounding(c, late) === 'half-up' || q % 2n === 1n));
+  const rounded = Number(up ? q + 1n : q);
+  return signed < 0n ? -rounded : rounded;
+}
+
 /** What shared claims move, per person id: the due (cents) and its settled and open parts, and how
  *  many parts they hold. Of each claim that counts for its own person (`claims`: their claims that
- *  count, as liveClaims) and has a due, each holder gains their part and the claim's own person loses it. */
+ *  count, as liveClaims) and has a due, each holder gains their part (see holderPartCents; a SETTLED
+ *  claim keeps its frozen parts, see sharePartCents) and the claim's own person loses it. A part from a
+ *  grade with no rate is not held. */
 export interface ShareParts {
   due: number;
   settled: number;
@@ -258,6 +281,7 @@ export interface ShareParts {
 export function sharePartsCents(people: { id: number; grades: GradeFrom[]; claims: Claim[] }[], rates: Rates,
   floor: DatedValue[], late: Late): Map<number, ShareParts> {
   const out = new Map<number, ShareParts>();
+  const gradesOf = new Map(people.map((p) => [p.id, p.grades]));
   const at = (id: number) => {
     let x = out.get(id);
     if (!x) out.set(id, (x = { due: 0, settled: 0, open: 0, held: 0 }));
@@ -269,12 +293,20 @@ export function sharePartsCents(people: { id: number; grades: GradeFrom[]; claim
       const due = claimDueCents(c, rates, p.grades, floor, late);
       if (due === null) continue;
       for (const s of c.shares) {
-        const part = sharePartCents(due, s.share);
+        let part: number;
+        let rated = true;
+        if (c.status === 'SETTLED') {
+          part = sharePartCents(due, s.share);
+        } else {
+          const pct = holderRateOn(c, rates, gradesOf.get(s.personId) ?? []);
+          rated = pct !== undefined;
+          part = holderPartCents(c, s.share, pct, late);
+        }
         const holder = at(s.personId);
         const own = at(p.id);
         holder.due += part;
         own.due -= part;
-        holder.held += 1;
+        if (rated) holder.held += 1;
         if (c.status === 'SETTLED') {
           holder.settled += part;
           own.settled -= part;

@@ -60,8 +60,10 @@ export interface Claim {
   held: boolean;
   /** The user a steward assigned the claim's review to; null when none. It stays once the claim is reviewed. */
   reviewAssignee: string | null;
-  /** The people the claim is shared with, in the order shared: each holder's part of its due is
-   *  the due times their share divided by 100 (see sharePartsCents); its own person keeps the rest. */
+  /** The people the claim is shared with, in the order shared: each holder's part is the amount
+   *  times their share over 100 times their own grade's rate on its date over 100 (a SETTLED claim's
+   *  parts frozen as its due times the share over 100; see sharePartsCents); its own person keeps the
+   *  due less the parts. */
   shares: ClaimShare[];
   /** The grace days in force on its date for the grade its person has in force on its date (0 for
    *  none): it is overdue only once its due-by plus them is before the sheet's today. */
