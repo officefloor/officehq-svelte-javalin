@@ -1155,9 +1155,9 @@
 
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} {myReviews} {watchedDue} />
 <Dashboard steward={myRole === 'steward'}
-  pending={statuses.find((s) => s.status === 'PENDING')?.count ?? 0}
-  review={statuses.find((s) => s.status === 'REVIEW')?.count ?? 0}
-  overdue={overdueAll.count} />
+  pending={(statuses.find((s) => s.status === 'PENDING')?.count ?? 0) + (descendants.descendantStatusCounts?.PENDING ?? 0)}
+  review={(statuses.find((s) => s.status === 'REVIEW')?.count ?? 0) + (descendants.descendantStatusCounts?.REVIEW ?? 0)}
+  overdue={overdueAll.count + (descendants.descendantOverdueCount ?? 0)} />
 <!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
 {#if session.asOf}
   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal}

@@ -35,8 +35,11 @@ public final class Rollup {
     private Rollup() {
     }
 
-    /** A person's figures: claimed (two decimals) and due-total (two decimals or n/a). */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, long score) {
+    /**
+     * A person's figures: claimed (two decimals) and due-total (two decimals or n/a); with the count
+     * of their overdue claims among those that count.
+     */
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, long score, int overdueCount) {
     }
 
     /** The sheet's figures: each person's by id in list order, and the sheet's totals. */
@@ -181,7 +184,7 @@ public final class Rollup {
                         dueFigures.add(due);
                     }
                     people.put(id, new Figures(rs.getString(2), cents(claimed), na ? "n/a" : cents(due),
-                            cents(overdue), score(settled, overdueCount)));
+                            cents(overdue), score(settled, overdueCount), overdueCount));
                 }
             }
         }

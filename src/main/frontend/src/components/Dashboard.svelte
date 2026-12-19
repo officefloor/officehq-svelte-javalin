@@ -2,11 +2,11 @@
   let { steward, pending, review, overdue }: {
     /** Whether the signed-in user is a steward on the sheet (as of the as-of date when one is shown). */
     steward: boolean;
-    /** The sheet's PENDING claims. */
+    /** The PENDING claims of the sheet and all its descendants. */
     pending: number;
-    /** The sheet's REVIEW claims. */
+    /** The REVIEW claims of the sheet and all its descendants. */
     review: number;
-    /** The sheet's overdue claims among those that count. */
+    /** The overdue claims, among those that count, of the sheet and all its descendants. */
     overdue: number;
   } = $props();
 </script>

@@ -55,6 +55,10 @@ export interface DescendantFigures {
   overdueFigures: number[];
   /** Each included person's name and aliases, as names are compared (trimmed, lower case). */
   personKeys: string[][];
+  /** Per status, the count of claims in it over the descendants only, the sheet itself left out. */
+  descendantStatusCounts?: Record<string, number>;
+  /** The count of overdue claims (among those that count) over the descendants only. */
+  descendantOverdueCount?: number;
 }
 
 /** Read the added-up figures of a sheet's descendants, as they stand now (while the screen shows an

@@ -98,7 +98,8 @@ public final class SheetController {
     public record DescendantFigures(int sheets, long peopleCount, long dueTotal, long overdueTotal,
             java.util.Map<String, Long> treeGradeDue, java.util.Map<String, Long> treeStatusCounts,
             java.util.List<Long> dueFigures, java.util.List<Long> overdueFigures,
-            java.util.List<java.util.List<String>> personKeys) {
+            java.util.List<java.util.List<String>> personKeys,
+            java.util.Map<String, Long> descendantStatusCounts, long descendantOverdueCount) {
     }
 
     /** The figures of each person of a sheet, gathered for the tree. */
@@ -255,6 +256,10 @@ public final class SheetController {
         TREE_GRADES.forEach(g -> gradeDue.put(g, 0L));
         java.util.Map<String, Long> statusCounts = new java.util.LinkedHashMap<>();
         TREE_STATUSES.forEach(st -> statusCounts.put(st, 0L));
+        // The descendants' own figures, the sheet's left out: the steward's dashboard adds them to its live ones.
+        java.util.Map<String, Long> descendantCounts = new java.util.LinkedHashMap<>();
+        TREE_STATUSES.forEach(st -> descendantCounts.put(st, 0L));
+        long descendantOverdue = 0;
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate asOf = asOf(ctx);
             Rollup.Snapshot own = figures(c, id, asOf);
@@ -279,14 +284,24 @@ public final class SheetController {
                     }
                     queue.add(child);
                     Rollup.Snapshot figures = figures(c, child, asOf);
-                    breakdown(c, child, asOf, figures, gradeDue, statusCounts);
+                    java.util.Map<String, Long> childCounts = new java.util.LinkedHashMap<>();
+                    TREE_STATUSES.forEach(st -> childCounts.put(st, 0L));
+                    breakdown(c, child, asOf, figures, gradeDue, childCounts);
+                    childCounts.forEach((st, n) -> {
+                        statusCounts.merge(st, n, Long::sum);
+                        descendantCounts.merge(st, n, Long::sum);
+                    });
+                    for (Rollup.Figures f : figures.people().values()) {
+                        descendantOverdue += f.overdueCount();
+                    }
                     tree.add(c, child, asOf, figures);
                     sheets++;
                 }
             }
         }
         ctx.json(new DescendantFigures(sheets, distinctPeople(tree.keys), Rollup.trimmedSum(tree.due),
-                Rollup.trimmedSum(tree.overdue), gradeDue, statusCounts, tree.due, tree.overdue, tree.keys));
+                Rollup.trimmedSum(tree.overdue), gradeDue, statusCounts, tree.due, tree.overdue, tree.keys,
+                descendantCounts, descendantOverdue));
     }
 
     /**
