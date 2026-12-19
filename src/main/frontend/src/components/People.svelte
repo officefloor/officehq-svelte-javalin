@@ -15,6 +15,7 @@
   import Periods from './Periods.svelte';
   import Pools from './Pools.svelte';
   import Crews from './Crews.svelte';
+  import { crewDueCents, type Crew } from '../api/crews';
   import { personCutTotals, type Pool, type PoolMember } from '../api/pools';
   import Summary from './Summary.svelte';
   import ClassicSummary from './ClassicSummary.svelte';
@@ -137,12 +138,29 @@
 
   // The person on the sheet who has the signed-in user's name, or an alias equal to it, as names are
   // compared (trimmed, ignoring case); with their due-total and overdue-total. null for no such person.
-  let mine = $derived.by(() => {
+  let minePerson = $derived.by(() => {
     const key = session.user.trim().toLowerCase();
     if (key === '') return null;
-    const p = people.find((x) => x.name.trim().toLowerCase() === key)
-      ?? people.find((x) => x.aliases.some((a) => a.trim().toLowerCase() === key));
-    return p ? { due: personDue(p), overdue: personOverdue(p).total } : null;
+    return people.find((x) => x.name.trim().toLowerCase() === key)
+      ?? people.find((x) => x.aliases.some((a) => a.trim().toLowerCase() === key))
+      ?? null;
+  });
+  let mine = $derived(minePerson ? { due: personDue(minePerson), overdue: personOverdue(minePerson).total } : null);
+
+  // The sheet's crews, as the crews section last read them.
+  let crews = $state<Crew[]>([]);
+
+  // The due-totals of the crews the signed-in user's person leads, added up; null when they lead none.
+  let myCrewDue = $derived.by(() => {
+    const p = minePerson;
+    if (!p) return null;
+    const led = crews.filter((c) => c.leadId === p.id);
+    if (led.length === 0) return null;
+    const due = (id: number) => {
+      const x = people.find((q) => q.id === id);
+      return x ? personDue(x) : null;
+    };
+    return led.reduce((sum, c) => sum + crewDueCents(c, due), 0);
   });
 
   // Every claim on the sheet, retired people's included, counted per status.
@@ -940,7 +958,7 @@
   }
 </script>
 
-<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} />
+<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} />
 <!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
 {#if session.asOf}
   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
@@ -951,7 +969,7 @@
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
 <Pools {people} bind:pools />
-<Crews {people} {personDue} />
+<Crews {people} {personDue} bind:crews />
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />

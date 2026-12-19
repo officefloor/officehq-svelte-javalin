@@ -6,11 +6,15 @@
   import { money } from '../api/claims';
   import type { Person } from '../api/people';
 
-  let { people, personDue }: { people: Person[]; personDue: (p: Person) => number | null } = $props();
+  let { people, personDue, crews = $bindable([]) }: {
+    people: Person[];
+    personDue: (p: Person) => number | null;
+    /** The sheet's crews as last read; bindable so the header can total the crews a person leads. */
+    crews?: Crew[];
+  } = $props();
 
   const sheet = session.sheet;
 
-  let crews = $state<Crew[]>([]);
   let name = $state('');
   let lead = $state('');
   let formError = $state('');
