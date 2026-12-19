@@ -1,0 +1,36 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 76408ee2..2cc5fe0d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -704,6 +704,23 @@
+     downloadCsv(lines, `statement-${sheet}-${p.id}.csv`);
+   }
+ 
++  /** Download a person's row as a CSV file: one line per cell, with the value the row shows. */
++  function exportPerson(p: Person): void {
++    const od = personOverdue(p);
++    const lines = [['cell', 'value'],
++      ['person-name', nameWithGrade(p, viewDay())],
++      ['person-grade', gradeToday(p)],
++      ['person-claimed', fig(money(claimedCents(claimedClaims(p, viewDay()))))],
++      ['person-due-total', fig(dueText(personDue(p)))],
++      ['person-statement-count', String(p.statementCount)],
++      ['person-overdue-total', fig(money(od.total))],
++      ['person-hold', p.held ? 'yes' : 'no'],
++      ['person-retired', p.retiredFrom !== null ? 'yes' : 'no'],
++      ['person-aliases', p.aliases.join(', ')],
++      ['person-score', String(scoreOf(personScoreSettled(p), od.count))]];
++    downloadCsv(lines, `person-${sheet}-${p.id}.csv`);
++  }
++
+   let editingId = $state<number | null>(null);
+   /** The version of the person the editor loaded. */
+   let editingVersion = 0;
+@@ -1598,6 +1615,7 @@
+           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+           <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
+           <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(p)}>Export statement</button>
++          <button type="button" data-testid="person-export" onclick={() => exportPerson(p)}>Export row</button>
+           <label>
+             Retire from
+             <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
