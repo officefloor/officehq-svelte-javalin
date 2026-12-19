@@ -330,7 +330,7 @@ public final class ClaimController {
      * " #&lt;reference&gt;" gives the claim that reference, checked as an add checks it and also against
      * the paste's other lines; the note may hold commas and may be absent; a blank date is the sheet's
      * today), in order, for the person of that name (compared as a person's name is), each arriving
-     * OPEN: opened by the signed-in user exactly as the open button would (numbered in paste order).
+     * OPEN: opened by the signed-in user exactly as the open button would (unnumbered until settled).
      *
      * A line naming a person, date and note that match one of their claims as they stood before the
      * paste (not VOID or DELETED; lines never match each other) updates that claim instead: the
@@ -973,7 +973,9 @@ public final class ClaimController {
         }
         Claim before = requireClaim(c, sheet, claimId);
         String number = before.number();
-        if ((opening && !toReview) || reviewing) {
+        if (number == null && before.status().equals("SETTLED")) {
+            // A claim is numbered when it is settled or approved (by the due-by that places it then);
+            // a claim numbered before keeps its number.
             number = nextNumber(c, sheet, LocalDate.parse(before.dueBy()));
             setNumber(c, sheet, claimId, number);
         }
@@ -1009,7 +1011,7 @@ public final class ClaimController {
         String personName = requirePerson(c, sheet, claim.personId());
         List<String> lines = new ArrayList<>();
         if (reviewing) {
-            // Reviewed, then opened with its number.
+            // Reviewed, then opened (unnumbered until it is settled).
             lines.add(auditLine(event, sheet, user, personName,
                     new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), null, ""));
             event = "CLAIM_OPENED";
@@ -1252,8 +1254,8 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/claims/{claimId}/split — splits an amount (more than 0.00 and less than
      * the claim's amount) off an OPEN claim. The claim keeps the rest and loses any figure a statement
-     * bound it to; a new OPEN claim of the split-off amount, with the same date and note, the next
-     * number, opened by the user, its due-by fixed now from the terms in force today, and the
+     * bound it to; a new OPEN claim of the split-off amount, with the same date and note, no
+     * number (it is numbered when settled), opened by the user, its due-by fixed now from the terms in force today, and the
      * original's number as its split-from, and the original's late entry, is listed first under the person. Refused, writing
      * nothing: a role that may not open a claim (403); a claim that is not OPEN, or is deferred (409);
      * a claim whose due-by is in a closed period (423); an amount out of range (400). Answers the new claim,
@@ -1324,7 +1326,8 @@ public final class ClaimController {
         }
         int newTerms = termsFor(c, sheet, before.personId());
         LocalDate newDueBy = HolidayController.businessDaysAfter(c, sheet, date, newTerms);
-        String number = nextNumber(c, sheet, newDueBy);
+        // The part split off is OPEN, so it has no number until it is settled.
+        String number = null;
         long newId;
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, status, opened_by, "
@@ -1351,7 +1354,7 @@ public final class ClaimController {
         logStatus(c, sheet, user, newId);
         String personName = requirePerson(c, sheet, before.personId());
         return new Split(newId, List.of(
-                auditLine("CLAIM_SPLIT", sheet, user, personName, rest, date, before.number(), " into=" + number),
+                auditLine("CLAIM_SPLIT", sheet, user, personName, rest, date, before.number(), " into="),
                 auditLine("CLAIM_OPENED", sheet, user, personName, part, date, number, "")));
     }
 
@@ -1615,7 +1618,7 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/claims/{claimId}/reassign — a steward moves a DRAFT, OPEN or PENDING claim
      * to another person on the sheet. The claim keeps its date, takes the next number in its sequence
-     * when it has one (its old number is never reused; a draft gets none), loses any figure a
+     * when it has one (its old number is never reused; a claim not yet settled has none and gets none), loses any figure a
      * statement bound it to (it is live until its new person's next statement), and is listed first
      * under its new person. Refused, writing nothing: by anyone but a steward (403); a SETTLED or VOID
      * claim, or a correction (which names a settled claim of its own person) (409); the claim's own
@@ -1685,7 +1688,7 @@ public final class ClaimController {
             }
         }
         // A numbered claim moved (or relisted under its own person by a bulk reassign) takes the next
-        // number in its sequence; its old number is never used again. A draft has no number and gets none.
+        // number in its sequence; its old number is never used again. A claim not yet settled has none and gets none.
         String number = claim.number();
         if (number != null) {
             number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
@@ -1777,8 +1780,8 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/bulk-open — opens each selected claim that can be opened, in list
-     * order (people by their position, each person's newest claim first), numbering them in that
-     * order; each that cannot is refused and left as it is. Each claim is its own change, with its
+     * order (people by their position, each person's newest claim first) (a claim
+     * is numbered only when settled or approved); each that cannot is refused and left as it is. Each claim is its own change, with its
      * own audit and rollup lines.
      *
      * Registered untracked: it holds the sheet's rollup lock itself, working out the rollup lines
