@@ -664,6 +664,19 @@
     downloadCsv(lines, `claims-${sheet}.csv`);
   }
 
+  /** Download the period figures as a CSV file: one line per person and period, people in list
+   *  order (retired people included), periods in the order added, with the figures their rows show. */
+  function exportPeriods(): void {
+    const added = [...periods].sort((a, b) => a.id - b.id);
+    const lines = [['person', 'period', 'figure', 'carried'],
+      ...people.flatMap((p) => added.map((pd) => [
+        p.name, pd.name,
+        money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms)),
+        money(personPeriodCarriedCents(pd, periods, p, rates, floor.dated, lateTerms)),
+      ]))];
+    downloadCsv(lines, `periods-${sheet}.csv`);
+  }
+
   /** Download a person's statement as a CSV file: each claim of theirs their last statement bound,
    *  oldest first, with the bound figure its row shows. */
   function exportStatement(p: Person): void {
@@ -1376,6 +1389,7 @@
 
   <button type="button" data-testid="export-people" onclick={exportPeople}>Export CSV</button>
   <button type="button" data-testid="export-claims" onclick={exportClaims}>Export claims CSV</button>
+  <button type="button" data-testid="export-periods" onclick={exportPeriods}>Export periods CSV</button>
 
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
