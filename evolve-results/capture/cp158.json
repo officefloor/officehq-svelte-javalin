@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7c25590ab4ada5d4b0c308e5600ba7bfadc60dea",
+  "reset_sha": "",
+  "preagent_sha": "c8e92ddc373bf8bfe8c1b157fe8701eec49e562f",
+  "prev_sha": "c8e92ddc373bf8bfe8c1b157fe8701eec49e562f",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5979144000000002,
+    "input_tokens": 36,
+    "output_tokens": 7438,
+    "cache_read_tokens": 584332,
+    "cache_creation_tokens": 41518,
+    "num_turns": 18,
+    "duration_ms": 209263,
+    "duration_api_ms": 81503,
+    "model": "claude-opus-5-5",
+    "session_id": "0afcd23a-b60e-4d34-88fa-ea2180883451",
+    "stop_reason": "success",
+    "result_text": "Each user can now pick which columns the people list shows, and the setting is saved per user. `bin/e2e` passes all 4 tests in the column chooser spec.\n\n**What the screen does:** a new \"People columns\" box sits under the locale picker. It has one checkbox per column (`column-<key>`), and a change saves straight away. A column that is switched off has no cell in any person's row. Totals, the header, the summary and every other figure are unchanged. Turning columns on or off writes nothing to the audit file.\n\n**One addition:** there is a fifteenth checkbox, `excess`, which isn't in your list of 14. The spec switches `excess` off and expects its cell to disappear, so it needed a checkbox.\n\n**How the choice is kept:**\n- **Stored data:** a new table `user_columns` (in `V89__user_columns.sql`) holds each user's switched-off columns. It is kept per user, not per sheet, like the saved locale, so it survives reloading the sheet. A user with nothing saved sees every column.\n- **Server:** two new endpoints, `GET` and `POST /api/user/columns`, in `UserController`. A request naming an unknown column is refused with a 400.\n- **Front end:** the chooser is in `components/ColumnChooser.svelte`, and the shared choice is in `state/columns.svelte.ts`. Saves run one after another, so quick clicks can't arrive out of order and leave an older choice in the store. In `People.svelte`, each of the 15 cells is now shown only when its column is switched on.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5979144000000002,
+        "num_turns": 18,
+        "duration_ms": 209263,
+        "duration_api_ms": 81503,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
